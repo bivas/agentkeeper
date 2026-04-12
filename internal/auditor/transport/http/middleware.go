@@ -90,7 +90,7 @@ func PanicRecovery(logger *zap.Logger) func(http.Handler) http.Handler {
 			defer func() {
 				if rec := recover(); rec != nil {
 					logger.Error("panic recovered", zap.Any("panic", rec), zap.String("path", r.URL.Path))
-					writeJSON(w, http.StatusInternalServerError, errorResponse{
+					writeJSON(w, logger, http.StatusInternalServerError, errorResponse{
 						Error:   "internal_error",
 						Message: "Unexpected server error",
 					})

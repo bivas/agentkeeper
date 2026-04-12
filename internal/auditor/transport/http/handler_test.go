@@ -214,6 +214,37 @@ func TestHandleBatch_PartialSuccess_Returns207(t *testing.T) {
 	assert.Equal(t, float64(1), resp["rejected"])
 }
 
+func TestHandleBatch_AllRejected_Returns400(t *testing.T) {
+	mock := healthyMock()
+	mock.writeBatchFunc = func(_ context.Context, _ []audit.Event) ([]audit.BatchResult, error) {
+		return []audit.BatchResult{
+			{Index: 0, Accepted: false, Error: &audit.ValidationError{Fields: []audit.FieldError{
+				{Field: "actor.type", Message: "invalid actor type \"unknown\""},
+			}}},
+			{Index: 1, Accepted: false, Error: &audit.ValidationError{Fields: []audit.FieldError{
+				{Field: "action", Message: "action is required"},
+			}}},
+		}, nil
+	}
+
+	handler := transporthttp.NewHandler(mock, zap.NewNop())
+	ev1 := validEventJSON()
+	ev2 := validEventJSON()
+	body, _ := json.Marshal(map[string]any{"events": []any{ev1, ev2}})
+	req := httptest.NewRequest(http.MethodPost, "/v1/events/batch", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+
+	handler.HandleBatch(rec, req)
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+
+	var resp map[string]any
+	require.NoError(t, json.NewDecoder(rec.Body).Decode(&resp))
+	assert.Equal(t, float64(0), resp["accepted"])
+	assert.Equal(t, float64(2), resp["rejected"])
+}
+
 func TestHandleBatch_TooLarge_Returns400(t *testing.T) {
 	mock := healthyMock()
 	mock.writeBatchFunc = func(_ context.Context, _ []audit.Event) ([]audit.BatchResult, error) {

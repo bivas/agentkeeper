@@ -7,12 +7,15 @@ import (
 	"time"
 
 	"github.com/bivas/agentkeeper/pkg/audit"
+	"go.uber.org/zap"
 )
 
-func writeJSON(w http.ResponseWriter, status int, v any) {
+func writeJSON(w http.ResponseWriter, logger *zap.Logger, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		logger.Error("failed to encode JSON response", zap.Int("status", status), zap.Error(err))
+	}
 }
 
 type errorResponse struct {
@@ -47,23 +50,23 @@ type healthResponse struct {
 	FileSizeBytes int64  `json:"fileSizeBytes"`
 }
 
-func writeValidationError(w http.ResponseWriter, ve *audit.ValidationError) {
-	writeJSON(w, http.StatusBadRequest, errorResponse{
+func writeValidationError(w http.ResponseWriter, logger *zap.Logger, ve *audit.ValidationError) {
+	writeJSON(w, logger, http.StatusBadRequest, errorResponse{
 		Error:   "validation_failed",
 		Message: "Event validation failed",
 		Details: ve.Fields,
 	})
 }
 
-func writeServiceUnavailable(w http.ResponseWriter) {
-	writeJSON(w, http.StatusServiceUnavailable, errorResponse{
+func writeServiceUnavailable(w http.ResponseWriter, logger *zap.Logger) {
+	writeJSON(w, logger, http.StatusServiceUnavailable, errorResponse{
 		Error:   "service_unavailable",
 		Message: "Audit writer cannot accept events",
 	})
 }
 
-func writeBadRequest(w http.ResponseWriter, code, message string) {
-	writeJSON(w, http.StatusBadRequest, errorResponse{
+func writeBadRequest(w http.ResponseWriter, logger *zap.Logger, code, message string) {
+	writeJSON(w, logger, http.StatusBadRequest, errorResponse{
 		Error:   code,
 		Message: message,
 	})

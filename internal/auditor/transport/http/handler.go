@@ -28,7 +28,7 @@ func NewHandler(a audit.Auditor, logger *zap.Logger) *Handler {
 func (h *Handler) HandleEvent(w http.ResponseWriter, r *http.Request) {
 	var event audit.Event
 	if err := json.NewDecoder(r.Body).Decode(&event); err != nil {
-		writeBadRequest(w, "invalid_json", "Malformed JSON in request body")
+		writeBadRequest(w, h.logger, "invalid_json", "Malformed JSON in request body")
 		return
 	}
 
@@ -37,12 +37,12 @@ func (h *Handler) HandleEvent(w http.ResponseWriter, r *http.Request) {
 		var ve *audit.ValidationError
 		switch {
 		case errors.As(err, &ve):
-			writeValidationError(w, ve)
+			writeValidationError(w, h.logger, ve)
 		case errors.Is(err, audit.ErrWriterUnavailable):
-			writeServiceUnavailable(w)
+			writeServiceUnavailable(w, h.logger)
 		default:
 			h.logger.Error("unexpected write error", zap.Error(err))
-			writeJSON(w, http.StatusInternalServerError, errorResponse{
+			writeJSON(w, h.logger, http.StatusInternalServerError, errorResponse{
 				Error:   "internal_error",
 				Message: "Unexpected server error",
 			})
@@ -50,7 +50,7 @@ func (h *Handler) HandleEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusAccepted, singleEventResponse{
+	writeJSON(w, h.logger, http.StatusAccepted, singleEventResponse{
 		ID:        id,
 		Timestamp: time.Now().UTC(),
 	})
@@ -62,12 +62,12 @@ func (h *Handler) HandleBatch(w http.ResponseWriter, r *http.Request) {
 		Events []audit.Event `json:"events"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeBadRequest(w, "invalid_json", "Malformed JSON in request body")
+		writeBadRequest(w, h.logger, "invalid_json", "Malformed JSON in request body")
 		return
 	}
 
 	if len(req.Events) > 1000 {
-		writeBadRequest(w, "batch_too_large", "Batch exceeds maximum of 1000 events")
+		writeBadRequest(w, h.logger, "batch_too_large", "Batch exceeds maximum of 1000 events")
 		return
 	}
 
@@ -75,12 +75,12 @@ func (h *Handler) HandleBatch(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, audit.ErrBatchTooLarge):
-			writeBadRequest(w, "batch_too_large", "Batch exceeds maximum of 1000 events")
+			writeBadRequest(w, h.logger, "batch_too_large", "Batch exceeds maximum of 1000 events")
 		case errors.Is(err, audit.ErrWriterUnavailable):
-			writeServiceUnavailable(w)
+			writeServiceUnavailable(w, h.logger)
 		default:
 			h.logger.Error("unexpected batch write error", zap.Error(err))
-			writeJSON(w, http.StatusInternalServerError, errorResponse{
+			writeJSON(w, h.logger, http.StatusInternalServerError, errorResponse{
 				Error:   "internal_error",
 				Message: "Unexpected server error",
 			})
@@ -118,12 +118,12 @@ func (h *Handler) HandleBatch(w http.ResponseWriter, r *http.Request) {
 
 	status := http.StatusAccepted
 	if rejected > 0 && accepted > 0 {
-		status = 207 // Multi-Status
+		status = 207 // Multi-Status: mixed accepted/rejected
 	} else if rejected > 0 && accepted == 0 {
-		status = 207
+		status = http.StatusBadRequest
 	}
 
-	writeJSON(w, status, batchEventResponse{
+	writeJSON(w, h.logger, status, batchEventResponse{
 		Accepted: accepted,
 		Rejected: rejected,
 		Results:  entries,
