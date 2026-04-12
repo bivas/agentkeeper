@@ -2,10 +2,26 @@ package audit
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
+	"time"
 
+	"github.com/google/uuid"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
+)
+
+const (
+	filePrefix    = "audit-"
+	fileExtension = ".jsonl"
+	tracerName    = "github.com/bivas/agentkeeper/pkg/audit"
+	meterName     = "github.com/bivas/agentkeeper/pkg/audit"
 )
 
 // FileWriter implements the Auditor interface using append-only JSON Lines files.
@@ -19,22 +35,253 @@ type FileWriter struct {
 	fileSeq  int
 	healthy  bool
 	closed   bool
+
+	tracer          trace.Tracer
+	eventsWritten   metric.Int64Counter
+	writeDuration   metric.Float64Histogram
+	fileSizeGauge   metric.Int64Gauge
+	rotationsTotal  metric.Int64Counter
 }
 
 var _ Auditor = (*FileWriter)(nil)
 
-func (fw *FileWriter) Write(_ context.Context, _ Event) (string, error) {
-	return "", nil
+func newFileWriter(cfg Config, logger *zap.Logger) (*FileWriter, error) {
+	if err := os.MkdirAll(cfg.OutputDir, 0o755); err != nil {
+		return nil, fmt.Errorf("creating output dir: %w", err)
+	}
+
+	fw := &FileWriter{
+		cfg:    cfg,
+		logger: logger,
+		tracer: otel.Tracer(tracerName),
+	}
+
+	if err := fw.initMetrics(); err != nil {
+		return nil, fmt.Errorf("initializing metrics: %w", err)
+	}
+
+	if err := fw.openNewFile(); err != nil {
+		return nil, fmt.Errorf("opening initial file: %w", err)
+	}
+
+	fw.healthy = true
+	return fw, nil
 }
 
-func (fw *FileWriter) WriteBatch(_ context.Context, _ []Event) ([]BatchResult, error) {
-	return nil, nil
-}
+func (fw *FileWriter) initMetrics() error {
+	meter := otel.Meter(meterName)
 
-func (fw *FileWriter) Close(_ context.Context) error {
+	var err error
+	fw.eventsWritten, err = meter.Int64Counter("audit_events_written_total",
+		metric.WithDescription("Total audit events written"),
+		metric.WithUnit("{event}"))
+	if err != nil {
+		return err
+	}
+
+	fw.writeDuration, err = meter.Float64Histogram("audit_write_duration_seconds",
+		metric.WithDescription("Duration of individual event writes"),
+		metric.WithUnit("s"))
+	if err != nil {
+		return err
+	}
+
+	fw.fileSizeGauge, err = meter.Int64Gauge("audit_file_size_bytes",
+		metric.WithDescription("Current audit file size in bytes"),
+		metric.WithUnit("By"))
+	if err != nil {
+		return err
+	}
+
+	fw.rotationsTotal, err = meter.Int64Counter("audit_file_rotations_total",
+		metric.WithDescription("Total number of file rotations"),
+		metric.WithUnit("{rotation}"))
+	if err != nil {
+		return err
+	}
+
 	return nil
 }
 
+func (fw *FileWriter) openNewFile() error {
+	now := time.Now().UTC()
+	dateStr := now.Format("20060102")
+
+	if dateStr != fw.fileDate {
+		fw.fileDate = dateStr
+		fw.fileSeq = 0
+	}
+	fw.fileSeq++
+
+	name := fmt.Sprintf("%s%s-%04d%s", filePrefix, fw.fileDate, fw.fileSeq, fileExtension)
+	path := filepath.Join(fw.cfg.OutputDir, name)
+
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		fw.healthy = false
+		return fmt.Errorf("opening audit file %s: %w", name, err)
+	}
+
+	fw.file = f
+	fw.fileSize = 0
+
+	fw.logger.Info("audit.file.opened", zap.String("file", name))
+	return nil
+}
+
+func (fw *FileWriter) Write(ctx context.Context, event Event) (string, error) {
+	ctx, span := fw.tracer.Start(ctx, "FileWriter.Write")
+	defer span.End()
+
+	start := time.Now()
+	defer func() {
+		fw.writeDuration.Record(ctx, time.Since(start).Seconds())
+	}()
+
+	if err := Validate(event); err != nil {
+		fw.logger.Warn("audit.event.validation_failed",
+			zap.Error(err),
+		)
+		fw.eventsWritten.Add(ctx, 1, metric.WithAttributes(attribute.String("status", "rejected")))
+		return "", err
+	}
+
+	event = Sanitize(event, fw.logger)
+
+	event.ID = uuid.New().String()
+	event.Timestamp = time.Now().UTC()
+
+	fw.mu.Lock()
+	defer fw.mu.Unlock()
+
+	if fw.closed {
+		return "", ErrWriterUnavailable
+	}
+	if !fw.healthy {
+		return "", ErrWriterUnavailable
+	}
+
+	if err := fw.writeEvent(ctx, event); err != nil {
+		return "", err
+	}
+
+	span.SetAttributes(attribute.String("event.id", event.ID))
+	fw.logger.Info("audit.event.written",
+		zap.String("id", event.ID),
+		zap.String("file", filepath.Base(fw.file.Name())),
+	)
+	fw.eventsWritten.Add(ctx, 1, metric.WithAttributes(attribute.String("status", "accepted")))
+
+	return event.ID, nil
+}
+
+func (fw *FileWriter) writeEvent(ctx context.Context, event Event) error {
+	data, err := json.Marshal(event)
+	if err != nil {
+		fw.logger.Error("audit.writer.error", zap.Error(err))
+		return fmt.Errorf("encoding event: %w", err)
+	}
+
+	data = append(data, '\n')
+
+	n, err := fw.file.Write(data)
+	if err != nil {
+		fw.healthy = false
+		fw.logger.Error("audit.writer.error",
+			zap.Error(err),
+			zap.String("file", filepath.Base(fw.file.Name())),
+		)
+		return fmt.Errorf("writing event: %w", err)
+	}
+	fw.fileSize += int64(n)
+	fw.fileSizeGauge.Record(ctx, fw.fileSize)
+
+	if fw.cfg.FsyncPerEvent {
+		if err := fw.file.Sync(); err != nil {
+			fw.healthy = false
+			fw.logger.Error("audit.writer.error",
+				zap.String("op", "fsync"),
+				zap.Error(err),
+			)
+			return fmt.Errorf("fsync: %w", err)
+		}
+	}
+
+	return nil
+}
+
+func (fw *FileWriter) WriteBatch(ctx context.Context, events []Event) ([]BatchResult, error) {
+	ctx, span := fw.tracer.Start(ctx, "FileWriter.WriteBatch",
+		trace.WithAttributes(attribute.Int("batch.size", len(events))))
+	defer span.End()
+
+	if len(events) > 1000 {
+		return nil, ErrBatchTooLarge
+	}
+
+	results := make([]BatchResult, len(events))
+
+	for i, event := range events {
+		results[i].Index = i
+
+		id, err := fw.Write(ctx, event)
+		if err != nil {
+			results[i].Accepted = false
+			results[i].Error = err
+		} else {
+			results[i].Accepted = true
+			results[i].ID = id
+		}
+	}
+
+	return results, nil
+}
+
 func (fw *FileWriter) Health() HealthStatus {
-	return HealthStatus{}
+	fw.mu.Lock()
+	defer fw.mu.Unlock()
+
+	status := HealthStatus{
+		Healthy:     fw.healthy && !fw.closed,
+		WriterReady: fw.healthy && !fw.closed,
+	}
+
+	if fw.file != nil {
+		status.CurrentFile = filepath.Base(fw.file.Name())
+		status.FileSizeBytes = fw.fileSize
+	}
+
+	return status
+}
+
+func (fw *FileWriter) Close(_ context.Context) error {
+	fw.mu.Lock()
+	defer fw.mu.Unlock()
+
+	if fw.closed {
+		return nil
+	}
+	fw.closed = true
+	fw.healthy = false
+
+	if fw.file != nil {
+		if err := fw.file.Sync(); err != nil {
+			fw.logger.Error("audit.writer.error",
+				zap.String("op", "final_sync"),
+				zap.Error(err),
+			)
+		}
+		if err := fw.file.Close(); err != nil {
+			fw.logger.Error("audit.writer.error",
+				zap.String("op", "close"),
+				zap.Error(err),
+			)
+			return fmt.Errorf("closing audit file: %w", err)
+		}
+		fw.logger.Info("audit.writer.closed",
+			zap.String("file", filepath.Base(fw.file.Name())),
+		)
+	}
+
+	return nil
 }
