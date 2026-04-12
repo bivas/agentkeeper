@@ -1,7 +1,10 @@
 package http
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http"
+	"time"
 
 	"github.com/bivas/agentkeeper/pkg/audit"
 	"go.uber.org/zap"
@@ -20,12 +23,106 @@ func NewHandler(a audit.Auditor, logger *zap.Logger) *Handler {
 
 // HandleEvent handles POST /v1/events for single event ingestion.
 func (h *Handler) HandleEvent(w http.ResponseWriter, r *http.Request) {
-	// Stub: not implemented yet — tests must fail.
-	w.WriteHeader(http.StatusNotImplemented)
+	var event audit.Event
+	if err := json.NewDecoder(r.Body).Decode(&event); err != nil {
+		writeBadRequest(w, "invalid_json", "Malformed JSON in request body")
+		return
+	}
+
+	id, err := h.auditor.Write(r.Context(), event)
+	if err != nil {
+		var ve *audit.ValidationError
+		switch {
+		case errors.As(err, &ve):
+			writeValidationError(w, ve)
+		case errors.Is(err, audit.ErrWriterUnavailable):
+			writeServiceUnavailable(w)
+		default:
+			h.logger.Error("unexpected write error", zap.Error(err))
+			writeJSON(w, http.StatusInternalServerError, errorResponse{
+				Error:   "internal_error",
+				Message: "Unexpected server error",
+			})
+		}
+		return
+	}
+
+	writeJSON(w, http.StatusAccepted, singleEventResponse{
+		ID:        id,
+		Timestamp: time.Now().UTC(),
+	})
 }
 
 // HandleBatch handles POST /v1/events/batch for batch event ingestion.
 func (h *Handler) HandleBatch(w http.ResponseWriter, r *http.Request) {
-	// Stub: not implemented yet — tests must fail.
-	w.WriteHeader(http.StatusNotImplemented)
+	var req struct {
+		Events []audit.Event `json:"events"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeBadRequest(w, "invalid_json", "Malformed JSON in request body")
+		return
+	}
+
+	if len(req.Events) > 1000 {
+		writeBadRequest(w, "batch_too_large", "Batch exceeds maximum of 1000 events")
+		return
+	}
+
+	results, err := h.auditor.WriteBatch(r.Context(), req.Events)
+	if err != nil {
+		switch {
+		case errors.Is(err, audit.ErrBatchTooLarge):
+			writeBadRequest(w, "batch_too_large", "Batch exceeds maximum of 1000 events")
+		case errors.Is(err, audit.ErrWriterUnavailable):
+			writeServiceUnavailable(w)
+		default:
+			h.logger.Error("unexpected batch write error", zap.Error(err))
+			writeJSON(w, http.StatusInternalServerError, errorResponse{
+				Error:   "internal_error",
+				Message: "Unexpected server error",
+			})
+		}
+		return
+	}
+
+	now := time.Now().UTC()
+	accepted, rejected := 0, 0
+	entries := make([]batchResultEntry, len(results))
+	for i, res := range results {
+		if res.Accepted {
+			accepted++
+			entries[i] = batchResultEntry{
+				Index:     res.Index,
+				ID:        res.ID,
+				Timestamp: now,
+				Status:    "accepted",
+			}
+		} else {
+			rejected++
+			entry := batchResultEntry{
+				Index:  res.Index,
+				Status: "rejected",
+			}
+			var ve *audit.ValidationError
+			if errors.As(res.Error, &ve) && len(ve.Fields) > 0 {
+				entry.Error = ve.Fields[0]
+			} else if res.Error != nil {
+				entry.Error = map[string]string{"message": res.Error.Error()}
+			}
+			entries[i] = entry
+		}
+	}
+
+	status := http.StatusAccepted
+	if rejected > 0 && accepted > 0 {
+		status = 207 // Multi-Status
+	} else if rejected > 0 && accepted == 0 {
+		status = 207
+	}
+
+	writeJSON(w, status, batchEventResponse{
+		Accepted: accepted,
+		Rejected: rejected,
+		Results:  entries,
+	})
 }
