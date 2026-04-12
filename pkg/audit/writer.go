@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -25,6 +26,11 @@ const (
 )
 
 // FileWriter implements the Auditor interface using append-only JSON Lines files.
+//
+// Concurrency contract: Write and WriteBatch are safe for 50+ concurrent
+// goroutines. Validation, sanitization, and UUID generation occur lock-free;
+// the mutex serializes only the file I/O path (write, fsync, rotation).
+// activeWriters tracks in-flight callers for observability.
 type FileWriter struct {
 	mu       sync.Mutex
 	cfg      Config
@@ -37,11 +43,15 @@ type FileWriter struct {
 	closed   bool
 	nowFunc  func() time.Time
 
-	tracer          trace.Tracer
-	eventsWritten   metric.Int64Counter
-	writeDuration   metric.Float64Histogram
-	fileSizeGauge   metric.Int64Gauge
-	rotationsTotal  metric.Int64Counter
+	activeWriters atomic.Int64
+
+	tracer                    trace.Tracer
+	eventsWritten             metric.Int64Counter
+	writeDuration             metric.Float64Histogram
+	fileSizeGauge             metric.Int64Gauge
+	rotationsTotal            metric.Int64Counter
+	concurrentWritersGauge    metric.Int64Gauge
+	writeQueueDepthGauge      metric.Int64Gauge
 }
 
 var _ Auditor = (*FileWriter)(nil)
@@ -102,6 +112,20 @@ func (fw *FileWriter) initMetrics() error {
 		return err
 	}
 
+	fw.concurrentWritersGauge, err = meter.Int64Gauge("audit_concurrent_writers",
+		metric.WithDescription("Number of goroutines currently in the Write path"),
+		metric.WithUnit("{goroutine}"))
+	if err != nil {
+		return err
+	}
+
+	fw.writeQueueDepthGauge, err = meter.Int64Gauge("audit_write_queue_depth",
+		metric.WithDescription("Number of goroutines waiting to acquire the write lock"),
+		metric.WithUnit("{goroutine}"))
+	if err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -132,6 +156,9 @@ func (fw *FileWriter) openNewFile() error {
 }
 
 func (fw *FileWriter) Write(ctx context.Context, event Event) (string, error) {
+	fw.activeWriters.Add(1)
+	defer fw.activeWriters.Add(-1)
+
 	ctx, span := fw.tracer.Start(ctx, "FileWriter.Write")
 	defer span.End()
 
@@ -162,6 +189,8 @@ func (fw *FileWriter) Write(ctx context.Context, event Event) (string, error) {
 	if !fw.healthy {
 		return "", ErrWriterUnavailable
 	}
+
+	fw.concurrentWritersGauge.Record(ctx, fw.activeWriters.Load())
 
 	if err := fw.rotateDayBoundaryIfNeeded(ctx); err != nil {
 		return "", err
@@ -295,6 +324,11 @@ func (fw *FileWriter) WriteBatch(ctx context.Context, events []Event) ([]BatchRe
 	}
 
 	return results, nil
+}
+
+// ActiveWriters returns the current number of goroutines in the Write path.
+func (fw *FileWriter) ActiveWriters() int64 {
+	return fw.activeWriters.Load()
 }
 
 func (fw *FileWriter) Health() HealthStatus {
