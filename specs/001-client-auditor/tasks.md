@@ -20,12 +20,12 @@ at least one Testcontainers-based system test (per Constitution §I).
 
 **Purpose**: Project initialization and build tooling
 
-- [ ] T001 Create project directory structure per plan.md (pkg/audit/, internal/auditor/transport/http/, internal/auditor/config/, cmd/client-auditor/, deploy/kustomize/base/, tests/system/)
-- [ ] T002 Initialize Go module with `go mod init github.com/bivas/agentkeeper` in go.mod
-- [ ] T003 [P] Add project dependencies: chi, viper, zap, OpenTelemetry SDK, testify, testcontainers-go, google/uuid in go.mod
-- [ ] T004 [P] Create Makefile with required targets: all, build, test, test-unit, test-system, lint, fmt, vulncheck
-- [ ] T005 [P] Create .golangci.yml with golangci-lint configuration
-- [ ] T006 [P] Create default config.yaml with audit, server, and log sections
+- [X] T001 Create project directory structure per plan.md (pkg/audit/, internal/auditor/transport/http/, internal/auditor/config/, cmd/client-auditor/, deploy/kustomize/base/, tests/system/)
+- [X] T002 Initialize Go module with `go mod init github.com/bivas/agentkeeper` in go.mod
+- [X] T003 [P] Add project dependencies: chi, viper, zap, OpenTelemetry SDK, testify, testcontainers-go, google/uuid in go.mod
+- [X] T004 [P] Create Makefile with required targets: all, build, test, test-unit, test-system, lint, fmt, vulncheck
+- [X] T005 [P] Create .golangci.yml with golangci-lint configuration
+- [X] T006 [P] Create default config.yaml with audit, server, and log sections
 
 ---
 

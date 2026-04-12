@@ -1,0 +1,22 @@
+audit:
+  output_dir: /var/lib/agentkeeper/audit
+  max_file_size: 1073741824  # 1 GB
+  rotate_day_boundary: true
+  fsync_per_event: true
+  batch_fsync_interval: 0s
+
+server:
+  address: ":8080"
+  read_timeout: 10s
+  write_timeout: 10s
+  idle_timeout: 120s
+  shutdown_timeout: 30s
+  max_batch_size: 1000
+
+log:
+  level: info
+  encoding: json
+  output_paths:
+    - stdout
+  error_output_paths:
+    - stderr
