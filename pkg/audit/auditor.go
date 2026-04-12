@@ -41,8 +41,5 @@ func DefaultConfig() Config {
 // NewFileAuditor creates a file-based Auditor that persists events as
 // append-only JSON Lines. The caller must call Close during shutdown.
 func NewFileAuditor(cfg Config, logger *zap.Logger) (Auditor, error) {
-	return &FileWriter{
-		cfg:    cfg,
-		logger: logger,
-	}, nil
+	return newFileWriter(cfg, logger)
 }
