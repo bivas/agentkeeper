@@ -60,25 +60,25 @@ durably in JSON Lines format with unique IDs and sub-millisecond enqueue latency
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T016 [P] [US1] Add failing unit test for FileWriter.Write single event (happy path: returns UUID, event on disk) in pkg/audit/writer_test.go
-- [ ] T017 [P] [US1] Add failing unit test for FileWriter.Write with invalid event (validation error, no partial write) in pkg/audit/writer_test.go
-- [ ] T018 [P] [US1] Add failing unit test for FileWriter.WriteBatch with mixed valid/invalid events (partial success) in pkg/audit/writer_test.go
-- [ ] T019 [P] [US1] Add failing unit test for UUID v4 generation on accepted events in pkg/audit/writer_test.go
-- [ ] T020 [P] [US1] Add failing unit test for JSON Lines output format (one valid JSON object per line) in pkg/audit/writer_test.go
-- [ ] T021 [P] [US1] Add failing unit test for fsync-per-event default behavior in pkg/audit/writer_test.go
-- [ ] T022 [US1] Add failing system test: start auditor binary, write events via Go library, verify output file contents in tests/system/us1_library_test.go
+- [X] T016 [P] [US1] Add failing unit test for FileWriter.Write single event (happy path: returns UUID, event on disk) in pkg/audit/writer_test.go
+- [X] T017 [P] [US1] Add failing unit test for FileWriter.Write with invalid event (validation error, no partial write) in pkg/audit/writer_test.go
+- [X] T018 [P] [US1] Add failing unit test for FileWriter.WriteBatch with mixed valid/invalid events (partial success) in pkg/audit/writer_test.go
+- [X] T019 [P] [US1] Add failing unit test for UUID v4 generation on accepted events in pkg/audit/writer_test.go
+- [X] T020 [P] [US1] Add failing unit test for JSON Lines output format (one valid JSON object per line) in pkg/audit/writer_test.go
+- [X] T021 [P] [US1] Add failing unit test for fsync-per-event default behavior in pkg/audit/writer_test.go
+- [X] T022 [US1] Add failing system test: start auditor binary, write events via Go library, verify output file contents in tests/system/us1_library_test.go
 
 ### Implementation for User Story 1
 
-- [ ] T023 [US1] Implement FileWriter struct with file handle management, mutex, and Config in pkg/audit/writer.go
-- [ ] T024 [US1] Implement FileWriter.Write: validate → sanitize → generate UUID → JSON encode → write line → fsync in pkg/audit/writer.go
-- [ ] T025 [US1] Implement FileWriter.WriteBatch: iterate events, collect BatchResult per event, partial success in pkg/audit/writer.go
-- [ ] T026 [US1] Implement FileWriter.Health: return HealthStatus with current file name, size, ready state in pkg/audit/writer.go
-- [ ] T027 [US1] Implement FileWriter.Close: drain buffered events within configurable timeout in pkg/audit/writer.go
-- [ ] T028 [US1] Implement NewFileAuditor constructor: create output dir, open initial file, return FileWriter in pkg/audit/auditor.go
-- [ ] T029 [US1] Implement main.go: config loading → NewFileAuditor → signal handling → graceful shutdown in cmd/client-auditor/main.go
-- [ ] T030 [US1] Add structured logging (zap) for write operations, validation failures, sanitization warnings in pkg/audit/writer.go
-- [ ] T031 [US1] Add OpenTelemetry metrics (events_written_total, write_duration_seconds, file_size_bytes) and trace spans in pkg/audit/writer.go
+- [X] T023 [US1] Implement FileWriter struct with file handle management, mutex, and Config in pkg/audit/writer.go
+- [X] T024 [US1] Implement FileWriter.Write: validate → sanitize → generate UUID → JSON encode → write line → fsync in pkg/audit/writer.go
+- [X] T025 [US1] Implement FileWriter.WriteBatch: iterate events, collect BatchResult per event, partial success in pkg/audit/writer.go
+- [X] T026 [US1] Implement FileWriter.Health: return HealthStatus with current file name, size, ready state in pkg/audit/writer.go
+- [X] T027 [US1] Implement FileWriter.Close: drain buffered events within configurable timeout in pkg/audit/writer.go
+- [X] T028 [US1] Implement NewFileAuditor constructor: create output dir, open initial file, return FileWriter in pkg/audit/auditor.go
+- [X] T029 [US1] Implement main.go: config loading → NewFileAuditor → signal handling → graceful shutdown in cmd/client-auditor/main.go
+- [X] T030 [US1] Add structured logging (zap) for write operations, validation failures, sanitization warnings in pkg/audit/writer.go
+- [X] T031 [US1] Add OpenTelemetry metrics (events_written_total, write_duration_seconds, file_size_bytes) and trace spans in pkg/audit/writer.go
 
 **Checkpoint**: US1 complete — Go library writes events, generates UUIDs, persists JSON Lines, fsyncs per event. All unit and system tests pass.
 
