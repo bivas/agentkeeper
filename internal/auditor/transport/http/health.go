@@ -14,7 +14,7 @@ func (h *Handler) HandleHealth(w http.ResponseWriter, _ *http.Request) {
 		statusStr = "unhealthy"
 	}
 
-	writeJSON(w, status, healthResponse{
+	writeJSON(w, h.logger, status, healthResponse{
 		Status:        statusStr,
 		WriterReady:   hs.WriterReady,
 		CurrentFile:   hs.CurrentFile,
