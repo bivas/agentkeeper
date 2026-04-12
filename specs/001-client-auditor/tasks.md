@@ -120,21 +120,21 @@ batch (up to 1000), partial success, and proper error responses.
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T038 [P] [US2] Add failing unit test for single event handler: valid event → 202, invalid → 400, writer unhealthy → 503 in internal/auditor/transport/http/handler_test.go
-- [ ] T039 [P] [US2] Add failing unit test for batch handler: all valid → 202, partial → 207, >1000 → 400, writer unhealthy → 503 in internal/auditor/transport/http/handler_test.go
-- [ ] T040 [P] [US2] Add failing unit test for health handler: healthy → 200, unhealthy → 503 in internal/auditor/transport/http/health_test.go
+- [X] T038 [P] [US2] Add failing unit test for single event handler: valid event → 202, invalid → 400, writer unhealthy → 503 in internal/auditor/transport/http/handler_test.go
+- [X] T039 [P] [US2] Add failing unit test for batch handler: all valid → 202, partial → 207, >1000 → 400, writer unhealthy → 503 in internal/auditor/transport/http/handler_test.go
+- [X] T040 [P] [US2] Add failing unit test for health handler: healthy → 200, unhealthy → 503 in internal/auditor/transport/http/health_test.go
 - [ ] T041 [US2] Add failing system test: HTTP POST single + batch events, verify responses and file contents in tests/system/us2_http_test.go
 
 ### Implementation for User Story 2
 
-- [ ] T042 [US2] Implement shared response helpers (JSON error response, success response) in internal/auditor/transport/http/response.go
-- [ ] T043 [US2] Implement single event handler (POST /v1/events) delegating to Auditor.Write in internal/auditor/transport/http/handler.go
-- [ ] T044 [US2] Implement batch event handler (POST /v1/events/batch) with 1000-event limit and partial success in internal/auditor/transport/http/handler.go
-- [ ] T045 [US2] Implement health handler (GET /healthz) reading Auditor.Health() in internal/auditor/transport/http/health.go
-- [ ] T046 [US2] Implement chi router setup with route registration in internal/auditor/transport/http/routes.go
-- [ ] T047 [US2] Implement request middleware: structured logging, OpenTelemetry trace spans, panic recovery in internal/auditor/transport/http/middleware.go
-- [ ] T048 [US2] Wire HTTP server into main.go: config → auditor → router → ListenAndServe → graceful shutdown in cmd/client-auditor/main.go
-- [ ] T049 [US2] Add OpenTelemetry HTTP metrics (request_duration_seconds, request_total by status) in internal/auditor/transport/http/middleware.go
+- [X] T042 [US2] Implement shared response helpers (JSON error response, success response) in internal/auditor/transport/http/response.go
+- [X] T043 [US2] Implement single event handler (POST /v1/events) delegating to Auditor.Write in internal/auditor/transport/http/handler.go
+- [X] T044 [US2] Implement batch event handler (POST /v1/events/batch) with 1000-event limit and partial success in internal/auditor/transport/http/handler.go
+- [X] T045 [US2] Implement health handler (GET /healthz) reading Auditor.Health() in internal/auditor/transport/http/health.go
+- [X] T046 [US2] Implement chi router setup with route registration in internal/auditor/transport/http/routes.go
+- [X] T047 [US2] Implement request middleware: structured logging, OpenTelemetry trace spans, panic recovery in internal/auditor/transport/http/middleware.go
+- [X] T048 [US2] Wire HTTP server into main.go: config → auditor → router → ListenAndServe → graceful shutdown in cmd/client-auditor/main.go
+- [X] T049 [US2] Add OpenTelemetry HTTP metrics (request_duration_seconds, request_total by status) in internal/auditor/transport/http/middleware.go
 
 **Checkpoint**: US2 complete — HTTP API accepts single and batch events, returns proper status codes, delegates to Auditor.
 
