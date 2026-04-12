@@ -3,9 +3,11 @@ package audit
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -224,6 +226,167 @@ func TestFileWriter_JSONLinesFormat(t *testing.T) {
 		assert.Contains(t, obj, "timestamp", "line %d missing timestamp", i)
 		assert.Contains(t, obj, "action", "line %d missing action", i)
 		assert.Contains(t, obj, "schemaVersion", "line %d missing schemaVersion", i)
+	}
+}
+
+// T032: [US5] 50+ concurrent goroutines writing events — all present, no duplicates, no corruption.
+func TestFileWriter_ConcurrentWrites_50Goroutines(t *testing.T) {
+	w, dir := newTestWriter(t)
+	ctx := context.Background()
+
+	const numGoroutines = 60
+	const eventsPerGoroutine = 10
+	totalExpected := numGoroutines * eventsPerGoroutine
+
+	var wg sync.WaitGroup
+	idsCh := make(chan string, totalExpected)
+	errsCh := make(chan error, totalExpected)
+
+	wg.Add(numGoroutines)
+	for g := 0; g < numGoroutines; g++ {
+		go func(goroutineIdx int) {
+			defer wg.Done()
+			for i := 0; i < eventsPerGoroutine; i++ {
+				e := validTestEvent()
+				e.Action = fmt.Sprintf("concurrent.write.g%d.e%d", goroutineIdx, i)
+				e.CorrelationID = fmt.Sprintf("goroutine-%d-event-%d", goroutineIdx, i)
+				id, err := w.Write(ctx, e)
+				if err != nil {
+					errsCh <- fmt.Errorf("goroutine %d event %d: %w", goroutineIdx, i, err)
+					continue
+				}
+				idsCh <- id
+			}
+		}(g)
+	}
+	wg.Wait()
+	close(idsCh)
+	close(errsCh)
+
+	var writeErrors []error
+	for err := range errsCh {
+		writeErrors = append(writeErrors, err)
+	}
+	assert.Empty(t, writeErrors, "no write errors expected: %v", writeErrors)
+
+	var allIDs []string
+	for id := range idsCh {
+		allIDs = append(allIDs, id)
+	}
+	assert.Len(t, allIDs, totalExpected, "all events must return IDs")
+
+	seenIDs := make(map[string]bool)
+	for _, id := range allIDs {
+		assert.False(t, seenIDs[id], "duplicate ID returned: %s", id)
+		seenIDs[id] = true
+	}
+
+	files := readAuditFiles(t, dir)
+	require.NotEmpty(t, files)
+
+	var diskLines []string
+	for _, f := range files {
+		diskLines = append(diskLines, readLines(t, f)...)
+	}
+	assert.Len(t, diskLines, totalExpected, "all events must be persisted on disk")
+
+	diskIDs := make(map[string]bool)
+	for i, line := range diskLines {
+		var event Event
+		err := json.Unmarshal([]byte(line), &event)
+		require.NoError(t, err, "line %d must be valid JSON (no interleaving/corruption): %s", i, line)
+		assert.NotEmpty(t, event.ID, "line %d must have ID", i)
+		assert.NotEmpty(t, event.Action, "line %d must have action", i)
+		assert.False(t, event.Timestamp.IsZero(), "line %d must have timestamp", i)
+
+		_, err = uuid.Parse(event.ID)
+		assert.NoError(t, err, "line %d ID must be valid UUID", i)
+
+		assert.False(t, diskIDs[event.ID], "duplicate ID on disk: %s", event.ID)
+		diskIDs[event.ID] = true
+	}
+
+	for _, id := range allIDs {
+		assert.True(t, diskIDs[id], "returned ID %s must appear on disk", id)
+	}
+}
+
+// T033: [US5] Concurrent writes during file rotation — no events lost across boundary.
+func TestFileWriter_ConcurrentWrites_DuringRotation(t *testing.T) {
+	dir := t.TempDir()
+	logger := zap.NewNop()
+	cfg := Config{
+		OutputDir:     dir,
+		MaxFileSize:   512, // very small to force rotation
+		FsyncPerEvent: true,
+		DrainTimeout:  5 * time.Second,
+	}
+
+	w, err := NewFileAuditor(cfg, logger)
+	require.NoError(t, err)
+	t.Cleanup(func() { w.Close(context.Background()) })
+
+	ctx := context.Background()
+	const numGoroutines = 50
+	const eventsPerGoroutine = 20
+	totalExpected := numGoroutines * eventsPerGoroutine
+
+	var wg sync.WaitGroup
+	idsCh := make(chan string, totalExpected)
+	errsCh := make(chan error, totalExpected)
+
+	wg.Add(numGoroutines)
+	for g := 0; g < numGoroutines; g++ {
+		go func(goroutineIdx int) {
+			defer wg.Done()
+			for i := 0; i < eventsPerGoroutine; i++ {
+				e := validTestEvent()
+				e.Action = fmt.Sprintf("rotation.write.g%d.e%d", goroutineIdx, i)
+				id, err := w.Write(ctx, e)
+				if err != nil {
+					errsCh <- fmt.Errorf("goroutine %d event %d: %w", goroutineIdx, i, err)
+					continue
+				}
+				idsCh <- id
+			}
+		}(g)
+	}
+	wg.Wait()
+	close(idsCh)
+	close(errsCh)
+
+	var writeErrors []error
+	for err := range errsCh {
+		writeErrors = append(writeErrors, err)
+	}
+	assert.Empty(t, writeErrors, "no write errors expected during rotation: %v", writeErrors)
+
+	var allIDs []string
+	for id := range idsCh {
+		allIDs = append(allIDs, id)
+	}
+	assert.Len(t, allIDs, totalExpected, "all events must return IDs despite rotation")
+
+	files := readAuditFiles(t, dir)
+	require.Greater(t, len(files), 1, "rotation must produce multiple files with 512-byte max")
+
+	var totalDiskLines int
+	diskIDs := make(map[string]bool)
+	for _, f := range files {
+		lines := readLines(t, f)
+		for i, line := range lines {
+			var event Event
+			err := json.Unmarshal([]byte(line), &event)
+			require.NoError(t, err, "file %s line %d must be valid JSON: %s", filepath.Base(f), i, line)
+			assert.False(t, diskIDs[event.ID], "duplicate ID across files: %s", event.ID)
+			diskIDs[event.ID] = true
+			totalDiskLines++
+		}
+	}
+
+	assert.Equal(t, totalExpected, totalDiskLines, "zero data loss: all events must appear across all rotated files")
+	for _, id := range allIDs {
+		assert.True(t, diskIDs[id], "returned ID %s must appear on disk", id)
 	}
 }
 
