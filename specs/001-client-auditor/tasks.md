@@ -197,8 +197,8 @@ verify directory layout and naming convention.
 
 **Purpose**: Deployment, build validation, and documentation
 
-- [ ] T063 [P] Create multi-stage Dockerfile for client-auditor binary in Dockerfile
-- [ ] T064 [P] Create Kustomize base manifests (Deployment, Service, PVC, ConfigMap) in deploy/kustomize/base/
+- [X] T063 [P] Create multi-stage Dockerfile for client-auditor binary in Dockerfile
+- [X] T064 [P] Create Kustomize base manifests (Deployment, Service, PVC, ConfigMap) in deploy/kustomize/base/
 - [ ] T065 Verify all Make targets pass: make all (fmt, lint, test, build) in Makefile
 - [ ] T066 Verify make test-unit, make test-system, make vulncheck pass individually
 - [ ] T067 Run quickstart.md validation: build, run, curl endpoints, verify output
