@@ -180,14 +180,14 @@ verify directory layout and naming convention.
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T058 [P] [US4] Add failing unit test verifying each written line is self-contained parseable JSON in pkg/audit/writer_test.go
-- [ ] T059 [P] [US4] Add failing unit test verifying file naming convention (date + sequence identifiers) in pkg/audit/writer_test.go
-- [ ] T060 [US4] Add failing system test: write events, run jq and grep inside container to verify format and layout in tests/system/us4_format_test.go
+- [X] T058 [P] [US4] Add failing unit test verifying each written line is self-contained parseable JSON in pkg/audit/format_test.go
+- [X] T059 [P] [US4] Add failing unit test verifying file naming convention (date + sequence identifiers) in pkg/audit/format_test.go
+- [X] T060 [US4] Add failing system test: write events, run jq and grep inside container to verify format and layout in tests/system/us4_format_test.go
 
 ### Implementation for User Story 4
 
-- [ ] T061 [US4] Verify and harden JSON Lines output: ensure no trailing commas, no multi-line objects, newline termination in pkg/audit/writer.go
-- [ ] T062 [US4] Verify directory layout: configurable output dir, flat structure with dated files in pkg/audit/writer.go
+- [X] T061 [US4] Verify and harden JSON Lines output: ensure no trailing commas, no multi-line objects, newline termination in pkg/audit/writer.go
+- [X] T062 [US4] Verify directory layout: configurable output dir, flat structure with dated files in pkg/audit/writer.go
 
 **Checkpoint**: US4 complete — all files parseable by jq/grep, naming convention documented and verified.
 
