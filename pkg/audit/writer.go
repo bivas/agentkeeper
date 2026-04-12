@@ -43,15 +43,16 @@ type FileWriter struct {
 	closed   bool
 	nowFunc  func() time.Time
 
-	activeWriters atomic.Int64
+	activeWriters  atomic.Int64
+	waitingWriters atomic.Int64
 
-	tracer                    trace.Tracer
-	eventsWritten             metric.Int64Counter
-	writeDuration             metric.Float64Histogram
-	fileSizeGauge             metric.Int64Gauge
-	rotationsTotal            metric.Int64Counter
-	concurrentWritersGauge    metric.Int64Gauge
-	writeQueueDepthGauge      metric.Int64Gauge
+	tracer                 trace.Tracer
+	eventsWritten          metric.Int64Counter
+	writeDuration          metric.Float64Histogram
+	fileSizeGauge          metric.Int64Gauge
+	rotationsTotal         metric.Int64Counter
+	concurrentWritersGauge metric.Int64Gauge
+	writeQueueDepthGauge   metric.Int64Gauge
 }
 
 var _ Auditor = (*FileWriter)(nil)
@@ -180,7 +181,9 @@ func (fw *FileWriter) Write(ctx context.Context, event Event) (string, error) {
 	event.ID = uuid.New().String()
 	event.Timestamp = fw.nowFunc()
 
+	fw.waitingWriters.Add(1)
 	fw.mu.Lock()
+	fw.waitingWriters.Add(-1)
 	defer fw.mu.Unlock()
 
 	if fw.closed {
@@ -191,6 +194,7 @@ func (fw *FileWriter) Write(ctx context.Context, event Event) (string, error) {
 	}
 
 	fw.concurrentWritersGauge.Record(ctx, fw.activeWriters.Load())
+	fw.writeQueueDepthGauge.Record(ctx, fw.waitingWriters.Load())
 
 	if err := fw.rotateDayBoundaryIfNeeded(ctx); err != nil {
 		return "", err
