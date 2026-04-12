@@ -1,0 +1,55 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: client-auditor
+  labels:
+    app: client-auditor
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: client-auditor
+  template:
+    metadata:
+      labels:
+        app: client-auditor
+    spec:
+      containers:
+        - name: client-auditor
+          image: client-auditor:latest
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          volumeMounts:
+            - name: audit-data
+              mountPath: /var/lib/agentkeeper/audit
+            - name: config
+              mountPath: /etc/agentkeeper
+              readOnly: true
+      volumes:
+        - name: audit-data
+          persistentVolumeClaim:
+            claimName: client-auditor-data
+        - name: config
+          configMap:
+            name: client-auditor-config
