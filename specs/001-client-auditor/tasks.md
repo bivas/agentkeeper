@@ -123,7 +123,7 @@ batch (up to 1000), partial success, and proper error responses.
 - [X] T038 [P] [US2] Add failing unit test for single event handler: valid event → 202, invalid → 400, writer unhealthy → 503 in internal/auditor/transport/http/handler_test.go
 - [X] T039 [P] [US2] Add failing unit test for batch handler: all valid → 202, partial → 207, >1000 → 400, writer unhealthy → 503 in internal/auditor/transport/http/handler_test.go
 - [X] T040 [P] [US2] Add failing unit test for health handler: healthy → 200, unhealthy → 503 in internal/auditor/transport/http/health_test.go
-- [ ] T041 [US2] Add failing system test: HTTP POST single + batch events, verify responses and file contents in tests/system/us2_http_test.go
+- [X] T041 [US2] Add failing system test: HTTP POST single + batch events, verify responses and file contents in tests/system/us2_http_test.go
 
 ### Implementation for User Story 2
 
