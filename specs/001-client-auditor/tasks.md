@@ -95,15 +95,15 @@ once with no partial lines.
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T032 [P] [US5] Add failing unit test for 50+ concurrent goroutines writing events (all present, no duplicates, no corruption) in pkg/audit/writer_test.go
-- [ ] T033 [P] [US5] Add failing unit test for concurrent writes during file rotation (no events lost across boundary) in pkg/audit/writer_test.go
-- [ ] T034 [US5] Add failing system test: 50+ concurrent goroutines via Go library, verify exact count and no malformed lines in tests/system/us5_concurrent_test.go
+- [X] T032 [P] [US5] Add failing unit test for 50+ concurrent goroutines writing events (all present, no duplicates, no corruption) in pkg/audit/writer_test.go
+- [X] T033 [P] [US5] Add failing unit test for concurrent writes during file rotation (no events lost across boundary) in pkg/audit/writer_test.go
+- [X] T034 [US5] Add failing system test: 50+ concurrent goroutines via Go library, verify exact count and no malformed lines in tests/system/us5_concurrent_test.go
 
 ### Implementation for User Story 5
 
-- [ ] T035 [US5] Verify and harden mutex-based write serialization in FileWriter for concurrent safety in pkg/audit/writer.go
-- [ ] T036 [US5] Run all writer tests with Go race detector enabled (-race flag) and fix any races in pkg/audit/writer_test.go
-- [ ] T037 [US5] Add concurrency-specific metrics (audit_concurrent_writers gauge, audit_write_queue_depth gauge) in pkg/audit/writer.go
+- [X] T035 [US5] Verify and harden mutex-based write serialization in FileWriter for concurrent safety in pkg/audit/writer.go
+- [X] T036 [US5] Run all writer tests with Go race detector enabled (-race flag) and fix any races in pkg/audit/writer_test.go
+- [X] T037 [US5] Add concurrency-specific metrics (audit_concurrent_writers gauge, audit_write_queue_depth gauge) in pkg/audit/writer.go
 
 **Checkpoint**: US5 complete — 50+ concurrent writers verified with race detector. Zero loss, zero corruption.
 
