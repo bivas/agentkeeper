@@ -35,15 +35,15 @@ at least one Testcontainers-based system test (per Constitution §I).
 
 **⚠️ CRITICAL**: No user story work can begin until this phase is complete
 
-- [ ] T007 [P] Define Event, Actor, Target, Result, Source types with JSON tags in pkg/audit/event.go
-- [ ] T008 [P] Define Auditor interface, Config struct, and NewFileAuditor constructor signature in pkg/audit/auditor.go
-- [ ] T009 [P] Define HealthStatus and BatchResult types in pkg/audit/health.go
-- [ ] T010 [P] Define sentinel errors (ValidationError, ErrBatchTooLarge, ErrWriterUnavailable) in pkg/audit/errors.go
-- [ ] T011 Add failing unit tests for event validation (all valid/invalid cases from spec acceptance scenarios) in pkg/audit/validation_test.go
-- [ ] T012 Implement Validate() function for Event schema validation with structured per-field errors in pkg/audit/validation.go
-- [ ] T013 Add failing unit tests for metadata sanitization (keys containing secret, token, password, key) in pkg/audit/sanitize_test.go
-- [ ] T014 Implement Sanitize() function with key-pattern matching, [REDACTED] replacement, and zap warning in pkg/audit/sanitize.go
-- [ ] T015 Implement viper-based configuration loading with YAML + env var overrides in internal/auditor/config/config.go
+- [X] T007 [P] Define Event, Actor, Target, Result, Source types with JSON tags in pkg/audit/event.go
+- [X] T008 [P] Define Auditor interface, Config struct, and NewFileAuditor constructor signature in pkg/audit/auditor.go
+- [X] T009 [P] Define HealthStatus and BatchResult types in pkg/audit/health.go
+- [X] T010 [P] Define sentinel errors (ValidationError, ErrBatchTooLarge, ErrWriterUnavailable) in pkg/audit/errors.go
+- [X] T011 Add failing unit tests for event validation (all valid/invalid cases from spec acceptance scenarios) in pkg/audit/validation_test.go
+- [X] T012 Implement Validate() function for Event schema validation with structured per-field errors in pkg/audit/validation.go
+- [X] T013 Add failing unit tests for metadata sanitization (keys containing secret, token, password, key) in pkg/audit/sanitize_test.go
+- [X] T014 Implement Sanitize() function with key-pattern matching, [REDACTED] replacement, and zap warning in pkg/audit/sanitize.go
+- [X] T015 Implement viper-based configuration loading with YAML + env var overrides in internal/auditor/config/config.go
 
 **Checkpoint**: Foundation ready — domain types validated, interface defined, config loadable. User story implementation can begin.
 
