@@ -1,3 +1,4 @@
+// Package audit defines the Auditor contract and configuration for audit logging.
 package audit
 
 import (

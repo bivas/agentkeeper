@@ -1,3 +1,4 @@
+// Package main is the entrypoint for the client-auditor service.
 package main
 
 import (
@@ -15,21 +16,25 @@ import (
 )
 
 func main() {
+	os.Exit(run())
+}
+
+func run() int {
 	configPath := flag.String("config", "", "path to config file")
 	flag.Parse()
 
 	cfg, err := config.Load(*configPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "loading config: %v\n", err)
-		os.Exit(1)
+		return 1
 	}
 
 	logger, err := buildLogger(cfg.Log)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "building logger: %v\n", err)
-		os.Exit(1)
+		return 1
 	}
-	defer logger.Sync()
+	defer func() { _ = logger.Sync() }()
 
 	logger.Info("starting client-auditor",
 		zap.String("output_dir", cfg.Audit.OutputDir),
@@ -38,7 +43,8 @@ func main() {
 
 	auditor, err := audit.NewFileAuditor(cfg.Audit, logger)
 	if err != nil {
-		logger.Fatal("creating auditor", zap.Error(err))
+		logger.Error("creating auditor", zap.Error(err))
+		return 1
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -53,10 +59,11 @@ func main() {
 
 	if err := auditor.Close(shutdownCtx); err != nil {
 		logger.Error("closing auditor", zap.Error(err))
-		os.Exit(1)
+		return 1
 	}
 
 	logger.Info("shutdown complete")
+	return 0
 }
 
 func buildLogger(cfg config.LogConfig) (*zap.Logger, error) {

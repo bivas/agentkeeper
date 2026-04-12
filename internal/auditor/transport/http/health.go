@@ -1,3 +1,4 @@
+//nolint:revive // transport package intentionally named http
 package http
 
 import "net/http"

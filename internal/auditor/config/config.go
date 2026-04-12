@@ -1,3 +1,4 @@
+// Package config loads and validates client-auditor application settings.
 package config
 
 import (

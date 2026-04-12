@@ -80,7 +80,7 @@ func TestHandleEvent_ValidEvent_Returns202(t *testing.T) {
 
 func TestHandleEvent_InvalidEvent_Returns400(t *testing.T) {
 	mock := healthyMock()
-	mock.writeFunc = func(_ context.Context, e audit.Event) (string, error) {
+	mock.writeFunc = func(_ context.Context, _ audit.Event) (string, error) {
 		return "", &audit.ValidationError{Fields: []audit.FieldError{
 			{Field: "actor.id", Message: "required"},
 		}}
@@ -186,7 +186,7 @@ func TestHandleBatch_AllValid_Returns202(t *testing.T) {
 
 func TestHandleBatch_PartialSuccess_Returns207(t *testing.T) {
 	mock := healthyMock()
-	mock.writeBatchFunc = func(_ context.Context, events []audit.Event) ([]audit.BatchResult, error) {
+	mock.writeBatchFunc = func(_ context.Context, _ []audit.Event) ([]audit.BatchResult, error) {
 		return []audit.BatchResult{
 			{Index: 0, ID: "uuid-1", Accepted: true},
 			{Index: 1, Accepted: false, Error: &audit.ValidationError{Fields: []audit.FieldError{
