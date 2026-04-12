@@ -152,17 +152,17 @@ verify new files are created at expected boundaries.
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T050 [P] [US3] Add failing unit test for day boundary rotation (events spanning midnight UTC create new file) in pkg/audit/writer_test.go
-- [ ] T051 [P] [US3] Add failing unit test for size-based rotation (file exceeding max size triggers new file with incremented sequence) in pkg/audit/writer_test.go
-- [ ] T052 [P] [US3] Add failing unit test for combined rotation (whichever threshold hits first triggers rotation) in pkg/audit/writer_test.go
-- [ ] T053 [US3] Add failing system test: configure small max file size, write events, verify rotated files and naming convention in tests/system/us3_rotation_test.go
+- [X] T050 [P] [US3] Add failing unit test for day boundary rotation (events spanning midnight UTC create new file) in pkg/audit/rotation_test.go
+- [X] T051 [P] [US3] Add failing unit test for size-based rotation (file exceeding max size triggers new file with incremented sequence) in pkg/audit/rotation_test.go
+- [X] T052 [P] [US3] Add failing unit test for combined rotation (whichever threshold hits first triggers rotation) in pkg/audit/rotation_test.go
+- [X] T053 [US3] Add failing system test: configure small max file size, write events, verify rotated files and naming convention in tests/system/us3_rotation_test.go
 
 ### Implementation for User Story 3
 
-- [ ] T054 [US3] Implement day boundary rotation check (compare event UTC date against active file date) in pkg/audit/writer.go
-- [ ] T055 [US3] Implement size-based rotation check (compare file size against maxFileSize after write) in pkg/audit/writer.go
-- [ ] T056 [US3] Implement file rotation mechanics: close current → rename with audit-YYYYMMDD-NNNN.jsonl pattern → open new file in pkg/audit/writer.go
-- [ ] T057 [US3] Add rotation-specific structured logging and metrics (audit_file_rotations_total counter) in pkg/audit/writer.go
+- [X] T054 [US3] Implement day boundary rotation check (compare event UTC date against active file date) in pkg/audit/writer.go
+- [X] T055 [US3] Implement size-based rotation check (compare file size against maxFileSize after write) in pkg/audit/writer.go
+- [X] T056 [US3] Implement file rotation mechanics: close current → rename with audit-YYYYMMDD-NNNN.jsonl pattern → open new file in pkg/audit/writer.go
+- [X] T057 [US3] Add rotation-specific structured logging and metrics (audit_file_rotations_total counter) in pkg/audit/writer.go
 
 **Checkpoint**: US3 complete — rotation by day and size verified. Files follow naming convention.
 

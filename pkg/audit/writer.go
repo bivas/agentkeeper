@@ -35,6 +35,7 @@ type FileWriter struct {
 	fileSeq  int
 	healthy  bool
 	closed   bool
+	nowFunc  func() time.Time
 
 	tracer          trace.Tracer
 	eventsWritten   metric.Int64Counter
@@ -51,9 +52,10 @@ func newFileWriter(cfg Config, logger *zap.Logger) (*FileWriter, error) {
 	}
 
 	fw := &FileWriter{
-		cfg:    cfg,
-		logger: logger,
-		tracer: otel.Tracer(tracerName),
+		cfg:     cfg,
+		logger:  logger,
+		tracer:  otel.Tracer(tracerName),
+		nowFunc: func() time.Time { return time.Now().UTC() },
 	}
 
 	if err := fw.initMetrics(); err != nil {
@@ -104,7 +106,7 @@ func (fw *FileWriter) initMetrics() error {
 }
 
 func (fw *FileWriter) openNewFile() error {
-	now := time.Now().UTC()
+	now := fw.nowFunc()
 	dateStr := now.Format("20060102")
 
 	if dateStr != fw.fileDate {
@@ -149,7 +151,7 @@ func (fw *FileWriter) Write(ctx context.Context, event Event) (string, error) {
 	event = Sanitize(event, fw.logger)
 
 	event.ID = uuid.New().String()
-	event.Timestamp = time.Now().UTC()
+	event.Timestamp = fw.nowFunc()
 
 	fw.mu.Lock()
 	defer fw.mu.Unlock()
@@ -161,7 +163,15 @@ func (fw *FileWriter) Write(ctx context.Context, event Event) (string, error) {
 		return "", ErrWriterUnavailable
 	}
 
+	if err := fw.rotateDayBoundaryIfNeeded(ctx); err != nil {
+		return "", err
+	}
+
 	if err := fw.writeEvent(ctx, event); err != nil {
+		return "", err
+	}
+
+	if err := fw.rotateSizeIfNeeded(ctx); err != nil {
 		return "", err
 	}
 
@@ -206,6 +216,56 @@ func (fw *FileWriter) writeEvent(ctx context.Context, event Event) error {
 			return fmt.Errorf("fsync: %w", err)
 		}
 	}
+
+	return nil
+}
+
+func (fw *FileWriter) rotateDayBoundaryIfNeeded(ctx context.Context) error {
+	if !fw.cfg.RotateDayBoundary {
+		return nil
+	}
+
+	today := fw.nowFunc().Format("20060102")
+	if today == fw.fileDate {
+		return nil
+	}
+
+	return fw.rotate(ctx, "day_boundary")
+}
+
+func (fw *FileWriter) rotateSizeIfNeeded(ctx context.Context) error {
+	if fw.cfg.MaxFileSize <= 0 {
+		return nil
+	}
+
+	if fw.fileSize < fw.cfg.MaxFileSize {
+		return nil
+	}
+
+	return fw.rotate(ctx, "size_exceeded")
+}
+
+func (fw *FileWriter) rotate(ctx context.Context, reason string) error {
+	oldName := filepath.Base(fw.file.Name())
+
+	if err := fw.file.Sync(); err != nil {
+		fw.logger.Error("audit.rotation.sync_error", zap.Error(err))
+	}
+	if err := fw.file.Close(); err != nil {
+		fw.logger.Error("audit.rotation.close_error", zap.Error(err), zap.String("file", oldName))
+	}
+
+	if err := fw.openNewFile(); err != nil {
+		fw.healthy = false
+		return fmt.Errorf("rotation failed: %w", err)
+	}
+
+	fw.logger.Info("audit.file.rotated",
+		zap.String("reason", reason),
+		zap.String("old_file", oldName),
+		zap.String("new_file", filepath.Base(fw.file.Name())),
+	)
+	fw.rotationsTotal.Add(ctx, 1, metric.WithAttributes(attribute.String("reason", reason)))
 
 	return nil
 }
