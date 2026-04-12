@@ -3,16 +3,20 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 
-	"github.com/bivas/agentkeeper/internal/auditor/config"
-	"github.com/bivas/agentkeeper/pkg/audit"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
+
+	"github.com/bivas/agentkeeper/internal/auditor/config"
+	transporthttp "github.com/bivas/agentkeeper/internal/auditor/transport/http"
+	"github.com/bivas/agentkeeper/pkg/audit"
 )
 
 func main() {
@@ -47,18 +51,51 @@ func run() int {
 		return 1
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
+	handler := transporthttp.NewHandler(auditor, logger)
+	router := transporthttp.NewRouter(handler, logger)
 
-	<-ctx.Done()
+	srv := &http.Server{
+		Addr:         cfg.Server.Address,
+		Handler:      router,
+		ReadTimeout:  cfg.Server.ReadTimeout,
+		WriteTimeout: cfg.Server.WriteTimeout,
+		IdleTimeout:  cfg.Server.IdleTimeout,
+	}
 
-	logger.Info("shutting down")
+	errCh := make(chan error, 1)
+	go func() {
+		logger.Info("HTTP server listening", zap.String("addr", cfg.Server.Address))
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.Audit.DrainTimeout)
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+
+	select {
+	case sig := <-sigCh:
+		logger.Info("received signal, shutting down", zap.String("signal", sig.String()))
+	case err := <-errCh:
+		if err != nil {
+			logger.Error("server error", zap.Error(err))
+			return 1
+		}
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
 	defer cancel()
 
-	if err := auditor.Close(shutdownCtx); err != nil {
-		logger.Error("closing auditor", zap.Error(err))
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		logger.Error("HTTP server shutdown error", zap.Error(err))
+	}
+
+	closeCtx, closeCancel := context.WithTimeout(context.Background(), cfg.Audit.DrainTimeout)
+	defer closeCancel()
+
+	if err := auditor.Close(closeCtx); err != nil {
+		logger.Error("auditor close error", zap.Error(err))
 		return 1
 	}
 
