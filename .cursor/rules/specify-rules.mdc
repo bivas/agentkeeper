@@ -1,3 +1,16 @@
+---
+description: Project Development Guidelines
+globs: ["**/*"]
+alwaysApply: true
+---
+
 # Cursor Spec Kit Context
 
 This project is bootstrapped with Spec Kit v0.6.1. Use the installed `speckit-*` skills from the repository root.
+
+## Active Technologies
+- Go 1.24+ (latest stable per constitution) + chi (HTTP router), viper (config), zap (logging), OpenTelemetry SDK (metrics/traces), testify (assertions), Testcontainers-go (system tests), google/uuid (event IDs) (001-client-auditor)
+- Local filesystem — append-only JSON Lines files on PVC-backed volumes (001-client-auditor)
+
+## Recent Changes
+- 001-client-auditor: Added Go 1.24+ (latest stable per constitution) + chi (HTTP router), viper (config), zap (logging), OpenTelemetry SDK (metrics/traces), testify (assertions), Testcontainers-go (system tests), google/uuid (event IDs)
