@@ -303,6 +303,7 @@ func (fw *FileWriter) rotate(ctx context.Context, reason string) error {
 	return nil
 }
 
+// WriteBatch writes up to 1000 events, returning per-index acceptance and errors.
 func (fw *FileWriter) WriteBatch(ctx context.Context, events []Event) ([]BatchResult, error) {
 	ctx, span := fw.tracer.Start(ctx, "FileWriter.WriteBatch",
 		trace.WithAttributes(attribute.Int("batch.size", len(events))))
@@ -335,6 +336,7 @@ func (fw *FileWriter) ActiveWriters() int64 {
 	return fw.activeWriters.Load()
 }
 
+// Health reports whether the writer is ready and the active file metadata.
 func (fw *FileWriter) Health() HealthStatus {
 	fw.mu.Lock()
 	defer fw.mu.Unlock()
@@ -352,6 +354,7 @@ func (fw *FileWriter) Health() HealthStatus {
 	return status
 }
 
+// Close flushes and closes the active audit file; idempotent when already closed.
 func (fw *FileWriter) Close(_ context.Context) error {
 	fw.mu.Lock()
 	defer fw.mu.Unlock()

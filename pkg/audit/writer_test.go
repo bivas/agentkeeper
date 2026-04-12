@@ -60,7 +60,7 @@ func newTestWriter(t *testing.T) (Auditor, string) {
 	require.NoError(t, err)
 	require.NotNil(t, w)
 	t.Cleanup(func() {
-		w.Close(context.Background())
+		_ = w.Close(context.Background())
 	})
 	return w, dir
 }
@@ -324,7 +324,7 @@ func TestFileWriter_ConcurrentWrites_DuringRotation(t *testing.T) {
 
 	w, err := NewFileAuditor(cfg, logger)
 	require.NoError(t, err)
-	t.Cleanup(func() { w.Close(context.Background()) })
+	t.Cleanup(func() { _ = w.Close(context.Background()) })
 
 	ctx := context.Background()
 	const numGoroutines = 50
@@ -403,7 +403,7 @@ func TestFileWriter_FsyncPerEvent_DataDurableImmediately(t *testing.T) {
 
 	w, err := NewFileAuditor(cfg, logger)
 	require.NoError(t, err)
-	defer w.Close(context.Background())
+	defer func() { _ = w.Close(context.Background()) }()
 
 	ctx := context.Background()
 	id, err := w.Write(ctx, validTestEvent())

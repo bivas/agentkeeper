@@ -23,9 +23,9 @@ func validEvent() audit.Event {
 		SchemaVersion: "1.0",
 		Action:        "secret.read",
 		Actor: audit.Actor{
-			ID:   "agent-001",
-			Type: audit.ActorTypeAgent,
-			Name: "SecretBot",
+			ID:    "agent-001",
+			Type:  audit.ActorTypeAgent,
+			Name:  "SecretBot",
 			Roles: []string{"reader"},
 		},
 		Target: audit.Target{

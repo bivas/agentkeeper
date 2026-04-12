@@ -1,3 +1,4 @@
+//nolint:revive // transport package intentionally named http
 package http
 
 import (
@@ -26,9 +27,9 @@ type singleEventResponse struct {
 }
 
 type batchEventResponse struct {
-	Accepted int                 `json:"accepted"`
-	Rejected int                 `json:"rejected"`
-	Results  []batchResultEntry  `json:"results"`
+	Accepted int                `json:"accepted"`
+	Rejected int                `json:"rejected"`
+	Results  []batchResultEntry `json:"results"`
 }
 
 type batchResultEntry struct {

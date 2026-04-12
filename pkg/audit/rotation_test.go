@@ -25,7 +25,7 @@ func TestFileWriter_DayBoundaryRotation(t *testing.T) {
 
 	fw, err := newFileWriter(cfg, zap.NewNop())
 	require.NoError(t, err)
-	defer fw.Close(context.Background())
+	defer func() { _ = fw.Close(context.Background()) }()
 
 	ctx := context.Background()
 	today := time.Now().UTC()
@@ -68,7 +68,7 @@ func TestFileWriter_SizeBasedRotation(t *testing.T) {
 
 	fw, err := newFileWriter(cfg, zap.NewNop())
 	require.NoError(t, err)
-	defer fw.Close(context.Background())
+	defer func() { _ = fw.Close(context.Background()) }()
 
 	ctx := context.Background()
 
@@ -106,7 +106,7 @@ func TestFileWriter_CombinedRotation(t *testing.T) {
 
 	fw, err := newFileWriter(cfg, zap.NewNop())
 	require.NoError(t, err)
-	defer fw.Close(context.Background())
+	defer func() { _ = fw.Close(context.Background()) }()
 	fw.nowFunc = func() time.Time { return clock.Load().(time.Time) }
 
 	ctx := context.Background()

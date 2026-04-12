@@ -89,7 +89,7 @@ func TestFileWriter_NamingConvention(t *testing.T) {
 
 	fw, err := newFileWriter(cfg, zap.NewNop())
 	require.NoError(t, err)
-	defer fw.Close(context.Background())
+	defer func() { _ = fw.Close(context.Background()) }()
 
 	ctx := context.Background()
 	for i := 0; i < 10; i++ {
