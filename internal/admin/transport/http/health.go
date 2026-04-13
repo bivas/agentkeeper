@@ -1,0 +1,43 @@
+package http
+
+import (
+	"context"
+	"net/http"
+)
+
+// DBPinger abstracts database connectivity checks.
+type DBPinger interface {
+	Ping(ctx context.Context) error
+}
+
+type healthResponse struct {
+	Status   string `json:"status"`
+	Database string `json:"database"`
+	Reason   string `json:"reason,omitempty"`
+}
+
+// HealthHandler serves the /healthz endpoint with a DB ping check.
+type HealthHandler struct {
+	db DBPinger
+}
+
+// NewHealthHandler creates a HealthHandler with the given DB pinger.
+func NewHealthHandler(db DBPinger) *HealthHandler {
+	return &HealthHandler{db: db}
+}
+
+func (h *HealthHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if err := h.db.Ping(r.Context()); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, healthResponse{
+			Status:   "unhealthy",
+			Database: "unreachable",
+			Reason:   err.Error(),
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, healthResponse{
+		Status:   "healthy",
+		Database: "connected",
+	})
+}

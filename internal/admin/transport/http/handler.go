@@ -1,0 +1,422 @@
+package http
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"go.uber.org/zap"
+
+	"github.com/bivas/agentkeeper/internal/admin/domain"
+)
+
+// Handler groups HTTP request handlers for the client-admin API.
+type Handler struct {
+	clients domain.ClientService
+	roles   domain.RoleService
+	authz   domain.AuthorizationService
+	logger  *zap.Logger
+}
+
+// NewHandler creates a Handler with the given service dependencies.
+func NewHandler(
+	clients domain.ClientService,
+	roles domain.RoleService,
+	authz domain.AuthorizationService,
+	logger *zap.Logger,
+) *Handler {
+	return &Handler{
+		clients: clients,
+		roles:   roles,
+		authz:   authz,
+		logger:  logger,
+	}
+}
+
+// --- Client handlers ---
+
+type createClientRequest struct {
+	DisplayName string            `json:"displayName"`
+	Metadata    map[string]string `json:"metadata"`
+}
+
+type clientResponse struct {
+	ID          string            `json:"id"`
+	DisplayName string            `json:"displayName"`
+	Status      string            `json:"status"`
+	Metadata    map[string]string `json:"metadata,omitempty"`
+	CreatedAt   time.Time         `json:"createdAt"`
+	UpdatedAt   time.Time         `json:"updatedAt"`
+	DeletedAt   *time.Time        `json:"deletedAt,omitempty"`
+}
+
+type clientProfileResponse struct {
+	ID          string             `json:"id"`
+	DisplayName string             `json:"displayName"`
+	Status      string             `json:"status"`
+	Metadata    map[string]string  `json:"metadata,omitempty"`
+	Roles       []roleRefResponse  `json:"roles"`
+	PathRules   []pathRuleResponse `json:"pathRules"`
+	CreatedAt   time.Time          `json:"createdAt"`
+	UpdatedAt   time.Time          `json:"updatedAt"`
+	DeletedAt   *time.Time         `json:"deletedAt,omitempty"`
+}
+
+type roleRefResponse struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+func (h *Handler) CreateClient(w http.ResponseWriter, r *http.Request) {
+	var req createClientRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "Invalid request body")
+		return
+	}
+
+	client, err := h.clients.Create(r.Context(), domain.CreateClientRequest{
+		DisplayName: req.DisplayName,
+		Metadata:    req.Metadata,
+	})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, clientResponse{
+		ID:          client.ID.String(),
+		DisplayName: client.DisplayName,
+		Status:      string(client.Status),
+		Metadata:    client.Metadata,
+		CreatedAt:   client.CreatedAt,
+		UpdatedAt:   client.UpdatedAt,
+	})
+}
+
+func (h *Handler) GetClient(w http.ResponseWriter, r *http.Request) {
+	id, err := parseUUID(chi.URLParam(r, "clientId"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "Invalid client ID")
+		return
+	}
+
+	profile, err := h.clients.Get(r.Context(), id)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+
+	roles := make([]roleRefResponse, len(profile.Roles))
+	for i, r := range profile.Roles {
+		roles[i] = roleRefResponse{
+			ID:        r.ID.String(),
+			Name:      r.Name,
+			CreatedAt: r.CreatedAt,
+		}
+	}
+
+	pathRules := make([]pathRuleResponse, len(profile.PathRules))
+	for i, pr := range profile.PathRules {
+		pathRules[i] = pathRuleResponse{
+			ID:          pr.ID.String(),
+			ClientID:    pr.ClientID.String(),
+			Pattern:     pr.Pattern,
+			PatternType: string(pr.PatternType),
+			Effect:      pr.Effect,
+			CreatedAt:   pr.CreatedAt,
+		}
+	}
+
+	writeJSON(w, http.StatusOK, clientProfileResponse{
+		ID:          profile.Client.ID.String(),
+		DisplayName: profile.Client.DisplayName,
+		Status:      string(profile.Client.Status),
+		Metadata:    profile.Client.Metadata,
+		Roles:       roles,
+		PathRules:   pathRules,
+		CreatedAt:   profile.Client.CreatedAt,
+		UpdatedAt:   profile.Client.UpdatedAt,
+		DeletedAt:   profile.Client.DeletedAt,
+	})
+}
+
+func (h *Handler) DeleteClient(w http.ResponseWriter, r *http.Request) {
+	id, err := parseUUID(chi.URLParam(r, "clientId"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "Invalid client ID")
+		return
+	}
+
+	if err := h.clients.Delete(r.Context(), id); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// --- Role handlers ---
+
+type createRoleRequest struct {
+	Name string `json:"name"`
+}
+
+type roleResponse struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+type listRolesResponse struct {
+	Roles []roleResponse `json:"roles"`
+}
+
+func (h *Handler) CreateRole(w http.ResponseWriter, r *http.Request) {
+	var req createRoleRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "Invalid request body")
+		return
+	}
+
+	role, err := h.roles.Create(r.Context(), domain.CreateRoleRequest{Name: req.Name})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, roleResponse{
+		ID:        role.ID.String(),
+		Name:      role.Name,
+		CreatedAt: role.CreatedAt,
+	})
+}
+
+func (h *Handler) ListRoles(w http.ResponseWriter, r *http.Request) {
+	roles, err := h.roles.List(r.Context())
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+
+	resp := make([]roleResponse, len(roles))
+	for i, rl := range roles {
+		resp[i] = roleResponse{
+			ID:        rl.ID.String(),
+			Name:      rl.Name,
+			CreatedAt: rl.CreatedAt,
+		}
+	}
+
+	writeJSON(w, http.StatusOK, listRolesResponse{Roles: resp})
+}
+
+func (h *Handler) DeleteRole(w http.ResponseWriter, r *http.Request) {
+	id, err := parseUUID(chi.URLParam(r, "roleId"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "Invalid role ID")
+		return
+	}
+
+	if err := h.roles.Delete(r.Context(), id); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// --- Role assignment handlers ---
+
+type assignRoleRequest struct {
+	RoleID     string `json:"roleId"`
+	AssignedBy string `json:"assignedBy"`
+}
+
+type assignRoleResponse struct {
+	ClientID string `json:"clientId"`
+	RoleID   string `json:"roleId"`
+}
+
+func (h *Handler) AssignRole(w http.ResponseWriter, r *http.Request) {
+	clientID, err := parseUUID(chi.URLParam(r, "clientId"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "Invalid client ID")
+		return
+	}
+
+	var req assignRoleRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "Invalid request body")
+		return
+	}
+
+	roleID, err := parseUUID(req.RoleID)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "Invalid role ID")
+		return
+	}
+
+	if err := h.clients.AssignRole(r.Context(), clientID, roleID, req.AssignedBy); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, assignRoleResponse{
+		ClientID: clientID.String(),
+		RoleID:   roleID.String(),
+	})
+}
+
+func (h *Handler) RevokeRole(w http.ResponseWriter, r *http.Request) {
+	clientID, err := parseUUID(chi.URLParam(r, "clientId"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "Invalid client ID")
+		return
+	}
+
+	roleID, err := parseUUID(chi.URLParam(r, "roleId"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "Invalid role ID")
+		return
+	}
+
+	if err := h.clients.RevokeRole(r.Context(), clientID, roleID); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// --- Path rule handlers ---
+
+type grantPathRuleRequest struct {
+	Pattern   string `json:"pattern"`
+	CreatedBy string `json:"createdBy"`
+}
+
+type pathRuleResponse struct {
+	ID          string    `json:"id"`
+	ClientID    string    `json:"clientId"`
+	Pattern     string    `json:"pattern"`
+	PatternType string    `json:"patternType"`
+	Effect      string    `json:"effect"`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
+func (h *Handler) GrantPathRule(w http.ResponseWriter, r *http.Request) {
+	clientID, err := parseUUID(chi.URLParam(r, "clientId"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "Invalid client ID")
+		return
+	}
+
+	var req grantPathRuleRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "Invalid request body")
+		return
+	}
+
+	rule, err := h.clients.GrantPathRule(r.Context(), domain.GrantPathRuleRequest{
+		ClientID:  clientID,
+		Pattern:   req.Pattern,
+		CreatedBy: req.CreatedBy,
+	})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, pathRuleResponse{
+		ID:          rule.ID.String(),
+		ClientID:    rule.ClientID.String(),
+		Pattern:     rule.Pattern,
+		PatternType: string(rule.PatternType),
+		Effect:      rule.Effect,
+		CreatedAt:   rule.CreatedAt,
+	})
+}
+
+func (h *Handler) RevokePathRule(w http.ResponseWriter, r *http.Request) {
+	ruleID, err := parseUUID(chi.URLParam(r, "ruleId"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "Invalid rule ID")
+		return
+	}
+
+	if err := h.clients.RevokePathRule(r.Context(), ruleID); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// --- Authorization handler ---
+
+type checkAuthorizationRequest struct {
+	ClientID string `json:"clientId"`
+	Path     string `json:"path"`
+}
+
+type authorizationResponse struct {
+	Allowed     bool                 `json:"allowed"`
+	ClientID    string               `json:"clientId"`
+	Path        string               `json:"path"`
+	MatchedRule *matchedRuleResponse `json:"matchedRule,omitempty"`
+	Reason      string               `json:"reason,omitempty"`
+}
+
+type matchedRuleResponse struct {
+	ID          string `json:"id"`
+	Pattern     string `json:"pattern"`
+	PatternType string `json:"patternType"`
+	Effect      string `json:"effect"`
+}
+
+func (h *Handler) CheckAuthorization(w http.ResponseWriter, r *http.Request) {
+	var req checkAuthorizationRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "Invalid request body")
+		return
+	}
+
+	clientID, err := parseUUID(req.ClientID)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "Invalid client ID")
+		return
+	}
+
+	result, err := h.authz.CheckAuthorization(r.Context(), clientID, req.Path)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+
+	resp := authorizationResponse{
+		Allowed:  result.Allowed,
+		ClientID: req.ClientID,
+		Path:     req.Path,
+	}
+
+	if result.Allowed && result.MatchedRule != nil {
+		resp.MatchedRule = &matchedRuleResponse{
+			ID:          result.MatchedRule.ID.String(),
+			Pattern:     result.MatchedRule.Pattern,
+			PatternType: string(result.MatchedRule.PatternType),
+			Effect:      result.MatchedRule.Effect,
+		}
+	}
+
+	if !result.Allowed {
+		resp.Reason = result.DenialReason
+	}
+
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func parseUUID(s string) (uuid.UUID, error) {
+	return uuid.Parse(s)
+}

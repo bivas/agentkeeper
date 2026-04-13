@@ -98,22 +98,22 @@ first and at least one Testcontainers-based system test (Constitution §I TDD).
 
 **⚠️ CRITICAL**: Phase 3 must be complete before starting this phase (handlers depend on service interfaces).
 
-- [ ] T034 Implement shared response/error helpers (JSON encoding, error code mapping, validation error formatting) in internal/admin/transport/http/response.go
-- [ ] T035 [P] Write middleware unit tests (request logging, panic recovery, request ID propagation) in internal/admin/transport/http/middleware_test.go
-- [ ] T036 [P] Implement request logging, metrics, panic recovery, and request ID middleware in internal/admin/transport/http/middleware.go
-- [ ] T037 [P] [US1] Write client handler unit tests (POST /v1/clients, GET /v1/clients/{id}, DELETE /v1/clients/{id}) with mock services in internal/admin/transport/http/handler_test.go
-- [ ] T038 [US1] [US6] [US7] Implement client handlers (POST /v1/clients → create, GET /v1/clients/{id} → get profile, DELETE /v1/clients/{id} → soft-delete) in internal/admin/transport/http/handler.go
-- [ ] T039 [P] [US5] Write role handler unit tests (POST /v1/roles, GET /v1/roles, DELETE /v1/roles/{id}) with mock services in internal/admin/transport/http/handler_test.go
-- [ ] T040 [US5] Implement role handlers (POST /v1/roles → create, GET /v1/roles → list, DELETE /v1/roles/{id} → delete) in internal/admin/transport/http/handler.go
-- [ ] T041 [P] [US4] Write role assignment handler unit tests (POST /v1/clients/{id}/roles, DELETE /v1/clients/{id}/roles/{roleId}) with mock services in internal/admin/transport/http/handler_test.go
-- [ ] T042 [US4] Implement role assignment handlers (POST → assign, DELETE → revoke) in internal/admin/transport/http/handler.go
-- [ ] T043 [P] [US2] Write path rule handler unit tests (POST /v1/clients/{id}/path-rules, DELETE /v1/clients/{id}/path-rules/{ruleId}) with mock services in internal/admin/transport/http/handler_test.go
-- [ ] T044 [US2] Implement path rule handlers (POST → grant, DELETE → revoke) in internal/admin/transport/http/handler.go
-- [ ] T045 [P] [US3] Write authorization handler unit tests (POST /v1/authorize) with mock services in internal/admin/transport/http/handler_test.go
-- [ ] T046 [US3] Implement authorization handler (POST /v1/authorize → check) in internal/admin/transport/http/handler.go
-- [ ] T047 [P] Write health handler unit tests (healthy DB, unhealthy DB) in internal/admin/transport/http/health_test.go
-- [ ] T048 Implement health handler (GET /healthz with DB ping) in internal/admin/transport/http/health.go
-- [ ] T049 Wire all routes with chi router in internal/admin/transport/http/routes.go
+- [X] T034 Implement shared response/error helpers (JSON encoding, error code mapping, validation error formatting) in internal/admin/transport/http/response.go
+- [X] T035 [P] Write middleware unit tests (request logging, panic recovery, request ID propagation) in internal/admin/transport/http/middleware_test.go
+- [X] T036 [P] Implement request logging, metrics, panic recovery, and request ID middleware in internal/admin/transport/http/middleware.go
+- [X] T037 [P] [US1] Write client handler unit tests (POST /v1/clients, GET /v1/clients/{id}, DELETE /v1/clients/{id}) with mock services in internal/admin/transport/http/handler_test.go
+- [X] T038 [US1] [US6] [US7] Implement client handlers (POST /v1/clients → create, GET /v1/clients/{id} → get profile, DELETE /v1/clients/{id} → soft-delete) in internal/admin/transport/http/handler.go
+- [X] T039 [P] [US5] Write role handler unit tests (POST /v1/roles, GET /v1/roles, DELETE /v1/roles/{id}) with mock services in internal/admin/transport/http/handler_test.go
+- [X] T040 [US5] Implement role handlers (POST /v1/roles → create, GET /v1/roles → list, DELETE /v1/roles/{id} → delete) in internal/admin/transport/http/handler.go
+- [X] T041 [P] [US4] Write role assignment handler unit tests (POST /v1/clients/{id}/roles, DELETE /v1/clients/{id}/roles/{roleId}) with mock services in internal/admin/transport/http/handler_test.go
+- [X] T042 [US4] Implement role assignment handlers (POST → assign, DELETE → revoke) in internal/admin/transport/http/handler.go
+- [X] T043 [P] [US2] Write path rule handler unit tests (POST /v1/clients/{id}/path-rules, DELETE /v1/clients/{id}/path-rules/{ruleId}) with mock services in internal/admin/transport/http/handler_test.go
+- [X] T044 [US2] Implement path rule handlers (POST → grant, DELETE → revoke) in internal/admin/transport/http/handler.go
+- [X] T045 [P] [US3] Write authorization handler unit tests (POST /v1/authorize) with mock services in internal/admin/transport/http/handler_test.go
+- [X] T046 [US3] Implement authorization handler (POST /v1/authorize → check) in internal/admin/transport/http/handler.go
+- [X] T047 [P] Write health handler unit tests (healthy DB, unhealthy DB) in internal/admin/transport/http/health_test.go
+- [X] T048 Implement health handler (GET /healthz with DB ping) in internal/admin/transport/http/health.go
+- [X] T049 Wire all routes with chi router in internal/admin/transport/http/routes.go
 
 **Checkpoint**: All 12 HTTP endpoints implemented with passing unit tests using mock services. Middleware and error handling verified.
 
