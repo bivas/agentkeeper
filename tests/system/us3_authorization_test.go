@@ -82,7 +82,7 @@ func TestUS3_Authorization_ExactPrefixDenyAndSoftDelete(t *testing.T) {
 	assert.Contains(t, authz.Reason, "client not active")
 }
 
-// T096: Non-allow effect rule inserted via SQL should result in denial.
+// T096: Non-allow effect is rejected by the DB CHECK constraint.
 func TestUS3_Authorization_NonAllowEffectDenied(t *testing.T) {
 	env := setupAdminTestEnv(t)
 	client := createTestClient(t, env, "authz-effect-bot")
@@ -93,15 +93,6 @@ func TestUS3_Authorization_NonAllowEffectDenied(t *testing.T) {
 		 VALUES ($1, $2, $3, $4, $5, $6)`,
 		ruleID, client.ID, "secrets/api-key", "exact", "deny", "test-operator",
 	)
-	require.NoError(t, err)
-
-	resp := env.postJSON(t, "/v1/authorize", map[string]interface{}{
-		"clientId": client.ID,
-		"path":     "secrets/api-key",
-	})
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-
-	authz := decodeBody[adminAuthzResp](t, resp)
-	assert.False(t, authz.Allowed, "rule with 'deny' effect should not grant access")
-	assert.Contains(t, authz.Reason, "no matching rule")
+	require.Error(t, err, "DB CHECK constraint should reject non-allow effect")
+	assert.Contains(t, err.Error(), "path_rules_effect_check")
 }

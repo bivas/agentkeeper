@@ -28,6 +28,7 @@ func NewHealthHandler(db DBPinger) *HealthHandler {
 	return &HealthHandler{db: db}
 }
 
+// ServeHTTP responds with 200/healthy or 503/unhealthy based on a DB ping.
 func (h *HealthHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err := h.db.Ping(r.Context()); err != nil {
 		responseLogger.Warn("health check failed", zap.Error(err))
