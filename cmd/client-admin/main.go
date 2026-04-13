@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
@@ -226,10 +227,14 @@ func buildLogger(cfg LogConfig) (*zap.Logger, error) {
 }
 
 // sanitizeDSN strips credentials from a DSN for safe logging.
+// URL-format DSNs use url.Redacted(); non-URL formats are fully redacted.
 func sanitizeDSN(dsn string) string {
-	const maxLen = 40
-	if len(dsn) <= maxLen {
-		return dsn
+	if dsn == "" {
+		return ""
 	}
-	return dsn[:maxLen] + "..."
+	u, err := url.Parse(dsn)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "[redacted]"
+	}
+	return u.Redacted()
 }
