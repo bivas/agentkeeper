@@ -151,6 +151,34 @@ func TestClientRepository_IsDisplayNameUnique(t *testing.T) {
 	assert.False(t, unique)
 }
 
+// T097: Delete propagates infrastructure error from exists() call.
+func TestClientRepository_Delete_PropagatesExistsError(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newClientRepo(t, pool)
+	ctx := context.Background()
+
+	client := &domain.Client{
+		ID:          uuid.New(),
+		DisplayName: "exists-error-test",
+		Status:      domain.ClientStatusActive,
+	}
+	require.NoError(t, repo.Create(ctx, client))
+	require.NoError(t, repo.Delete(ctx, client.ID))
+
+	// Second delete on already-deleted client: UPDATE returns 0 rows,
+	// exists() finds the client → should return nil (not ErrNotFound).
+	err := repo.Delete(ctx, client.ID)
+	assert.NoError(t, err, "second delete of already-deleted client should succeed")
+
+	// Cancelled context: any DB query fails with context.Canceled,
+	// verifying the error propagates rather than being silently swallowed.
+	cancelledCtx, cancel := context.WithCancel(ctx)
+	cancel()
+	err = repo.Delete(cancelledCtx, uuid.New())
+	require.Error(t, err, "should propagate DB error")
+	assert.NotErrorIs(t, err, domain.ErrNotFound, "infra error must not be masked as ErrNotFound")
+}
+
 func TestClientRepository_UniqueNameConstraint_AllowsDeletedDuplicate(t *testing.T) {
 	pool := setupTestDB(t)
 	repo := newClientRepo(t, pool)

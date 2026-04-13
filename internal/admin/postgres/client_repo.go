@@ -110,7 +110,10 @@ func (r *ClientRepository) Delete(ctx context.Context, id uuid.UUID) error {
 			return fmt.Errorf("soft-delete client: %w", err)
 		}
 		if tag.RowsAffected() == 0 {
-			exists, _ := r.exists(ctx, id)
+			exists, err := r.exists(ctx, id)
+			if err != nil {
+				return fmt.Errorf("check client existence: %w", err)
+			}
 			if !exists {
 				return domain.ErrNotFound
 			}
