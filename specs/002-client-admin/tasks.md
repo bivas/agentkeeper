@@ -376,6 +376,78 @@ first and at least one Testcontainers-based system test (Constitution §I TDD).
 
 ---
 
+## Phase 12: Code Review Cycle 4 Fixes — High & Medium (R1-R4, R5-R12)
+
+**Purpose**: Fix 4 high and 8 medium findings from Code Review Cycle 4 ([AGE-120](/AGE/issues/AGE-120)). Covers trace accuracy (span error recording), memory safety (cache hard cap), production diagnosability (error logging on 503/500), test robustness (concurrent goroutine fix), error context consistency, audit trace completeness, actor field validation, HTTP semantic correctness, test gap closure, shutdown exit code consistency, and documentation staleness.
+
+**Source**: Re-plan issue [AGE-122](/AGE/issues/AGE-122), Code Review Cycle 4 findings on [AGE-14](/AGE/issues/AGE-14#comment-7a7e3d38).
+
+**⚠️ CRITICAL**: Phase 11 must be complete (this phase modifies code across service, transport, cache, application, and test layers; some fixes touch the same files as Phase 11).
+
+### 12A — CheckAuthorization Span Error Recording (R1 — High)
+
+- [ ] T143 [P] [R1] Write unit tests in internal/admin/service/authorization_service_test.go asserting: when clientRepo.GetByID returns non-ErrNotFound error, span records error and sets codes.Error status; when loadRules returns error, span records error. Use tracetest.NewInMemoryExporter to verify span status and events.
+- [ ] T144 [R1] Add span.RecordError(err) and span.SetStatus(codes.Error, msg) on the infrastructure error path (client lookup failure) and on the loadRules error path in CheckAuthorization in internal/admin/service/authorization_service.go. Import go.opentelemetry.io/otel/codes. Non-error denial paths (ErrNotFound, not active, no matching rule) do NOT set error status.
+
+### 12B — Cache Hard Cap Enforcement (R2 — High)
+
+- [ ] T145 [P] [R2] Write unit tests in internal/admin/cache/authorization_cache_test.go asserting: cache at maxSize with all fresh entries → Set with new key is no-op (not inserted); cache at maxSize with expired entries → Set sweeps then inserts; Set with existing key at capacity → entry updated (replacement, not growth); Len() returns current entry count.
+- [ ] T146 [R2] Update Set in internal/admin/cache/authorization_cache.go: after sweepExpiredLocked(), re-check len(c.entries) >= c.maxSize — if still at capacity and key not present, return without inserting (reject-on-full hard cap). Add Len() int method with RLock for test observability.
+
+### 12C — writeServiceError Error Logging (R3 — High)
+
+- [ ] T147 [P] [R3] Write unit tests in internal/admin/transport/http/response_test.go asserting: writeServiceError with isDBError-matching error → logger receives Error-level entry with original error; fallback 500 path → logger receives Error-level entry with original error. Use zaptest observer core.
+- [ ] T148 [R3] Add responseLogger.Error("infrastructure error", zap.Error(err)) on the isDBError (503) path and responseLogger.Error("unhandled service error", zap.Error(err)) on the fallback 500 path in writeServiceError in internal/admin/transport/http/response.go.
+
+### 12D — Concurrent Test Result Channel Fix (R4 — High)
+
+- [ ] T149 [R4] Fix TestUS1_RegisterClient_ConcurrentDuplicateName_Returns409Not503 in tests/system/us1_register_client_test.go: in goroutine, when http.Post returns error, still send on results channel with sentinel status code -1; after consumer loop, assert total results equals concurrency; add transport-error counter and assert it is 0.
+
+### 12E — Consistent Error Wrapping in Service Methods (R5 — Medium)
+
+- [ ] T150 [P] [R5] Write unit tests asserting errors from repo calls in Get, RevokeRole, RevokePathRule, and loadRules are wrapped with context (use errors.Is to verify original error preserved, assert wrapper message contains descriptive prefix) in internal/admin/service/client_service_test.go and internal/admin/service/authorization_service_test.go.
+- [ ] T151 [R5] Wrap bare repo error returns: Get → "get client profile: %w", RevokeRole → "revoke role: %w", RevokePathRule GetByID → "get path rule: %w" and Revoke → "revoke path rule: %w" in internal/admin/service/client_service.go. Wrap loadRules → "list rules for client %s: %w" and CheckAuthorization non-ErrNotFound → "lookup client: %w" in internal/admin/service/authorization_service.go.
+
+### 12F — Audit Span Error Recording (R6 — Medium)
+
+- [ ] T152 [P] [R6] Write unit test in internal/admin/service/audit_emitter_test.go asserting: when auditor.Write returns error, span records error and sets error status. Use tracetest.NewInMemoryExporter to verify span events and status.
+- [ ] T153 [R6] Add span.RecordError(err) and span.SetStatus(codes.Error, "audit write failed") in the err != nil branch of Emit in internal/admin/service/audit_emitter.go. Import go.opentelemetry.io/otel/codes.
+
+### 12G — Actor Field Length and Character Validation (R7 — Medium)
+
+- [ ] T154 [P] [R7] Write handler unit tests in internal/admin/transport/http/handler_test.go asserting: AssignRole with assignedBy >256 chars → 400 validation_failed; AssignRole with assignedBy containing control chars → 400; GrantPathRule with createdBy >256 chars → 400; GrantPathRule with createdBy containing control chars → 400; valid strings ≤256 printable ASCII → accepted.
+- [ ] T155 [R7] Extract validateActorField(field, value string) helper in internal/admin/transport/http/handler.go: max 256 chars, printable ASCII (0x20-0x7E) allow-list, returns *fieldDetail on failure. Call in AssignRole (after empty check for assignedBy) and GrantPathRule (after empty check for createdBy).
+
+### 12H — context.Canceled HTTP Semantics (R8 — Medium)
+
+- [ ] T156 [R8] Write unit test in internal/admin/transport/http/response_test.go asserting: writeServiceError with context.Canceled → 499 (not 503); writeServiceError with context.DeadlineExceeded → still 503.
+- [ ] T157 [R8] Remove context.Canceled from isDBError check. Add new branch in writeServiceError before isDBError: if errors.Is(err, context.Canceled) → log at Warn level and return 499 with code "client_closed_request" in internal/admin/transport/http/response.go.
+
+### 12I — Meter Creation Failure Tests (R9 — Medium)
+
+- [ ] T158 [P] [R9] Write unit tests in internal/admin/service/constructor_error_test.go: TestNewClientService_MeterFailure, TestNewAuthorizationService_MeterFailure (all 4 meter calls), TestNewAuditEmitter_MeterFailure — inject a failingMeter test helper wrapping noop.Meter that returns error on configured call index.
+
+### 12J — Shutdown Exit Code Test (R10 — Medium)
+
+- [ ] T159 [R10] Add test verifying shutdown exit code behavior: best-effort system test starting server, sending SIGTERM, verifying exit 0 under normal conditions; or extract shutdown sequence into testable function and unit-test directly. Mark as best-effort per plan guidance.
+
+### 12K — OTel Shutdown Exit Code Consistency (R11 — Medium)
+
+- [ ] T160 [R11] Move OTel shutdown from deferred function into the explicit shutdown sequence in cmd/client-admin/main.go (after auditor close, before "shutdown complete" log). Set exitCode = 1 on OTel shutdown error, matching pattern for HTTP server and auditor.
+
+### 12L — Stale Audit Emitter Comment (R12 — Medium)
+
+- [ ] T161 [R12] Update stale struct comment in internal/admin/service/audit_emitter.go: change "returns nil" wording to "Emit is void" to match the void contract established in Phase 11 (C2 fix).
+
+### 12M — Validation
+
+- [ ] T162 Run go mod tidy, make fmt, make lint, make test-unit, make test-system, make vulncheck — all must pass with zero errors.
+- [ ] T163 Code cleanup: verify no TODO/FIXME left unresolved from Phase 12 changes, ensure all modified functions have accurate doc comments.
+
+**Checkpoint**: All 12 Code Review Cycle 4 findings fixed with tests. CheckAuthorization spans accurately report errors (R1), cache enforces hard cap (R2), 503/500 paths log errors (R3), concurrent test is robust (R4), error wrapping consistent (R5), audit spans record failures (R6), actor fields validated (R7), client cancellation returns 499 (R8), meter failure tested (R9), shutdown exit code tested (R10), OTel shutdown sets exit code (R11), stale comment fixed (R12).
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
@@ -391,6 +463,7 @@ first and at least one Testcontainers-based system test (Constitution §I TDD).
 - **Phase 9 (OTel & Fixes)**: Depends on Phases 1-8 (modifies code across all layers)
 - **Phase 10 (QR Fixes)**: Depends on Phase 9 (modifies code across all layers; some fixes touch same files as Phase 9)
 - **Phase 11 (CR3 Fixes)**: Depends on Phase 10 (modifies code across all layers; fixes touch same files as Phase 9-10: response.go, client_service.go, audit_emitter.go, middleware.go, main.go, domain/service.go, cache)
+- **Phase 12 (CR4 Fixes)**: Depends on Phase 11 (modifies code across service, transport, cache, application, and test layers; fixes touch same files as Phase 11: authorization_service.go, response.go, authorization_cache.go, audit_emitter.go, handler.go, main.go)
 
 ### User Story Dependencies
 
@@ -419,6 +492,7 @@ first and at least one Testcontainers-based system test (Constitution §I TDD).
 - **Phase 7**: All system tests (T058-T064) can run in parallel (different test files, each self-contained)
 - **Phase 10**: Test tasks T089, T093, T097, T099, T101 can all run in parallel (different files). Sub-phases 10B, 10G, 10H share response.go — sequence those implementations. Sub-phases 10A, 10C, 10D, 10E, 10F target independent files.
 - **Phase 11**: Test tasks T111, T119, T125, T128, T130, T133, T135-T139 can all run in parallel (different files). Sub-phases 11A and 11B are independent. 11C and 11D-11E are independent. 11F-11H are independent (different middleware/cache/domain files). 11I system tests are all independent. 11B (AuditEmitter interface change) must complete before 11D (constructor error propagation) since both modify audit_emitter.go.
+- **Phase 12**: Test tasks T143, T145, T147, T150, T152, T154, T158 can all run in parallel (different files). Sub-phases 12A (authorization_service.go) and 12B (authorization_cache.go) are independent. 12C and 12H both target response.go — sequence those (12C first). 12A must complete before 12E (both touch authorization_service.go). 12F must complete before 12L (both touch audit_emitter.go). 12K must complete before 12J (tests depend on 12K impl). 12D (test-only fix) is fully independent. 12G (handler.go) is fully independent. 12I (new test file) is fully independent.
 
 ---
 
@@ -493,7 +567,7 @@ With a single Software Engineer:
 
 | Metric | Value |
 |--------|-------|
-| Total tasks | 142 |
+| Total tasks | 163 |
 | Phase 1 (Foundation) | 9 tasks |
 | Phase 2 (Infrastructure) | 8 tasks |
 | Phase 3 (Service) | 16 tasks |
@@ -505,10 +579,12 @@ With a single Software Engineer:
 | Phase 9 (OTel & Fixes) | 20 tasks |
 | Phase 10 (QR Fixes) | 22 tasks |
 | Phase 11 (CR3 Fixes) | 32 tasks |
+| Phase 12 (CR4 Fixes) | 21 tasks |
 | User stories covered | 7 (US1-US7) |
 | System tests per story | 1 each (7 total) + 5 negative-path additions |
 | Findings addressed (Phase 9) | F1 (critical), F2 (high), F3 (high), F4 (medium), F5 (medium), F6 (low) |
 | Findings addressed (Phase 10) | C1 (critical), C2 (critical), H1 (high), H2 (high), H3 (high), H4 (high), H5 (high), H6 (high) |
 | Findings addressed (Phase 11) | C1 (critical), C2 (critical), H3 (high), H4 (high), H5 (high), M9 (medium), M10 (medium), M11 (medium), M12 (medium), M13 (medium) |
-| Parallel phases | Phases 1, 2, 3 (partial), 4 (partial), 7, 9 (partial), 10 (partial), 11 (partial) |
+| Findings addressed (Phase 12) | R1 (high), R2 (high), R3 (high), R4 (high), R5 (medium), R6 (medium), R7 (medium), R8 (medium), R9 (medium), R10 (medium), R11 (medium), R12 (medium) |
+| Parallel phases | Phases 1, 2, 3 (partial), 4 (partial), 7, 9 (partial), 10 (partial), 11 (partial), 12 (partial) |
 | MVP scope | US1 + US2 + US3 (P1 stories) |
