@@ -238,6 +238,67 @@ first and at least one Testcontainers-based system test (Constitution §I TDD).
 
 ---
 
+## Phase 10: Quality Review Fixes — Critical & High Findings (C1-C2, H1-H6)
+
+**Purpose**: Fix 2 critical and 6 high findings from Quality Reviewer report ([AGE-85](/AGE/issues/AGE-85)). Covers credential leakage, database error classification, authorization logic, silent error drops, information disclosure, domain validation, and memory exhaustion protection.
+
+**Source**: Re-plan issue [AGE-99](/AGE/issues/AGE-99), Quality Review [AGE-85](/AGE/issues/AGE-85).
+
+**⚠️ CRITICAL**: Phase 9 must be complete (this phase modifies code across domain, infrastructure, service, transport, and application layers).
+
+### 10A — Credential Redaction in DSN Logging (C1 — Critical)
+
+- [X] T089 [P] [C1] Write unit test for sanitizeDSN asserting credentials are fully redacted for URL-format DSNs (e.g. postgres://user:password@host:5432/db) and non-URL-format DSNs in cmd/client-admin/main_test.go
+- [X] T090 [C1] Replace truncation implementation in sanitizeDSN with url.Parse + url.Redacted(); redact entirely to "[redacted]" for non-URL formats in cmd/client-admin/main.go
+
+### 10B — Comprehensive Database Error Detection (C2 — Critical)
+
+- [X] T091 [P] [C2] Write unit tests for isDBError covering *pgconn.PgError, *pgconn.ConnectError, pool exhaustion, context.Canceled, and wrapped combinations via fmt.Errorf in internal/admin/transport/http/response_test.go
+- [X] T092 [C2] Add errors.As checks for *pgconn.PgError and *pgconn.ConnectError, errors.Is check for context.Canceled to isDBError; add import for github.com/jackc/pgx/v5/pgconn in internal/admin/transport/http/response.go
+
+### 10C — Authorization Effect Field Check (H1 — High)
+
+- [X] T093 [P] [H1] Write unit test for evaluate asserting a rule with Effect != "allow" (e.g. "deny") results in denied even when the pattern matches in internal/admin/service/authorization_service_test.go
+- [X] T094 [H1] Add Effect == "allow" condition in evaluate for both exact-match and prefix-match loops; non-allow rules are skipped in internal/admin/service/authorization_service.go
+- [X] T095 [H1] Update all existing authorization unit test rule fixtures to explicitly set Effect: "allow" to ensure they still pass in internal/admin/service/authorization_service_test.go
+- [X] T096 [H1] [US3] Add system test scenario inserting a rule with non-allow effect directly via SQL and asserting authorization is denied in tests/system/us3_authorization_test.go
+
+### 10D — Propagate DB Error in ClientRepository.Delete (H2 — High)
+
+- [X] T097 [P] [H2] Write unit test asserting ClientRepository.Delete propagates infrastructure error from exists() call (not ErrNotFound) in internal/admin/postgres/client_repo_test.go
+- [X] T098 [H2] Change exists, _ := r.exists(ctx, id) to exists, err := r.exists(ctx, id) and return fmt.Errorf("check client existence: %w", err) if err != nil in internal/admin/postgres/client_repo.go
+
+### 10E — Redact Health Endpoint Error Details (H3 — High)
+
+- [X] T099 [P] [H3] Write unit test asserting health response body does not contain IP addresses, ports, or driver details when DB ping fails in internal/admin/transport/http/health_test.go
+- [X] T100 [H3] Replace Reason: err.Error() with Reason: "database connectivity check failed" and add server-side zap.Error logging in internal/admin/transport/http/health.go
+
+### 10F — PathRule Validation for PatternType and Effect (H4 — High)
+
+- [X] T101 [P] [H4] Write unit tests for PathRule.Validate covering PatternType consistency with DerivePatternType(Pattern), Effect must be "allow", empty PatternType, empty Effect in internal/admin/domain/path_rule_test.go
+- [X] T102 [H4] Add PatternType must equal DerivePatternType(Pattern) check and Effect must be "allow" check to PathRule.Validate in internal/admin/domain/path_rule.go
+
+### 10G — Stable Error Messages for Conflict and Client-Not-Active (H5 — High)
+
+- [X] T103 [P] [H5] Write unit tests for writeServiceError asserting ErrConflict produces "resource already exists" and ErrClientNotActive produces "client is not active" (not internal error text) in internal/admin/transport/http/response_test.go
+- [X] T104 [H5] Replace err.Error() with stable messages "resource already exists" for ErrConflict and "client is not active" for ErrClientNotActive; add zap.Warn server-side logging in internal/admin/transport/http/response.go
+
+### 10H — Request Body Size Limit (H6 — High)
+
+- [X] T105 [P] [H6] Write unit test for decodeJSON asserting body >1MB returns an error in internal/admin/transport/http/response_test.go
+- [X] T106 [H6] Update decodeJSON signature to accept http.ResponseWriter parameter; wrap r.Body with http.MaxBytesReader(w, r.Body, 1<<20) in internal/admin/transport/http/response.go
+- [X] T107 [H6] Update all decodeJSON callsites in handlers to pass w parameter and detect *http.MaxBytesError returning 413 Request Entity Too Large in internal/admin/transport/http/handler.go
+- [X] T108 [H6] Write system test sending >1MB JSON payload to POST /v1/clients asserting 413 response in tests/system/us1_register_client_test.go
+
+### 10I — Validation
+
+- [ ] T109 Run go mod tidy, make fmt, make lint, make test-unit, make test-system, make vulncheck — all must pass with zero errors
+- [ ] T110 Code cleanup: verify no TODO/FIXME left unresolved from Phase 10 changes, ensure all modified functions have accurate doc comments
+
+**Checkpoint**: All 8 quality findings fixed with tests. Credential redaction, comprehensive DB error classification, authorization effect check, error propagation, health redaction, domain validation, stable error messages, and body size limit all verified.
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
@@ -251,6 +312,7 @@ first and at least one Testcontainers-based system test (Constitution §I TDD).
 - **Phase 7 (System Tests)**: Depends on Phase 5 (needs runnable service)
 - **Phase 8 (Build & Quality)**: Depends on all previous phases
 - **Phase 9 (OTel & Fixes)**: Depends on Phases 1-8 (modifies code across all layers)
+- **Phase 10 (QR Fixes)**: Depends on Phase 9 (modifies code across all layers; some fixes touch same files as Phase 9)
 
 ### User Story Dependencies
 
@@ -277,6 +339,7 @@ first and at least one Testcontainers-based system test (Constitution §I TDD).
 - **Phase 3**: T018/T019 (cache) and T020/T021 (audit) can run in parallel. Service tasks are sequential within each user story but different user stories' service tests can overlap.
 - **Phase 4**: T035/T036 (middleware) parallel with handler test writing. Handler test/impl pairs for different endpoints can overlap.
 - **Phase 7**: All system tests (T058-T064) can run in parallel (different test files, each self-contained)
+- **Phase 10**: Test tasks T089, T093, T097, T099, T101 can all run in parallel (different files). Sub-phases 10B, 10G, 10H share response.go — sequence those implementations. Sub-phases 10A, 10C, 10D, 10E, 10F target independent files.
 
 ---
 
@@ -351,7 +414,7 @@ With a single Software Engineer:
 
 | Metric | Value |
 |--------|-------|
-| Total tasks | 88 |
+| Total tasks | 110 |
 | Phase 1 (Foundation) | 9 tasks |
 | Phase 2 (Infrastructure) | 8 tasks |
 | Phase 3 (Service) | 16 tasks |
@@ -361,8 +424,10 @@ With a single Software Engineer:
 | Phase 7 (System Tests) | 8 tasks |
 | Phase 8 (Build & Quality) | 4 tasks |
 | Phase 9 (OTel & Fixes) | 20 tasks |
+| Phase 10 (QR Fixes) | 22 tasks |
 | User stories covered | 7 (US1-US7) |
 | System tests per story | 1 each (7 total) |
-| Findings addressed | F1 (critical), F2 (high), F3 (high), F4 (medium), F5 (medium), F6 (low) |
-| Parallel phases | Phases 1, 2, 3 (partial), 4 (partial), 7, 9 (partial) |
+| Findings addressed (Phase 9) | F1 (critical), F2 (high), F3 (high), F4 (medium), F5 (medium), F6 (low) |
+| Findings addressed (Phase 10) | C1 (critical), C2 (critical), H1 (high), H2 (high), H3 (high), H4 (high), H5 (high), H6 (high) |
+| Parallel phases | Phases 1, 2, 3 (partial), 4 (partial), 7, 9 (partial), 10 (partial) |
 | MVP scope | US1 + US2 + US3 (P1 stories) |
