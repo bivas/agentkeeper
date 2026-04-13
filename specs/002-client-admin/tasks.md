@@ -1,0 +1,305 @@
+# Tasks: Client Admin Service
+
+**Input**: Design documents from `/specs/002-client-admin/`
+**Prerequisites**: plan.md (required), spec.md (required for user stories), research.md, data-model.md, contracts/http-api.md, quickstart.md
+
+**Tests**: Tests are REQUIRED. Every user story MUST include unit tests written
+first and at least one Testcontainers-based system test (Constitution §I TDD).
+
+**Organization**: Tasks follow the plan's 8-phase TDD layered order (domain → infrastructure → service → transport → application → deployment → system tests → build). Within each phase, tasks are tagged with `[US*]` labels for user story traceability.
+
+## Format: `[ID] [P?] [Story?] Description`
+
+- **[P]**: Can run in parallel (different files, no dependencies)
+- **[Story]**: Which user story this task belongs to (e.g., US1, US2, US3)
+- Include exact file paths in descriptions
+
+## User Stories (from spec.md)
+
+| Label | Story | Priority |
+|-------|-------|----------|
+| US1 | Register a New Client | P1 |
+| US2 | Manage Path Authorization Rules | P1 |
+| US3 | Check Path Authorization | P1 |
+| US4 | Assign and Revoke Roles | P2 |
+| US5 | Manage Roles via API | P2 |
+| US6 | Remove a Client | P2 |
+| US7 | Retrieve Client Details | P3 |
+
+---
+
+## Phase 1: Foundation — Domain Types and Validation
+
+**Purpose**: Define all domain entities, validation rules, error types, repository interfaces, and service interfaces. No external dependencies — pure Go types and logic.
+
+- [ ] T001 Define domain error types (ErrNotFound, ErrConflict, ErrClientNotActive, ErrValidation) in internal/admin/domain/errors.go
+- [ ] T002 [P] Write Client entity validation unit tests (valid/invalid display names, status values, metadata limits) in internal/admin/domain/client_test.go
+- [ ] T003 [P] Define Client entity, ClientStatus enum, and validation rules in internal/admin/domain/client.go
+- [ ] T004 [P] Write Role entity validation unit tests (valid/invalid names, lowercase enforcement, length limits) in internal/admin/domain/role_test.go
+- [ ] T005 [P] Define Role entity and validation rules in internal/admin/domain/role.go
+- [ ] T006 [P] Write PathRule entity validation unit tests (exact patterns, wildcard patterns, invalid patterns, length limits) in internal/admin/domain/path_rule_test.go
+- [ ] T007 [P] Define PathRule entity, PatternType enum, pattern validation, and patternType derivation in internal/admin/domain/path_rule.go
+- [ ] T008 Define repository interfaces (ClientRepository, RoleRepository, PathRuleRepository) in internal/admin/domain/repository.go
+- [ ] T009 Define service interfaces (ClientService, RoleService, AuthorizationService) and AuditEmitter interface in internal/admin/domain/service.go
+
+**Checkpoint**: All domain types, validation, interfaces defined. No external dependencies. Unit tests for all validation rules pass.
+
+---
+
+## Phase 2: Infrastructure — PostgreSQL Repositories
+
+**Purpose**: Create database schema, migration runner, and repository implementations. Tests use Testcontainers with real PostgreSQL.
+
+**⚠️ CRITICAL**: Phase 1 must be complete before starting this phase (repository implementations depend on domain types and interfaces).
+
+- [ ] T010 Create initial migration SQL (schema + seed roles) in internal/admin/postgres/migrations/001_initial.up.sql and internal/admin/postgres/migrations/001_initial.down.sql
+- [ ] T011 Implement migration runner with embedded SQL using golang-migrate in internal/admin/postgres/migrate.go
+- [ ] T012 [P] Write ClientRepository integration tests with Testcontainers PostgreSQL (create, get, get-with-profile, soft-delete, unique name constraint) in internal/admin/postgres/client_repo_test.go
+- [ ] T013 [P] Implement ClientRepository (create, get, get-with-profile, delete, check-name-unique) in internal/admin/postgres/client_repo.go
+- [ ] T014 [P] Write RoleRepository integration tests with Testcontainers PostgreSQL (create, get, list, delete, count-assignments, seed role verification) in internal/admin/postgres/role_repo_test.go
+- [ ] T015 [P] Implement RoleRepository (create, get, list, delete, count-assignments) in internal/admin/postgres/role_repo.go
+- [ ] T016 [P] Write PathRuleRepository integration tests with Testcontainers PostgreSQL (grant, revoke, list-by-client, duplicate constraint) in internal/admin/postgres/path_rule_repo_test.go
+- [ ] T017 [P] Implement PathRuleRepository (grant, revoke, list-by-client, get) in internal/admin/postgres/path_rule_repo.go
+
+**Checkpoint**: All repositories implemented with passing integration tests against real PostgreSQL via Testcontainers.
+
+---
+
+## Phase 3: Service — Business Logic and Cache
+
+**Purpose**: Implement business logic services, authorization cache, and audit emission. Tests use mock repositories (interfaces from Phase 1).
+
+**⚠️ CRITICAL**: Phase 2 must be complete before starting this phase (services depend on repository interfaces and may reference domain types).
+
+- [ ] T018 [P] Write AuthorizationCache unit tests (TTL expiry, explicit invalidation, concurrent read/write safety, cache miss) in internal/admin/cache/authorization_cache_test.go
+- [ ] T019 [P] Implement AuthorizationCache (30s TTL, sync.RWMutex + map, per-client invalidation, lazy eviction) in internal/admin/cache/authorization_cache.go
+- [ ] T020 [P] Write AuditEmitter unit tests (successful emission, failure with best-effort logging, metric increment on failure) in internal/admin/service/audit_emitter_test.go
+- [ ] T021 [P] Implement AuditEmitter interface wrapping pkg/audit.Auditor with best-effort semantics in internal/admin/service/audit_emitter.go
+- [ ] T022 [US1] Write ClientService unit tests for create and get (mock repos, mock audit emitter) in internal/admin/service/client_service_test.go
+- [ ] T023 [US1] Implement ClientService create (UUID generation, persist, audit emission) and get in internal/admin/service/client_service.go
+- [ ] T024 [US6] Write ClientService unit tests for soft-delete (status transition, audit emission) in internal/admin/service/client_service_test.go
+- [ ] T025 [US6] Implement ClientService soft-delete (set deletedAt, status=deleted, audit emission) in internal/admin/service/client_service.go
+- [ ] T026 [US5] Write RoleService unit tests (create, list, delete with FK check, duplicate name rejection) in internal/admin/service/role_service_test.go
+- [ ] T027 [US5] Implement RoleService (create, list, delete with assignment count check) in internal/admin/service/role_service.go
+- [ ] T028 [US4] Write role assignment/revocation unit tests (assign, idempotent re-assign, revoke, reject on non-active client, audit emission) in internal/admin/service/client_service_test.go
+- [ ] T029 [US4] Implement role assign/revoke on ClientService (idempotent assign with ON CONFLICT, status check, audit emission) in internal/admin/service/client_service.go
+- [ ] T030 [US2] Write path rule grant/revoke unit tests (grant, revoke, duplicate rejection, non-active client rejection, cache invalidation, audit emission) in internal/admin/service/client_service_test.go
+- [ ] T031 [US2] Implement path rule grant/revoke on ClientService (persist, cache invalidation, audit emission) in internal/admin/service/client_service.go
+- [ ] T032 [US3] Write AuthorizationService unit tests (exact match, prefix match, default-deny, cache hit/miss, non-active client denied, client not found) in internal/admin/service/authorization_service_test.go
+- [ ] T033 [US3] Implement AuthorizationService (evaluation algorithm: status check → cache lookup → exact match → longest prefix match → default deny) in internal/admin/service/authorization_service.go
+
+**Checkpoint**: All service logic implemented with passing unit tests using mock repositories. Cache and audit emission verified.
+
+---
+
+## Phase 4: Transport — HTTP API
+
+**Purpose**: Implement HTTP handlers, middleware, routing, and health endpoint. Tests use mock services.
+
+**⚠️ CRITICAL**: Phase 3 must be complete before starting this phase (handlers depend on service interfaces).
+
+- [ ] T034 Implement shared response/error helpers (JSON encoding, error code mapping, validation error formatting) in internal/admin/transport/http/response.go
+- [ ] T035 [P] Write middleware unit tests (request logging, panic recovery, request ID propagation) in internal/admin/transport/http/middleware_test.go
+- [ ] T036 [P] Implement request logging, metrics, panic recovery, and request ID middleware in internal/admin/transport/http/middleware.go
+- [ ] T037 [P] [US1] Write client handler unit tests (POST /v1/clients, GET /v1/clients/{id}, DELETE /v1/clients/{id}) with mock services in internal/admin/transport/http/handler_test.go
+- [ ] T038 [US1] [US6] [US7] Implement client handlers (POST /v1/clients → create, GET /v1/clients/{id} → get profile, DELETE /v1/clients/{id} → soft-delete) in internal/admin/transport/http/handler.go
+- [ ] T039 [P] [US5] Write role handler unit tests (POST /v1/roles, GET /v1/roles, DELETE /v1/roles/{id}) with mock services in internal/admin/transport/http/handler_test.go
+- [ ] T040 [US5] Implement role handlers (POST /v1/roles → create, GET /v1/roles → list, DELETE /v1/roles/{id} → delete) in internal/admin/transport/http/handler.go
+- [ ] T041 [P] [US4] Write role assignment handler unit tests (POST /v1/clients/{id}/roles, DELETE /v1/clients/{id}/roles/{roleId}) with mock services in internal/admin/transport/http/handler_test.go
+- [ ] T042 [US4] Implement role assignment handlers (POST → assign, DELETE → revoke) in internal/admin/transport/http/handler.go
+- [ ] T043 [P] [US2] Write path rule handler unit tests (POST /v1/clients/{id}/path-rules, DELETE /v1/clients/{id}/path-rules/{ruleId}) with mock services in internal/admin/transport/http/handler_test.go
+- [ ] T044 [US2] Implement path rule handlers (POST → grant, DELETE → revoke) in internal/admin/transport/http/handler.go
+- [ ] T045 [P] [US3] Write authorization handler unit tests (POST /v1/authorize) with mock services in internal/admin/transport/http/handler_test.go
+- [ ] T046 [US3] Implement authorization handler (POST /v1/authorize → check) in internal/admin/transport/http/handler.go
+- [ ] T047 [P] Write health handler unit tests (healthy DB, unhealthy DB) in internal/admin/transport/http/health_test.go
+- [ ] T048 Implement health handler (GET /healthz with DB ping) in internal/admin/transport/http/health.go
+- [ ] T049 Wire all routes with chi router in internal/admin/transport/http/routes.go
+
+**Checkpoint**: All 12 HTTP endpoints implemented with passing unit tests using mock services. Middleware and error handling verified.
+
+---
+
+## Phase 5: Application — Wiring and Config
+
+**Purpose**: Create the binary entrypoint that wires all layers together with configuration, database connection, and graceful shutdown.
+
+**⚠️ CRITICAL**: Phases 1-4 must be complete before starting this phase.
+
+- [ ] T050 Define configuration struct (database, cache, audit, server, log sections) and implement viper-based config loading with AGENTKEEPER_ env prefix in cmd/client-admin/config.go
+- [ ] T051 Create default config.yaml for client-admin (database, cache, audit, server, log) in config.yaml
+- [ ] T052 Implement main.go entrypoint: config loading → pgxpool connection → migrate → build repos → build services → build server → start in cmd/client-admin/main.go
+- [ ] T053 Implement graceful shutdown: signal handling → stop HTTP server → close services → close DB pool in cmd/client-admin/main.go
+
+**Checkpoint**: Service binary builds and starts successfully. Connects to PostgreSQL, runs migrations, and serves all endpoints.
+
+---
+
+## Phase 6: Deployment — Kubernetes Manifests
+
+**Purpose**: Create container image build and Kubernetes deployment artifacts.
+
+- [ ] T054 [P] Create multi-stage Dockerfile for client-admin binary in Dockerfile.client-admin
+- [ ] T055 [P] Create Kustomize base manifests (kustomization.yaml, deployment.yaml, service.yaml, configmap.yaml) in deploy/kustomize/client-admin/base/
+- [ ] T056 Update Makefile with client-admin build target and docker-build target in Makefile
+
+**Checkpoint**: Container image builds successfully. Kustomize manifests render without errors.
+
+---
+
+## Phase 7: System Tests
+
+**Purpose**: End-to-end tests per user story using Testcontainers with real PostgreSQL. Each test spins up the full service and exercises the HTTP API.
+
+**⚠️ CRITICAL**: Phases 1-5 must be complete (system tests exercise the full stack).
+
+- [ ] T057 Create shared system test helpers (Testcontainers PostgreSQL + client-admin server setup, HTTP client utilities, audit log reader) in tests/system/admin_helpers_test.go
+- [ ] T058 [P] [US1] System test: Register client via POST /v1/clients → verify response fields → GET to confirm → verify audit event in tests/system/us1_register_client_test.go
+- [ ] T059 [P] [US2] System test: Create client → grant exact + wildcard path rules → verify queryable → revoke one → verify removal → verify audit events in tests/system/us2_path_rules_test.go
+- [ ] T060 [P] [US3] System test: Create client → grant rules → authorize exact match (allowed) → prefix match (allowed) → no match (denied) → soft-delete → authorize (denied) in tests/system/us3_authorization_test.go
+- [ ] T061 [P] [US4] System test: Create client + roles → assign role → re-assign (idempotent) → revoke → verify audit events in tests/system/us4_role_assignment_test.go
+- [ ] T062 [P] [US5] System test: Verify seed roles exist → create custom role → list all → assign to client → attempt delete (rejected) → unassign → delete (success) in tests/system/us5_role_crud_test.go
+- [ ] T063 [P] [US6] System test: Create client with path rules → soft-delete → verify auth denied → verify still retrievable with deleted status → verify audit event in tests/system/us6_remove_client_test.go
+- [ ] T064 [P] [US7] System test: Create client → assign roles → grant path rules → GET full profile → verify roles, path rules, metadata present in tests/system/us7_client_details_test.go
+
+**Checkpoint**: All 7 user stories have passing end-to-end system tests. Audit events verified in each test.
+
+---
+
+## Phase 8: Build and Quality
+
+**Purpose**: Ensure all build targets, dependencies, and quality gates pass.
+
+- [ ] T065 Update go.mod with new dependencies (pgx/v5, pgxpool, golang-migrate/v4, testcontainers-go) and run go mod tidy
+- [ ] T066 [P] Verify all make targets pass: fmt, lint, test-unit, test-system, vulncheck
+- [ ] T067 [P] Run quickstart.md validation (build binary, start with config, exercise example curl commands)
+- [ ] T068 Code cleanup: ensure all exported types have doc comments, no TODO/FIXME left unresolved
+
+**Checkpoint**: All quality gates pass. Service is ready for review.
+
+---
+
+## Dependencies & Execution Order
+
+### Phase Dependencies
+
+- **Phase 1 (Foundation)**: No dependencies — can start immediately
+- **Phase 2 (Infrastructure)**: Depends on Phase 1 (domain types, interfaces)
+- **Phase 3 (Service)**: Depends on Phase 1 (interfaces) and Phase 2 (for reference; uses mocks)
+- **Phase 4 (Transport)**: Depends on Phase 3 (service interfaces)
+- **Phase 5 (Application)**: Depends on Phases 1-4 (wires all layers)
+- **Phase 6 (Deployment)**: Depends on Phase 5 (needs buildable binary)
+- **Phase 7 (System Tests)**: Depends on Phase 5 (needs runnable service)
+- **Phase 8 (Build & Quality)**: Depends on all previous phases
+
+### User Story Dependencies
+
+- **US1 (Register Client, P1)**: Foundational — all other stories depend on client existence
+- **US2 (Path Rules, P1)**: Depends on US1 (needs active client)
+- **US3 (Authorization Check, P1)**: Depends on US1 + US2 (needs client + path rules)
+- **US4 (Role Assignment, P2)**: Depends on US1 + US5 (needs client + roles)
+- **US5 (Role CRUD, P2)**: Independent of other stories (roles are standalone entities)
+- **US6 (Remove Client, P2)**: Depends on US1 (needs client to delete)
+- **US7 (Client Details, P3)**: Depends on US1, US2, US4 (needs full profile data)
+
+### Within Each Phase
+
+- Tests MUST be written and FAIL before implementation (Constitution §I)
+- Domain types before interfaces
+- Interfaces before implementations
+- Unit tests before integration tests
+- Core logic before cross-cutting (middleware, observability)
+
+### Parallel Opportunities
+
+- **Phase 1**: T002/T003, T004/T005, T006/T007 can all run in parallel (different entity files)
+- **Phase 2**: T012/T013, T014/T015, T016/T017 can run in parallel (different repository files)
+- **Phase 3**: T018/T019 (cache) and T020/T021 (audit) can run in parallel. Service tasks are sequential within each user story but different user stories' service tests can overlap.
+- **Phase 4**: T035/T036 (middleware) parallel with handler test writing. Handler test/impl pairs for different endpoints can overlap.
+- **Phase 7**: All system tests (T058-T064) can run in parallel (different test files, each self-contained)
+
+---
+
+## Parallel Example: Phase 1 — Domain Types
+
+```bash
+# All entity types + tests can be developed in parallel:
+Task T002+T003: Client entity + validation tests in internal/admin/domain/client{,_test}.go
+Task T004+T005: Role entity + validation tests in internal/admin/domain/role{,_test}.go
+Task T006+T007: PathRule entity + validation tests in internal/admin/domain/path_rule{,_test}.go
+```
+
+## Parallel Example: Phase 7 — System Tests
+
+```bash
+# All 7 user story system tests can be developed in parallel:
+Task T058: US1 system test in tests/system/us1_register_client_test.go
+Task T059: US2 system test in tests/system/us2_path_rules_test.go
+Task T060: US3 system test in tests/system/us3_authorization_test.go
+Task T061: US4 system test in tests/system/us4_role_assignment_test.go
+Task T062: US5 system test in tests/system/us5_role_crud_test.go
+Task T063: US6 system test in tests/system/us6_remove_client_test.go
+Task T064: US7 system test in tests/system/us7_client_details_test.go
+```
+
+---
+
+## Implementation Strategy
+
+### MVP First (US1 + US2 + US3)
+
+1. Complete Phase 1: Domain types and validation
+2. Complete Phase 2: PostgreSQL repositories
+3. Complete Phase 3: Service layer (focus on US1, US2, US3 tasks)
+4. Complete Phase 4: Transport (focus on client + path rule + authorize endpoints)
+5. Complete Phase 5: Wiring
+6. **STOP and VALIDATE**: System tests for US1, US2, US3
+7. The three P1 stories deliver the minimum viable authorization system
+
+### Incremental Delivery
+
+1. Phases 1-5 → Foundation + P1 stories → MVP authorization system
+2. Add US4 + US5 (role management) → Role classification ready
+3. Add US6 (remove client) → Full lifecycle management
+4. Add US7 (client details) → Full profile retrieval
+5. Phase 6-8 → Deployment, system tests, quality gates
+
+### Sequential Team Strategy
+
+With a single Software Engineer:
+1. Execute phases 1-8 sequentially
+2. Within each phase, work through tasks in order
+3. Commit after each task or logical group
+4. Each phase checkpoint validates progress
+
+---
+
+## Notes
+
+- [P] tasks = different files, no dependencies on incomplete tasks
+- [US*] label maps task to specific user story for traceability
+- TDD order is mandatory: write failing test → implement → verify pass
+- All repository tests use Testcontainers PostgreSQL (not mocks)
+- All system tests use Testcontainers PostgreSQL + full HTTP stack
+- Service tests use mock repositories and audit emitter
+- Handler tests use mock services
+- Cache invalidation must be tested explicitly on path rule mutations
+- Audit emission must be verified as best-effort (log failure, don't block)
+- Commit after each task with `Co-Authored-By: Paperclip <noreply@paperclip.ing>`
+
+## Summary
+
+| Metric | Value |
+|--------|-------|
+| Total tasks | 68 |
+| Phase 1 (Foundation) | 9 tasks |
+| Phase 2 (Infrastructure) | 8 tasks |
+| Phase 3 (Service) | 16 tasks |
+| Phase 4 (Transport) | 16 tasks |
+| Phase 5 (Application) | 4 tasks |
+| Phase 6 (Deployment) | 3 tasks |
+| Phase 7 (System Tests) | 8 tasks |
+| Phase 8 (Build & Quality) | 4 tasks |
+| User stories covered | 7 (US1-US7) |
+| System tests per story | 1 each (7 total) |
+| Parallel phases | Phases 1, 2, 3 (partial), 4 (partial), 7 |
+| MVP scope | US1 + US2 + US3 (P1 stories) |
