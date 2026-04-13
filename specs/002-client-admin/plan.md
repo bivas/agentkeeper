@@ -445,6 +445,175 @@ This keeps the design testable and avoids global state.
 - Span per authorization evaluation (service level)
 - Span per audit event emission
 
+### Phase 10: Quality Review Fixes — Critical & High Findings (C1-C2, H1-H6)
+
+**Source**: Quality Reviewer findings report (AGE-85). Two critical and six high
+findings require plan updates and new tasks. This phase is inserted after Phase 9
+and must be completed before the feature is eligible for ship.
+
+**Rationale**: Constitution §V mandates that security, errors, and observability
+are designed intentionally. The quality review uncovered credential leakage in
+logging (C1), incomplete database error classification (C2), authorization logic
+that ignores the `Effect` field (H1), silently dropped DB errors (H2),
+infrastructure detail leakage in API responses (H3, H5), missing domain
+validation (H4), and no request body size limit (H6).
+
+| Finding | Severity | Root Cause | Fix Scope |
+|---------|----------|------------|-----------|
+| C1 | **CRITICAL** | `sanitizeDSN` truncates DSN to 40 chars instead of redacting credentials | Modify: `cmd/client-admin/main.go` — use `url.Parse` + `url.Redacted()` |
+| C2 | **CRITICAL** | `isDBError` only recognizes `context.DeadlineExceeded` and `*net.OpError`; misses pgx/pgconn errors | Modify: `internal/admin/transport/http/response.go` — add pgconn error type checks |
+| H1 | **HIGH** | `evaluate` treats any matched rule as allow regardless of `Effect` field | Modify: `internal/admin/service/authorization_service.go` — check `Effect == "allow"` |
+| H2 | **HIGH** | `ClientRepository.Delete` discards error from `exists()` call | Modify: `internal/admin/postgres/client_repo.go` — handle and propagate error |
+| H3 | **HIGH** | Health endpoint `Reason` field exposes raw `err.Error()` with connection details | Modify: `internal/admin/transport/http/health.go` — generic reason, log detail server-side |
+| H4 | **HIGH** | `PathRule.Validate` does not check `PatternType` or `Effect` fields | Modify: `internal/admin/domain/path_rule.go` — validate both fields |
+| H5 | **HIGH** | `ErrConflict` and `ErrClientNotActive` responses leak `err.Error()` to API clients | Modify: `internal/admin/transport/http/response.go` — stable messages, log detail |
+| H6 | **HIGH** | `decodeJSON` reads unbounded request body — memory exhaustion vector | Modify: `internal/admin/transport/http/response.go` — add `http.MaxBytesReader` |
+
+#### 10A — Credential Redaction in DSN Logging (C1)
+
+1. **Unit test first**: Write test for `sanitizeDSN` that asserts credentials are
+   not present in the output for inputs like `postgres://user:password@host:5432/db`
+   and `postgres://user:password@host:5432/db?sslmode=disable`
+2. Replace the truncation implementation in `cmd/client-admin/main.go:228-235`:
+   - Parse the DSN as a URL with `net/url.Parse`
+   - If parsing succeeds and `Userinfo` is present, use `url.Redacted()` which
+     replaces the password with `xxxxx`
+   - If parsing fails (non-URL DSN format), redact the entire string to `[redacted]`
+3. Verify test passes — no credentials visible in any output format
+
+**Security impact**: Eliminates secret leakage in application logs. Critical for
+a secret management platform where operator trust depends on credential hygiene.
+
+#### 10B — Comprehensive Database Error Detection (C2)
+
+1. **Unit test first**: Write tests for `isDBError` covering:
+   - `*pgconn.PgError` (PostgreSQL protocol errors)
+   - `*pgconn.ConnectError` (connection failures)
+   - `pgxpool` exhaustion errors (pool `Acquire` timeout)
+   - Wrapped combinations of the above with `fmt.Errorf("...: %w", err)`
+   - Existing cases still pass (`context.DeadlineExceeded`, `*net.OpError`)
+2. Update `isDBError` in `internal/admin/transport/http/response.go`:
+   - Add `errors.As` checks for `*pgconn.PgError`, `*pgconn.ConnectError`
+   - Add check for `pgxpool.ErrNotAvailable` (pool exhaustion) if the sentinel
+     exists, otherwise match the known error string from pgxpool `Acquire`
+   - Add `errors.Is(err, context.Canceled)` for client-disconnection during DB ops
+3. Add import for `github.com/jackc/pgx/v5/pgconn`
+4. Verify all handlers return 503 (not 500) for any database-originated error
+
+**Compliance**: FR-018 (fail-closed → 503), Board Decision Q-6.
+
+#### 10C — Authorization Effect Field Check (H1)
+
+1. **Unit test first**: Write test for `evaluate` that creates a rule with
+   `Effect: "deny"` (or any non-"allow" value) and asserts the result is denied,
+   even when the pattern matches
+2. Update `evaluate` in `internal/admin/service/authorization_service.go:154-189`:
+   - In the exact-match loop: add condition `rules[i].Effect == "allow"` before
+     returning `Allowed: true`
+   - In the prefix-match loop: add condition `rules[i].Effect == "allow"` before
+     considering a rule as a candidate match
+   - Non-allow rules that match: skip them (defense-in-depth; deny rules are
+     deferred per spec, but the evaluator must not treat unknown effects as allow)
+3. Update existing unit tests to explicitly set `Effect: "allow"` on all test
+   rule fixtures to ensure they still pass
+4. **System test**: Add a scenario to `us3_authorization_test.go` that inserts a
+   rule with a non-allow effect directly via SQL and verifies authorization is denied
+
+**Defense-in-depth**: Even though only "allow" rules exist today, a bad migration,
+manual DB edit, or future deny-rule feature must not silently grant access.
+
+#### 10D — Propagate DB Error in ClientRepository.Delete (H2)
+
+1. **Unit test first**: Write test that mocks `exists()` to return an error and
+   asserts `Delete()` propagates the infrastructure error (not `ErrNotFound`)
+2. Update `internal/admin/postgres/client_repo.go:113`:
+   - Change `exists, _ := r.exists(ctx, id)` to `exists, err := r.exists(ctx, id)`
+   - If `err != nil`, return `fmt.Errorf("check client existence: %w", err)`
+3. Verify existing tests still pass (the happy path and not-found path are unchanged)
+
+**Compliance**: Constitution §V — all errors handled explicitly; no silent drops.
+
+#### 10E — Redact Health Endpoint Error Details (H3)
+
+1. **Unit test first**: Write test that injects a DB pinger returning an error with
+   connection details (e.g., `"dial tcp 10.0.0.1:5432: connection refused"`) and
+   asserts the HTTP response body does NOT contain the IP, port, or driver details
+2. Update `internal/admin/transport/http/health.go:30-35`:
+   - Change `Reason: err.Error()` to `Reason: "database connectivity check failed"`
+   - Add server-side logging: `responseLogger.Error("health check failed", zap.Error(err))`
+3. Verify the health handler still returns 503 with `status: "unhealthy"` on failure
+
+**Security impact**: Prevents infrastructure reconnaissance via the health endpoint.
+
+#### 10F — PathRule Validation for PatternType and Effect (H4)
+
+1. **Unit test first**: Write tests for `PathRule.Validate` covering:
+   - `PatternType` set to `"exact"` but pattern ends with `/*` → validation error
+   - `PatternType` set to `"prefix_wildcard"` but pattern has no wildcard → validation error
+   - `PatternType` set to `""` (empty) → validation error
+   - `Effect` set to `""` → validation error
+   - `Effect` set to `"deny"` → validation error (only "allow" supported)
+   - `Effect` set to `"allow"` with correct `PatternType` → no error
+2. Update `PathRule.Validate` in `internal/admin/domain/path_rule.go`:
+   - Add validation: `PatternType` must equal `DerivePatternType(Pattern)`
+   - Add validation: `Effect` must be `"allow"` (the only supported value;
+     expand when deny rules are introduced per spec assumptions)
+3. Ensure all callers that create `PathRule` values set both fields correctly
+   (service layer `GrantPathRule` already derives `PatternType` and sets
+   `Effect: "allow"` — verify this)
+
+**Compliance**: Constitution §V — explicit error handling. Prevents silent
+authorization correctness bugs from mismatched type/effect values.
+
+#### 10G — Stable Error Messages for Conflict and Client-Not-Active (H5)
+
+1. **Unit test first**: Write tests for `writeServiceError` that assert:
+   - `ErrConflict` wrapped with detail (`fmt.Errorf("display name taken: %w", ErrConflict)`)
+     → response body contains `"resource already exists"`, NOT the wrapped message
+   - `ErrClientNotActive` wrapped with detail → response body contains
+     `"client is not active"`, NOT the wrapped message
+2. Update `internal/admin/transport/http/response.go:67-75`:
+   - For `ErrConflict`: change `err.Error()` to `"resource already exists"`
+   - For `ErrClientNotActive`: change `err.Error()` to `"client is not active"`
+   - Add server-side logging for both: `responseLogger.Warn("...", zap.Error(err))`
+3. Verify no existing tests relied on the internal error wording in responses
+
+**Security impact**: Prevents information disclosure through error messages.
+
+#### 10H — Request Body Size Limit (H6)
+
+1. **Unit test first**: Write test for `decodeJSON` that sends a body larger than
+   1 MB and asserts the decode returns an error (not OOM or silent truncation)
+2. Update `decodeJSON` in `internal/admin/transport/http/response.go:93-96`:
+   - Accept an `http.ResponseWriter` parameter (needed for `MaxBytesReader`)
+   - Wrap `r.Body` with `http.MaxBytesReader(w, r.Body, 1<<20)` (1 MB limit)
+   - Detect `*http.MaxBytesError` in callers and return 413 Request Entity Too Large
+3. Update all handler callsites of `decodeJSON` to pass `w`:
+   - `handler.go`: every handler that calls `decodeJSON(r, &req)` → `decodeJSON(w, r, &req)`
+4. Add a handler-level check: if `decodeJSON` returns a `*http.MaxBytesError`,
+   return `413` with message `"request body too large"`
+5. Write a system test that sends a >1 MB JSON payload and asserts 413
+
+**Security impact**: Prevents memory exhaustion attacks via oversized request bodies.
+
+#### 10I — Validation
+
+1. `go mod tidy` — update dependencies (pgconn import in response.go)
+2. `make fmt` — format all modified files
+3. `make lint` — verify zero lint issues
+4. `make test-unit` — all unit tests pass including new QR fix tests
+5. `make test-system` — all system tests pass including new effect and size limit scenarios
+6. `make vulncheck` — no new vulnerabilities
+
+**Constructor/Signature Changes**:
+- `decodeJSON` signature changes from `(r *http.Request, v any)` to
+  `(w http.ResponseWriter, r *http.Request, v any)`. All callers in `handler.go`
+  must be updated. This is a mechanical change with no behavioral impact on
+  existing functionality.
+- `isDBError` gains new imports (`pgconn`). No signature change.
+- `PathRule.Validate` gains new validation logic. No signature change; callers
+  already call `Validate()` and handle the returned error.
+
 ## Complexity Tracking
 
 No constitution violations requiring justification. The design uses the simplest
@@ -460,18 +629,24 @@ approach for each concern:
 
 - **§I Test-First**: ✅ PASS. TDD order explicit in each phase. System tests per user story.
   Phase 9 follows TDD: tests written before implementation for F4, F5, F6 fixes.
+  Phase 10 follows TDD: unit test written before each fix for C1-C2, H1-H6.
 - **§II Simple Design**: ✅ PASS. No unnecessary abstractions. Direct DB queries, simple cache,
   linear rule evaluation. OTel uses standard Go SDK patterns — no custom frameworks.
+  Phase 10 fixes use stdlib patterns (`url.Redacted()`, `http.MaxBytesReader`).
 - **§III Layer Boundaries**: ✅ PASS. Domain (`internal/admin/domain`), Infrastructure
   (`internal/admin/postgres`, `internal/admin/cache`), Transport (`internal/admin/transport/http`),
   Application (`cmd/client-admin`) clearly separated. OTel instrumentation stays in
-  the layer it observes (service metrics in service, DB metrics in repos).
+  the layer it observes (service metrics in service, DB metrics in repos). Phase 10 fixes
+  stay within their respective layers (domain validation in domain, transport fixes in transport).
 - **§IV Interface-Driven**: ✅ PASS. Interfaces at meaningful seams: 3 repository interfaces,
   1 authorization service interface, 1 audit emitter interface. No speculative interfaces.
   OTel `metric.Meter` and `trace.Tracer` are standard SDK interfaces — injectable and
-  testable with noop implementations.
-- **§V Security/Errors/Observability**: ✅ PASS (after Phase 9). Auth deferred (documented).
-  Fail-closed on DB failure (F4 fix ensures 503 on all endpoints, not just health).
-  Best-effort audit with logging + OTel counter (F2 fix). All errors handled explicitly
-  (F6 fix for writeJSON). Cross-client rule revocation blocked (F5 fix). Structured logs,
-  all 9 metrics, and all 4 trace categories implemented via Phase 9.
+  testable with noop implementations. Phase 10 adds no new interfaces.
+- **§V Security/Errors/Observability**: ✅ PASS (after Phase 10). Auth deferred (documented).
+  Fail-closed on DB failure: F4 fix + C2 fix ensures 503 for all pgx/pgconn errors.
+  Best-effort audit with logging + OTel counter (F2 fix). All errors handled explicitly:
+  F6 fix for writeJSON, H2 fix for `exists()` error propagation. Cross-client rule
+  revocation blocked (F5 fix). Structured logs, all 9 metrics, all 4 trace categories
+  via Phase 9. Credential redaction in logs (C1 fix). No infrastructure leakage in API
+  responses (H3, H5 fixes). Domain validation enforces Effect/PatternType consistency
+  (H4 fix). Request body size limit prevents memory exhaustion (H6 fix).
