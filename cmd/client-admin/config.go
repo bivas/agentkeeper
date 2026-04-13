@@ -39,6 +39,14 @@ type LogConfig struct {
 	Encoding string `mapstructure:"encoding"`
 }
 
+// OTelConfig holds OpenTelemetry provider settings.
+type OTelConfig struct {
+	Enabled        bool   `mapstructure:"enabled"`
+	ServiceName    string `mapstructure:"service_name"`
+	MetricExporter string `mapstructure:"metric_exporter"`
+	TraceExporter  string `mapstructure:"trace_exporter"`
+}
+
 // AppConfig is the top-level configuration loaded from YAML + env overrides.
 type AppConfig struct {
 	Database DatabaseConfig `mapstructure:"database"`
@@ -46,6 +54,7 @@ type AppConfig struct {
 	Audit    audit.Config   `mapstructure:"audit"`
 	Server   ServerConfig   `mapstructure:"server"`
 	Log      LogConfig      `mapstructure:"log"`
+	OTel     OTelConfig     `mapstructure:"otel"`
 }
 
 // loadConfig reads configuration from the given YAML file path and overlays
@@ -106,4 +115,9 @@ func setDefaults(v *viper.Viper) {
 
 	v.SetDefault("log.level", "info")
 	v.SetDefault("log.encoding", "json")
+
+	v.SetDefault("otel.enabled", true)
+	v.SetDefault("otel.service_name", "client-admin")
+	v.SetDefault("otel.metric_exporter", "stdout")
+	v.SetDefault("otel.trace_exporter", "stdout")
 }

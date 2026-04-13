@@ -49,6 +49,27 @@ func run() int {
 
 	ctx := context.Background()
 
+	otelResult, err := setupOTel(ctx, cfg.OTel)
+	if err != nil {
+		logger.Error("setting up OTel", zap.Error(err))
+		return 1
+	}
+	defer func() {
+		if err := otelResult.Shutdown(context.Background()); err != nil {
+			logger.Error("OTel shutdown error", zap.Error(err))
+		}
+	}()
+	logger.Info("OTel providers initialised",
+		zap.Bool("enabled", cfg.OTel.Enabled),
+		zap.String("metric_exporter", cfg.OTel.MetricExporter),
+		zap.String("trace_exporter", cfg.OTel.TraceExporter),
+	)
+
+	meter := otelResult.Meter
+	tracer := otelResult.Tracer
+	_ = meter
+	_ = tracer
+
 	pool, err := connectDB(ctx, cfg.Database)
 	if err != nil {
 		logger.Error("connecting to database", zap.Error(err))
