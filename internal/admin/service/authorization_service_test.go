@@ -30,7 +30,7 @@ func newTestAuthorizationService(opts ...func(*authzServiceDeps)) *authorization
 	for _, o := range opts {
 		o(deps)
 	}
-	svc := NewAuthorizationService(
+	svc, err := NewAuthorizationService(
 		deps.clientRepo,
 		deps.pathRuleRepo,
 		deps.cache,
@@ -38,6 +38,9 @@ func newTestAuthorizationService(opts ...func(*authzServiceDeps)) *authorization
 		noop.Meter{},
 		traceNoop.Tracer{},
 	)
+	if err != nil {
+		panic("newTestAuthorizationService: " + err.Error())
+	}
 	return svc.(*authorizationService)
 }
 
@@ -371,7 +374,7 @@ func TestAuthorizationService_OTel_DecisionsCounterAllowed(t *testing.T) {
 	meter := mp.Meter("test")
 
 	clientID := uuid.New()
-	svc := NewAuthorizationService(
+	svc, err := NewAuthorizationService(
 		&mockClientRepository{
 			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
 				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
@@ -390,8 +393,9 @@ func TestAuthorizationService_OTel_DecisionsCounterAllowed(t *testing.T) {
 		meter,
 		traceNoop.Tracer{},
 	)
+	require.NoError(t, err)
 
-	_, err := svc.CheckAuthorization(context.Background(), clientID, "secrets/key")
+	_, err = svc.CheckAuthorization(context.Background(), clientID, "secrets/key")
 	require.NoError(t, err)
 
 	var rm metricdata.ResourceMetrics
@@ -407,7 +411,7 @@ func TestAuthorizationService_OTel_DecisionsCounterDenied(t *testing.T) {
 	meter := mp.Meter("test")
 
 	clientID := uuid.New()
-	svc := NewAuthorizationService(
+	svc, err := NewAuthorizationService(
 		&mockClientRepository{
 			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
 				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
@@ -423,8 +427,9 @@ func TestAuthorizationService_OTel_DecisionsCounterDenied(t *testing.T) {
 		meter,
 		traceNoop.Tracer{},
 	)
+	require.NoError(t, err)
 
-	_, err := svc.CheckAuthorization(context.Background(), clientID, "forbidden/path")
+	_, err = svc.CheckAuthorization(context.Background(), clientID, "forbidden/path")
 	require.NoError(t, err)
 
 	var rm metricdata.ResourceMetrics
@@ -440,7 +445,7 @@ func TestAuthorizationService_OTel_DurationHistogramRecorded(t *testing.T) {
 	meter := mp.Meter("test")
 
 	clientID := uuid.New()
-	svc := NewAuthorizationService(
+	svc, err := NewAuthorizationService(
 		&mockClientRepository{
 			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
 				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
@@ -456,8 +461,9 @@ func TestAuthorizationService_OTel_DurationHistogramRecorded(t *testing.T) {
 		meter,
 		traceNoop.Tracer{},
 	)
+	require.NoError(t, err)
 
-	_, err := svc.CheckAuthorization(context.Background(), clientID, "any/path")
+	_, err = svc.CheckAuthorization(context.Background(), clientID, "any/path")
 	require.NoError(t, err)
 
 	var rm metricdata.ResourceMetrics
@@ -479,7 +485,7 @@ func TestAuthorizationService_OTel_CacheHitCounter(t *testing.T) {
 		Pattern: "cached/*", PatternType: domain.PatternTypePrefixWildcard, Effect: "allow",
 	}})
 
-	svc := NewAuthorizationService(
+	svc, err := NewAuthorizationService(
 		&mockClientRepository{
 			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
 				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
@@ -491,8 +497,9 @@ func TestAuthorizationService_OTel_CacheHitCounter(t *testing.T) {
 		meter,
 		traceNoop.Tracer{},
 	)
+	require.NoError(t, err)
 
-	_, err := svc.CheckAuthorization(context.Background(), clientID, "cached/key")
+	_, err = svc.CheckAuthorization(context.Background(), clientID, "cached/key")
 	require.NoError(t, err)
 
 	var rm metricdata.ResourceMetrics
@@ -509,7 +516,7 @@ func TestAuthorizationService_OTel_CacheMissCounter(t *testing.T) {
 
 	clientID := uuid.New()
 
-	svc := NewAuthorizationService(
+	svc, err := NewAuthorizationService(
 		&mockClientRepository{
 			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
 				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
@@ -525,8 +532,9 @@ func TestAuthorizationService_OTel_CacheMissCounter(t *testing.T) {
 		meter,
 		traceNoop.Tracer{},
 	)
+	require.NoError(t, err)
 
-	_, err := svc.CheckAuthorization(context.Background(), clientID, "uncached/path")
+	_, err = svc.CheckAuthorization(context.Background(), clientID, "uncached/path")
 	require.NoError(t, err)
 
 	var rm metricdata.ResourceMetrics
@@ -542,7 +550,7 @@ func TestAuthorizationService_OTel_TraceSpan(t *testing.T) {
 	tracer := tp.Tracer("test")
 
 	clientID := uuid.New()
-	svc := NewAuthorizationService(
+	svc, err := NewAuthorizationService(
 		&mockClientRepository{
 			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
 				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
@@ -558,8 +566,9 @@ func TestAuthorizationService_OTel_TraceSpan(t *testing.T) {
 		noop.Meter{},
 		tracer,
 	)
+	require.NoError(t, err)
 
-	_, err := svc.CheckAuthorization(context.Background(), clientID, "any/path")
+	_, err = svc.CheckAuthorization(context.Background(), clientID, "any/path")
 	require.NoError(t, err)
 
 	spans := exporter.GetSpans()
@@ -572,7 +581,7 @@ func TestAuthorizationService_OTel_DecisionsCounterClientNotFound(t *testing.T) 
 	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
 	meter := mp.Meter("test")
 
-	svc := NewAuthorizationService(
+	svc, err := NewAuthorizationService(
 		&mockClientRepository{},
 		&mockPathRuleRepository{},
 		cache.New(30*time.Second),
@@ -580,8 +589,9 @@ func TestAuthorizationService_OTel_DecisionsCounterClientNotFound(t *testing.T) 
 		meter,
 		traceNoop.Tracer{},
 	)
+	require.NoError(t, err)
 
-	_, err := svc.CheckAuthorization(context.Background(), uuid.New(), "any/path")
+	_, err = svc.CheckAuthorization(context.Background(), uuid.New(), "any/path")
 	require.NoError(t, err)
 
 	var rm metricdata.ResourceMetrics

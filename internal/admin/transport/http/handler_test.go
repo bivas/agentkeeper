@@ -653,6 +653,57 @@ func TestHandler_RevokePathRule_CrossClient_Returns404(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, rr.Code)
 }
 
+// --- T119: Actor identity validation tests ---
+
+func TestHandler_AssignRole_EmptyAssignedBy_Returns400(t *testing.T) {
+	h := newTestHandler()
+	h.clients = &mockClientService{
+		assignRoleFn: func(_ context.Context, _, _ uuid.UUID, _ string) error { return nil },
+	}
+
+	clientID := uuid.New()
+	roleID := uuid.New()
+	body := fmt.Sprintf(`{"roleId":"%s","assignedBy":""}`, roleID)
+	req := httptest.NewRequest(http.MethodPost, "/v1/clients/"+clientID.String()+"/roles", bytes.NewBufferString(body))
+	req = withChiURLParam(req, "clientId", clientID.String())
+	rr := httptest.NewRecorder()
+
+	h.AssignRole(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+
+	var resp errorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "validation_failed", resp.Error)
+	require.Len(t, resp.Details, 1)
+	assert.Equal(t, "assignedBy", resp.Details[0].Field)
+}
+
+func TestHandler_GrantPathRule_EmptyCreatedBy_Returns400(t *testing.T) {
+	h := newTestHandler()
+	h.clients = &mockClientService{
+		grantPathFn: func(_ context.Context, _ domain.GrantPathRuleRequest) (*domain.PathRule, error) {
+			return nil, nil
+		},
+	}
+
+	clientID := uuid.New()
+	body := `{"pattern":"payments/db-password","createdBy":""}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/clients/"+clientID.String()+"/path-rules", bytes.NewBufferString(body))
+	req = withChiURLParam(req, "clientId", clientID.String())
+	rr := httptest.NewRecorder()
+
+	h.GrantPathRule(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+
+	var resp errorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "validation_failed", resp.Error)
+	require.Len(t, resp.Details, 1)
+	assert.Equal(t, "createdBy", resp.Details[0].Field)
+}
+
 // --- T045: Authorization handler tests ---
 
 func TestHandler_CheckAuthorization_Allowed(t *testing.T) {

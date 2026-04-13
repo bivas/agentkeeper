@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -37,19 +38,31 @@ func NewAuthorizationService(
 	logger *zap.Logger,
 	meter metric.Meter,
 	tracer trace.Tracer,
-) domain.AuthorizationService {
-	decisions, _ := meter.Int64Counter("admin_authz_decisions_total",
+) (domain.AuthorizationService, error) {
+	decisions, err := meter.Int64Counter("admin_authz_decisions_total",
 		metric.WithDescription("Total authorization decisions"),
 	)
-	duration, _ := meter.Float64Histogram("admin_authz_duration_seconds",
+	if err != nil {
+		return nil, fmt.Errorf("create authz_decisions counter: %w", err)
+	}
+	duration, err := meter.Float64Histogram("admin_authz_duration_seconds",
 		metric.WithDescription("Authorization evaluation duration in seconds"),
 	)
-	cacheHits, _ := meter.Int64Counter("admin_authz_cache_hits_total",
+	if err != nil {
+		return nil, fmt.Errorf("create authz_duration histogram: %w", err)
+	}
+	cacheHits, err := meter.Int64Counter("admin_authz_cache_hits_total",
 		metric.WithDescription("Total authorization cache hits"),
 	)
-	cacheMisses, _ := meter.Int64Counter("admin_authz_cache_misses_total",
+	if err != nil {
+		return nil, fmt.Errorf("create authz_cache_hits counter: %w", err)
+	}
+	cacheMisses, err := meter.Int64Counter("admin_authz_cache_misses_total",
 		metric.WithDescription("Total authorization cache misses"),
 	)
+	if err != nil {
+		return nil, fmt.Errorf("create authz_cache_misses counter: %w", err)
+	}
 	return &authorizationService{
 		clientRepo:       clientRepo,
 		pathRuleRepo:     pathRuleRepo,
@@ -60,7 +73,7 @@ func NewAuthorizationService(
 		cacheHitsCounter: cacheHits,
 		cacheMissCounter: cacheMisses,
 		tracer:           tracer,
-	}
+	}, nil
 }
 
 func (s *authorizationService) CheckAuthorization(ctx context.Context, clientID uuid.UUID, path string) (*domain.AuthorizationResult, error) {

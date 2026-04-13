@@ -3,6 +3,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -25,17 +26,20 @@ type auditEmitter struct {
 }
 
 // NewAuditEmitter creates an AuditEmitter backed by the given Auditor.
-func NewAuditEmitter(auditor audit.Auditor, serviceName string, logger *zap.Logger, meter metric.Meter, tracer trace.Tracer) domain.AuditEmitter {
-	counter, _ := meter.Int64Counter("admin_audit_emit_total",
+func NewAuditEmitter(auditor audit.Auditor, serviceName string, logger *zap.Logger, meter metric.Meter, tracer trace.Tracer) (domain.AuditEmitter, error) {
+	counter, err := meter.Int64Counter("admin_audit_emit_total",
 		metric.WithDescription("Total audit events emitted"),
 	)
+	if err != nil {
+		return nil, fmt.Errorf("create audit_emit counter: %w", err)
+	}
 	return &auditEmitter{
 		auditor:     auditor,
 		serviceName: serviceName,
 		logger:      logger,
 		emitCounter: counter,
 		tracer:      tracer,
-	}
+	}, nil
 }
 
 func (e *auditEmitter) Emit(ctx context.Context, evt domain.AuditEvent) {

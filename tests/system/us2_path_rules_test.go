@@ -67,3 +67,28 @@ func TestUS2_PathRules_GrantQueryRevoke(t *testing.T) {
 	require.NotNil(t, revokeEvt, "expected client.path.revoke audit event")
 	assert.Equal(t, "success", revokeEvt.Result.Status)
 }
+
+// T127: Revoke path rule from deleted client → 422
+func TestUS2_PathRules_RevokeFromDeletedClient_Returns422(t *testing.T) {
+	env := setupAdminTestEnv(t)
+	client := createTestClient(t, env, "revoke-deleted-bot")
+
+	// Grant a path rule
+	resp := env.postJSON(t, fmt.Sprintf("/v1/clients/%s/path-rules", client.ID), map[string]interface{}{
+		"pattern":   "payments/db-password",
+		"createdBy": "operator-001",
+	})
+	require.Equal(t, http.StatusCreated, resp.StatusCode)
+	rule := decodeBody[adminPathRule](t, resp)
+
+	// Soft-delete the client
+	resp = env.del(t, "/v1/clients/"+client.ID)
+	require.Equal(t, http.StatusNoContent, resp.StatusCode)
+
+	// Attempt to revoke the path rule from the deleted client → 422
+	resp = env.del(t, fmt.Sprintf("/v1/clients/%s/path-rules/%s", client.ID, rule.ID))
+	assert.Equal(t, http.StatusUnprocessableEntity, resp.StatusCode)
+
+	errResp := decodeBody[adminErrorResp](t, resp)
+	assert.Equal(t, "client_not_active", errResp.Error)
+}

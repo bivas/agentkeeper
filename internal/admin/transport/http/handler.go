@@ -4,6 +4,7 @@ package http
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -267,6 +268,15 @@ func (h *Handler) AssignRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if strings.TrimSpace(req.AssignedBy) == "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{
+			Error:   "validation_failed",
+			Message: "Request validation failed",
+			Details: []fieldDetail{{Field: "assignedBy", Message: "must not be empty"}},
+		})
+		return
+	}
+
 	if err := h.clients.AssignRole(r.Context(), clientID, roleID, req.AssignedBy); err != nil {
 		writeServiceError(w, err)
 		return
@@ -327,6 +337,15 @@ func (h *Handler) GrantPathRule(w http.ResponseWriter, r *http.Request) {
 	var req grantPathRuleRequest
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeDecodeError(w, err)
+		return
+	}
+
+	if strings.TrimSpace(req.CreatedBy) == "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{
+			Error:   "validation_failed",
+			Message: "Request validation failed",
+			Details: []fieldDetail{{Field: "createdBy", Message: "must not be empty"}},
+		})
 		return
 	}
 

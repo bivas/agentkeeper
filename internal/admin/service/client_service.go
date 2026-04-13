@@ -33,13 +33,19 @@ func NewClientService(
 	authzCache *cache.AuthorizationCache,
 	logger *zap.Logger,
 	meter metric.Meter,
-) domain.ClientService {
-	created, _ := meter.Int64Counter("admin_clients_created_total",
+) (domain.ClientService, error) {
+	created, err := meter.Int64Counter("admin_clients_created_total",
 		metric.WithDescription("Total clients created"),
 	)
-	deleted, _ := meter.Int64Counter("admin_clients_deleted_total",
+	if err != nil {
+		return nil, fmt.Errorf("create clients_created counter: %w", err)
+	}
+	deleted, err := meter.Int64Counter("admin_clients_deleted_total",
 		metric.WithDescription("Total clients deleted"),
 	)
+	if err != nil {
+		return nil, fmt.Errorf("create clients_deleted counter: %w", err)
+	}
 	return &clientService{
 		clientRepo:     clientRepo,
 		clientRoleRepo: clientRoleRepo,
@@ -49,7 +55,7 @@ func NewClientService(
 		logger:         logger,
 		createdCounter: created,
 		deletedCounter: deleted,
-	}
+	}, nil
 }
 
 func (s *clientService) Create(ctx context.Context, req domain.CreateClientRequest) (*domain.Client, error) {
@@ -243,6 +249,10 @@ func (s *clientService) GrantPathRule(ctx context.Context, req domain.GrantPathR
 }
 
 func (s *clientService) RevokePathRule(ctx context.Context, clientID, ruleID uuid.UUID) error {
+	if err := s.requireActiveClient(ctx, clientID); err != nil {
+		return err
+	}
+
 	rule, err := s.pathRuleRepo.GetByID(ctx, ruleID)
 	if err != nil {
 		return err

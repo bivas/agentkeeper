@@ -113,15 +113,27 @@ func run() int {
 		logger.Error("creating auditor", zap.Error(err))
 		return 1
 	}
-	auditEmitter := service.NewAuditEmitter(auditor, "client-admin", logger, meter, tracer)
+	auditEmitter, err := service.NewAuditEmitter(auditor, "client-admin", logger, meter, tracer)
+	if err != nil {
+		logger.Error("creating audit emitter", zap.Error(err))
+		return 1
+	}
 
 	// Build cache
 	authzCache := cache.New(cfg.Cache.AuthorizationTTL)
 
 	// Build services
-	clientSvc := service.NewClientService(clientRepo, clientRoleRepo, pathRuleRepo, auditEmitter, authzCache, logger, meter)
+	clientSvc, err := service.NewClientService(clientRepo, clientRoleRepo, pathRuleRepo, auditEmitter, authzCache, logger, meter)
+	if err != nil {
+		logger.Error("creating client service", zap.Error(err))
+		return 1
+	}
 	roleSvc := service.NewRoleService(roleRepo, logger)
-	authzSvc := service.NewAuthorizationService(clientRepo, pathRuleRepo, authzCache, logger, meter, tracer)
+	authzSvc, err := service.NewAuthorizationService(clientRepo, pathRuleRepo, authzCache, logger, meter, tracer)
+	if err != nil {
+		logger.Error("creating authorization service", zap.Error(err))
+		return 1
+	}
 
 	// Build HTTP layer
 	handler := transporthttp.NewHandler(clientSvc, roleSvc, authzSvc, logger)

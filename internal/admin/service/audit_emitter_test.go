@@ -51,7 +51,8 @@ func TestAuditEmitter_SuccessfulEmission(t *testing.T) {
 		},
 	}
 
-	emitter := NewAuditEmitter(auditor, "client-admin", zap.NewNop(), noop.Meter{}, traceNoop.Tracer{})
+	emitter, err := NewAuditEmitter(auditor, "client-admin", zap.NewNop(), noop.Meter{}, traceNoop.Tracer{})
+	require.NoError(t, err)
 
 	evt := domain.AuditEvent{
 		Action:     "client.create",
@@ -86,7 +87,8 @@ func TestAuditEmitter_FailureWithBestEffort(t *testing.T) {
 		},
 	}
 
-	emitter := NewAuditEmitter(auditor, "client-admin", logger, noop.Meter{}, traceNoop.Tracer{})
+	emitter, err := NewAuditEmitter(auditor, "client-admin", logger, noop.Meter{}, traceNoop.Tracer{})
+	require.NoError(t, err)
 
 	evt := domain.AuditEvent{
 		Action:     "client.delete",
@@ -113,7 +115,8 @@ func TestAuditEmitter_NilMetadata(t *testing.T) {
 		},
 	}
 
-	emitter := NewAuditEmitter(auditor, "client-admin", zap.NewNop(), noop.Meter{}, traceNoop.Tracer{})
+	emitter, err := NewAuditEmitter(auditor, "client-admin", zap.NewNop(), noop.Meter{}, traceNoop.Tracer{})
+	require.NoError(t, err)
 
 	evt := domain.AuditEvent{
 		Action:     "client.create",
@@ -135,7 +138,8 @@ func TestAuditEmitter_OTel_CounterIncrementOnSuccess(t *testing.T) {
 	meter := mp.Meter("test")
 
 	auditor := &mockAuditor{}
-	emitter := NewAuditEmitter(auditor, "client-admin", zap.NewNop(), meter, traceNoop.Tracer{})
+	emitter, err := NewAuditEmitter(auditor, "client-admin", zap.NewNop(), meter, traceNoop.Tracer{})
+	require.NoError(t, err)
 
 	emitter.Emit(context.Background(), domain.AuditEvent{
 		Action: "client.create", ActorID: "op", ActorType: "operator",
@@ -159,7 +163,8 @@ func TestAuditEmitter_OTel_CounterIncrementOnFailure(t *testing.T) {
 			return audit.WriteResult{}, errors.New("write error")
 		},
 	}
-	emitter := NewAuditEmitter(auditor, "client-admin", zap.NewNop(), meter, traceNoop.Tracer{})
+	emitter, err := NewAuditEmitter(auditor, "client-admin", zap.NewNop(), meter, traceNoop.Tracer{})
+	require.NoError(t, err)
 
 	emitter.Emit(context.Background(), domain.AuditEvent{
 		Action: "client.delete", ActorID: "op", ActorType: "operator",
@@ -179,7 +184,8 @@ func TestAuditEmitter_OTel_TraceSpanCreated(t *testing.T) {
 	tracer := tp.Tracer("test")
 
 	auditor := &mockAuditor{}
-	emitter := NewAuditEmitter(auditor, "client-admin", zap.NewNop(), noop.Meter{}, tracer)
+	emitter, err := NewAuditEmitter(auditor, "client-admin", zap.NewNop(), noop.Meter{}, tracer)
+	require.NoError(t, err)
 
 	emitter.Emit(context.Background(), domain.AuditEvent{
 		Action: "client.create", ActorID: "op", ActorType: "operator",
@@ -201,7 +207,8 @@ func TestAuditEmitter_OTel_TraceSpanOnFailure(t *testing.T) {
 			return audit.WriteResult{}, errors.New("write error")
 		},
 	}
-	emitter := NewAuditEmitter(auditor, "client-admin", zap.NewNop(), noop.Meter{}, tracer)
+	emitter, err := NewAuditEmitter(auditor, "client-admin", zap.NewNop(), noop.Meter{}, tracer)
+	require.NoError(t, err)
 
 	emitter.Emit(context.Background(), domain.AuditEvent{
 		Action: "client.delete", ActorID: "op", ActorType: "operator",

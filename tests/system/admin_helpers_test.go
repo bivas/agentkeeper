@@ -98,12 +98,15 @@ func setupAdminTestEnv(t *testing.T) *adminTestEnv {
 	pathRuleRepo, err := adminpg.NewPathRuleRepository(pool, meter, tracer)
 	require.NoError(t, err)
 
-	auditEmitter := service.NewAuditEmitter(fileAuditor, "client-admin", logger, meter, tracer)
+	auditEmitter, err := service.NewAuditEmitter(fileAuditor, "client-admin", logger, meter, tracer)
+	require.NoError(t, err)
 	authzCache := cache.New(30 * time.Second)
 
-	clientSvc := service.NewClientService(clientRepo, clientRoleRepo, pathRuleRepo, auditEmitter, authzCache, logger, meter)
+	clientSvc, err := service.NewClientService(clientRepo, clientRoleRepo, pathRuleRepo, auditEmitter, authzCache, logger, meter)
+	require.NoError(t, err)
 	roleSvc := service.NewRoleService(roleRepo, logger)
-	authzSvc := service.NewAuthorizationService(clientRepo, pathRuleRepo, authzCache, logger, meter, tracer)
+	authzSvc, err := service.NewAuthorizationService(clientRepo, pathRuleRepo, authzCache, logger, meter, tracer)
+	require.NoError(t, err)
 
 	handler := transporthttp.NewHandler(clientSvc, roleSvc, authzSvc, logger)
 	healthHandler := transporthttp.NewHealthHandler(pool)

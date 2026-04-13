@@ -31,7 +31,7 @@ func newTestClientService(opts ...func(*clientServiceDeps)) *clientService {
 	for _, o := range opts {
 		o(deps)
 	}
-	svc := NewClientService(
+	svc, err := NewClientService(
 		deps.clientRepo,
 		deps.clientRoleRepo,
 		deps.pathRuleRepo,
@@ -40,6 +40,9 @@ func newTestClientService(opts ...func(*clientServiceDeps)) *clientService {
 		deps.logger,
 		noop.Meter{},
 	)
+	if err != nil {
+		panic("newTestClientService: " + err.Error())
+	}
 	return svc.(*clientService)
 }
 
@@ -469,6 +472,11 @@ func TestClientService_RevokePathRule_Success(t *testing.T) {
 	authzCache.Set(clientID, []domain.PathRule{})
 
 	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		}
 		d.pathRuleRepo = &mockPathRuleRepository{
 			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.PathRule, error) {
 				return &domain.PathRule{
@@ -514,6 +522,11 @@ func TestClientService_RevokePathRule_CrossClientReturnsNotFound(t *testing.T) {
 	attackerClientID := uuid.New()
 
 	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: attackerClientID, Status: domain.ClientStatusActive}, nil
+			},
+		}
 		d.pathRuleRepo = &mockPathRuleRepository{
 			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.PathRule, error) {
 				return &domain.PathRule{
@@ -528,6 +541,30 @@ func TestClientService_RevokePathRule_CrossClientReturnsNotFound(t *testing.T) {
 	err := svc.RevokePathRule(context.Background(), attackerClientID, ruleID)
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, domain.ErrNotFound), "cross-client revocation must return ErrNotFound")
+}
+
+// --- T125: RevokePathRule on deleted client returns ErrClientNotActive ---
+
+func TestClientService_RevokePathRule_DeletedClientReturnsNotActive(t *testing.T) {
+	ruleID := uuid.New()
+	clientID := uuid.New()
+
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusDeleted}, nil
+			},
+		}
+		d.pathRuleRepo = &mockPathRuleRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.PathRule, error) {
+				return &domain.PathRule{ID: ruleID, ClientID: clientID, Pattern: "payments/*"}, nil
+			},
+		}
+	})
+
+	err := svc.RevokePathRule(context.Background(), clientID, ruleID)
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, domain.ErrClientNotActive), "RevokePathRule on deleted client must return ErrClientNotActive")
 }
 
 func TestClientService_GrantPathRule_CacheInvalidation(t *testing.T) {
@@ -568,7 +605,7 @@ func TestClientService_OTel_CreatedCounter(t *testing.T) {
 	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
 	meter := mp.Meter("test")
 
-	svc := NewClientService(
+	svc, err := NewClientService(
 		&mockClientRepository{},
 		&mockClientRoleRepository{},
 		&mockPathRuleRepository{},
@@ -577,8 +614,9 @@ func TestClientService_OTel_CreatedCounter(t *testing.T) {
 		zap.NewNop(),
 		meter,
 	)
+	require.NoError(t, err)
 
-	_, err := svc.Create(context.Background(), domain.CreateClientRequest{
+	_, err = svc.Create(context.Background(), domain.CreateClientRequest{
 		DisplayName: "otel-test-agent",
 	})
 	require.NoError(t, err)
@@ -596,7 +634,7 @@ func TestClientService_OTel_DeletedCounter(t *testing.T) {
 	meter := mp.Meter("test")
 
 	clientID := uuid.New()
-	svc := NewClientService(
+	svc, err := NewClientService(
 		&mockClientRepository{
 			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
 				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
@@ -609,8 +647,9 @@ func TestClientService_OTel_DeletedCounter(t *testing.T) {
 		zap.NewNop(),
 		meter,
 	)
+	require.NoError(t, err)
 
-	err := svc.Delete(context.Background(), clientID)
+	err = svc.Delete(context.Background(), clientID)
 	require.NoError(t, err)
 
 	var rm metricdata.ResourceMetrics
@@ -625,7 +664,7 @@ func TestClientService_OTel_CreatedCounterNotIncrementedOnError(t *testing.T) {
 	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
 	meter := mp.Meter("test")
 
-	svc := NewClientService(
+	svc, err := NewClientService(
 		&mockClientRepository{
 			createFn: func(_ context.Context, _ *domain.Client) error {
 				return errors.New("db error")
@@ -638,8 +677,9 @@ func TestClientService_OTel_CreatedCounterNotIncrementedOnError(t *testing.T) {
 		zap.NewNop(),
 		meter,
 	)
+	require.NoError(t, err)
 
-	_, err := svc.Create(context.Background(), domain.CreateClientRequest{
+	_, err = svc.Create(context.Background(), domain.CreateClientRequest{
 		DisplayName: "fail-agent",
 	})
 	require.Error(t, err)
