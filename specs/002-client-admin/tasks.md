@@ -152,14 +152,14 @@ first and at least one Testcontainers-based system test (Constitution §I TDD).
 
 **⚠️ CRITICAL**: Phases 1-5 must be complete (system tests exercise the full stack).
 
-- [ ] T057 Create shared system test helpers (Testcontainers PostgreSQL + client-admin server setup, HTTP client utilities, audit log reader) in tests/system/admin_helpers_test.go
-- [ ] T058 [P] [US1] System test: Register client via POST /v1/clients → verify response fields → GET to confirm → verify audit event in tests/system/us1_register_client_test.go
-- [ ] T059 [P] [US2] System test: Create client → grant exact + wildcard path rules → verify queryable → revoke one → verify removal → verify audit events in tests/system/us2_path_rules_test.go
-- [ ] T060 [P] [US3] System test: Create client → grant rules → authorize exact match (allowed) → prefix match (allowed) → no match (denied) → soft-delete → authorize (denied) in tests/system/us3_authorization_test.go
-- [ ] T061 [P] [US4] System test: Create client + roles → assign role → re-assign (idempotent) → revoke → verify audit events in tests/system/us4_role_assignment_test.go
-- [ ] T062 [P] [US5] System test: Verify seed roles exist → create custom role → list all → assign to client → attempt delete (rejected) → unassign → delete (success) in tests/system/us5_role_crud_test.go
-- [ ] T063 [P] [US6] System test: Create client with path rules → soft-delete → verify auth denied → verify still retrievable with deleted status → verify audit event in tests/system/us6_remove_client_test.go
-- [ ] T064 [P] [US7] System test: Create client → assign roles → grant path rules → GET full profile → verify roles, path rules, metadata present in tests/system/us7_client_details_test.go
+- [X] T057 Create shared system test helpers (Testcontainers PostgreSQL + client-admin server setup, HTTP client utilities, audit log reader) in tests/system/admin_helpers_test.go
+- [X] T058 [P] [US1] System test: Register client via POST /v1/clients → verify response fields → GET to confirm → verify audit event in tests/system/us1_register_client_test.go
+- [X] T059 [P] [US2] System test: Create client → grant exact + wildcard path rules → verify queryable → revoke one → verify removal → verify audit events in tests/system/us2_path_rules_test.go
+- [X] T060 [P] [US3] System test: Create client → grant rules → authorize exact match (allowed) → prefix match (allowed) → no match (denied) → soft-delete → authorize (denied) in tests/system/us3_authorization_test.go
+- [X] T061 [P] [US4] System test: Create client + roles → assign role → re-assign (idempotent) → revoke → verify audit events in tests/system/us4_role_assignment_test.go
+- [X] T062 [P] [US5] System test: Verify seed roles exist → create custom role → list all → assign to client → attempt delete (rejected) → unassign → delete (success) in tests/system/us5_role_crud_test.go
+- [X] T063 [P] [US6] System test: Create client with path rules → soft-delete → verify auth denied → verify still retrievable with deleted status → verify audit event in tests/system/us6_remove_client_test.go
+- [X] T064 [P] [US7] System test: Create client → assign roles → grant path rules → GET full profile → verify roles, path rules, metadata present in tests/system/us7_client_details_test.go
 
 **Checkpoint**: All 7 user stories have passing end-to-end system tests. Audit events verified in each test.
 
@@ -169,10 +169,10 @@ first and at least one Testcontainers-based system test (Constitution §I TDD).
 
 **Purpose**: Ensure all build targets, dependencies, and quality gates pass.
 
-- [ ] T065 Update go.mod with new dependencies (pgx/v5, pgxpool, golang-migrate/v4, testcontainers-go) and run go mod tidy
-- [ ] T066 [P] Verify all make targets pass: fmt, lint, test-unit, test-system, vulncheck
-- [ ] T067 [P] Run quickstart.md validation (build binary, start with config, exercise example curl commands)
-- [ ] T068 Code cleanup: ensure all exported types have doc comments, no TODO/FIXME left unresolved
+- [X] T065 Update go.mod with new dependencies (pgx/v5, pgxpool, golang-migrate/v4, testcontainers-go) and run go mod tidy
+- [X] T066 [P] Verify all make targets pass: fmt, lint, test-unit, test-system, vulncheck
+- [X] T067 [P] Run quickstart.md validation (build binary, start with config, exercise example curl commands)
+- [X] T068 Code cleanup: ensure all exported types have doc comments, no TODO/FIXME left unresolved
 
 **Checkpoint**: All quality gates pass. Service is ready for review.
 
