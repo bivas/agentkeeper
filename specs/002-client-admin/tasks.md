@@ -500,6 +500,90 @@ first and at least one Testcontainers-based system test (Constitution §I TDD).
 
 ---
 
+## Phase 14: PR #8 Review Comment Fixes — Compile, Deploy, Architecture, Correctness
+
+**Purpose**: Address all 16 unresolved PR #8 review comments. These span compile blockers, deployment failures, architecture misalignment with the audit service and constitution, a behavioral race condition, version mismatches, and config/doc inaccuracies. Targeted fixes only — not a re-plan from scratch.
+
+**Source**: GitHub PR #8 review comments (16 findings). PR was merged by mistake with all comments unresolved.
+
+### Sub-phase 14A — Compile Blocker Fixes (#1, #2 — P0)
+
+- [ ] T183 [P] Replace `for i := range len(id)` with `for i := 0; i < len(id); i++` in internal/admin/transport/http/middleware.go:36
+- [ ] T184 [P] Replace `for i := range len(s)` with `for i := 0; i < len(s); i++` in internal/admin/domain/role.go:44
+- [ ] T185 Verify `go build ./...` succeeds and `make lint` shows no related warnings after compile blocker fixes
+
+### Sub-phase 14B — Deployment Volume Mount Fix (#3, #4, #5, #16 — P0)
+
+- [ ] T186 Add `emptyDir` volume named `audit-data` and corresponding volumeMount at `/var/lib/agentkeeper/audit` to the container spec in deploy/kustomize/client-admin/base/deployment.yaml
+- [ ] T187 Verify `kubectl apply --dry-run=client -f deploy/kustomize/client-admin/base/` succeeds with no schema errors
+
+### Sub-phase 14C — Cobra Migration (#6 — P1, Constitution Compliance)
+
+- [ ] T188 Add `github.com/spf13/cobra` dependency to go.mod via `go get github.com/spf13/cobra`
+- [ ] T189 Rewrite cmd/client-admin/main.go: replace `flag.String("config", ...)` + `flag.Parse()` with cobra root command (`newRootCmd()`) with `--config` persistent flag; extract server logic into `runServer(cfgFile string) error`; keep `main()` as thin cobra `Execute()` wrapper
+- [ ] T190 Verify `go build ./cmd/client-admin` compiles and `./client-admin --help` shows cobra usage output
+
+### Sub-phase 14D — Config File Relocation (#7 — P1)
+
+- [ ] T191 Move config.yaml from repository root to deploy/client-admin-config.yaml
+- [ ] T192 Update viper config search paths in cmd/client-admin/main.go (or config.go): add `deploy/` directory and `/etc/agentkeeper` to search paths; ensure `--config` flag still overrides
+
+### Sub-phase 14E — Unified Multi-Binary Dockerfile (#8, #16 — P1)
+
+- [ ] T193 Create unified Dockerfile at repository root that builds all binaries (client-auditor + client-admin) using multi-stage build; ensure `mkdir -p /var/lib/agentkeeper/audit && chown` for writable audit directory
+- [ ] T194 Remove Dockerfile.client-admin (single-binary Dockerfile) if it exists; update any CI/Makefile references to use unified Dockerfile
+
+### Sub-phase 14F — Handler Architecture Alignment (#9 — P1)
+
+- [ ] T195 Write updated handler unit tests reflecting consolidated Handler constructor (Handler gains Pinger/pool dependency, HealthHandler removed as separate type) in internal/admin/transport/http/handler_test.go
+- [ ] T196 Consolidate HealthHandler into Handler in internal/admin/transport/http/handler.go: add pool/Pinger field to Handler struct; move health check logic into Handler method; remove separate HealthHandler type
+- [ ] T197 Update NewRouter in internal/admin/transport/http/routes.go: remove `health *HealthHandler` parameter; add `middleware.RealIP` before `RequestID` middleware for consistency with audit service router
+- [ ] T198 Update cmd/client-admin/main.go to construct Handler with pool/Pinger and remove separate HealthHandler creation
+
+### Sub-phase 14G — Race Condition Fix (#10 — P1)
+
+- [ ] T199 Write unit tests for atomic active-client guards in internal/admin/postgres/ test files: verify Assign/Grant succeed when client is active; verify Assign/Grant/Revoke/Delete return ErrClientNotActive when client is deleted
+- [ ] T200 Update ClientRoleRepository.Assign in internal/admin/postgres/client_role_repo.go: change INSERT to use subquery `WHERE EXISTS (SELECT 1 FROM clients WHERE id = $1 AND status = 'active')` with ON CONFLICT DO NOTHING; disambiguate 0-row result between idempotent and not-active
+- [ ] T201 Update PathRuleRepository.Grant in internal/admin/postgres/path_rule_repo.go: change INSERT to use active-client subquery; check rowsAffected == 0 and return ErrClientNotActive after ruling out unique constraint violation
+- [ ] T202 Update PathRuleRepository.Revoke in internal/admin/postgres/path_rule_repo.go: add `USING clients c WHERE c.id = pr.client_id AND c.status = 'active'` JOIN to DELETE query; check rowsAffected == 0 for not-found/not-active disambiguation
+- [ ] T203 Update ClientRoleRepository.Revoke in internal/admin/postgres/client_role_repo.go: same USING-JOIN pattern as PathRule revoke for atomic active-client check
+- [ ] T204 Update ClientRepository.Delete in internal/admin/postgres/client_repo.go: add `AND status = 'active'` to UPDATE WHERE clause; check rowsAffected == 0 and return ErrNotFound
+- [ ] T205 Add concurrent system test to tests/system/ verifying no TOCTOU race: create client, launch concurrent soft-delete + path-rule-grant, assert no path rule exists for deleted client
+
+### Sub-phase 14H — PostgreSQL Version Update (#11, #12 — P1)
+
+- [ ] T206 [P] Update `postgres:16-alpine` to `postgres:18-alpine` in internal/admin/postgres/testhelper_test.go
+- [ ] T207 [P] Update `postgres:16-alpine` to `postgres:18-alpine` in tests/system/admin_helpers_test.go
+- [ ] T208 [P] Update PostgreSQL version references from 16 to 18 in specs/002-client-admin/quickstart.md and specs/002-client-admin/data-model.md if present
+
+### Sub-phase 14I — Pool Config Semantics Fix (#13 — P2)
+
+- [ ] T209 Rename `MaxIdleConns int32 \`mapstructure:"max_idle_conns"\`` to `MinConns int32 \`mapstructure:"min_conns"\`` in cmd/client-admin/config.go; update setDefaults from `database.max_idle_conns` to `database.min_conns`; update connectDB to use `cfg.Database.MinConns`
+- [ ] T210 Update deploy/kustomize/client-admin/base/configmap.yaml and deploy/client-admin-config.yaml (after 14D move) with renamed `min_conns` field
+
+### Sub-phase 14J — RunMigrations Doc Fix (#14 — P2)
+
+- [ ] T211 [P] Fix RunMigrations doc comment in internal/admin/postgres/migrate.go: change "It returns the number of applied migrations or an error" to "It returns an error if migration fails; nil when all migrations are applied successfully or no changes are needed"
+
+### Sub-phase 14K — gen_random_uuid() Documentation (#15 — P2)
+
+- [ ] T212 [P] Add doc comment to internal/admin/postgres/migrations/001_initial.up.sql: `-- gen_random_uuid() is a core PostgreSQL function since PG13. No pgcrypto extension is required for PG18+.`
+
+### Sub-phase 14L — Validation
+
+- [ ] T213 Run `go build ./...` to verify compile blockers are resolved
+- [ ] T214 Run `go mod tidy` to pick up cobra dependency
+- [ ] T215 Run `make fmt` and `make lint` — verify zero issues
+- [ ] T216 Run `make test-unit` — all unit tests pass with PG18 containers and new repo tests
+- [ ] T217 Run `make test-system` — all system tests pass with PG18 containers
+- [ ] T218 Run `make vulncheck` — no new vulnerabilities
+- [ ] T219 Run `docker build .` — unified Dockerfile builds successfully
+- [ ] T220 Run `kubectl apply --dry-run=client` — deployment manifests validate
+
+**Checkpoint**: All 16 PR #8 review comments addressed. Compile blockers resolved (14A), deployment volume mount added (14B), cobra CLI migration complete (14C), config relocated to /deploy (14D), unified Dockerfile builds all binaries (14E), handler architecture aligned with audit service (14F), race condition eliminated via atomic SQL (14G), PostgreSQL upgraded to 18 (14H), pool config semantics corrected (14I), docs fixed (14J, 14K). Full validation suite passes (14L).
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
@@ -517,6 +601,7 @@ first and at least one Testcontainers-based system test (Constitution §I TDD).
 - **Phase 11 (CR3 Fixes)**: Depends on Phase 10 (modifies code across all layers; fixes touch same files as Phase 9-10: response.go, client_service.go, audit_emitter.go, middleware.go, main.go, domain/service.go, cache)
 - **Phase 12 (CR4 Fixes)**: Depends on Phase 11 (modifies code across service, transport, cache, application, and test layers; fixes touch same files as Phase 11: authorization_service.go, response.go, authorization_cache.go, audit_emitter.go, handler.go, main.go)
 - **Phase 13 (CR5 Fixes)**: Depends on Phase 12 (modifies code across domain, infrastructure, transport, service, cache, application, and test layers; 13A touches response.go and postgres/ files, 13D touches authorization_cache.go and main.go, 13E touches response_test.go, 13F touches constructor_error_test.go)
+- **Phase 14 (PR #8 Fixes)**: Depends on Phase 13 (modifies code across all layers: main.go cobra migration, config relocation, handler consolidation, repository atomic SQL, deployment manifests, Dockerfile, test images). Sub-phases 14A/14B/14H/14J/14K are independent quick fixes. 14C (cobra) must precede 14D (config paths) and 14I (config rename) since all touch main.go/config.go. 14E (Dockerfile), 14F (handler), 14G (repos) are mutually independent but all depend on compilable code (14A). 14L (validation) depends on all other sub-phases.
 
 ### User Story Dependencies
 
@@ -547,6 +632,7 @@ first and at least one Testcontainers-based system test (Constitution §I TDD).
 - **Phase 11**: Test tasks T111, T119, T125, T128, T130, T133, T135-T139 can all run in parallel (different files). Sub-phases 11A and 11B are independent. 11C and 11D-11E are independent. 11F-11H are independent (different middleware/cache/domain files). 11I system tests are all independent. 11B (AuditEmitter interface change) must complete before 11D (constructor error propagation) since both modify audit_emitter.go.
 - **Phase 12**: Test tasks T143, T145, T147, T150, T152, T154, T158 can all run in parallel (different files). Sub-phases 12A (authorization_service.go) and 12B (authorization_cache.go) are independent. 12C and 12H both target response.go — sequence those (12C first). 12A must complete before 12E (both touch authorization_service.go). 12F must complete before 12L (both touch audit_emitter.go). 12K must complete before 12J (tests depend on 12K impl). 12D (test-only fix) is fully independent. 12G (handler.go) is fully independent. 12I (new test file) is fully independent.
 - **Phase 13**: Test tasks T165 (postgres/errors_test.go), T171 (client_service_test.go, role_service_test.go), T174 (authorization_cache_test.go) can run in parallel (different files). 13A is sequential internally (T164→T165→T166→T167→T168→T169). 13A must complete before 13E (both touch response_test.go). 13B and 13D both touch main.go — sequence those (13B first, then 13D). 13C (service files) is independent of 13A. 13E (test-only, response_test.go) is independent of 13D. 13F (test-only, constructor_error_test.go) is fully independent. Sub-phases 13B, 13C, 13F can run in parallel with 13A.
+- **Phase 14**: Sub-phases 14A (T183-T185), 14B (T186-T187), 14H (T206-T208), 14J (T211), 14K (T212) can all run in parallel (different files, no interdependencies). 14C (T188-T190) must complete before 14D (T191-T192) and 14I (T209-T210) since all touch main.go/config.go. 14E (T193-T194) is independent (Dockerfile only). 14F (T195-T198) touches handler.go, routes.go, main.go — must sequence after 14C. 14G (T199-T205) touches postgres/ repos — fully independent of 14C/14D/14F. 14L (T213-T220) depends on all other sub-phases. Recommended execution order: 14A → {14B, 14H, 14J, 14K} in parallel → 14C → {14D+14I, 14E, 14F, 14G} in parallel → 14L.
 
 ---
 
@@ -621,7 +707,7 @@ With a single Software Engineer:
 
 | Metric | Value |
 |--------|-------|
-| Total tasks | 182 |
+| Total tasks | 220 |
 | Phase 1 (Foundation) | 9 tasks |
 | Phase 2 (Infrastructure) | 8 tasks |
 | Phase 3 (Service) | 16 tasks |
@@ -635,12 +721,14 @@ With a single Software Engineer:
 | Phase 11 (CR3 Fixes) | 32 tasks |
 | Phase 12 (CR4 Fixes) | 21 tasks |
 | Phase 13 (CR5 Fixes) | 19 tasks |
+| Phase 14 (PR #8 Fixes) | 38 tasks |
 | User stories covered | 7 (US1-US7) |
-| System tests per story | 1 each (7 total) + 5 negative-path additions |
+| System tests per story | 1 each (7 total) + 5 negative-path additions + 1 race condition test |
+| PR #8 comments addressed (Phase 14) | 16 findings: 4×P0 (compile, deploy), 8×P1 (arch, race, version), 4×P2 (config, docs) |
 | Findings addressed (Phase 9) | F1 (critical), F2 (high), F3 (high), F4 (medium), F5 (medium), F6 (low) |
 | Findings addressed (Phase 10) | C1 (critical), C2 (critical), H1 (high), H2 (high), H3 (high), H4 (high), H5 (high), H6 (high) |
 | Findings addressed (Phase 11) | C1 (critical), C2 (critical), H3 (high), H4 (high), H5 (high), M9 (medium), M10 (medium), M11 (medium), M12 (medium), M13 (medium) |
 | Findings addressed (Phase 12) | R1 (high), R2 (high), R3 (high), R4 (high), R5 (medium), R6 (medium), R7 (medium), R8 (medium), R9 (medium), R10 (medium), R11 (medium), R12 (medium) |
 | Findings addressed (Phase 13) | C1 (critical), H1 (high), H2 (high), H3 (high), H4 (high), H5 (high) |
-| Parallel phases | Phases 1, 2, 3 (partial), 4 (partial), 7, 9 (partial), 10 (partial), 11 (partial), 12 (partial), 13 (partial) |
+| Parallel phases | Phases 1, 2, 3 (partial), 4 (partial), 7, 9 (partial), 10 (partial), 11 (partial), 12 (partial), 13 (partial), 14 (partial) |
 | MVP scope | US1 + US2 + US3 (P1 stories) |
