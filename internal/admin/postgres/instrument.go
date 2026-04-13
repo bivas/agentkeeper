@@ -48,6 +48,7 @@ func (d *dbInstrument) observe(ctx context.Context, operation, table string, fn 
 	))
 
 	if err != nil {
+		err = wrapInfraError(err)
 		span.RecordError(err)
 	}
 	return err

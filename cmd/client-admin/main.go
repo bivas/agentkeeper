@@ -115,7 +115,11 @@ func run() int {
 	}
 
 	// Build cache
-	authzCache := cache.New(cfg.Cache.AuthorizationTTL, cfg.Cache.MaxSize)
+	authzCache, err := cache.New(cfg.Cache.AuthorizationTTL, cfg.Cache.MaxSize, meter)
+	if err != nil {
+		logger.Error("creating authorization cache", zap.Error(err))
+		return 1
+	}
 
 	// Build services
 	clientSvc, err := service.NewClientService(clientRepo, clientRoleRepo, pathRuleRepo, auditEmitter, authzCache, logger, meter)
@@ -187,7 +191,10 @@ func run() int {
 		exitCode = 1
 	}
 
-	if err := otelResult.Shutdown(context.Background()); err != nil {
+	otelShutdownCtx, otelShutdownCancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
+	defer otelShutdownCancel()
+
+	if err := otelResult.Shutdown(otelShutdownCtx); err != nil {
 		logger.Error("OTel shutdown error", zap.Error(err))
 		exitCode = 1
 	}

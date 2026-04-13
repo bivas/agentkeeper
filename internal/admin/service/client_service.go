@@ -113,7 +113,7 @@ func (s *clientService) Get(ctx context.Context, id uuid.UUID) (*domain.ClientPr
 func (s *clientService) Delete(ctx context.Context, id uuid.UUID) error {
 	client, err := s.clientRepo.GetByID(ctx, id)
 	if err != nil {
-		return err
+		return fmt.Errorf("delete client: %w", err)
 	}
 
 	if client.Status != domain.ClientStatusActive {
@@ -222,7 +222,7 @@ func (s *clientService) GrantPathRule(ctx context.Context, req domain.GrantPathR
 	}
 
 	if err := s.pathRuleRepo.Grant(ctx, rule); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("grant path rule: %w", err)
 	}
 
 	s.cache.Invalidate(req.ClientID)
@@ -292,7 +292,7 @@ func (s *clientService) RevokePathRule(ctx context.Context, clientID, ruleID uui
 func (s *clientService) requireActiveClient(ctx context.Context, clientID uuid.UUID) error {
 	client, err := s.clientRepo.GetByID(ctx, clientID)
 	if err != nil {
-		return err
+		return fmt.Errorf("require active client: %w", err)
 	}
 	if client.Status != domain.ClientStatusActive {
 		return fmt.Errorf("%w: client status is %q", domain.ErrClientNotActive, client.Status)

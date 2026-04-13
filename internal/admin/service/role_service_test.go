@@ -154,6 +154,43 @@ func TestRoleService_Delete_HasAssignments(t *testing.T) {
 	assert.True(t, errors.Is(err, domain.ErrConflict))
 }
 
+// --- T171: Bare error return wrapping ---
+
+func TestRoleService_Create_RepoError_Wrapped(t *testing.T) {
+	repoErr := errors.New("connection refused")
+	svc := newTestRoleService(func(d *roleServiceDeps) {
+		d.roleRepo = &mockRoleRepository{
+			createFn: func(_ context.Context, _ *domain.Role) error {
+				return repoErr
+			},
+		}
+	})
+
+	_, err := svc.Create(context.Background(), domain.CreateRoleRequest{Name: "deployer"})
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, repoErr), "original error must be preserved")
+	assert.Contains(t, err.Error(), "create role")
+}
+
+func TestRoleService_Delete_RepoError_Wrapped(t *testing.T) {
+	repoErr := errors.New("disk full")
+	svc := newTestRoleService(func(d *roleServiceDeps) {
+		d.roleRepo = &mockRoleRepository{
+			countAssignmentsFn: func(_ context.Context, _ uuid.UUID) (int, error) {
+				return 0, nil
+			},
+			deleteFn: func(_ context.Context, _ uuid.UUID) error {
+				return repoErr
+			},
+		}
+	})
+
+	err := svc.Delete(context.Background(), uuid.New())
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, repoErr), "original error must be preserved")
+	assert.Contains(t, err.Error(), "delete role")
+}
+
 func TestRoleService_Delete_NotFound(t *testing.T) {
 	svc := newTestRoleService(func(d *roleServiceDeps) {
 		d.roleRepo = &mockRoleRepository{

@@ -5,38 +5,44 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
-
-	"github.com/bivas/agentkeeper/internal/admin/domain"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
+
+	"github.com/bivas/agentkeeper/internal/admin/domain"
 )
 
-// --- T080: DB error detection in writeServiceError ---
+var loggerMu sync.Mutex
 
-func TestWriteServiceError_PgxConnectionError_Returns503(t *testing.T) {
-	connErr := &net.OpError{
-		Op:  "dial",
-		Net: "tcp",
-		Addr: &net.TCPAddr{
-			IP:   net.IPv4(127, 0, 0, 1),
-			Port: 5432,
-		},
-		Err: fmt.Errorf("connection refused"),
-	}
-	wrappedErr := fmt.Errorf("persist client: %w", connErr)
+// swapResponseLogger safely replaces the package-level responseLogger for the
+// duration of the test. It acquires loggerMu, sets the logger, and registers a
+// Cleanup that restores the previous logger and releases the mutex.
+func swapResponseLogger(t *testing.T, l *zap.Logger) {
+	t.Helper()
+	loggerMu.Lock()
+	prev := responseLogger
+	responseLogger = l
+	t.Cleanup(func() {
+		responseLogger = prev
+		loggerMu.Unlock()
+	})
+}
+
+// --- T080 / T169: DB error detection via ErrInfrastructure sentinel ---
+
+func TestWriteServiceError_InfrastructureError_Returns503(t *testing.T) {
+	infraErr := fmt.Errorf("persist client: %w: connection refused", domain.ErrInfrastructure)
 
 	rr := httptest.NewRecorder()
-	writeServiceError(rr, wrappedErr)
+	writeServiceError(rr, infraErr)
 
 	assert.Equal(t, http.StatusServiceUnavailable, rr.Code)
 
@@ -46,8 +52,9 @@ func TestWriteServiceError_PgxConnectionError_Returns503(t *testing.T) {
 	assert.Equal(t, "Service temporarily unavailable", resp.Message)
 }
 
-func TestWriteServiceError_ContextDeadlineExceeded_Returns503(t *testing.T) {
-	wrappedErr := fmt.Errorf("query client: %w", context.DeadlineExceeded)
+func TestWriteServiceError_WrappedInfrastructureError_Returns503(t *testing.T) {
+	underlying := fmt.Errorf("%w: context deadline exceeded", domain.ErrInfrastructure)
+	wrappedErr := fmt.Errorf("query client: %w", underlying)
 
 	rr := httptest.NewRecorder()
 	writeServiceError(rr, wrappedErr)
@@ -59,17 +66,9 @@ func TestWriteServiceError_ContextDeadlineExceeded_Returns503(t *testing.T) {
 	assert.Equal(t, "service_unavailable", resp.Error)
 }
 
-func TestWriteServiceError_NestedNetError_Returns503(t *testing.T) {
-	netErr := &net.OpError{
-		Op:  "read",
-		Net: "tcp",
-		Addr: &net.TCPAddr{
-			IP:   net.IPv4(10, 0, 0, 1),
-			Port: 5432,
-		},
-		Err: fmt.Errorf("i/o timeout"),
-	}
-	wrappedErr := fmt.Errorf("check display name uniqueness: %w", fmt.Errorf("pool query: %w", netErr))
+func TestWriteServiceError_NestedInfrastructureError_Returns503(t *testing.T) {
+	infraErr := fmt.Errorf("%w: i/o timeout", domain.ErrInfrastructure)
+	wrappedErr := fmt.Errorf("check display name uniqueness: %w", fmt.Errorf("pool query: %w", infraErr))
 
 	rr := httptest.NewRecorder()
 	writeServiceError(rr, wrappedErr)
@@ -81,9 +80,7 @@ func TestWriteServiceError_NestedNetError_Returns503(t *testing.T) {
 
 func TestWriteJSON_EncodingError_Logged(t *testing.T) {
 	core, logs := observer.New(zapcore.ErrorLevel)
-	prev := responseLogger
-	responseLogger = zap.New(core)
-	defer func() { responseLogger = prev }()
+	swapResponseLogger(t, zap.New(core))
 
 	rr := httptest.NewRecorder()
 	writeJSON(rr, http.StatusOK, make(chan int))
@@ -135,15 +132,9 @@ func TestWriteServiceError_ClientNotActive_StableMessage(t *testing.T) {
 
 func TestWriteServiceError_DBError_LogsAtError(t *testing.T) {
 	core, logs := observer.New(zapcore.ErrorLevel)
-	prev := responseLogger
-	responseLogger = zap.New(core)
-	defer func() { responseLogger = prev }()
+	swapResponseLogger(t, zap.New(core))
 
-	dbErr := &net.OpError{
-		Op:  "dial",
-		Net: "tcp",
-		Err: fmt.Errorf("connection refused"),
-	}
+	dbErr := fmt.Errorf("%w: connection refused", domain.ErrInfrastructure)
 	rr := httptest.NewRecorder()
 	writeServiceError(rr, dbErr)
 
@@ -156,9 +147,7 @@ func TestWriteServiceError_DBError_LogsAtError(t *testing.T) {
 
 func TestWriteServiceError_Fallback500_LogsAtError(t *testing.T) {
 	core, logs := observer.New(zapcore.ErrorLevel)
-	prev := responseLogger
-	responseLogger = zap.New(core)
-	defer func() { responseLogger = prev }()
+	swapResponseLogger(t, zap.New(core))
 
 	rr := httptest.NewRecorder()
 	writeServiceError(rr, fmt.Errorf("unexpected failure"))
@@ -199,9 +188,7 @@ func TestDecodeJSON_BodyUnderLimit_Succeeds(t *testing.T) {
 
 func TestWriteServiceError_ContextCanceled_Returns499(t *testing.T) {
 	core, logs := observer.New(zapcore.WarnLevel)
-	prev := responseLogger
-	responseLogger = zap.New(core)
-	defer func() { responseLogger = prev }()
+	swapResponseLogger(t, zap.New(core))
 
 	rr := httptest.NewRecorder()
 	writeServiceError(rr, fmt.Errorf("query: %w", context.Canceled))
@@ -216,76 +203,29 @@ func TestWriteServiceError_ContextCanceled_Returns499(t *testing.T) {
 	assert.Equal(t, zapcore.WarnLevel, logs.All()[0].Level)
 }
 
-func TestWriteServiceError_ContextDeadlineExceeded_Still503(t *testing.T) {
+func TestWriteServiceError_ContextDeadlineExceeded_WithSentinel_Still503(t *testing.T) {
+	infraErr := fmt.Errorf("%w: %w", domain.ErrInfrastructure, context.DeadlineExceeded)
 	rr := httptest.NewRecorder()
-	writeServiceError(rr, fmt.Errorf("query: %w", context.DeadlineExceeded))
+	writeServiceError(rr, fmt.Errorf("query: %w", infraErr))
 
 	assert.Equal(t, http.StatusServiceUnavailable, rr.Code)
 }
 
-// --- T091: isDBError pgconn recognition ---
+// --- T091/T169: isDBError sentinel recognition ---
 
-// T111: Class 23 (integrity constraint) errors are domain errors, not DB infra errors.
-func TestIsDBError_PgError_UniqueViolation_NotDBError(t *testing.T) {
-	pgErr := &pgconn.PgError{
-		Severity: "ERROR",
-		Code:     "23505",
-		Message:  "unique_violation",
-	}
-	assert.False(t, isDBError(pgErr), "SQLSTATE 23505 is a constraint violation, not a DB error")
+func TestIsDBError_InfrastructureSentinel(t *testing.T) {
+	err := fmt.Errorf("%w: underlying", domain.ErrInfrastructure)
+	assert.True(t, isDBError(err), "ErrInfrastructure sentinel should be classified as DB error")
 }
 
-func TestIsDBError_PgError_ForeignKeyViolation_NotDBError(t *testing.T) {
-	pgErr := &pgconn.PgError{
-		Severity: "ERROR",
-		Code:     "23503",
-		Message:  "foreign_key_violation",
-	}
-	assert.False(t, isDBError(pgErr), "SQLSTATE 23503 is a constraint violation, not a DB error")
+func TestIsDBError_WrappedInfrastructureSentinel(t *testing.T) {
+	inner := fmt.Errorf("%w: connection_failure", domain.ErrInfrastructure)
+	wrapped := fmt.Errorf("repo: %w", fmt.Errorf("query: %w", inner))
+	assert.True(t, isDBError(wrapped), "deeply wrapped ErrInfrastructure should still be detected")
 }
 
-func TestIsDBError_PgError_ForeignKeyViolation_Wrapped_NotDBError(t *testing.T) {
-	pgErr := &pgconn.PgError{
-		Severity: "ERROR",
-		Code:     "23503",
-		Message:  "foreign_key_violation",
-	}
-	wrapped := fmt.Errorf("assign role: %w", pgErr)
-	assert.False(t, isDBError(wrapped), "wrapped SQLSTATE 23503 is a constraint violation, not a DB error")
-}
-
-func TestIsDBError_PgError_NonClass23_IsDBError(t *testing.T) {
-	pgErr := &pgconn.PgError{
-		Severity: "ERROR",
-		Code:     "42P01",
-		Message:  "undefined_table",
-	}
-	assert.True(t, isDBError(pgErr), "SQLSTATE 42P01 is an infrastructure error")
-}
-
-func TestIsDBError_PgError_Wrapped(t *testing.T) {
-	pgErr := &pgconn.PgError{
-		Severity: "ERROR",
-		Code:     "40001",
-		Message:  "serialization_failure",
-	}
-	wrapped := fmt.Errorf("persist client: %w", pgErr)
-	assert.True(t, isDBError(wrapped))
-}
-
-func TestIsDBError_ConnectError(t *testing.T) {
-	connErr := &pgconn.ConnectError{
-		Config: &pgconn.Config{Host: "localhost", User: "test", Database: "testdb"},
-	}
-	assert.True(t, isDBError(connErr))
-}
-
-func TestIsDBError_ConnectError_Wrapped(t *testing.T) {
-	connErr := &pgconn.ConnectError{
-		Config: &pgconn.Config{Host: "localhost", User: "test", Database: "testdb"},
-	}
-	wrapped := fmt.Errorf("create pool: %w", connErr)
-	assert.True(t, isDBError(wrapped))
+func TestIsDBError_NonInfrastructure_NotDBError(t *testing.T) {
+	assert.False(t, isDBError(fmt.Errorf("some application error")))
 }
 
 func TestIsDBError_ContextCanceled_NotDBError(t *testing.T) {
@@ -297,29 +237,13 @@ func TestIsDBError_ContextCanceled_Wrapped_NotDBError(t *testing.T) {
 	assert.False(t, isDBError(wrapped), "wrapped context.Canceled should not be classified as a DB error")
 }
 
-func TestIsDBError_ContextDeadlineExceeded(t *testing.T) {
-	assert.True(t, isDBError(context.DeadlineExceeded))
+func TestIsDBError_ContextDeadlineExceeded_Without_Sentinel_NotDBError(t *testing.T) {
+	assert.False(t, isDBError(context.DeadlineExceeded),
+		"bare context.DeadlineExceeded without ErrInfrastructure sentinel is not a DB error at transport layer")
 }
 
-func TestIsDBError_NetOpError(t *testing.T) {
-	opErr := &net.OpError{
-		Op:  "dial",
-		Net: "tcp",
-		Err: fmt.Errorf("connection refused"),
-	}
-	assert.True(t, isDBError(opErr))
-}
-
-func TestIsDBError_NonDBError(t *testing.T) {
-	assert.False(t, isDBError(fmt.Errorf("some application error")))
-}
-
-func TestIsDBError_DoubleWrappedPgError(t *testing.T) {
-	pgErr := &pgconn.PgError{
-		Severity: "ERROR",
-		Code:     "08006",
-		Message:  "connection_failure",
-	}
-	wrapped := fmt.Errorf("repo: %w", fmt.Errorf("query: %w", pgErr))
-	assert.True(t, isDBError(wrapped))
+func TestIsDBError_DomainErrors_NotDBError(t *testing.T) {
+	assert.False(t, isDBError(domain.ErrNotFound))
+	assert.False(t, isDBError(domain.ErrConflict))
+	assert.False(t, isDBError(domain.ErrClientNotActive))
 }

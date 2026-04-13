@@ -17,6 +17,11 @@ var (
 
 	// ErrClientNotActive indicates an operation was attempted on a non-active client.
 	ErrClientNotActive = errors.New("client is not active")
+
+	// ErrInfrastructure signals a database or external-system failure that is
+	// NOT a domain constraint violation. Transport callers should return 503
+	// when this sentinel is present.
+	ErrInfrastructure = errors.New("infrastructure error")
 )
 
 // FieldError describes a validation failure on a single field.

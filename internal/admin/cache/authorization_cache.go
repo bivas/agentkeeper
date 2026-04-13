@@ -2,10 +2,13 @@
 package cache
 
 import (
+	"context"
+	"fmt"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/metric"
 
 	"github.com/bivas/agentkeeper/internal/admin/domain"
 )
@@ -19,20 +22,28 @@ type cacheEntry struct {
 // It is safe for concurrent use. When maxSize > 0, Set sweeps expired entries
 // upon reaching capacity to keep the cache bounded.
 type AuthorizationCache struct {
-	mu      sync.RWMutex
-	entries map[uuid.UUID]cacheEntry
-	ttl     time.Duration
-	maxSize int
+	mu            sync.RWMutex
+	entries       map[uuid.UUID]cacheEntry
+	ttl           time.Duration
+	maxSize       int
+	rejectCounter metric.Int64Counter
 }
 
-// New creates an AuthorizationCache with the given TTL and maximum number of
-// entries. A maxSize of 0 means unlimited.
-func New(ttl time.Duration, maxSize int) *AuthorizationCache {
-	return &AuthorizationCache{
-		entries: make(map[uuid.UUID]cacheEntry),
-		ttl:     ttl,
-		maxSize: maxSize,
+// New creates an AuthorizationCache with the given TTL, maximum number of
+// entries, and OTel meter. A maxSize of 0 means unlimited.
+func New(ttl time.Duration, maxSize int, meter metric.Meter) (*AuthorizationCache, error) {
+	rejectCounter, err := meter.Int64Counter("admin_authz_cache_rejections_total",
+		metric.WithDescription("Authorization cache entries rejected due to hard cap"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create cache rejections counter: %w", err)
 	}
+	return &AuthorizationCache{
+		entries:       make(map[uuid.UUID]cacheEntry),
+		ttl:           ttl,
+		maxSize:       maxSize,
+		rejectCounter: rejectCounter,
+	}, nil
 }
 
 // Get retrieves cached path rules for a client. Returns (nil, false) on miss or
@@ -70,6 +81,7 @@ func (c *AuthorizationCache) Set(clientID uuid.UUID, rules []domain.PathRule) {
 		if _, exists := c.entries[clientID]; !exists {
 			c.sweepExpiredLocked()
 			if len(c.entries) >= c.maxSize {
+				c.rejectCounter.Add(context.Background(), 1)
 				return
 			}
 		}

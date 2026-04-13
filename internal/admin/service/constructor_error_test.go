@@ -12,7 +12,6 @@ import (
 	traceNoop "go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 
-	"github.com/bivas/agentkeeper/internal/admin/cache"
 	"github.com/bivas/agentkeeper/pkg/audit"
 )
 
@@ -20,21 +19,18 @@ var errMeterCreate = errors.New("meter creation failed")
 
 type failingMeter struct {
 	noop.Meter
-	failOnCall int
-	callCount  int
+	failOnName string
 }
 
 func (m *failingMeter) Int64Counter(name string, opts ...metric.Int64CounterOption) (metric.Int64Counter, error) {
-	m.callCount++
-	if m.callCount == m.failOnCall {
+	if name == m.failOnName {
 		return nil, errMeterCreate
 	}
 	return m.Meter.Int64Counter(name, opts...)
 }
 
 func (m *failingMeter) Float64Histogram(name string, opts ...metric.Float64HistogramOption) (metric.Float64Histogram, error) {
-	m.callCount++
-	if m.callCount == m.failOnCall {
+	if name == m.failOnName {
 		return nil, errMeterCreate
 	}
 	return m.Meter.Float64Histogram(name, opts...)
@@ -43,8 +39,8 @@ func (m *failingMeter) Float64Histogram(name string, opts ...metric.Float64Histo
 func TestNewClientService_MeterFailure_CreatedCounter(t *testing.T) {
 	_, err := NewClientService(
 		&mockClientRepository{}, &mockClientRoleRepository{}, &mockPathRuleRepository{},
-		&mockAuditEmitter{}, cache.New(30*time.Second, 0), zap.NewNop(),
-		&failingMeter{failOnCall: 1},
+		&mockAuditEmitter{}, mustNewCache(30*time.Second, 0), zap.NewNop(),
+		&failingMeter{failOnName: "admin_clients_created_total"},
 	)
 	assert.ErrorIs(t, err, errMeterCreate)
 }
@@ -52,8 +48,8 @@ func TestNewClientService_MeterFailure_CreatedCounter(t *testing.T) {
 func TestNewClientService_MeterFailure_DeletedCounter(t *testing.T) {
 	_, err := NewClientService(
 		&mockClientRepository{}, &mockClientRoleRepository{}, &mockPathRuleRepository{},
-		&mockAuditEmitter{}, cache.New(30*time.Second, 0), zap.NewNop(),
-		&failingMeter{failOnCall: 2},
+		&mockAuditEmitter{}, mustNewCache(30*time.Second, 0), zap.NewNop(),
+		&failingMeter{failOnName: "admin_clients_deleted_total"},
 	)
 	assert.ErrorIs(t, err, errMeterCreate)
 }
@@ -61,8 +57,8 @@ func TestNewClientService_MeterFailure_DeletedCounter(t *testing.T) {
 func TestNewAuthorizationService_MeterFailure_Decisions(t *testing.T) {
 	_, err := NewAuthorizationService(
 		&mockClientRepository{}, &mockPathRuleRepository{},
-		cache.New(30*time.Second, 0), zap.NewNop(),
-		&failingMeter{failOnCall: 1}, traceNoop.Tracer{},
+		mustNewCache(30*time.Second, 0), zap.NewNop(),
+		&failingMeter{failOnName: "admin_authz_decisions_total"}, traceNoop.Tracer{},
 	)
 	assert.ErrorIs(t, err, errMeterCreate)
 }
@@ -70,8 +66,8 @@ func TestNewAuthorizationService_MeterFailure_Decisions(t *testing.T) {
 func TestNewAuthorizationService_MeterFailure_Duration(t *testing.T) {
 	_, err := NewAuthorizationService(
 		&mockClientRepository{}, &mockPathRuleRepository{},
-		cache.New(30*time.Second, 0), zap.NewNop(),
-		&failingMeter{failOnCall: 2}, traceNoop.Tracer{},
+		mustNewCache(30*time.Second, 0), zap.NewNop(),
+		&failingMeter{failOnName: "admin_authz_duration_seconds"}, traceNoop.Tracer{},
 	)
 	assert.ErrorIs(t, err, errMeterCreate)
 }
@@ -79,8 +75,8 @@ func TestNewAuthorizationService_MeterFailure_Duration(t *testing.T) {
 func TestNewAuthorizationService_MeterFailure_CacheHits(t *testing.T) {
 	_, err := NewAuthorizationService(
 		&mockClientRepository{}, &mockPathRuleRepository{},
-		cache.New(30*time.Second, 0), zap.NewNop(),
-		&failingMeter{failOnCall: 3}, traceNoop.Tracer{},
+		mustNewCache(30*time.Second, 0), zap.NewNop(),
+		&failingMeter{failOnName: "admin_authz_cache_hits_total"}, traceNoop.Tracer{},
 	)
 	assert.ErrorIs(t, err, errMeterCreate)
 }
@@ -88,8 +84,8 @@ func TestNewAuthorizationService_MeterFailure_CacheHits(t *testing.T) {
 func TestNewAuthorizationService_MeterFailure_CacheMisses(t *testing.T) {
 	_, err := NewAuthorizationService(
 		&mockClientRepository{}, &mockPathRuleRepository{},
-		cache.New(30*time.Second, 0), zap.NewNop(),
-		&failingMeter{failOnCall: 4}, traceNoop.Tracer{},
+		mustNewCache(30*time.Second, 0), zap.NewNop(),
+		&failingMeter{failOnName: "admin_authz_cache_misses_total"}, traceNoop.Tracer{},
 	)
 	assert.ErrorIs(t, err, errMeterCreate)
 }
@@ -101,7 +97,7 @@ func TestNewAuditEmitter_MeterFailure(t *testing.T) {
 		},
 	}
 	_, err := NewAuditEmitter(auditor, "client-admin", zap.NewNop(),
-		&failingMeter{failOnCall: 1}, traceNoop.Tracer{},
+		&failingMeter{failOnName: "admin_audit_emit_total"}, traceNoop.Tracer{},
 	)
 	assert.ErrorIs(t, err, errMeterCreate)
 }

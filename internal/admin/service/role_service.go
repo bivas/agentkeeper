@@ -37,7 +37,7 @@ func (s *roleService) Create(ctx context.Context, req domain.CreateRoleRequest) 
 	}
 
 	if err := s.roleRepo.Create(ctx, role); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("create role: %w", err)
 	}
 
 	s.logger.Info("admin.role.created",
@@ -62,7 +62,7 @@ func (s *roleService) Delete(ctx context.Context, id uuid.UUID) error {
 	}
 
 	if err := s.roleRepo.Delete(ctx, id); err != nil {
-		return err
+		return fmt.Errorf("delete role: %w", err)
 	}
 
 	s.logger.Info("admin.role.deleted",

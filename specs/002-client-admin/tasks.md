@@ -458,43 +458,43 @@ first and at least one Testcontainers-based system test (Constitution §I TDD).
 
 ### 13A — Transport Layer pgconn Decoupling (C1 — Critical)
 
-- [ ] T164 [C1] Add ErrInfrastructure sentinel error to internal/admin/domain/errors.go with documentation: signals database or external system failure that is NOT a domain constraint violation; callers should return 503 when this sentinel is present
-- [ ] T165 [P] [C1] Write unit tests for wrapInfraError in internal/admin/postgres/errors_test.go covering: non-class-23 *pgconn.PgError → wrapped with ErrInfrastructure, class-23 *pgconn.PgError → unchanged, *pgconn.ConnectError → wrapped, *net.OpError → wrapped, context.DeadlineExceeded → wrapped, generic error → unchanged
-- [ ] T166 [C1] Create wrapInfraError helper in internal/admin/postgres/errors.go: if err is *pgconn.PgError with class-23 code → return unchanged; if *pgconn.PgError (non-class-23), *pgconn.ConnectError, *net.OpError, or context.DeadlineExceeded → return fmt.Errorf("%w: %w", domain.ErrInfrastructure, err); otherwise return unchanged
-- [ ] T167 [C1] Apply wrapInfraError in dbInstrument.observe in internal/admin/postgres/instrument.go: after fn(ctx) returns non-nil error, call wrapInfraError(err) before returning to consistently classify infrastructure errors at the repo boundary
-- [ ] T168 [C1] Replace isDBError implementation in internal/admin/transport/http/response.go: change to errors.Is(err, domain.ErrInfrastructure); remove pgconn import ("github.com/jackc/pgx/v5/pgconn"); remove "net" and "strings" imports if no longer used by other functions in the file
-- [ ] T169 [C1] Update internal/admin/transport/http/response_test.go: remove pgconn import; replace pgconn-based isDBError tests with sentinel-based tests using fmt.Errorf("%w: underlying", domain.ErrInfrastructure); move class-23 exclusion tests to errors_test.go; verify context.DeadlineExceeded and net.OpError tests are covered in errors_test.go
+- [X] T164 [C1] Add ErrInfrastructure sentinel error to internal/admin/domain/errors.go with documentation: signals database or external system failure that is NOT a domain constraint violation; callers should return 503 when this sentinel is present
+- [X] T165 [P] [C1] Write unit tests for wrapInfraError in internal/admin/postgres/errors_test.go covering: non-class-23 *pgconn.PgError → wrapped with ErrInfrastructure, class-23 *pgconn.PgError → unchanged, *pgconn.ConnectError → wrapped, *net.OpError → wrapped, context.DeadlineExceeded → wrapped, generic error → unchanged
+- [X] T166 [C1] Create wrapInfraError helper in internal/admin/postgres/errors.go: if err is *pgconn.PgError with class-23 code → return unchanged; if *pgconn.PgError (non-class-23), *pgconn.ConnectError, *net.OpError, or context.DeadlineExceeded → return fmt.Errorf("%w: %w", domain.ErrInfrastructure, err); otherwise return unchanged
+- [X] T167 [C1] Apply wrapInfraError in dbInstrument.observe in internal/admin/postgres/instrument.go: after fn(ctx) returns non-nil error, call wrapInfraError(err) before returning to consistently classify infrastructure errors at the repo boundary
+- [X] T168 [C1] Replace isDBError implementation in internal/admin/transport/http/response.go: change to errors.Is(err, domain.ErrInfrastructure); remove pgconn import ("github.com/jackc/pgx/v5/pgconn"); remove "net" and "strings" imports if no longer used by other functions in the file
+- [X] T169 [C1] Update internal/admin/transport/http/response_test.go: remove pgconn import; replace pgconn-based isDBError tests with sentinel-based tests using fmt.Errorf("%w: underlying", domain.ErrInfrastructure); move class-23 exclusion tests to errors_test.go; verify context.DeadlineExceeded and net.OpError tests are covered in errors_test.go
 
 ### 13B — OTel Shutdown Bounded Context (H1 — High)
 
-- [ ] T170 [H1] Update OTel shutdown in cmd/client-admin/main.go: replace context.Background() with context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout) for bounded shutdown consistent with HTTP server shutdown pattern
+- [X] T170 [H1] Update OTel shutdown in cmd/client-admin/main.go: replace context.Background() with context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout) for bounded shutdown consistent with HTTP server shutdown pattern
 
 ### 13C — Consistent Error Wrapping in Service Methods (H2 — High)
 
-- [ ] T171 [P] [H2] Write unit tests asserting errors from Delete (GetByID error path), GrantPathRule (pathRuleRepo.Grant error path), and requireActiveClient (GetByID error path) in internal/admin/service/client_service_test.go, and Create (roleRepo.Create error path) and Delete (roleRepo.Delete error path) in internal/admin/service/role_service_test.go are wrapped with descriptive context (use errors.Is to verify original error preserved while asserting wrapper contains prefix)
-- [ ] T172 [H2] Wrap bare error returns in internal/admin/service/client_service.go: Delete line 116 → "delete client: %w", GrantPathRule line 224 → "grant path rule: %w", requireActiveClient line 294 → "require active client: %w"
-- [ ] T173 [H2] Wrap bare error returns in internal/admin/service/role_service.go: Create line 40 → "create role: %w", Delete line 64 → "delete role: %w"
+- [X] T171 [P] [H2] Write unit tests asserting errors from Delete (GetByID error path), GrantPathRule (pathRuleRepo.Grant error path), and requireActiveClient (GetByID error path) in internal/admin/service/client_service_test.go, and Create (roleRepo.Create error path) and Delete (roleRepo.Delete error path) in internal/admin/service/role_service_test.go are wrapped with descriptive context (use errors.Is to verify original error preserved while asserting wrapper contains prefix)
+- [X] T172 [H2] Wrap bare error returns in internal/admin/service/client_service.go: Delete line 116 → "delete client: %w", GrantPathRule line 224 → "grant path rule: %w", requireActiveClient line 294 → "require active client: %w"
+- [X] T173 [H2] Wrap bare error returns in internal/admin/service/role_service.go: Create line 40 → "create role: %w", Delete line 64 → "delete role: %w"
 
 ### 13D — Cache Rejection Telemetry (H3 — High)
 
-- [ ] T174 [P] [H3] Write unit tests in internal/admin/cache/authorization_cache_test.go asserting: at maxSize with all fresh entries, Set with new key increments rejection counter; below capacity, Set does NOT increment counter. Use OTel metricdata.ScopeMetrics or test-observable counter.
-- [ ] T175 [H3] Update AuthorizationCache in internal/admin/cache/authorization_cache.go: add rejectCounter metric.Int64Counter field; update New signature to New(ttl time.Duration, maxSize int, meter metric.Meter) (*AuthorizationCache, error); create admin_authz_cache_rejections_total counter with description "Authorization cache entries rejected due to hard cap"; increment counter on hard-cap rejection path in Set; return error if meter creation fails
-- [ ] T176 [H3] Update callers of cache.New: cmd/client-admin/main.go pass meter and handle new error return; update all test files calling cache.New to pass noop.Meter{} and add require.NoError for error return
+- [X] T174 [P] [H3] Write unit tests in internal/admin/cache/authorization_cache_test.go asserting: at maxSize with all fresh entries, Set with new key increments rejection counter; below capacity, Set does NOT increment counter. Use OTel metricdata.ScopeMetrics or test-observable counter.
+- [X] T175 [H3] Update AuthorizationCache in internal/admin/cache/authorization_cache.go: add rejectCounter metric.Int64Counter field; update New signature to New(ttl time.Duration, maxSize int, meter metric.Meter) (*AuthorizationCache, error); create admin_authz_cache_rejections_total counter with description "Authorization cache entries rejected due to hard cap"; increment counter on hard-cap rejection path in Set; return error if meter creation fails
+- [X] T176 [H3] Update callers of cache.New: cmd/client-admin/main.go pass meter and handle new error return; update all test files calling cache.New to pass noop.Meter{} and add require.NoError for error return
 
 ### 13E — Response Logger Test Isolation (H4 — High)
 
-- [ ] T177 [H4] Add package-scope var loggerMu sync.Mutex and swapResponseLogger(t *testing.T, l *zap.Logger) helper to internal/admin/transport/http/response_test.go: Lock on entry, set responseLogger, Cleanup restores previous logger and Unlock
-- [ ] T178 [H4] Update all four response_test.go test sites to use swapResponseLogger: TestWriteJSON_EncodingError_Logged, TestWriteServiceError_DBError_LogsAtError, TestWriteServiceError_Fallback500_LogsAtError, TestWriteServiceError_ContextCanceled_Returns499 — replace 3-line prev/assign/defer pattern with single swapResponseLogger call
+- [X] T177 [H4] Add package-scope var loggerMu sync.Mutex and swapResponseLogger(t *testing.T, l *zap.Logger) helper to internal/admin/transport/http/response_test.go: Lock on entry, set responseLogger, Cleanup restores previous logger and Unlock
+- [X] T178 [H4] Update all four response_test.go test sites to use swapResponseLogger: TestWriteJSON_EncodingError_Logged, TestWriteServiceError_DBError_LogsAtError, TestWriteServiceError_Fallback500_LogsAtError, TestWriteServiceError_ContextCanceled_Returns499 — replace 3-line prev/assign/defer pattern with single swapResponseLogger call
 
 ### 13F — Name-Based Meter Failure Testing (H5 — High)
 
-- [ ] T179 [H5] Refactor failingMeter in internal/admin/service/constructor_error_test.go: replace failOnCall int / callCount int fields with failOnName string; update Int64Counter and Float64Histogram to match on metric name string instead of call ordinal; return errMeterCreate when name matches, delegate to noop.Meter otherwise
-- [ ] T180 [H5] Update all test callsites in constructor_error_test.go to use failOnName with specific metric names: admin_clients_created_total, admin_clients_deleted_total, admin_authz_decisions_total, admin_authz_duration_seconds, admin_authz_cache_hits_total, admin_authz_cache_misses_total, admin_audit_emit_total
+- [X] T179 [H5] Refactor failingMeter in internal/admin/service/constructor_error_test.go: replace failOnCall int / callCount int fields with failOnName string; update Int64Counter and Float64Histogram to match on metric name string instead of call ordinal; return errMeterCreate when name matches, delegate to noop.Meter otherwise
+- [X] T180 [H5] Update all test callsites in constructor_error_test.go to use failOnName with specific metric names: admin_clients_created_total, admin_clients_deleted_total, admin_authz_decisions_total, admin_authz_duration_seconds, admin_authz_cache_hits_total, admin_authz_cache_misses_total, admin_audit_emit_total
 
 ### 13G — Validation
 
-- [ ] T181 Run go mod tidy, make fmt, make lint, make test-unit, make test-system, make vulncheck — all must pass with zero errors
-- [ ] T182 Code cleanup: verify no TODO/FIXME left unresolved from Phase 13 changes, ensure all modified functions have accurate doc comments
+- [X] T181 Run go mod tidy, make fmt, make lint, make test-unit, make test-system, make vulncheck — all must pass with zero errors
+- [X] T182 Code cleanup: verify no TODO/FIXME left unresolved from Phase 13 changes, ensure all modified functions have accurate doc comments
 
 **Checkpoint**: All 6 Code Review Cycle 5 findings fixed with tests. Transport layer decoupled from pgconn via domain.ErrInfrastructure sentinel (C1), OTel shutdown bounded by timeout (H1), error wrapping consistent across all service methods (H2), cache rejection emits counter metric (H3), response logger test-safe for t.Parallel() (H4), meter failure tests resilient to constructor order changes (H5).
 

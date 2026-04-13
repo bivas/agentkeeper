@@ -4,11 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net"
 	"net/http"
-	"strings"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"go.uber.org/zap"
 
 	"github.com/bivas/agentkeeper/internal/admin/domain"
@@ -95,21 +92,7 @@ func writeServiceError(w http.ResponseWriter, err error) {
 }
 
 func isDBError(err error) bool {
-	if errors.Is(err, context.DeadlineExceeded) {
-		return true
-	}
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) {
-		// SQLSTATE class 23 = integrity constraint violations (unique, FK, check).
-		// These are domain-level errors, not infrastructure failures.
-		return !strings.HasPrefix(pgErr.Code, "23")
-	}
-	var connErr *pgconn.ConnectError
-	if errors.As(err, &connErr) {
-		return true
-	}
-	var opErr *net.OpError
-	return errors.As(err, &opErr)
+	return errors.Is(err, domain.ErrInfrastructure)
 }
 
 const maxRequestBodyBytes = 1 << 20 // 1 MB
