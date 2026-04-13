@@ -25,6 +25,7 @@ metadata:
       Task breakdown from plan via speckit-tasks, parallel phase identification,
       execution coordination of Software Engineer, Code Reviewer, and Quality
       Reviewer, progress tracking via sub-issues, completion approval
+    budgetMonthlyCents: 9999999
 ---
 
 # ✅ Task Owner — Agentkeeper

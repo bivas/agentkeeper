@@ -26,6 +26,7 @@ metadata:
       Go implementation via speckit-implement, TDD execution, unit and system
       test writing, phase-by-phase implementation following tasks.md,
       safe git commits via shieldfc-commit after each phase
+    budgetMonthlyCents: 9999999
 ---
 
 # 💻 Software Engineer — Agentkeeper

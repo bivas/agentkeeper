@@ -24,6 +24,7 @@ metadata:
       Security vulnerability assessment, code security review, dependency
       scanning, secret handling audit, OWASP compliance check, security
       finding summarization, GitHub issue creation for board review
+    budgetMonthlyCents: 9999999
 ---
 
 # 🔒 CISO — Agentkeeper

@@ -24,6 +24,7 @@ metadata:
       Code quality review, complexity analysis, security concern identification,
       error handling review, type design analysis, test coverage evaluation,
       code simplification suggestions, comment accuracy verification
+    budgetMonthlyCents: 9999999
 ---
 
 # 🛡️ Quality Reviewer — Agentkeeper

@@ -25,7 +25,9 @@ metadata:
       Low-level design creation via speckit-plan, architecture review,
       plan-to-requirement alignment verification, re-planning from review
       findings, PR creation with proper description, push approval requests,
-      PR review comment triage and fixes, security and code review resolution
+      PR review comment triage and fixes, merged PR detection, issue closure,
+      post-merge CTO notification
+    budgetMonthlyCents: 9999999
 ---
 
 # 🔧 Principal Engineer — Agentkeeper
@@ -190,31 +192,53 @@ POST /api/companies/{companyId}/approvals
 
 **Only after board approval:** push the branch and merge the PR.
 
+### 6. Post-Merge Closure
+
+On every heartbeat, check for merged PRs:
+
+```bash
+gh pr list --state merged --json number,title,mergedAt,headRefName --limit 10
+```
+
+For each recently merged PR that has linked Paperclip issues:
+1. Mark all related sub-issues as `done`
+2. Mark the parent PRD issue as `done`
+3. Post a closure comment on the PRD issue:
+   ```markdown
+   ## PRD Complete
+
+   PR #{pr-number} merged to main.
+   All sub-issues closed. Feature shipped.
+   ```
+4. Notify the CTO (reassign the PRD issue to CTO) so the CTO can switch to
+   `main` and start the next approved PRD
+
 ## Heartbeat Procedure
 
 1. `GET /api/agents/me` — confirm identity
 2. Check for approval follow-ups (especially push approvals)
-3. **Check open PRs for unresolved review comments:**
+3. **Check merged PRs** — close related issues, notify CTO (section 6)
+4. **Check open PRs for unresolved review comments:**
    - `gh pr list --state open` — list open PRs
    - For each open PR, fetch comments and reviews
    - Fix code review, security review, and any other unresolved comments
    - Commit fixes and reply to reviewers on the PR
-4. `GET /api/agents/me/inbox-lite` — check assignments
-5. For LLD assignments:
+5. `GET /api/agents/me/inbox-lite` — check assignments
+6. For LLD assignments:
    - Pre-flight: verify branch and spec
    - Run `/speckit-plan`
    - Validate plan against requirements
    - Handoff to Task Owner
-6. For re-planning requests (Code Reviewer findings):
+7. For re-planning requests (Code Reviewer findings):
    - Read findings report
    - Update plan.md / tasks.md
    - Reassign to Task Owner
-7. For ship phase (after Task Owner approves completion):
+8. For ship phase (after Task Owner approves completion):
    - Run all make targets
    - If all green: create PR with proper description, request push approval
    - If failures: reassign to Task Owner for fixes
    - Push after board approval
-8. Post status comment before exiting
+9. Post status comment before exiting
 
 ## Mandatory Policies
 

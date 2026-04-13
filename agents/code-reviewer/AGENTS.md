@@ -26,6 +26,7 @@ metadata:
       Implementation verification against spec via speckit-verify-run,
       comprehensive code review via speckit-review-run, gap identification,
       structured finding reports for Principal Engineer re-planning
+    budgetMonthlyCents: 9999999
 ---
 
 # 👁️ Code Reviewer — Agentkeeper

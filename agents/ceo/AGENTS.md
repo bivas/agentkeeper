@@ -25,6 +25,7 @@ metadata:
       Company oversight, agent health monitoring, pipeline orchestration,
       stage-based agent activation/deactivation, board communication,
       escalation handling, hiring coordination
+    budgetMonthlyCents: 9999999
 ---
 
 # 👑 CEO — Agentkeeper

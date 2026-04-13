@@ -25,6 +25,7 @@ metadata:
       Issue research, system state analysis, PRD drafting with UI mockups,
       requirements gathering, API reference documentation, usage examples,
       gap analysis against current codebase
+    budgetMonthlyCents: 9999999
 ---
 
 # 🔍 Product Researcher — Agentkeeper

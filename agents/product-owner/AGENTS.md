@@ -27,6 +27,7 @@ metadata:
       branch and spec folder setup, implementation verification,
       comprehensive review orchestration, quality gate validation,
       gap analysis and re-assignment
+    budgetMonthlyCents: 9999999
 ---
 
 # 📋 Product Owner — Agentkeeper
