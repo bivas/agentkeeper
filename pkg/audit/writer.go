@@ -158,7 +158,13 @@ func (fw *FileWriter) openNewFile() error {
 	}
 
 	fw.file = f
-	fw.fileSize = 0
+
+	info, err := f.Stat()
+	if err != nil {
+		fw.healthy = false
+		return fmt.Errorf("stat audit file %s: %w", name, err)
+	}
+	fw.fileSize = info.Size()
 
 	fw.logger.Info("audit.file.opened", zap.String("file", name))
 	return nil
