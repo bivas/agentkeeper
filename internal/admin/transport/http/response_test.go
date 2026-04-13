@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
@@ -89,4 +90,76 @@ func TestWriteJSON_EncodingError_Logged(t *testing.T) {
 	entry := logs.All()[0]
 	assert.Equal(t, zapcore.ErrorLevel, entry.Level)
 	assert.Contains(t, entry.Message, "json encode")
+}
+
+// --- T091: isDBError pgconn recognition ---
+
+func TestIsDBError_PgError(t *testing.T) {
+	pgErr := &pgconn.PgError{
+		Severity: "ERROR",
+		Code:     "23505",
+		Message:  "unique_violation",
+	}
+	assert.True(t, isDBError(pgErr))
+}
+
+func TestIsDBError_PgError_Wrapped(t *testing.T) {
+	pgErr := &pgconn.PgError{
+		Severity: "ERROR",
+		Code:     "40001",
+		Message:  "serialization_failure",
+	}
+	wrapped := fmt.Errorf("persist client: %w", pgErr)
+	assert.True(t, isDBError(wrapped))
+}
+
+func TestIsDBError_ConnectError(t *testing.T) {
+	connErr := &pgconn.ConnectError{
+		Config: &pgconn.Config{Host: "localhost", User: "test", Database: "testdb"},
+	}
+	assert.True(t, isDBError(connErr))
+}
+
+func TestIsDBError_ConnectError_Wrapped(t *testing.T) {
+	connErr := &pgconn.ConnectError{
+		Config: &pgconn.Config{Host: "localhost", User: "test", Database: "testdb"},
+	}
+	wrapped := fmt.Errorf("create pool: %w", connErr)
+	assert.True(t, isDBError(wrapped))
+}
+
+func TestIsDBError_ContextCanceled(t *testing.T) {
+	assert.True(t, isDBError(context.Canceled))
+}
+
+func TestIsDBError_ContextCanceled_Wrapped(t *testing.T) {
+	wrapped := fmt.Errorf("query rows: %w", context.Canceled)
+	assert.True(t, isDBError(wrapped))
+}
+
+func TestIsDBError_ContextDeadlineExceeded(t *testing.T) {
+	assert.True(t, isDBError(context.DeadlineExceeded))
+}
+
+func TestIsDBError_NetOpError(t *testing.T) {
+	opErr := &net.OpError{
+		Op:  "dial",
+		Net: "tcp",
+		Err: fmt.Errorf("connection refused"),
+	}
+	assert.True(t, isDBError(opErr))
+}
+
+func TestIsDBError_NonDBError(t *testing.T) {
+	assert.False(t, isDBError(fmt.Errorf("some application error")))
+}
+
+func TestIsDBError_DoubleWrappedPgError(t *testing.T) {
+	pgErr := &pgconn.PgError{
+		Severity: "ERROR",
+		Code:     "08006",
+		Message:  "connection_failure",
+	}
+	wrapped := fmt.Errorf("repo: %w", fmt.Errorf("query: %w", pgErr))
+	assert.True(t, isDBError(wrapped))
 }

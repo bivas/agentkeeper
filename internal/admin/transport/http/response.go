@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"go.uber.org/zap"
 
 	"github.com/bivas/agentkeeper/internal/admin/domain"
@@ -83,7 +84,15 @@ func writeServiceError(w http.ResponseWriter, err error) {
 }
 
 func isDBError(err error) bool {
-	if errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return true
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return true
+	}
+	var connErr *pgconn.ConnectError
+	if errors.As(err, &connErr) {
 		return true
 	}
 	var opErr *net.OpError
