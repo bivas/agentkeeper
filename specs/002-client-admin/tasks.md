@@ -292,10 +292,87 @@ first and at least one Testcontainers-based system test (Constitution §I TDD).
 
 ### 10I — Validation
 
-- [ ] T109 Run go mod tidy, make fmt, make lint, make test-unit, make test-system, make vulncheck — all must pass with zero errors
-- [ ] T110 Code cleanup: verify no TODO/FIXME left unresolved from Phase 10 changes, ensure all modified functions have accurate doc comments
+- [X] T109 Run go mod tidy, make fmt, make lint, make test-unit, make test-system, make vulncheck — all must pass with zero errors
+- [X] T110 Code cleanup: verify no TODO/FIXME left unresolved from Phase 10 changes, ensure all modified functions have accurate doc comments
 
 **Checkpoint**: All 8 quality findings fixed with tests. Credential redaction, comprehensive DB error classification, authorization effect check, error propagation, health redaction, domain validation, stable error messages, and body size limit all verified.
+
+---
+
+## Phase 11: Code Review Cycle 3 Fixes — Critical, High & Selected Medium
+
+**Purpose**: Fix 2 critical, 3 high, and 5 medium findings from Code Review Cycle 3 ([AGE-106](/AGE/issues/AGE-106)). Covers DB error misclassification, deceptive audit contract, actor validation, OTel error propagation, mutation consistency, log injection, cache growth, stack traces, test gaps, and shutdown exit code.
+
+**Source**: Re-plan issue [AGE-109](/AGE/issues/AGE-109), Code Review Cycle 3 findings on [AGE-14](/AGE/issues/AGE-14#comment-be95b8ca).
+
+**⚠️ CRITICAL**: Phase 10 must be complete (this phase modifies code across domain, infrastructure, service, transport, and application layers; some fixes touch the same files as Phase 10).
+
+### 11A — isDBError Constraint Violation Fix (C1 — Critical)
+
+- [ ] T111 [P] [C1] Write unit tests for isDBError asserting: *pgconn.PgError with SQLSTATE 23505 (unique_violation) → false, SQLSTATE 23503 (foreign_key_violation) → false, non-class-23 SQLSTATE (e.g. 42P01) → true, existing cases still pass in internal/admin/transport/http/response_test.go
+- [ ] T112 [C1] Update isDBError to exclude SQLSTATE class 23: when matching *pgconn.PgError, return false if Code starts with "23" (integrity constraint violations are domain errors not infrastructure errors) in internal/admin/transport/http/response.go
+- [ ] T113 [C1] Add repo-layer constraint wrapping: in client_repo.go Create wrap 23505 as domain.ErrConflict, in path_rule_repo.go Grant wrap 23505 as domain.ErrConflict, in role_repo.go Create wrap 23505 as domain.ErrConflict, in all repos wrap 23503 as domain.ErrNotFound using errors.As + fmt.Errorf in internal/admin/postgres/*.go
+- [ ] T114 [C1] [US1] Add system test scenario verifying duplicate client name via race-condition path (concurrent creation) returns 409 not 503 in tests/system/us1_register_client_test.go
+
+### 11B — Honest Audit Emitter Contract (C2 — Critical)
+
+- [ ] T115 [C2] Update AuditEmitter interface in internal/admin/domain/service.go: change Emit signature from Emit(ctx context.Context, event AuditEvent) error to Emit(ctx context.Context, event AuditEvent) with documented best-effort contract comment
+- [ ] T116 [C2] Update auditEmitter.Emit() implementation to remove error return type in internal/admin/service/audit_emitter.go; internal error handling (log + metric) unchanged
+- [ ] T117 [C2] Update all 7 AuditEmitter caller sites in internal/admin/service/client_service.go: remove _ = prefix from all s.auditEmitter.Emit(...) calls
+- [ ] T118 [C2] Update AuditEmitter mock implementations in all test files to match new interface (no error return): internal/admin/service/client_service_test.go, internal/admin/service/audit_emitter_test.go, and any other files with AuditEmitter mocks
+
+### 11C — Actor Identity Validation (H3 — High)
+
+- [ ] T119 [P] [H3] Write handler unit tests asserting: AssignRole with empty assignedBy → 400 validation_failed with field detail, GrantPathRule with empty createdBy → 400 validation_failed with field detail in internal/admin/transport/http/handler_test.go
+- [ ] T120 [H3] Add non-empty validation for AssignedBy in AssignRole handler and CreatedBy in GrantPathRule handler: after decoding request, check field non-empty, return 400 with validation_failed code and field-level detail in internal/admin/transport/http/handler.go
+
+### 11D — Propagate OTel Meter Creation Errors (H4 — High)
+
+- [ ] T121 [H4] Update NewClientService constructor signature to return (domain.ClientService, error); replace _ with err on 2 meter creation calls and return error on failure in internal/admin/service/client_service.go
+- [ ] T122 [H4] Update NewAuthorizationService constructor signature to return (domain.AuthorizationService, error); replace _ with err on 4 meter creation calls and return error on failure in internal/admin/service/authorization_service.go
+- [ ] T123 [H4] Update NewAuditEmitter constructor signature to return (domain.AuditEmitter, error); replace _ with err on 1 meter creation call and return error on failure in internal/admin/service/audit_emitter.go
+- [ ] T124 [H4] Update all constructor callsites in cmd/client-admin/main.go and test files to handle new error returns (main.go: add error handling matching repo pattern; tests: add require.NoError)
+
+### 11E — RevokePathRule Active-Client Guard (H5 — High)
+
+- [ ] T125 [P] [H5] Write unit test asserting RevokePathRule called with a non-active (deleted) client returns ErrClientNotActive in internal/admin/service/client_service_test.go
+- [ ] T126 [H5] Add requireActiveClient(ctx, clientID) call at the start of RevokePathRule before the GetByID call in internal/admin/service/client_service.go
+- [ ] T127 [H5] [US2] Add system test scenario to us2_path_rules_test.go verifying that revoking a path rule from a deleted client returns 422 in tests/system/us2_path_rules_test.go
+
+### 11F — RequestID Log Injection Protection (M9 — Medium)
+
+- [ ] T128 [P] [M9] Write middleware unit test asserting: X-Request-Id with control chars (\n, \r, \x00) gets replaced with new UUID, X-Request-Id exceeding 128 chars gets replaced, valid UUID or alphanumeric string is accepted in internal/admin/transport/http/middleware_test.go
+- [ ] T129 [M9] Update RequestID middleware to validate header: accept only printable ASCII (0x20-0x7E) up to 128 chars; generate new UUID for invalid inputs in internal/admin/transport/http/middleware.go
+
+### 11G — Authorization Cache Bounded Growth (M10 — Medium)
+
+- [ ] T130 [P] [M10] Write unit tests asserting: cache Set at max capacity triggers expired-entry sweep, cache does not grow beyond maxSize, Sweep removes all expired entries in internal/admin/cache/authorization_cache_test.go
+- [ ] T131 [M10] Add maxSize field to AuthorizationCache; update New() to accept maxSize int parameter; in Set() sweep expired entries when at capacity; add Sweep() method in internal/admin/cache/authorization_cache.go
+- [ ] T132 [M10] Update cache.New() callsite in cmd/client-admin/main.go to pass maxSize from config; add CacheMaxSize config field in cmd/client-admin/config.go
+
+### 11H — Panic Recovery Stack Trace (M11 — Medium)
+
+- [ ] T133 [P] [M11] Write unit test triggering a panic through the middleware and asserting the log output contains a stack trace field in internal/admin/transport/http/middleware_test.go
+- [ ] T134 [M11] Add runtime/debug import and debug.Stack() as zap.ByteString("stacktrace", ...) to PanicRecovery log output in internal/admin/transport/http/middleware.go
+
+### 11I — Missing System Test Negative Paths (M12 — Medium)
+
+- [ ] T135 [P] [M12] [US2] Add system test US2-AC4: grant duplicate path pattern → 409 conflict error in tests/system/us2_path_rules_test.go
+- [ ] T136 [P] [M12] [US4] Add system test US4-AC4: assign role to non-active (deleted) client → 422 rejected in tests/system/us4_role_assignment_test.go
+- [ ] T137 [P] [M12] [US5] Add system test US5-AC3: delete role with active assignments → rejected with appropriate error in tests/system/us5_role_crud_test.go
+- [ ] T138 [P] [M12] [US6] Add system test US6-AC5: grant path rule to deleted client → 422 rejected in tests/system/us6_remove_client_test.go
+- [ ] T139 [P] [M12] [US7] Add system test US7-AC3: get profile for non-existent client → 404 in tests/system/us7_client_details_test.go
+
+### 11J — Shutdown Error Exit Code (M13 — Medium)
+
+- [ ] T140 [M13] Fix run() in cmd/client-admin/main.go: track shutdown errors from srv.Shutdown and auditor.Close; return 1 if any shutdown step fails instead of returning 0
+
+### 11K — Validation
+
+- [ ] T141 Run go mod tidy, make fmt, make lint, make test-unit, make test-system, make vulncheck — all must pass with zero errors
+- [ ] T142 Code cleanup: verify no TODO/FIXME left unresolved from Phase 11 changes, ensure all modified functions have accurate doc comments
+
+**Checkpoint**: All 10 Code Review Cycle 3 findings fixed with tests. isDBError correctly classifies constraint violations (C1), AuditEmitter contract honest (C2), actor identity validated (H3), OTel errors propagated (H4), RevokePathRule consistent (H5), log injection prevented (M9), cache bounded (M10), stack traces logged (M11), test gaps filled (M12), shutdown exits correctly (M13).
 
 ---
 
@@ -313,6 +390,7 @@ first and at least one Testcontainers-based system test (Constitution §I TDD).
 - **Phase 8 (Build & Quality)**: Depends on all previous phases
 - **Phase 9 (OTel & Fixes)**: Depends on Phases 1-8 (modifies code across all layers)
 - **Phase 10 (QR Fixes)**: Depends on Phase 9 (modifies code across all layers; some fixes touch same files as Phase 9)
+- **Phase 11 (CR3 Fixes)**: Depends on Phase 10 (modifies code across all layers; fixes touch same files as Phase 9-10: response.go, client_service.go, audit_emitter.go, middleware.go, main.go, domain/service.go, cache)
 
 ### User Story Dependencies
 
@@ -340,6 +418,7 @@ first and at least one Testcontainers-based system test (Constitution §I TDD).
 - **Phase 4**: T035/T036 (middleware) parallel with handler test writing. Handler test/impl pairs for different endpoints can overlap.
 - **Phase 7**: All system tests (T058-T064) can run in parallel (different test files, each self-contained)
 - **Phase 10**: Test tasks T089, T093, T097, T099, T101 can all run in parallel (different files). Sub-phases 10B, 10G, 10H share response.go — sequence those implementations. Sub-phases 10A, 10C, 10D, 10E, 10F target independent files.
+- **Phase 11**: Test tasks T111, T119, T125, T128, T130, T133, T135-T139 can all run in parallel (different files). Sub-phases 11A and 11B are independent. 11C and 11D-11E are independent. 11F-11H are independent (different middleware/cache/domain files). 11I system tests are all independent. 11B (AuditEmitter interface change) must complete before 11D (constructor error propagation) since both modify audit_emitter.go.
 
 ---
 
@@ -414,7 +493,7 @@ With a single Software Engineer:
 
 | Metric | Value |
 |--------|-------|
-| Total tasks | 110 |
+| Total tasks | 142 |
 | Phase 1 (Foundation) | 9 tasks |
 | Phase 2 (Infrastructure) | 8 tasks |
 | Phase 3 (Service) | 16 tasks |
@@ -425,9 +504,11 @@ With a single Software Engineer:
 | Phase 8 (Build & Quality) | 4 tasks |
 | Phase 9 (OTel & Fixes) | 20 tasks |
 | Phase 10 (QR Fixes) | 22 tasks |
+| Phase 11 (CR3 Fixes) | 32 tasks |
 | User stories covered | 7 (US1-US7) |
-| System tests per story | 1 each (7 total) |
+| System tests per story | 1 each (7 total) + 5 negative-path additions |
 | Findings addressed (Phase 9) | F1 (critical), F2 (high), F3 (high), F4 (medium), F5 (medium), F6 (low) |
 | Findings addressed (Phase 10) | C1 (critical), C2 (critical), H1 (high), H2 (high), H3 (high), H4 (high), H5 (high), H6 (high) |
-| Parallel phases | Phases 1, 2, 3 (partial), 4 (partial), 7, 9 (partial), 10 (partial) |
+| Findings addressed (Phase 11) | C1 (critical), C2 (critical), H3 (high), H4 (high), H5 (high), M9 (medium), M10 (medium), M11 (medium), M12 (medium), M13 (medium) |
+| Parallel phases | Phases 1, 2, 3 (partial), 4 (partial), 7, 9 (partial), 10 (partial), 11 (partial) |
 | MVP scope | US1 + US2 + US3 (P1 stories) |

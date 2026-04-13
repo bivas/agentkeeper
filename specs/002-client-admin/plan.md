@@ -614,6 +614,195 @@ authorization correctness bugs from mismatched type/effect values.
 - `PathRule.Validate` gains new validation logic. No signature change; callers
   already call `Validate()` and handle the returned error.
 
+### Phase 11: Code Review Cycle 3 Fixes — Critical, High & Selected Medium (C1-C2, H3-H5, M9-M13)
+
+**Source**: Code Reviewer Cycle 3 findings report ([AGE-106](/AGE/issues/AGE-106)),
+posted on [AGE-14](/AGE/issues/AGE-14#comment-be95b8ca).
+
+**Rationale**: Two critical bugs affect correctness of error classification and
+contract honesty. Three high findings leave actor identity unvalidated, OTel meter
+errors silently dropped, and `RevokePathRule` inconsistent with other mutations.
+Five medium findings address security (log injection), reliability (cache growth,
+shutdown exit code), observability (stack trace), and test coverage gaps.
+
+| Finding | Severity | Root Cause | Fix Scope |
+|---------|----------|------------|-----------|
+| C1 | **CRITICAL** | `isDBError` catches ALL `*pgconn.PgError` including constraint violations (class 23); returns 503 instead of 409/404 | Fix `isDBError` to exclude SQLSTATE class 23; add repo-layer wrapping for 23505→`ErrConflict`, 23503→`ErrNotFound` |
+| C2 | **CRITICAL** | `Emit()` declares `error` return but always returns `nil`; Constitution §V violation | Change `AuditEmitter` interface to no error return; honest best-effort contract |
+| H3 | **HIGH** | `AssignedBy`/`CreatedBy` passed without validation | Validate non-empty in handler before service call |
+| H4 | **HIGH** | 7 meter creation calls discard errors via `_ =` | Service constructors return error; propagate meter creation failures |
+| H5 | **HIGH** | `RevokePathRule` skips `requireActiveClient` unlike all other mutations | Add `requireActiveClient` guard |
+| M9 | MEDIUM | `RequestID` middleware accepts arbitrary strings (log injection) | Validate printable ASCII ≤128 chars; generate UUID for invalid input |
+| M10 | MEDIUM | Authorization cache has no eviction; unbounded growth | Add max-size cap and periodic expired-entry sweep |
+| M11 | MEDIUM | Panic recovery logs error string but no stack trace | Add `runtime/debug.Stack()` to log |
+| M12 | MEDIUM | 5 missing system test negative paths (US2-AC4, US4-AC4, US5-AC3, US6-AC5, US7-AC3) | Add missing scenarios to existing test files |
+| M13 | MEDIUM | Shutdown errors logged but `run()` exits 0 | Track shutdown errors; return non-zero on failure |
+
+#### 11A — isDBError Constraint Violation Fix (C1 — Critical)
+
+1. **Unit test first**: Write tests for `isDBError` asserting:
+   - `*pgconn.PgError` with SQLSTATE `23505` (unique_violation) → returns `false`
+   - `*pgconn.PgError` with SQLSTATE `23503` (foreign_key_violation) → returns `false`
+   - `*pgconn.PgError` with non-class-23 SQLSTATE (e.g., `42P01` table not found) → returns `true`
+   - Existing cases still pass (context errors, ConnectError, OpError)
+2. Update `isDBError` in `internal/admin/transport/http/response.go`:
+   - When matching `*pgconn.PgError`, check if `Code` starts with `"23"` — if so,
+     return `false` (these are integrity constraint violations, not infrastructure errors)
+3. Add repo-layer constraint wrapping in `internal/admin/postgres/`:
+   - In all repository write methods that can trigger constraint violations, wrap
+     `*pgconn.PgError` code `23505` as `domain.ErrConflict` and `23503` as
+     `domain.ErrNotFound` using `errors.As` + `fmt.Errorf("...: %w", domainErr)`
+   - Affected repos: `client_repo.go` (Create — unique name), `path_rule_repo.go`
+     (Grant — duplicate pattern), `role_repo.go` (Create — unique name)
+4. **System test**: Add scenario verifying that a race-condition duplicate client
+   name produces 409 (not 503) at the HTTP level
+
+**Constitution compliance**: §V — constraint violations are domain errors, not
+infrastructure failures. Correct HTTP status codes preserve client trust.
+
+#### 11B — Honest Audit Emitter Contract (C2 — Critical)
+
+1. Change `AuditEmitter` interface in `internal/admin/domain/service.go`:
+   - From: `Emit(ctx context.Context, event AuditEvent) error`
+   - To: `Emit(ctx context.Context, event AuditEvent)`
+   - Document in the interface comment: best-effort; errors handled internally
+     via logging and metrics (FR-016, Board Q-5)
+2. Update `auditEmitter.Emit()` in `internal/admin/service/audit_emitter.go`:
+   - Remove the `error` return type
+   - Internal error handling (log + metric) remains unchanged
+3. Update all callers in `internal/admin/service/client_service.go` (7 sites):
+   - Remove `_ =` prefix from all `s.auditEmitter.Emit(...)` calls
+4. Update mock implementations in all test files to match the new interface:
+   - `client_service_test.go`, `audit_emitter_test.go`, and any other test
+     files with `AuditEmitter` mocks
+
+**Constitution compliance**: §V — the interface contract now honestly reflects
+the behavior. No more deceptive error declaration. Best-effort semantics are
+explicit via interface documentation and internal handling.
+
+#### 11C — Actor Identity Validation (H3 — High)
+
+1. **Unit test first**: Write handler tests asserting:
+   - `AssignRole` with empty `assignedBy` → 400 validation_failed
+   - `GrantPathRule` with empty `createdBy` → 400 validation_failed
+2. Add validation in handler methods (`internal/admin/transport/http/handler.go`):
+   - In `AssignRole`: after decoding, check `req.AssignedBy` is non-empty
+   - In `GrantPathRule`: after decoding, check `req.CreatedBy` is non-empty
+   - Return 400 with `validation_failed` code and field-level detail
+
+#### 11D — Propagate OTel Meter Creation Errors (H4 — High)
+
+1. Update service constructors to return `(T, error)`:
+   - `NewClientService` → `(domain.ClientService, error)` — 2 meter calls
+   - `NewAuthorizationService` → `(domain.AuthorizationService, error)` — 4 meter calls
+   - `NewAuditEmitter` → `(domain.AuditEmitter, error)` — 1 meter call
+2. Replace `counter, _ := meter.Int64Counter(...)` with `counter, err := ...`
+   and return `fmt.Errorf("create %s meter: %w", name, err)` on failure
+3. Update `cmd/client-admin/main.go` to handle constructor errors (same pattern
+   as repository constructors which already return errors)
+4. Update all test files that call these constructors to handle the error return
+   (noop meter never fails, so add `require.NoError(t, err)`)
+
+**Constitution compliance**: §V — all errors handled explicitly, no silent drops.
+
+#### 11E — RevokePathRule Active-Client Guard (H5 — High)
+
+1. **Unit test first**: Write unit test asserting `RevokePathRule` called with
+   a non-active (deleted) client ID returns `ErrClientNotActive`
+2. Add `requireActiveClient(ctx, clientID)` call at the start of `RevokePathRule`
+   in `internal/admin/service/client_service.go`, before the `GetByID` call
+3. **System test**: Add scenario to `us2_path_rules_test.go` verifying that
+   revoking a path rule from a deleted client returns 422
+
+**Consistency**: All five mutation operations on `ClientService` now perform the
+active-client check: `AssignRole`, `RevokeRole`, `GrantPathRule`, `RevokePathRule`,
+and `Delete` (which checks `Active` status directly).
+
+#### 11F — RequestID Log Injection Protection (M9 — Medium)
+
+1. **Unit test first**: Write middleware test asserting:
+   - A request with control characters (`\n`, `\r`, `\x00`) in X-Request-Id
+     gets a new UUID instead
+   - A request with X-Request-Id exceeding 128 chars gets a new UUID
+   - A valid UUID or alphanumeric string is accepted as-is
+2. Update `RequestID` middleware in `internal/admin/transport/http/middleware.go`:
+   - After reading the header, validate it contains only printable ASCII
+     (0x20–0x7E) and is ≤128 characters
+   - If invalid, generate a new UUID (existing behavior for missing header)
+
+**Security impact**: Prevents log injection via crafted X-Request-Id headers.
+
+#### 11G — Authorization Cache Bounded Growth (M10 — Medium)
+
+1. **Unit test first**: Write test asserting:
+   - Cache rejects new entries (or evicts oldest) when at maximum size
+   - Expired entries are swept on the periodic cycle
+2. Update `AuthorizationCache` in `internal/admin/cache/authorization_cache.go`:
+   - Add `maxSize int` field (default 10,000, configurable)
+   - In `Set()`: if map length ≥ maxSize, sweep expired entries first; if
+     still at capacity after sweep, skip the insert (defense: the 30s TTL
+     ensures natural turnover)
+   - Add a `Sweep()` method that removes all expired entries
+3. Update `cache.New()` to accept max size parameter; update caller in `main.go`
+
+**Reliability**: Prevents memory growth in long-running deployments with many
+unique client IDs.
+
+#### 11H — Panic Recovery Stack Trace (M11 — Medium)
+
+1. **Unit test first**: Write test triggering a panic and asserting the log
+   output contains `"stacktrace"` or `"stack"` field
+2. Update `PanicRecovery` in `internal/admin/transport/http/middleware.go`:
+   - Add `import "runtime/debug"` and log `debug.Stack()` as a `zap.ByteString`
+     field in the panic recovery handler
+
+**Observability**: Stack traces are essential for diagnosing production panics.
+
+#### 11I — Missing System Test Negative Paths (M12 — Medium)
+
+Add the five missing acceptance-scenario negative paths to existing system test files:
+
+1. **US2-AC4** in `tests/system/us2_path_rules_test.go`: Grant duplicate path
+   pattern → conflict error (409)
+2. **US4-AC4** in `tests/system/us4_role_assignment_test.go`: Assign role to
+   non-active (deleted) client → rejected (422)
+3. **US5-AC3** in `tests/system/us5_role_crud_test.go`: Delete role with active
+   assignments → rejected (409 or appropriate error)
+4. **US6-AC5** in `tests/system/us6_remove_client_test.go`: Grant path rule to
+   deleted client → rejected (422)
+5. **US7-AC3** in `tests/system/us7_client_details_test.go`: Get profile for
+   non-existent client → 404
+
+**Constitution compliance**: §I — every user story must have comprehensive
+system test coverage including negative paths.
+
+#### 11J — Shutdown Error Exit Code (M13 — Medium)
+
+1. Update `run()` in `cmd/client-admin/main.go`:
+   - Track whether shutdown errors occurred (HTTP shutdown, auditor close)
+   - If any shutdown step fails, return exit code 1 instead of 0
+   - Keep the existing log output for each individual error
+
+**Correctness**: Process supervisors and Kubernetes liveness probes depend on
+non-zero exit codes to detect unclean shutdowns.
+
+#### 11K — Validation
+
+1. `go mod tidy` — no new dependencies expected (all imports already in go.mod)
+2. `make fmt` — format all modified files
+3. `make lint` — verify zero lint issues
+4. `make test-unit` — all unit tests pass including new Phase 11 tests
+5. `make test-system` — all system tests pass including new negative paths
+6. `make vulncheck` — no new vulnerabilities
+
+**Constructor/Signature Changes**:
+- `AuditEmitter.Emit` loses `error` return — all callers and mocks updated
+- `NewClientService`, `NewAuthorizationService`, `NewAuditEmitter` gain `error`
+  return — callers in `main.go` and tests updated
+- `cache.New` gains `maxSize int` parameter — caller in `main.go` updated
+- `isDBError` gains SQLSTATE class check — no signature change
+- Repository write methods gain constraint wrapping — no signature change
+
 ## Complexity Tracking
 
 No constitution violations requiring justification. The design uses the simplest
@@ -630,23 +819,37 @@ approach for each concern:
 - **§I Test-First**: ✅ PASS. TDD order explicit in each phase. System tests per user story.
   Phase 9 follows TDD: tests written before implementation for F4, F5, F6 fixes.
   Phase 10 follows TDD: unit test written before each fix for C1-C2, H1-H6.
+  Phase 11 follows TDD: unit tests before every fix; 5 missing negative-path system
+  tests added (US2-AC4, US4-AC4, US5-AC3, US6-AC5, US7-AC3).
 - **§II Simple Design**: ✅ PASS. No unnecessary abstractions. Direct DB queries, simple cache,
   linear rule evaluation. OTel uses standard Go SDK patterns — no custom frameworks.
   Phase 10 fixes use stdlib patterns (`url.Redacted()`, `http.MaxBytesReader`).
+  Phase 11: cache bounded growth uses simple sweep + size cap (no LRU library).
+  AuditEmitter interface simplified by removing unused error return.
 - **§III Layer Boundaries**: ✅ PASS. Domain (`internal/admin/domain`), Infrastructure
   (`internal/admin/postgres`, `internal/admin/cache`), Transport (`internal/admin/transport/http`),
   Application (`cmd/client-admin`) clearly separated. OTel instrumentation stays in
   the layer it observes (service metrics in service, DB metrics in repos). Phase 10 fixes
   stay within their respective layers (domain validation in domain, transport fixes in transport).
+  Phase 11: constraint wrapping at repo layer (infra), actor validation at handler (transport),
+  interface contract at domain — each fix within its correct layer.
 - **§IV Interface-Driven**: ✅ PASS. Interfaces at meaningful seams: 3 repository interfaces,
   1 authorization service interface, 1 audit emitter interface. No speculative interfaces.
   OTel `metric.Meter` and `trace.Tracer` are standard SDK interfaces — injectable and
-  testable with noop implementations. Phase 10 adds no new interfaces.
-- **§V Security/Errors/Observability**: ✅ PASS (after Phase 10). Auth deferred (documented).
-  Fail-closed on DB failure: F4 fix + C2 fix ensures 503 for all pgx/pgconn errors.
-  Best-effort audit with logging + OTel counter (F2 fix). All errors handled explicitly:
-  F6 fix for writeJSON, H2 fix for `exists()` error propagation. Cross-client rule
-  revocation blocked (F5 fix). Structured logs, all 9 metrics, all 4 trace categories
-  via Phase 9. Credential redaction in logs (C1 fix). No infrastructure leakage in API
-  responses (H3, H5 fixes). Domain validation enforces Effect/PatternType consistency
-  (H4 fix). Request body size limit prevents memory exhaustion (H6 fix).
+  testable with noop implementations. Phase 10 adds no new interfaces. Phase 11: AuditEmitter
+  interface updated to reflect honest contract (no error return). Service constructors gain
+  error return per repo constructor pattern — consistent with §IV.
+- **§V Security/Errors/Observability**: ✅ PASS (after Phase 11). Auth deferred (documented).
+  Fail-closed on DB failure: F4 fix + C2 fix ensures 503 for infrastructure pgx errors; C1
+  Phase 11 fix ensures class-23 constraint violations are NOT misclassified as 503.
+  Best-effort audit with logging + OTel counter (F2 fix); honest contract (C2 Phase 11 fix).
+  All errors handled explicitly: F6 fix for writeJSON, H2 fix for `exists()` error propagation,
+  H4 Phase 11 fix for OTel meter creation errors, M13 Phase 11 fix for shutdown exit code.
+  Cross-client rule revocation blocked (F5 fix). RevokePathRule active-client guard added (H5
+  Phase 11 fix). Actor identity validated (H3 Phase 11 fix). Log injection prevented via
+  RequestID validation (M9 Phase 11 fix). Panic recovery includes stack trace (M11 Phase 11 fix).
+  Structured logs, all 9 metrics, all 4 trace categories via Phase 9. Credential redaction
+  in logs (C1 Phase 10 fix). No infrastructure leakage in API responses (H3, H5 Phase 10 fixes).
+  Domain validation enforces Effect/PatternType consistency (H4 Phase 10 fix). Request body
+  size limit prevents memory exhaustion (H6 Phase 10 fix). Cache bounded growth prevents
+  memory leak (M10 Phase 11 fix).
