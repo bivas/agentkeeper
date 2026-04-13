@@ -125,10 +125,10 @@ first and at least one Testcontainers-based system test (Constitution §I TDD).
 
 **⚠️ CRITICAL**: Phases 1-4 must be complete before starting this phase.
 
-- [ ] T050 Define configuration struct (database, cache, audit, server, log sections) and implement viper-based config loading with AGENTKEEPER_ env prefix in cmd/client-admin/config.go
-- [ ] T051 Create default config.yaml for client-admin (database, cache, audit, server, log) in config.yaml
-- [ ] T052 Implement main.go entrypoint: config loading → pgxpool connection → migrate → build repos → build services → build server → start in cmd/client-admin/main.go
-- [ ] T053 Implement graceful shutdown: signal handling → stop HTTP server → close services → close DB pool in cmd/client-admin/main.go
+- [X] T050 Define configuration struct (database, cache, audit, server, log sections) and implement viper-based config loading with AGENTKEEPER_ env prefix in cmd/client-admin/config.go
+- [X] T051 Create default config.yaml for client-admin (database, cache, audit, server, log) in config.yaml
+- [X] T052 Implement main.go entrypoint: config loading → pgxpool connection → migrate → build repos → build services → build server → start in cmd/client-admin/main.go
+- [X] T053 Implement graceful shutdown: signal handling → stop HTTP server → close services → close DB pool in cmd/client-admin/main.go
 
 **Checkpoint**: Service binary builds and starts successfully. Connects to PostgreSQL, runs migrations, and serves all endpoints.
 
