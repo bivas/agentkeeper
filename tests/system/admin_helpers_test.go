@@ -36,6 +36,7 @@ import (
 type adminTestEnv struct {
 	baseURL  string
 	auditDir string
+	pool     *pgxpool.Pool
 }
 
 // setupAdminTestEnv spins up a PostgreSQL Testcontainer, runs migrations,
@@ -114,6 +115,7 @@ func setupAdminTestEnv(t *testing.T) *adminTestEnv {
 	return &adminTestEnv{
 		baseURL:  srv.URL,
 		auditDir: auditDir,
+		pool:     pool,
 	}
 }
 

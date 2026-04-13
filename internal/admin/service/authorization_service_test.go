@@ -591,6 +591,107 @@ func TestAuthorizationService_OTel_DecisionsCounterClientNotFound(t *testing.T) 
 	assert.Equal(t, int64(1), val)
 }
 
+// --- T093: Non-allow effect rule is denied ---
+
+func TestAuthorizationService_NonAllowEffectExactMatch_Denied(t *testing.T) {
+	clientID := uuid.New()
+
+	svc := newTestAuthorizationService(func(d *authzServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		}
+		d.pathRuleRepo = &mockPathRuleRepository{
+			listByClientFn: func(_ context.Context, _ uuid.UUID) ([]domain.PathRule, error) {
+				return []domain.PathRule{
+					{
+						ID:          uuid.New(),
+						ClientID:    clientID,
+						Pattern:     "payments/db-password",
+						PatternType: domain.PatternTypeExact,
+						Effect:      "deny",
+					},
+				}, nil
+			},
+		}
+	})
+
+	result, err := svc.CheckAuthorization(context.Background(), clientID, "payments/db-password")
+	require.NoError(t, err)
+	assert.False(t, result.Allowed, "non-allow effect should result in denial")
+	assert.Equal(t, "no matching rule", result.DenialReason)
+}
+
+func TestAuthorizationService_NonAllowEffectPrefixMatch_Denied(t *testing.T) {
+	clientID := uuid.New()
+
+	svc := newTestAuthorizationService(func(d *authzServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		}
+		d.pathRuleRepo = &mockPathRuleRepository{
+			listByClientFn: func(_ context.Context, _ uuid.UUID) ([]domain.PathRule, error) {
+				return []domain.PathRule{
+					{
+						ID:          uuid.New(),
+						ClientID:    clientID,
+						Pattern:     "payments/*",
+						PatternType: domain.PatternTypePrefixWildcard,
+						Effect:      "deny",
+					},
+				}, nil
+			},
+		}
+	})
+
+	result, err := svc.CheckAuthorization(context.Background(), clientID, "payments/api-key")
+	require.NoError(t, err)
+	assert.False(t, result.Allowed, "non-allow prefix rule should result in denial")
+	assert.Equal(t, "no matching rule", result.DenialReason)
+}
+
+func TestAuthorizationService_MixedEffects_AllowWins(t *testing.T) {
+	clientID := uuid.New()
+	allowRuleID := uuid.New()
+
+	svc := newTestAuthorizationService(func(d *authzServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		}
+		d.pathRuleRepo = &mockPathRuleRepository{
+			listByClientFn: func(_ context.Context, _ uuid.UUID) ([]domain.PathRule, error) {
+				return []domain.PathRule{
+					{
+						ID:          uuid.New(),
+						ClientID:    clientID,
+						Pattern:     "payments/db-password",
+						PatternType: domain.PatternTypeExact,
+						Effect:      "deny",
+					},
+					{
+						ID:          allowRuleID,
+						ClientID:    clientID,
+						Pattern:     "payments/db-password",
+						PatternType: domain.PatternTypeExact,
+						Effect:      "allow",
+					},
+				}, nil
+			},
+		}
+	})
+
+	result, err := svc.CheckAuthorization(context.Background(), clientID, "payments/db-password")
+	require.NoError(t, err)
+	assert.True(t, result.Allowed, "allow rule should be matched, deny skipped")
+	require.NotNil(t, result.MatchedRule)
+	assert.Equal(t, allowRuleID, result.MatchedRule.ID)
+}
+
 // findCounterSum returns the total sum across all data points for a named counter.
 func findCounterSum(rm metricdata.ResourceMetrics, metricName string) int64 {
 	for _, sm := range rm.ScopeMetrics {

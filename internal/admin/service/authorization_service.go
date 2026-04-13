@@ -152,8 +152,12 @@ func (s *authorizationService) loadRules(ctx context.Context, clientID uuid.UUID
 }
 
 // evaluate implements: exact match first, then longest prefix match, then default deny.
+// Only rules with Effect == "allow" are considered; non-allow rules are skipped.
 func evaluate(rules []domain.PathRule, path string) *domain.AuthorizationResult {
 	for i := range rules {
+		if rules[i].Effect != "allow" {
+			continue
+		}
 		if rules[i].PatternType == domain.PatternTypeExact && rules[i].Pattern == path {
 			return &domain.AuthorizationResult{
 				Allowed:     true,
@@ -166,6 +170,9 @@ func evaluate(rules []domain.PathRule, path string) *domain.AuthorizationResult 
 	bestLen := 0
 
 	for i := range rules {
+		if rules[i].Effect != "allow" {
+			continue
+		}
 		if rules[i].PatternType != domain.PatternTypePrefixWildcard {
 			continue
 		}

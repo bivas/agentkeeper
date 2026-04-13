@@ -3,10 +3,12 @@
 package system
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -78,4 +80,28 @@ func TestUS3_Authorization_ExactPrefixDenyAndSoftDelete(t *testing.T) {
 	authz = decodeBody[adminAuthzResp](t, resp)
 	assert.False(t, authz.Allowed)
 	assert.Contains(t, authz.Reason, "client not active")
+}
+
+// T096: Non-allow effect rule inserted via SQL should result in denial.
+func TestUS3_Authorization_NonAllowEffectDenied(t *testing.T) {
+	env := setupAdminTestEnv(t)
+	client := createTestClient(t, env, "authz-effect-bot")
+
+	ruleID := uuid.New()
+	_, err := env.pool.Exec(context.Background(),
+		`INSERT INTO path_rules (id, client_id, pattern, pattern_type, effect, created_by)
+		 VALUES ($1, $2, $3, $4, $5, $6)`,
+		ruleID, client.ID, "secrets/api-key", "exact", "deny", "test-operator",
+	)
+	require.NoError(t, err)
+
+	resp := env.postJSON(t, "/v1/authorize", map[string]interface{}{
+		"clientId": client.ID,
+		"path":     "secrets/api-key",
+	})
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	authz := decodeBody[adminAuthzResp](t, resp)
+	assert.False(t, authz.Allowed, "rule with 'deny' effect should not grant access")
+	assert.Contains(t, authz.Reason, "no matching rule")
 }
