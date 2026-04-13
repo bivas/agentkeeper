@@ -138,9 +138,9 @@ first and at least one Testcontainers-based system test (Constitution §I TDD).
 
 **Purpose**: Create container image build and Kubernetes deployment artifacts.
 
-- [ ] T054 [P] Create multi-stage Dockerfile for client-admin binary in Dockerfile.client-admin
-- [ ] T055 [P] Create Kustomize base manifests (kustomization.yaml, deployment.yaml, service.yaml, configmap.yaml) in deploy/kustomize/client-admin/base/
-- [ ] T056 Update Makefile with client-admin build target and docker-build target in Makefile
+- [X] T054 [P] Create multi-stage Dockerfile for client-admin binary in Dockerfile.client-admin
+- [X] T055 [P] Create Kustomize base manifests (kustomization.yaml, deployment.yaml, service.yaml, configmap.yaml) in deploy/kustomize/client-admin/base/
+- [X] T056 Update Makefile with client-admin build target and docker-build target in Makefile
 
 **Checkpoint**: Container image builds successfully. Kustomize manifests render without errors.
 
