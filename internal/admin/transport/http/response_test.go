@@ -11,6 +11,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
+
+	"github.com/bivas/agentkeeper/internal/admin/domain"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -90,6 +92,39 @@ func TestWriteJSON_EncodingError_Logged(t *testing.T) {
 	entry := logs.All()[0]
 	assert.Equal(t, zapcore.ErrorLevel, entry.Level)
 	assert.Contains(t, entry.Message, "json encode")
+}
+
+// --- T103: Stable error messages for Conflict and ClientNotActive ---
+
+func TestWriteServiceError_Conflict_StableMessage(t *testing.T) {
+	wrappedErr := fmt.Errorf("%w: display name %q already exists", domain.ErrConflict, "test-client")
+
+	rr := httptest.NewRecorder()
+	writeServiceError(rr, wrappedErr)
+
+	assert.Equal(t, http.StatusConflict, rr.Code)
+
+	var resp errorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "conflict", resp.Error)
+	assert.Equal(t, "resource already exists", resp.Message)
+	assert.NotContains(t, resp.Message, "display name")
+	assert.NotContains(t, resp.Message, "test-client")
+}
+
+func TestWriteServiceError_ClientNotActive_StableMessage(t *testing.T) {
+	wrappedErr := fmt.Errorf("grant path rule: %w", domain.ErrClientNotActive)
+
+	rr := httptest.NewRecorder()
+	writeServiceError(rr, wrappedErr)
+
+	assert.Equal(t, http.StatusUnprocessableEntity, rr.Code)
+
+	var resp errorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "client_not_active", resp.Error)
+	assert.Equal(t, "client is not active", resp.Message)
+	assert.NotContains(t, resp.Message, "grant")
 }
 
 // --- T091: isDBError pgconn recognition ---

@@ -66,12 +66,14 @@ func writeServiceError(w http.ResponseWriter, err error) {
 	}
 
 	if errors.Is(err, domain.ErrConflict) {
-		writeError(w, http.StatusConflict, "conflict", err.Error())
+		responseLogger.Warn("conflict error", zap.Error(err))
+		writeError(w, http.StatusConflict, "conflict", "resource already exists")
 		return
 	}
 
 	if errors.Is(err, domain.ErrClientNotActive) {
-		writeError(w, http.StatusUnprocessableEntity, "client_not_active", err.Error())
+		responseLogger.Warn("client not active", zap.Error(err))
+		writeError(w, http.StatusUnprocessableEntity, "client_not_active", "client is not active")
 		return
 	}
 
