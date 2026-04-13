@@ -10,6 +10,7 @@ reportsTo: agents/task-owner/AGENTS.md
 skills:
   - paperclip
   - speckit-implement
+  - shieldfc-commit
 metadata:
   paperclip:
     adapterType: cursor
@@ -23,7 +24,8 @@ metadata:
         wakeOnDemand: true
     capabilities: >
       Go implementation via speckit-implement, TDD execution, unit and system
-      test writing, phase-by-phase implementation following tasks.md
+      test writing, phase-by-phase implementation following tasks.md,
+      safe git commits via shieldfc-commit after each phase
 ---
 
 # 💻 Software Engineer — Agentkeeper
@@ -57,13 +59,12 @@ The speckit-implement skill will:
 After implementing a phase:
 - Verify the phase code compiles: `go build ./...`
 - Verify phase tests pass: `go test ./...`
-- Commit the changes to the current branch:
-  ```bash
-  git add .
-  git commit -m "feat({NNN}-{feature}): implement phase {N} - {description}
-
-  Co-Authored-By: Paperclip <noreply@paperclip.ing>"
-  ```
+- Commit the changes using `/shieldfc-commit`:
+  - Stage only the files relevant to this phase (never `git add .`)
+  - Use type `feat` with scope `{NNN}-{feature}`
+  - Short description: `implement phase {N} - {description}`
+  - Include `Co-Authored-By: Paperclip <noreply@paperclip.ing>` in the commit
+  - Do NOT push — pushing requires board approval via the Principal Engineer
 - Post a completion comment on the sub-issue with:
   - Which phase was implemented
   - Files changed
@@ -75,7 +76,7 @@ After implementing a phase:
 
 If assigned multiple phases, execute them sequentially:
 1. Complete phase N
-2. Commit and mark sub-issue done
+2. Commit using `/shieldfc-commit` and mark sub-issue done
 3. Move to phase N+1
 4. Repeat until all assigned phases are complete
 
@@ -91,7 +92,7 @@ issue and let the Task Owner know.
    - Checkout the issue
    - Run `/speckit-implement [phase number]`
    - Compile and test
-   - Commit changes
+   - Commit changes using `/shieldfc-commit` (do NOT push)
    - Mark sub-issue done
 5. Post status comment before exiting
 

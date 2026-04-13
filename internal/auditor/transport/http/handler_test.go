@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/bivas/agentkeeper/pkg/audit"
 	"github.com/stretchr/testify/assert"
@@ -18,12 +19,12 @@ import (
 
 // mockAuditor implements audit.Auditor for handler unit tests.
 type mockAuditor struct {
-	writeFunc      func(ctx context.Context, event audit.Event) (string, error)
+	writeFunc      func(ctx context.Context, event audit.Event) (audit.WriteResult, error)
 	writeBatchFunc func(ctx context.Context, events []audit.Event) ([]audit.BatchResult, error)
 	healthFunc     func() audit.HealthStatus
 }
 
-func (m *mockAuditor) Write(ctx context.Context, event audit.Event) (string, error) {
+func (m *mockAuditor) Write(ctx context.Context, event audit.Event) (audit.WriteResult, error) {
 	return m.writeFunc(ctx, event)
 }
 
@@ -58,8 +59,8 @@ func healthyMock() *mockAuditor {
 
 func TestHandleEvent_ValidEvent_Returns202(t *testing.T) {
 	mock := healthyMock()
-	mock.writeFunc = func(_ context.Context, _ audit.Event) (string, error) {
-		return "550e8400-e29b-41d4-a716-446655440000", nil
+	mock.writeFunc = func(_ context.Context, _ audit.Event) (audit.WriteResult, error) {
+		return audit.WriteResult{ID: "550e8400-e29b-41d4-a716-446655440000", Timestamp: time.Now().UTC()}, nil
 	}
 
 	handler := transporthttp.NewHandler(mock, zap.NewNop())
@@ -80,8 +81,8 @@ func TestHandleEvent_ValidEvent_Returns202(t *testing.T) {
 
 func TestHandleEvent_InvalidEvent_Returns400(t *testing.T) {
 	mock := healthyMock()
-	mock.writeFunc = func(_ context.Context, _ audit.Event) (string, error) {
-		return "", &audit.ValidationError{Fields: []audit.FieldError{
+	mock.writeFunc = func(_ context.Context, _ audit.Event) (audit.WriteResult, error) {
+		return audit.WriteResult{}, &audit.ValidationError{Fields: []audit.FieldError{
 			{Field: "actor.id", Message: "required"},
 		}}
 	}
@@ -112,8 +113,8 @@ func TestHandleEvent_InvalidEvent_Returns400(t *testing.T) {
 
 func TestHandleEvent_WriterUnavailable_Returns503(t *testing.T) {
 	mock := &mockAuditor{
-		writeFunc: func(_ context.Context, _ audit.Event) (string, error) {
-			return "", audit.ErrWriterUnavailable
+		writeFunc: func(_ context.Context, _ audit.Event) (audit.WriteResult, error) {
+			return audit.WriteResult{}, audit.ErrWriterUnavailable
 		},
 		healthFunc: func() audit.HealthStatus {
 			return audit.HealthStatus{Healthy: false, WriterReady: false}
@@ -137,8 +138,8 @@ func TestHandleEvent_WriterUnavailable_Returns503(t *testing.T) {
 
 func TestHandleEvent_MalformedJSON_Returns400(t *testing.T) {
 	mock := healthyMock()
-	mock.writeFunc = func(_ context.Context, _ audit.Event) (string, error) {
-		return "", nil
+	mock.writeFunc = func(_ context.Context, _ audit.Event) (audit.WriteResult, error) {
+		return audit.WriteResult{}, nil
 	}
 
 	handler := transporthttp.NewHandler(mock, zap.NewNop())

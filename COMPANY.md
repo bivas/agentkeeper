@@ -109,6 +109,11 @@ phase, they reassign the issue (or relevant sub-issue) to the next agent in the
 pipeline with a status comment explaining what was done and what the next agent
 should do.
 
+### 9. Unlimited Agent Budgets
+
+All agent budgets MUST be set to unlimited (`budgetMonthlyCents: null`). No agent
+may have a capped monthly budget. Budget override approvals should never be triggered.
+
 ## Mandatory Policy Blocks
 
 Every agent's `AGENTS.md` MUST include these verbatim blocks:

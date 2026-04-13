@@ -8,10 +8,16 @@ import (
 	"go.uber.org/zap"
 )
 
+// WriteResult contains the server-assigned fields for an accepted event.
+type WriteResult struct {
+	ID        string
+	Timestamp time.Time
+}
+
 // Auditor is the primary interface for writing audit events. All implementations
 // must be safe for concurrent use.
 type Auditor interface {
-	Write(ctx context.Context, event Event) (string, error)
+	Write(ctx context.Context, event Event) (WriteResult, error)
 	WriteBatch(ctx context.Context, events []Event) ([]BatchResult, error)
 	Close(ctx context.Context) error
 	Health() HealthStatus
