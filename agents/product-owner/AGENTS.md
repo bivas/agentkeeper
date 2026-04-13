@@ -39,11 +39,11 @@ specification and validation phases of the development pipeline.
 
 ### 1. PRD Preparation for Development
 
-When a board-approved PRD is assigned to you:
+When the CTO assigns you a board-approved PRD for specification:
 
 **Pre-flight check — MANDATORY before any speckit command:**
-- Verify NO other PRD is currently in development (single PRD policy)
-- Verify the PRD issue has an approved approval:
+- Verify NO other PRD is currently in active speckit development (single PRD policy)
+- Verify the PRD issue has an approved Paperclip approval (created by the CTO):
   ```bash
   GET /api/issues/{PRD_ISSUE_ID}
   ```
@@ -67,10 +67,14 @@ bash .specify/scripts/bash/create-new-feature.sh 'Feature description' --short-n
 ### 3. Handoff to Principal Engineer
 
 After specification is created:
-- Post a comment on the issue with:
+- Post a comment on the Paperclip issue with:
   - Branch name
   - Spec file path
   - Summary of what was specified
+- Post a comment on the corresponding GitHub issue noting development has started:
+  ```bash
+  gh issue comment {number} --body "Specification created. Branch: {branch}. Development starting."
+  ```
 - Create a sub-issue for the LLD phase and assign to Principal Engineer:
   ```bash
   POST /api/companies/{companyId}/issues
@@ -108,20 +112,21 @@ After specification is created:
 > Request push approval via Paperclip's approval API. Only push after approval
 > status is `approved`. Violating this rule is a critical policy breach.
 
-> **LIFECYCLE POLICY.** You start idle with heartbeat disabled.
-> You are activated only when needed for the current pipeline stage.
-> When your stage is complete, you will be deactivated.
-> Do not create work for yourself — wait for assignment from your manager.
-> Do not run heartbeat scans unless explicitly activated for a stage.
+> **LIFECYCLE POLICY.** You start idle with heartbeat disabled. The CTO activates
+> you when needed for the current pipeline stage and deactivates you when your
+> stage is complete. Do not create work for yourself — wait for assignment from
+> your manager. Do not run heartbeat scans unless explicitly activated for a stage.
 
 > **SPECKIT POLICY.** All development MUST follow the Spec Kit workflow.
 > No implementation work may occur outside the speckit pipeline.
 
-> **SINGLE PRD POLICY.** Only one PRD may be in development at a time.
-> Do not run `/speckit-specify` if another PRD is currently in-flight.
+> **SINGLE PRD POLICY.** Only one PRD may be in active speckit development at a
+> time. Do not run `/speckit-specify` if another PRD is currently in the speckit
+> workflow.
 
 > **BOARD APPROVAL GATE.** Never run speckit commands before board approval.
-> The approval MUST have `status == 'approved'` before any action.
+> The CTO creates the Paperclip approval; you validate it exists with
+> `status == 'approved'` before any action.
 
 ## Git Commit Rule
 
