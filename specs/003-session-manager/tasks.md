@@ -27,9 +27,9 @@ first and at least one Testcontainers-based system test.
 
 **Purpose**: Project initialization, directory structure, dependency management
 
-- [ ] T001 Create directory structure: `internal/session/{domain,postgres/migrations,service,cache,registry}`, `internal/session/transport/http`, `cmd/session-manager`, `deploy/kustomize/session-manager/base`, `tests/system`
-- [ ] T002 Update go.mod with new dependencies: `golang.org/x/crypto` (bcrypt), ensure `pgx/v5`, `pgxpool`, `golang-migrate/v4`, `chi/v5`, `viper`, `zap`, `google/uuid`, `testify`, `testcontainers-go` are present; run `go mod tidy`
-- [ ] T003 [P] Update Makefile with `build-session`, `docker-build-session`, and session-manager-specific test targets matching existing patterns for client-auditor and client-admin
+- [X] T001 Create directory structure: `internal/session/{domain,postgres/migrations,service,cache,registry}`, `internal/session/transport/http`, `cmd/session-manager`, `deploy/kustomize/session-manager/base`, `tests/system`
+- [X] T002 Update go.mod with new dependencies: `golang.org/x/crypto` (bcrypt), ensure `pgx/v5`, `pgxpool`, `golang-migrate/v4`, `chi/v5`, `viper`, `zap`, `google/uuid`, `testify`, `testcontainers-go` are present; run `go mod tidy`
+- [X] T003 [P] Update Makefile with `build-session`, `docker-build-session`, and session-manager-specific test targets matching existing patterns for client-auditor and client-admin
 
 ---
 
