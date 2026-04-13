@@ -294,6 +294,127 @@ failing tests first, then implementation to make them pass.
 2. Update go.mod with new dependencies (pgx, golang-migrate)
 3. Verify all make targets pass (fmt, lint, test-unit, test-system, vulncheck)
 
+### Phase 9: OTel Instrumentation & Code Review Fixes
+
+**Source**: Code Reviewer findings report (AGE-69). Six findings (F1–F6) require
+plan updates and new tasks. This phase is inserted after Phase 8 and must be
+completed before the feature is eligible for ship.
+
+**Rationale**: Constitution §V mandates that every service emits structured logs,
+metrics, and traces. The initial implementation delivered the logging layer but
+left all 9 planned metrics and all 4 trace categories unimplemented. Additionally,
+the review found 5 correctness/security bugs (F2–F6) that must be fixed.
+
+| Finding | Severity | Root Cause | Fix Scope |
+|---------|----------|------------|-----------|
+| F1 | **CRITICAL** | OTel providers never initialised; no metrics or traces anywhere | New: OTel provider setup, otelhttp middleware, service + repo instrumentation |
+| F2 | **HIGH** | `AuditEmitter.Emit()` logs failure but never increments OTel counter | Modify: `service/audit_emitter.go` — add `admin_audit_emit_total` counter |
+| F3 | **HIGH** | `us5_role_crud_test.go` omits audit event verification | Modify: `tests/system/us5_role_crud_test.go` — add audit assertions |
+| F4 | MEDIUM | `writeServiceError` fallback returns 500 on DB errors instead of 503 | Modify: `transport/http/response.go` — detect pgx/DB errors → 503 |
+| F5 | MEDIUM | `RevokePathRule` handler ignores `clientId` URL param | Modify: `transport/http/handler.go` + `service/client_service.go` — validate ownership |
+| F6 | LOW | `writeJSON` discards `json.Encoder.Encode` error with `_ =` | Modify: `transport/http/response.go` — log encoding errors |
+
+#### 9A — OTel Provider Setup (F1 prerequisite)
+
+1. Add OTel SDK dependencies to `go.mod`: `go.opentelemetry.io/otel`,
+   `go.opentelemetry.io/otel/metric`, `go.opentelemetry.io/otel/trace`,
+   `go.opentelemetry.io/otel/sdk`, `go.opentelemetry.io/otel/sdk/metric`,
+   `go.opentelemetry.io/otel/exporters/stdout/stdoutmetric`,
+   `go.opentelemetry.io/otel/exporters/stdout/stdouttrace`,
+   `go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp`
+2. Create `cmd/client-admin/otel.go`: initialise `MeterProvider` (OTLP or
+   stdout exporter) and `TracerProvider` (OTLP or stdout exporter) using
+   configuration from viper. Return shutdown function.
+3. Wire providers in `main.go`: call OTel setup after config load, register
+   global providers, defer shutdown. Pass `metric.Meter` and `trace.Tracer`
+   to service and repository constructors.
+4. Add `otelhttp.NewMiddleware` to the chi router for automatic HTTP
+   request duration, request count, and active request metrics/traces.
+   This covers `admin_http_request_duration_seconds` from the Observability
+   Design.
+
+#### 9B — Service-Layer Metrics & Traces (F1 + F2)
+
+1. **AuditEmitter** (`service/audit_emitter.go`):
+   - Accept `metric.Meter` and `trace.Tracer` in constructor
+   - Create `admin_audit_emit_total` counter with `status` attribute
+     (`success` | `failure`)
+   - Increment on every `Emit()` call (success or failure path)
+   - Add trace span `audit.emit` around the write call
+   - **This also fixes F2**
+
+2. **AuthorizationService** (`service/authorization_service.go`):
+   - Accept `metric.Meter` and `trace.Tracer` in constructor
+   - Create `admin_authz_decisions_total` counter (attrs: `result`, `reason`)
+   - Create `admin_authz_duration_seconds` histogram
+   - Create `admin_authz_cache_hits_total` and `admin_authz_cache_misses_total` counters
+   - Record on every `CheckAuthorization()` call
+   - Add trace span `authz.evaluate` around the evaluation logic
+
+3. **ClientService** (`service/client_service.go`):
+   - Accept `metric.Meter` in constructor
+   - Create `admin_clients_created_total` and `admin_clients_deleted_total` counters
+   - Record on successful `Create()` and `Delete()` calls
+
+#### 9C — Repository-Level Instrumentation (F1)
+
+1. Create a shared instrumentation helper `internal/admin/postgres/instrument.go`
+   that wraps a DB operation with:
+   - `admin_db_query_duration_seconds` histogram (attrs: `operation`, `table`)
+   - trace span `db.query` with `db.operation` and `db.table` attributes
+2. Apply to all repository methods: `ClientRepository`, `RoleRepository`,
+   `PathRuleRepository`, `ClientRoleRepository`
+3. Pass `metric.Meter` and `trace.Tracer` to repository constructors
+
+#### 9D — Bug Fixes (F4, F5, F6)
+
+1. **F4** — DB error detection in `writeServiceError`:
+   - Add `pgx` and `pgxpool` error detection (e.g. `pgconn.ConnectError`,
+     connection refused, context deadline exceeded on DB calls)
+   - For DB-originated errors: return `503 Service Unavailable` with
+     `"service_unavailable"` code
+   - Write unit test for the new 503 branch
+
+2. **F5** — `RevokePathRule` client ownership validation:
+   - Parse `clientId` from URL in `RevokePathRule` handler
+   - Pass `clientId` to `ClientService.RevokePathRule()` (update service method
+     signature to accept `clientID uuid.UUID`)
+   - In the service, verify the path rule's `clientID` matches before revoking
+   - Return `404 Not Found` if the rule doesn't belong to the specified client
+   - Write unit test for cross-client revocation rejection
+
+3. **F6** — `writeJSON` encoding error:
+   - Replace `_ = json.NewEncoder(w).Encode(v)` with error check
+   - On encoding failure: log with `zap.Error` at error level
+   - Since headers are already sent, the client sees a truncated response
+     (unavoidable), but the failure is no longer silent
+   - Write unit test for encoding error logging
+
+#### 9E — Test Gap Fix (F3)
+
+1. Update `tests/system/us5_role_crud_test.go` to verify audit events:
+   - After creating a custom role: no audit event expected (roles are not
+     audited per spec — only client lifecycle operations are)
+   - After assigning a role: verify `client.role.assign` audit event
+   - After revoking a role: verify `client.role.revoke` audit event
+   - Consistent with audit verification in other user story system tests
+
+#### 9F — Validation
+
+1. `go mod tidy` — update dependencies
+2. `make fmt` — format all modified files
+3. `make lint` — verify zero lint issues
+4. `make test-unit` — all unit tests pass including new OTel tests
+5. `make test-system` — all system tests pass including updated US5
+6. `make vulncheck` — no new vulnerabilities from OTel dependencies
+
+**Constructor Signature Changes (§IV compliance)**:
+Adding `metric.Meter` and `trace.Tracer` parameters to service and repository
+constructors changes their signatures. All callers (`main.go`, test files) must
+be updated. Mock-based unit tests can pass `noop` meter/tracer instances from
+`go.opentelemetry.io/otel/metric/noop` and `go.opentelemetry.io/otel/trace/noop`.
+This keeps the design testable and avoids global state.
+
 ## Observability Design
 
 **Structured logs (zap)**:
@@ -337,14 +458,20 @@ approach for each concern:
 
 ## Post-Design Constitution Re-Check
 
-- **§I Test-First**: ✅ TDD order explicit in each phase. System tests per user story.
-- **§II Simple Design**: ✅ No unnecessary abstractions. Direct DB queries, simple cache,
-  linear rule evaluation.
-- **§III Layer Boundaries**: ✅ Domain (`internal/admin/domain`), Infrastructure
+- **§I Test-First**: ✅ PASS. TDD order explicit in each phase. System tests per user story.
+  Phase 9 follows TDD: tests written before implementation for F4, F5, F6 fixes.
+- **§II Simple Design**: ✅ PASS. No unnecessary abstractions. Direct DB queries, simple cache,
+  linear rule evaluation. OTel uses standard Go SDK patterns — no custom frameworks.
+- **§III Layer Boundaries**: ✅ PASS. Domain (`internal/admin/domain`), Infrastructure
   (`internal/admin/postgres`, `internal/admin/cache`), Transport (`internal/admin/transport/http`),
-  Application (`cmd/client-admin`) clearly separated.
-- **§IV Interface-Driven**: ✅ Interfaces at meaningful seams: 3 repository interfaces,
+  Application (`cmd/client-admin`) clearly separated. OTel instrumentation stays in
+  the layer it observes (service metrics in service, DB metrics in repos).
+- **§IV Interface-Driven**: ✅ PASS. Interfaces at meaningful seams: 3 repository interfaces,
   1 authorization service interface, 1 audit emitter interface. No speculative interfaces.
-- **§V Security/Errors/Observability**: ✅ Auth deferred (documented). Fail-closed on DB
-  failure. Best-effort audit with logging + metrics. All errors handled explicitly.
-  Structured logs, metrics, traces designed for all operations.
+  OTel `metric.Meter` and `trace.Tracer` are standard SDK interfaces — injectable and
+  testable with noop implementations.
+- **§V Security/Errors/Observability**: ✅ PASS (after Phase 9). Auth deferred (documented).
+  Fail-closed on DB failure (F4 fix ensures 503 on all endpoints, not just health).
+  Best-effort audit with logging + OTel counter (F2 fix). All errors handled explicitly
+  (F6 fix for writeJSON). Cross-client rule revocation blocked (F5 fix). Structured logs,
+  all 9 metrics, and all 4 trace categories implemented via Phase 9.
