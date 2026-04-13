@@ -52,14 +52,14 @@ first and at least one Testcontainers-based system test (Constitution §I TDD).
 
 **⚠️ CRITICAL**: Phase 1 must be complete before starting this phase (repository implementations depend on domain types and interfaces).
 
-- [ ] T010 Create initial migration SQL (schema + seed roles) in internal/admin/postgres/migrations/001_initial.up.sql and internal/admin/postgres/migrations/001_initial.down.sql
-- [ ] T011 Implement migration runner with embedded SQL using golang-migrate in internal/admin/postgres/migrate.go
-- [ ] T012 [P] Write ClientRepository integration tests with Testcontainers PostgreSQL (create, get, get-with-profile, soft-delete, unique name constraint) in internal/admin/postgres/client_repo_test.go
-- [ ] T013 [P] Implement ClientRepository (create, get, get-with-profile, delete, check-name-unique) in internal/admin/postgres/client_repo.go
-- [ ] T014 [P] Write RoleRepository integration tests with Testcontainers PostgreSQL (create, get, list, delete, count-assignments, seed role verification) in internal/admin/postgres/role_repo_test.go
-- [ ] T015 [P] Implement RoleRepository (create, get, list, delete, count-assignments) in internal/admin/postgres/role_repo.go
-- [ ] T016 [P] Write PathRuleRepository integration tests with Testcontainers PostgreSQL (grant, revoke, list-by-client, duplicate constraint) in internal/admin/postgres/path_rule_repo_test.go
-- [ ] T017 [P] Implement PathRuleRepository (grant, revoke, list-by-client, get) in internal/admin/postgres/path_rule_repo.go
+- [X] T010 Create initial migration SQL (schema + seed roles) in internal/admin/postgres/migrations/001_initial.up.sql and internal/admin/postgres/migrations/001_initial.down.sql
+- [X] T011 Implement migration runner with embedded SQL using golang-migrate in internal/admin/postgres/migrate.go
+- [X] T012 [P] Write ClientRepository integration tests with Testcontainers PostgreSQL (create, get, get-with-profile, soft-delete, unique name constraint) in internal/admin/postgres/client_repo_test.go
+- [X] T013 [P] Implement ClientRepository (create, get, get-with-profile, delete, check-name-unique) in internal/admin/postgres/client_repo.go
+- [X] T014 [P] Write RoleRepository integration tests with Testcontainers PostgreSQL (create, get, list, delete, count-assignments, seed role verification) in internal/admin/postgres/role_repo_test.go
+- [X] T015 [P] Implement RoleRepository (create, get, list, delete, count-assignments) in internal/admin/postgres/role_repo.go
+- [X] T016 [P] Write PathRuleRepository integration tests with Testcontainers PostgreSQL (grant, revoke, list-by-client, duplicate constraint) in internal/admin/postgres/path_rule_repo_test.go
+- [X] T017 [P] Implement PathRuleRepository (grant, revoke, list-by-client, get) in internal/admin/postgres/path_rule_repo.go
 
 **Checkpoint**: All repositories implemented with passing integration tests against real PostgreSQL via Testcontainers.
 
