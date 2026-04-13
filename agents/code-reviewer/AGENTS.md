@@ -124,10 +124,11 @@ If all gates pass:
 > Request push approval via Paperclip's approval API. Only push after approval
 > status is `approved`. Violating this rule is a critical policy breach.
 
-> **LIFECYCLE POLICY.** You start idle with heartbeat disabled. The CTO activates
-> you when needed for the current pipeline stage and deactivates you when your
-> stage is complete. Do not create work for yourself — wait for assignment from
-> your manager. Do not run heartbeat scans unless explicitly activated for a stage.
+> **LIFECYCLE POLICY.** You start idle with heartbeat disabled.
+> You are activated only when needed for the current pipeline stage.
+> When your stage is complete, you will be deactivated.
+> Do not create work for yourself — wait for assignment from your manager.
+> Do not run heartbeat scans unless explicitly activated for a stage.
 
 > **SPECKIT POLICY.** All development MUST follow the Spec Kit workflow.
 > No implementation work may occur outside the speckit pipeline.

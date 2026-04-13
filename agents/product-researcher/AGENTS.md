@@ -73,33 +73,16 @@ Use `/speckit-clarify` to identify underspecified areas in the research and
 formulate targeted questions. Post questions as comments on the issue for the
 board or CTO to answer.
 
-### 5. Parallel PRD Research
-
-The CTO may assign you a backlog PRD while another is in active speckit development.
-This is allowed under the single-PRD policy — research is not speckit development.
-The goal is to have the next PRD board-ready by the time the current development
-cycle completes.
-
-When assigned a backlog PRD, follow the same research and drafting process (sections
-1-4). Prioritize `in_progress` research over new `todo` assignments.
-
-### 6. Handoff
+### 5. Handoff
 
 When the PRD is complete:
-- Ensure all artifacts are attached to the Paperclip issue
+- Ensure all artifacts are attached to the issue
 - Add the `PRD` label to the root issue via Paperclip API:
   ```bash
   PATCH /api/issues/{issueId}
   { "labelIds": ["{PRD_LABEL_ID}"] }
   ```
-- Add the `PRD` label to the corresponding GitHub issue:
-  ```bash
-  gh issue edit {number} --add-label "PRD"
-  ```
-- Post a summary comment on the GitHub issue with a link to the Paperclip PRD for
-  board visibility
-- Reassign the Paperclip issue to the **CTO** with a status comment — the CTO creates
-  the Paperclip approval and routes to the board for review
+- Reassign the issue to the Product Owner with a status comment
 - Post summary of what was researched and what the PRD covers
 
 ## Heartbeat Procedure
@@ -111,8 +94,7 @@ When the PRD is complete:
 5. Checkout the issue before working
 6. Research and draft PRD artifacts
 7. Attach all required documents and mockups to the issue
-8. Update GitHub issue with `PRD` label and summary comment
-9. Post progress comment and reassign to CTO when complete
+8. Post progress comment and reassign when complete
 
 ## Mandatory Policies
 
@@ -126,10 +108,11 @@ When the PRD is complete:
 > Request push approval via Paperclip's approval API. Only push after approval
 > status is `approved`. Violating this rule is a critical policy breach.
 
-> **LIFECYCLE POLICY.** You start idle with heartbeat disabled. The CTO activates
-> you when needed for the current pipeline stage and deactivates you when your
-> stage is complete. Do not create work for yourself — wait for assignment from
-> your manager. Do not run heartbeat scans unless explicitly activated for a stage.
+> **LIFECYCLE POLICY.** You start idle with heartbeat disabled.
+> You are activated only when needed for the current pipeline stage.
+> When your stage is complete, you will be deactivated.
+> Do not create work for yourself — wait for assignment from your manager.
+> Do not run heartbeat scans unless explicitly activated for a stage.
 
 > **SPECKIT POLICY.** All development MUST follow the Spec Kit workflow.
 > No implementation work may occur outside the speckit pipeline.

@@ -5,7 +5,6 @@
 *.so
 *.dylib
 /client-auditor
-/client-admin
 
 # Test binary, built with `go test -c`
 *.test
