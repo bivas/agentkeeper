@@ -4,6 +4,9 @@ package service
 import (
 	"context"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 
 	"github.com/bivas/agentkeeper/internal/admin/domain"
@@ -17,18 +20,28 @@ type auditEmitter struct {
 	auditor     audit.Auditor
 	serviceName string
 	logger      *zap.Logger
+	emitCounter metric.Int64Counter
+	tracer      trace.Tracer
 }
 
 // NewAuditEmitter creates an AuditEmitter backed by the given Auditor.
-func NewAuditEmitter(auditor audit.Auditor, serviceName string, logger *zap.Logger) domain.AuditEmitter {
+func NewAuditEmitter(auditor audit.Auditor, serviceName string, logger *zap.Logger, meter metric.Meter, tracer trace.Tracer) domain.AuditEmitter {
+	counter, _ := meter.Int64Counter("admin_audit_emit_total",
+		metric.WithDescription("Total audit events emitted"),
+	)
 	return &auditEmitter{
 		auditor:     auditor,
 		serviceName: serviceName,
 		logger:      logger,
+		emitCounter: counter,
+		tracer:      tracer,
 	}
 }
 
 func (e *auditEmitter) Emit(ctx context.Context, evt domain.AuditEvent) error {
+	ctx, span := e.tracer.Start(ctx, "audit.emit")
+	defer span.End()
+
 	event := audit.Event{
 		SchemaVersion: "1.0",
 		Action:        evt.Action,
@@ -50,11 +63,14 @@ func (e *auditEmitter) Emit(ctx context.Context, evt domain.AuditEvent) error {
 	}
 
 	if _, err := e.auditor.Write(ctx, event); err != nil {
+		e.emitCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("status", "failure")))
 		e.logger.Error("admin.audit.emit_failed",
 			zap.String("action", evt.Action),
 			zap.String("target_id", evt.TargetID),
 			zap.Error(err),
 		)
+	} else {
+		e.emitCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("status", "success")))
 	}
 
 	return nil

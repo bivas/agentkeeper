@@ -10,6 +10,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/metric/noop"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.uber.org/zap"
 
 	"github.com/bivas/agentkeeper/internal/admin/cache"
@@ -28,14 +31,16 @@ func newTestClientService(opts ...func(*clientServiceDeps)) *clientService {
 	for _, o := range opts {
 		o(deps)
 	}
-	return &clientService{
-		clientRepo:     deps.clientRepo,
-		clientRoleRepo: deps.clientRoleRepo,
-		pathRuleRepo:   deps.pathRuleRepo,
-		auditEmitter:   deps.auditEmitter,
-		cache:          deps.cache,
-		logger:         deps.logger,
-	}
+	svc := NewClientService(
+		deps.clientRepo,
+		deps.clientRoleRepo,
+		deps.pathRuleRepo,
+		deps.auditEmitter,
+		deps.cache,
+		deps.logger,
+		noop.Meter{},
+	)
+	return svc.(*clientService)
 }
 
 type clientServiceDeps struct {
@@ -530,4 +535,94 @@ func TestClientService_GrantPathRule_CacheInvalidation(t *testing.T) {
 
 	_, ok = authzCache.Get(clientID)
 	assert.False(t, ok, "cache entry should be invalidated after grant")
+}
+
+// --- T077: OTel Counter Tests ---
+
+func TestClientService_OTel_CreatedCounter(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	meter := mp.Meter("test")
+
+	svc := NewClientService(
+		&mockClientRepository{},
+		&mockClientRoleRepository{},
+		&mockPathRuleRepository{},
+		&mockAuditEmitter{},
+		cache.New(30*time.Second),
+		zap.NewNop(),
+		meter,
+	)
+
+	_, err := svc.Create(context.Background(), domain.CreateClientRequest{
+		DisplayName: "otel-test-agent",
+	})
+	require.NoError(t, err)
+
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(context.Background(), &rm))
+
+	val := findCounterSum(rm, "admin_clients_created_total")
+	assert.Equal(t, int64(1), val)
+}
+
+func TestClientService_OTel_DeletedCounter(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	meter := mp.Meter("test")
+
+	clientID := uuid.New()
+	svc := NewClientService(
+		&mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		},
+		&mockClientRoleRepository{},
+		&mockPathRuleRepository{},
+		&mockAuditEmitter{},
+		cache.New(30*time.Second),
+		zap.NewNop(),
+		meter,
+	)
+
+	err := svc.Delete(context.Background(), clientID)
+	require.NoError(t, err)
+
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(context.Background(), &rm))
+
+	val := findCounterSum(rm, "admin_clients_deleted_total")
+	assert.Equal(t, int64(1), val)
+}
+
+func TestClientService_OTel_CreatedCounterNotIncrementedOnError(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	meter := mp.Meter("test")
+
+	svc := NewClientService(
+		&mockClientRepository{
+			createFn: func(_ context.Context, _ *domain.Client) error {
+				return errors.New("db error")
+			},
+		},
+		&mockClientRoleRepository{},
+		&mockPathRuleRepository{},
+		&mockAuditEmitter{},
+		cache.New(30*time.Second),
+		zap.NewNop(),
+		meter,
+	)
+
+	_, err := svc.Create(context.Background(), domain.CreateClientRequest{
+		DisplayName: "fail-agent",
+	})
+	require.Error(t, err)
+
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(context.Background(), &rm))
+
+	val := findCounterSum(rm, "admin_clients_created_total")
+	assert.Equal(t, int64(-1), val, "counter should not be incremented on error")
 }

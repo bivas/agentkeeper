@@ -8,6 +8,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/metric/noop"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	traceNoop "go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 
 	"github.com/bivas/agentkeeper/internal/admin/cache"
@@ -24,12 +30,15 @@ func newTestAuthorizationService(opts ...func(*authzServiceDeps)) *authorization
 	for _, o := range opts {
 		o(deps)
 	}
-	return &authorizationService{
-		clientRepo:   deps.clientRepo,
-		pathRuleRepo: deps.pathRuleRepo,
-		cache:        deps.cache,
-		logger:       deps.logger,
-	}
+	svc := NewAuthorizationService(
+		deps.clientRepo,
+		deps.pathRuleRepo,
+		deps.cache,
+		deps.logger,
+		noop.Meter{},
+		traceNoop.Tracer{},
+	)
+	return svc.(*authorizationService)
 }
 
 type authzServiceDeps struct {
@@ -352,4 +361,274 @@ func TestAuthorizationService_SuspendedClientDenied(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, result.Allowed)
 	assert.Equal(t, "client not active", result.DenialReason)
+}
+
+// --- T075: OTel Metrics & Trace Span Tests ---
+
+func TestAuthorizationService_OTel_DecisionsCounterAllowed(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	meter := mp.Meter("test")
+
+	clientID := uuid.New()
+	svc := NewAuthorizationService(
+		&mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		},
+		&mockPathRuleRepository{
+			listByClientFn: func(_ context.Context, _ uuid.UUID) ([]domain.PathRule, error) {
+				return []domain.PathRule{{
+					ID: uuid.New(), ClientID: clientID,
+					Pattern: "secrets/*", PatternType: domain.PatternTypePrefixWildcard, Effect: "allow",
+				}}, nil
+			},
+		},
+		cache.New(30*time.Second),
+		zap.NewNop(),
+		meter,
+		traceNoop.Tracer{},
+	)
+
+	_, err := svc.CheckAuthorization(context.Background(), clientID, "secrets/key")
+	require.NoError(t, err)
+
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(context.Background(), &rm))
+
+	val := findCounterDataPoint(t, rm, "admin_authz_decisions_total", "result", "allowed")
+	assert.Equal(t, int64(1), val)
+}
+
+func TestAuthorizationService_OTel_DecisionsCounterDenied(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	meter := mp.Meter("test")
+
+	clientID := uuid.New()
+	svc := NewAuthorizationService(
+		&mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		},
+		&mockPathRuleRepository{
+			listByClientFn: func(_ context.Context, _ uuid.UUID) ([]domain.PathRule, error) {
+				return nil, nil
+			},
+		},
+		cache.New(30*time.Second),
+		zap.NewNop(),
+		meter,
+		traceNoop.Tracer{},
+	)
+
+	_, err := svc.CheckAuthorization(context.Background(), clientID, "forbidden/path")
+	require.NoError(t, err)
+
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(context.Background(), &rm))
+
+	val := findCounterDataPoint(t, rm, "admin_authz_decisions_total", "result", "denied")
+	assert.Equal(t, int64(1), val)
+}
+
+func TestAuthorizationService_OTel_DurationHistogramRecorded(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	meter := mp.Meter("test")
+
+	clientID := uuid.New()
+	svc := NewAuthorizationService(
+		&mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		},
+		&mockPathRuleRepository{
+			listByClientFn: func(_ context.Context, _ uuid.UUID) ([]domain.PathRule, error) {
+				return nil, nil
+			},
+		},
+		cache.New(30*time.Second),
+		zap.NewNop(),
+		meter,
+		traceNoop.Tracer{},
+	)
+
+	_, err := svc.CheckAuthorization(context.Background(), clientID, "any/path")
+	require.NoError(t, err)
+
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(context.Background(), &rm))
+
+	found := findHistogramCount(rm, "admin_authz_duration_seconds")
+	assert.Equal(t, uint64(1), found)
+}
+
+func TestAuthorizationService_OTel_CacheHitCounter(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	meter := mp.Meter("test")
+
+	clientID := uuid.New()
+	authzCache := cache.New(30 * time.Second)
+	authzCache.Set(clientID, []domain.PathRule{{
+		ID: uuid.New(), ClientID: clientID,
+		Pattern: "cached/*", PatternType: domain.PatternTypePrefixWildcard, Effect: "allow",
+	}})
+
+	svc := NewAuthorizationService(
+		&mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		},
+		&mockPathRuleRepository{},
+		authzCache,
+		zap.NewNop(),
+		meter,
+		traceNoop.Tracer{},
+	)
+
+	_, err := svc.CheckAuthorization(context.Background(), clientID, "cached/key")
+	require.NoError(t, err)
+
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(context.Background(), &rm))
+
+	val := findCounterSum(rm, "admin_authz_cache_hits_total")
+	assert.Equal(t, int64(1), val)
+}
+
+func TestAuthorizationService_OTel_CacheMissCounter(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	meter := mp.Meter("test")
+
+	clientID := uuid.New()
+
+	svc := NewAuthorizationService(
+		&mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		},
+		&mockPathRuleRepository{
+			listByClientFn: func(_ context.Context, _ uuid.UUID) ([]domain.PathRule, error) {
+				return nil, nil
+			},
+		},
+		cache.New(30*time.Second),
+		zap.NewNop(),
+		meter,
+		traceNoop.Tracer{},
+	)
+
+	_, err := svc.CheckAuthorization(context.Background(), clientID, "uncached/path")
+	require.NoError(t, err)
+
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(context.Background(), &rm))
+
+	val := findCounterSum(rm, "admin_authz_cache_misses_total")
+	assert.Equal(t, int64(1), val)
+}
+
+func TestAuthorizationService_OTel_TraceSpan(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	tracer := tp.Tracer("test")
+
+	clientID := uuid.New()
+	svc := NewAuthorizationService(
+		&mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		},
+		&mockPathRuleRepository{
+			listByClientFn: func(_ context.Context, _ uuid.UUID) ([]domain.PathRule, error) {
+				return nil, nil
+			},
+		},
+		cache.New(30*time.Second),
+		zap.NewNop(),
+		noop.Meter{},
+		tracer,
+	)
+
+	_, err := svc.CheckAuthorization(context.Background(), clientID, "any/path")
+	require.NoError(t, err)
+
+	spans := exporter.GetSpans()
+	require.Len(t, spans, 1)
+	assert.Equal(t, "authz.evaluate", spans[0].Name)
+}
+
+func TestAuthorizationService_OTel_DecisionsCounterClientNotFound(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	meter := mp.Meter("test")
+
+	svc := NewAuthorizationService(
+		&mockClientRepository{},
+		&mockPathRuleRepository{},
+		cache.New(30*time.Second),
+		zap.NewNop(),
+		meter,
+		traceNoop.Tracer{},
+	)
+
+	_, err := svc.CheckAuthorization(context.Background(), uuid.New(), "any/path")
+	require.NoError(t, err)
+
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(context.Background(), &rm))
+
+	val := findCounterDataPoint(t, rm, "admin_authz_decisions_total", "reason", "client not found")
+	assert.Equal(t, int64(1), val)
+}
+
+// findCounterSum returns the total sum across all data points for a named counter.
+func findCounterSum(rm metricdata.ResourceMetrics, metricName string) int64 {
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			if m.Name != metricName {
+				continue
+			}
+			sum, ok := m.Data.(metricdata.Sum[int64])
+			if !ok {
+				continue
+			}
+			var total int64
+			for _, dp := range sum.DataPoints {
+				total += dp.Value
+			}
+			return total
+		}
+	}
+	return -1
+}
+
+// findHistogramCount returns the total count across all data points for a named histogram.
+func findHistogramCount(rm metricdata.ResourceMetrics, metricName string) uint64 {
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			if m.Name != metricName {
+				continue
+			}
+			hist, ok := m.Data.(metricdata.Histogram[float64])
+			if !ok {
+				continue
+			}
+			var total uint64
+			for _, dp := range hist.DataPoints {
+				total += dp.Count
+			}
+			return total
+		}
+	}
+	return 0
 }

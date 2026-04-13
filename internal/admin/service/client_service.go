@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/metric"
 	"go.uber.org/zap"
 
 	"github.com/bivas/agentkeeper/internal/admin/cache"
@@ -18,6 +19,9 @@ type clientService struct {
 	auditEmitter   domain.AuditEmitter
 	cache          *cache.AuthorizationCache
 	logger         *zap.Logger
+
+	createdCounter metric.Int64Counter
+	deletedCounter metric.Int64Counter
 }
 
 // NewClientService creates a ClientService with the given dependencies.
@@ -28,7 +32,14 @@ func NewClientService(
 	auditEmitter domain.AuditEmitter,
 	authzCache *cache.AuthorizationCache,
 	logger *zap.Logger,
+	meter metric.Meter,
 ) domain.ClientService {
+	created, _ := meter.Int64Counter("admin_clients_created_total",
+		metric.WithDescription("Total clients created"),
+	)
+	deleted, _ := meter.Int64Counter("admin_clients_deleted_total",
+		metric.WithDescription("Total clients deleted"),
+	)
 	return &clientService{
 		clientRepo:     clientRepo,
 		clientRoleRepo: clientRoleRepo,
@@ -36,6 +47,8 @@ func NewClientService(
 		auditEmitter:   auditEmitter,
 		cache:          authzCache,
 		logger:         logger,
+		createdCounter: created,
+		deletedCounter: deleted,
 	}
 }
 
@@ -62,6 +75,8 @@ func (s *clientService) Create(ctx context.Context, req domain.CreateClientReque
 	if err := s.clientRepo.Create(ctx, client); err != nil {
 		return nil, fmt.Errorf("persist client: %w", err)
 	}
+
+	s.createdCounter.Add(ctx, 1)
 
 	s.logger.Info("admin.client.created",
 		zap.String("client_id", client.ID.String()),
@@ -104,6 +119,7 @@ func (s *clientService) Delete(ctx context.Context, id uuid.UUID) error {
 	}
 
 	s.cache.Invalidate(id)
+	s.deletedCounter.Add(ctx, 1)
 
 	s.logger.Info("admin.client.deleted",
 		zap.String("client_id", id.String()),

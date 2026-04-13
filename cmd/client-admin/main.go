@@ -67,8 +67,6 @@ func run() int {
 
 	meter := otelResult.Meter
 	tracer := otelResult.Tracer
-	_ = meter
-	_ = tracer
 
 	pool, err := connectDB(ctx, cfg.Database)
 	if err != nil {
@@ -98,15 +96,15 @@ func run() int {
 		logger.Error("creating auditor", zap.Error(err))
 		return 1
 	}
-	auditEmitter := service.NewAuditEmitter(auditor, "client-admin", logger)
+	auditEmitter := service.NewAuditEmitter(auditor, "client-admin", logger, meter, tracer)
 
 	// Build cache
 	authzCache := cache.New(cfg.Cache.AuthorizationTTL)
 
 	// Build services
-	clientSvc := service.NewClientService(clientRepo, clientRoleRepo, pathRuleRepo, auditEmitter, authzCache, logger)
+	clientSvc := service.NewClientService(clientRepo, clientRoleRepo, pathRuleRepo, auditEmitter, authzCache, logger, meter)
 	roleSvc := service.NewRoleService(roleRepo, logger)
-	authzSvc := service.NewAuthorizationService(clientRepo, pathRuleRepo, authzCache, logger)
+	authzSvc := service.NewAuthorizationService(clientRepo, pathRuleRepo, authzCache, logger, meter, tracer)
 
 	// Build HTTP layer
 	handler := transporthttp.NewHandler(clientSvc, roleSvc, authzSvc, logger)

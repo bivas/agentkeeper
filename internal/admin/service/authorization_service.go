@@ -4,8 +4,12 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 
 	"github.com/bivas/agentkeeper/internal/admin/cache"
@@ -17,6 +21,12 @@ type authorizationService struct {
 	pathRuleRepo domain.PathRuleRepository
 	cache        *cache.AuthorizationCache
 	logger       *zap.Logger
+
+	decisionsCounter metric.Int64Counter
+	durationHist     metric.Float64Histogram
+	cacheHitsCounter metric.Int64Counter
+	cacheMissCounter metric.Int64Counter
+	tracer           trace.Tracer
 }
 
 // NewAuthorizationService creates an AuthorizationService with the given dependencies.
@@ -25,19 +35,44 @@ func NewAuthorizationService(
 	pathRuleRepo domain.PathRuleRepository,
 	authzCache *cache.AuthorizationCache,
 	logger *zap.Logger,
+	meter metric.Meter,
+	tracer trace.Tracer,
 ) domain.AuthorizationService {
+	decisions, _ := meter.Int64Counter("admin_authz_decisions_total",
+		metric.WithDescription("Total authorization decisions"),
+	)
+	duration, _ := meter.Float64Histogram("admin_authz_duration_seconds",
+		metric.WithDescription("Authorization evaluation duration in seconds"),
+	)
+	cacheHits, _ := meter.Int64Counter("admin_authz_cache_hits_total",
+		metric.WithDescription("Total authorization cache hits"),
+	)
+	cacheMisses, _ := meter.Int64Counter("admin_authz_cache_misses_total",
+		metric.WithDescription("Total authorization cache misses"),
+	)
 	return &authorizationService{
-		clientRepo:   clientRepo,
-		pathRuleRepo: pathRuleRepo,
-		cache:        authzCache,
-		logger:       logger,
+		clientRepo:       clientRepo,
+		pathRuleRepo:     pathRuleRepo,
+		cache:            authzCache,
+		logger:           logger,
+		decisionsCounter: decisions,
+		durationHist:     duration,
+		cacheHitsCounter: cacheHits,
+		cacheMissCounter: cacheMisses,
+		tracer:           tracer,
 	}
 }
 
 func (s *authorizationService) CheckAuthorization(ctx context.Context, clientID uuid.UUID, path string) (*domain.AuthorizationResult, error) {
+	ctx, span := s.tracer.Start(ctx, "authz.evaluate")
+	defer span.End()
+
+	start := time.Now()
+
 	client, err := s.clientRepo.GetByID(ctx, clientID)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
+			s.recordDecision(ctx, start, "denied", "client not found")
 			s.logger.Info("admin.authz.checked",
 				zap.String("client_id", clientID.String()),
 				zap.String("path", path),
@@ -53,6 +88,7 @@ func (s *authorizationService) CheckAuthorization(ctx context.Context, clientID 
 	}
 
 	if client.Status != domain.ClientStatusActive {
+		s.recordDecision(ctx, start, "denied", "client not active")
 		s.logger.Info("admin.authz.checked",
 			zap.String("client_id", clientID.String()),
 			zap.String("path", path),
@@ -72,6 +108,12 @@ func (s *authorizationService) CheckAuthorization(ctx context.Context, clientID 
 
 	result := evaluate(rules, path)
 
+	if result.Allowed {
+		s.recordDecision(ctx, start, "allowed", "rule matched")
+	} else {
+		s.recordDecision(ctx, start, "denied", result.DenialReason)
+	}
+
 	s.logger.Info("admin.authz.checked",
 		zap.String("client_id", clientID.String()),
 		zap.String("path", path),
@@ -81,12 +123,23 @@ func (s *authorizationService) CheckAuthorization(ctx context.Context, clientID 
 	return result, nil
 }
 
+func (s *authorizationService) recordDecision(ctx context.Context, start time.Time, result, reason string) {
+	attrs := metric.WithAttributes(
+		attribute.String("result", result),
+		attribute.String("reason", reason),
+	)
+	s.decisionsCounter.Add(ctx, 1, attrs)
+	s.durationHist.Record(ctx, time.Since(start).Seconds(), attrs)
+}
+
 func (s *authorizationService) loadRules(ctx context.Context, clientID uuid.UUID) ([]domain.PathRule, error) {
 	if rules, ok := s.cache.Get(clientID); ok {
+		s.cacheHitsCounter.Add(ctx, 1)
 		s.logger.Debug("admin.authz.cache_hit", zap.String("client_id", clientID.String()))
 		return rules, nil
 	}
 
+	s.cacheMissCounter.Add(ctx, 1)
 	s.logger.Debug("admin.authz.cache_miss", zap.String("client_id", clientID.String()))
 
 	rules, err := s.pathRuleRepo.ListByClient(ctx, clientID)

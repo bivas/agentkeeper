@@ -7,6 +7,13 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric/noop"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	traceNoop "go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 
@@ -44,7 +51,7 @@ func TestAuditEmitter_SuccessfulEmission(t *testing.T) {
 		},
 	}
 
-	emitter := NewAuditEmitter(auditor, "client-admin", zap.NewNop())
+	emitter := NewAuditEmitter(auditor, "client-admin", zap.NewNop(), noop.Meter{}, traceNoop.Tracer{})
 
 	evt := domain.AuditEvent{
 		Action:     "client.create",
@@ -80,7 +87,7 @@ func TestAuditEmitter_FailureWithBestEffort(t *testing.T) {
 		},
 	}
 
-	emitter := NewAuditEmitter(auditor, "client-admin", logger)
+	emitter := NewAuditEmitter(auditor, "client-admin", logger, noop.Meter{}, traceNoop.Tracer{})
 
 	evt := domain.AuditEvent{
 		Action:     "client.delete",
@@ -108,7 +115,7 @@ func TestAuditEmitter_NilMetadata(t *testing.T) {
 		},
 	}
 
-	emitter := NewAuditEmitter(auditor, "client-admin", zap.NewNop())
+	emitter := NewAuditEmitter(auditor, "client-admin", zap.NewNop(), noop.Meter{}, traceNoop.Tracer{})
 
 	evt := domain.AuditEvent{
 		Action:     "client.create",
@@ -121,4 +128,120 @@ func TestAuditEmitter_NilMetadata(t *testing.T) {
 
 	err := emitter.Emit(context.Background(), evt)
 	require.NoError(t, err)
+}
+
+// --- T073: OTel Counter & Trace Span Tests ---
+
+func TestAuditEmitter_OTel_CounterIncrementOnSuccess(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	meter := mp.Meter("test")
+
+	auditor := &mockAuditor{}
+	emitter := NewAuditEmitter(auditor, "client-admin", zap.NewNop(), meter, traceNoop.Tracer{})
+
+	err := emitter.Emit(context.Background(), domain.AuditEvent{
+		Action: "client.create", ActorID: "op", ActorType: "operator",
+		TargetID: "c-1", TargetType: "client", Result: "success",
+	})
+	require.NoError(t, err)
+
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(context.Background(), &rm))
+
+	found := findCounterDataPoint(t, rm, "admin_audit_emit_total", "status", "success")
+	assert.Equal(t, int64(1), found)
+}
+
+func TestAuditEmitter_OTel_CounterIncrementOnFailure(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	meter := mp.Meter("test")
+
+	auditor := &mockAuditor{
+		writeFn: func(_ context.Context, _ audit.Event) (audit.WriteResult, error) {
+			return audit.WriteResult{}, errors.New("write error")
+		},
+	}
+	emitter := NewAuditEmitter(auditor, "client-admin", zap.NewNop(), meter, traceNoop.Tracer{})
+
+	err := emitter.Emit(context.Background(), domain.AuditEvent{
+		Action: "client.delete", ActorID: "op", ActorType: "operator",
+		TargetID: "c-2", TargetType: "client", Result: "success",
+	})
+	require.NoError(t, err)
+
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(context.Background(), &rm))
+
+	found := findCounterDataPoint(t, rm, "admin_audit_emit_total", "status", "failure")
+	assert.Equal(t, int64(1), found)
+}
+
+func TestAuditEmitter_OTel_TraceSpanCreated(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	tracer := tp.Tracer("test")
+
+	auditor := &mockAuditor{}
+	emitter := NewAuditEmitter(auditor, "client-admin", zap.NewNop(), noop.Meter{}, tracer)
+
+	err := emitter.Emit(context.Background(), domain.AuditEvent{
+		Action: "client.create", ActorID: "op", ActorType: "operator",
+		TargetID: "c-1", TargetType: "client", Result: "success",
+	})
+	require.NoError(t, err)
+
+	spans := exporter.GetSpans()
+	require.Len(t, spans, 1)
+	assert.Equal(t, "audit.emit", spans[0].Name)
+}
+
+func TestAuditEmitter_OTel_TraceSpanOnFailure(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	tracer := tp.Tracer("test")
+
+	auditor := &mockAuditor{
+		writeFn: func(_ context.Context, _ audit.Event) (audit.WriteResult, error) {
+			return audit.WriteResult{}, errors.New("write error")
+		},
+	}
+	emitter := NewAuditEmitter(auditor, "client-admin", zap.NewNop(), noop.Meter{}, tracer)
+
+	err := emitter.Emit(context.Background(), domain.AuditEvent{
+		Action: "client.delete", ActorID: "op", ActorType: "operator",
+		TargetID: "c-2", TargetType: "client", Result: "success",
+	})
+	require.NoError(t, err)
+
+	spans := exporter.GetSpans()
+	require.Len(t, spans, 1)
+	assert.Equal(t, "audit.emit", spans[0].Name)
+}
+
+// findCounterDataPoint searches for a counter metric with the given name and attribute,
+// returning the data point value or -1 if not found.
+func findCounterDataPoint(t *testing.T, rm metricdata.ResourceMetrics, metricName, attrKey, attrVal string) int64 {
+	t.Helper()
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			if m.Name != metricName {
+				continue
+			}
+			sum, ok := m.Data.(metricdata.Sum[int64])
+			if !ok {
+				continue
+			}
+			for _, dp := range sum.DataPoints {
+				for _, kv := range dp.Attributes.ToSlice() {
+					if string(kv.Key) == attrKey && kv.Value == attribute.StringValue(attrVal) {
+						return dp.Value
+					}
+				}
+			}
+		}
+	}
+	t.Errorf("metric %q with %s=%s not found", metricName, attrKey, attrVal)
+	return -1
 }
