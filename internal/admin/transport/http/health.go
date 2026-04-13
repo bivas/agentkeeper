@@ -3,6 +3,8 @@ package http
 import (
 	"context"
 	"net/http"
+
+	"go.uber.org/zap"
 )
 
 // DBPinger abstracts database connectivity checks.
@@ -28,10 +30,11 @@ func NewHealthHandler(db DBPinger) *HealthHandler {
 
 func (h *HealthHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err := h.db.Ping(r.Context()); err != nil {
+		responseLogger.Warn("health check failed", zap.Error(err))
 		writeJSON(w, http.StatusServiceUnavailable, healthResponse{
 			Status:   "unhealthy",
 			Database: "unreachable",
-			Reason:   err.Error(),
+			Reason:   "database connectivity check failed",
 		})
 		return
 	}

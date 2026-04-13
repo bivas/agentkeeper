@@ -50,5 +50,29 @@ func TestHealthHandler_Unhealthy(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
 	assert.Equal(t, "unhealthy", resp["status"])
 	assert.Equal(t, "unreachable", resp["database"])
-	assert.Equal(t, "connection refused", resp["reason"])
+	assert.Equal(t, "database connectivity check failed", resp["reason"])
+}
+
+// T099: Health response must not contain IPs, ports, or driver details.
+func TestHealthHandler_Unhealthy_NoInternalDetails(t *testing.T) {
+	detailedErrors := []error{
+		errors.New("dial tcp 10.0.0.5:5432: connect: connection refused"),
+		errors.New("failed to connect to `host=db.internal.svc port=5432 user=admin database=agentkeeper`: server error"),
+		errors.New("pgx v5 driver: timeout expired while waiting for connection"),
+	}
+
+	for _, dbErr := range detailedErrors {
+		h := NewHealthHandler(&mockDBPinger{err: dbErr})
+		req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+		rr := httptest.NewRecorder()
+
+		h.ServeHTTP(rr, req)
+
+		body := rr.Body.String()
+		assert.NotContains(t, body, "10.0.0.5", "IP must not leak")
+		assert.NotContains(t, body, "5432", "port must not leak")
+		assert.NotContains(t, body, "pgx", "driver details must not leak")
+		assert.NotContains(t, body, "db.internal.svc", "hostname must not leak")
+		assert.Contains(t, body, "database connectivity check failed")
+	}
 }
