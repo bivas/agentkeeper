@@ -803,6 +803,282 @@ non-zero exit codes to detect unclean shutdowns.
 - `isDBError` gains SQLSTATE class check — no signature change
 - Repository write methods gain constraint wrapping — no signature change
 
+### Phase 12: Code Review Cycle 4 Fixes — High & Medium (R1-R4, R5-R12)
+
+**Source**: Code Reviewer Cycle 4 findings report ([AGE-120](/AGE/issues/AGE-120)),
+posted on [AGE-14](/AGE/issues/AGE-14#comment-7a7e3d38).
+
+**Rationale**: Four high findings affect observability accuracy (traces look
+successful when requests fail), memory safety (cache can grow beyond soft cap),
+production diagnosability (errors silently swallowed on 503/500 paths), and test
+reliability (concurrent test goroutine may silently drop results). Eight medium
+findings address error context consistency, audit trace completeness, actor field
+abuse, HTTP semantic correctness, test gap coverage, and documentation staleness.
+
+| Finding | Severity | Root Cause | Fix Scope |
+|---------|----------|------------|-----------|
+| R1 | **HIGH** | `CheckAuthorization` span never calls `span.RecordError` / `span.SetStatus` on error paths — traces show success when handler returns 500 | Add `span.RecordError(err)` + `span.SetStatus(codes.Error, msg)` on every error return in `CheckAuthorization` |
+| R2 | **HIGH** | `maxSize` is a soft cap: if `sweepExpiredLocked` removes nothing (all entries fresh), `Set` still inserts — map grows unbounded under high-cardinality traffic | Skip insert (reject-on-full) when sweep cannot free space; `Set` becomes a no-op at hard cap |
+| R3 | **HIGH** | `writeServiceError` 503 (`isDBError`) and fallback 500 paths do not log the underlying error | Add `responseLogger.Error(...)` with `zap.Error(err)` on both paths |
+| R4 | **HIGH** | Concurrent test goroutine returns without sending on `results` channel when `http.Post` fails — consumer may see fewer results, causing false failures | Always send on `results` channel (send error status -1 on transport failure); assert total equals concurrency |
+| R5 | MEDIUM | Some service methods return repo errors unwrapped — inconsistent with other paths that wrap | Wrap bare returns in service methods with `fmt.Errorf("context: %w", err)` for consistent error chains |
+| R6 | MEDIUM | Audit span never calls `span.RecordError` on `auditor.Write` failure — weaker tracing than `postgres/instrument.go` | Add `span.RecordError(err)` + error status on the write-failure path in `auditEmitter.Emit` |
+| R7 | MEDIUM | `assignedBy` / `createdBy` validated non-empty but have no max length or character allow-list — could bloat logs/DB | Add max-length (256) and printable-ASCII validation in handler, consistent with RequestID middleware pattern |
+| R8 | MEDIUM | `context.Canceled` mapped to 503 via `isDBError` — client-initiated abort is not service unavailability | Separate `context.Canceled` handling: return 499 (client closed request) instead of 503 |
+| R9 | MEDIUM | No negative test forcing meter creation failure in service constructors | Add unit tests for `NewClientService`, `NewAuthorizationService`, `NewAuditEmitter` with failing meter |
+| R10 | MEDIUM | No test verifying M13 shutdown exit code behavior | Add integration-style test for `run()` shutdown path returning non-zero exitCode |
+| R11 | MEDIUM | OTel shutdown failure only logs, does not set `exitCode = 1` — inconsistent with HTTP/auditor shutdown | Add `exitCode = 1` after OTel shutdown error log in `main.go` |
+| R12 | MEDIUM | `auditEmitter` struct comment says "returns nil" but method is now void | Fix stale comment to match current void contract |
+
+#### 12A — CheckAuthorization Span Error Recording (R1 — High)
+
+1. **Unit test first**: Write test in `authorization_service_test.go` asserting:
+   - When `clientRepo.GetByID` returns a non-ErrNotFound error, the span records
+     the error (`span.RecordError`) and sets error status (`codes.Error`)
+   - When `loadRules` returns an error, the span records the error
+   - Use a test span exporter (OTel SDK `tracetest.NewInMemoryExporter`) to
+     assert span status and events
+2. Update `CheckAuthorization` in `internal/admin/service/authorization_service.go`:
+   - Add import `"go.opentelemetry.io/otel/codes"`
+   - On the infrastructure error path (line 100, `return nil, err`): add
+     `span.RecordError(err)` and `span.SetStatus(codes.Error, "client lookup failed")`
+   - On the `loadRules` error path (line 119, `return nil, err`): add
+     `span.RecordError(err)` and `span.SetStatus(codes.Error, "rule loading failed")`
+   - Non-error denial paths (ErrNotFound, not active, no matching rule) do NOT
+     set error status — these are successful evaluations with a "denied" outcome
+
+**Constitution compliance**: §V — traces must accurately reflect success/failure so
+production issues are diagnosable. A span that ends without error status when the
+handler returns 500 is misleading.
+
+#### 12B — Cache Hard Cap Enforcement (R2 — High)
+
+1. **Unit test first**: Write test in `authorization_cache_test.go` asserting:
+   - When cache is at `maxSize` with all entries fresh (not expired), `Set` with
+     a new key is a no-op (entry is NOT inserted)
+   - When cache is at `maxSize` with some expired entries, `Set` sweeps and then
+     inserts (existing behavior)
+   - When `Set` is called with a key that already exists in the cache, the entry
+     is updated even at capacity (replacement, not growth)
+   - `Len()` method returns current entry count for test observability
+2. Update `Set` in `internal/admin/cache/authorization_cache.go`:
+   - After `sweepExpiredLocked()`, re-check `len(c.entries) >= c.maxSize`. If
+     still at capacity and the key is not already present, return without
+     inserting (reject-on-full)
+   - This makes `maxSize` a hard cap: the map can never exceed `maxSize` entries
+3. Add `Len() int` method to `AuthorizationCache` for test assertion use:
+   - `c.mu.RLock()`, read `len(c.entries)`, `c.mu.RUnlock()`, return
+
+**Constitution compliance**: §II — reject-on-full is simpler than LRU (no
+dependency, no eviction ordering). The 30s TTL ensures natural turnover under
+normal traffic; hard cap prevents pathological growth.
+
+#### 12C — writeServiceError Error Logging (R3 — High)
+
+1. **Unit test first**: Write test in `response_test.go` asserting:
+   - When `writeServiceError` handles an `isDBError`-matching error, the logger
+     receives an `Error`-level log entry with the original error
+   - When `writeServiceError` hits the fallback 500 path, the logger receives an
+     `Error`-level log entry with the original error
+   - Use `zap.NewDevelopmentConfig()` or `zaptest.NewLogger(t)` with an
+     `observer` core to capture and assert log output
+2. Update `writeServiceError` in `internal/admin/transport/http/response.go`:
+   - On the `isDBError` path (before writing 503): add
+     `responseLogger.Error("infrastructure error", zap.Error(err))`
+   - On the fallback 500 path (before writing 500): add
+     `responseLogger.Error("unhandled service error", zap.Error(err))`
+
+**Constitution compliance**: §V — all errors must be handled explicitly. Silent
+503/500 responses without logging violate production diagnosability requirements.
+
+#### 12D — Concurrent Test Result Channel Fix (R4 — High)
+
+1. Update `TestUS1_RegisterClient_ConcurrentDuplicateName_Returns409Not503` in
+   `tests/system/us1_register_client_test.go`:
+   - In the goroutine, when `http.Post` returns an error, still send on the
+     `results` channel with a sentinel status code (e.g., -1 for transport error)
+   - After the consumer loop, assert the total number of results equals
+     `concurrency` to detect any dropped goroutine results
+   - Add a transport-error counter in the consumer loop; assert it is 0 to surface
+     hidden transport failures instead of silently ignoring them
+2. Alternate approach (simpler): use `t.Errorf` inside the goroutine to report
+   transport errors directly, and always send on the channel regardless:
+   ```go
+   resp, postErr := http.Post(...)
+   if postErr != nil {
+       results <- result{statusCode: -1}
+       return
+   }
+   ```
+
+**Test robustness**: The original code silently drops transport errors, which can
+mask real failures and cause the final assertion (`created+conflict == concurrency`)
+to fail with a misleading count mismatch.
+
+#### 12E — Consistent Error Wrapping in Service Methods (R5 — Medium)
+
+1. **Unit test first**: Write tests asserting that errors from repo calls in
+   `Get`, `RevokeRole`, `RevokePathRule`, and `loadRules` are wrapped with
+   context (use `errors.Is` to verify the original error is preserved while
+   asserting the wrapper message contains a descriptive prefix)
+2. Update `internal/admin/service/client_service.go`:
+   - `Get` (line 107): wrap `return nil, fmt.Errorf("get client profile: %w", err)`
+   - `RevokeRole` (line 184): wrap `return fmt.Errorf("revoke role: %w", err)`
+   - `RevokePathRule` (line 256-258): wrap the `GetByID` call
+     `return fmt.Errorf("get path rule: %w", err)` and the `Revoke` call
+     `return fmt.Errorf("revoke path rule: %w", err)`
+3. Update `internal/admin/service/authorization_service.go`:
+   - `loadRules` (line 159): wrap
+     `return nil, fmt.Errorf("list rules for client %s: %w", clientID, err)`
+   - `CheckAuthorization` (line 100): wrap the non-ErrNotFound path
+     `return nil, fmt.Errorf("lookup client: %w", err)`
+
+**Constitution compliance**: §V — consistent error wrapping provides error chain
+context for production diagnosis. Unwrapped errors lose the call site.
+
+#### 12F — Audit Span Error Recording (R6 — Medium)
+
+1. **Unit test first**: Write test in `audit_emitter_test.go` asserting:
+   - When `auditor.Write` returns an error, the span records the error and sets
+     error status
+   - Use `tracetest.NewInMemoryExporter` to verify span events and status
+2. Update `Emit` in `internal/admin/service/audit_emitter.go`:
+   - Add import `"go.opentelemetry.io/otel/codes"`
+   - In the `err != nil` branch (line 69-75): add `span.RecordError(err)` and
+     `span.SetStatus(codes.Error, "audit write failed")` before the existing
+     log + counter logic
+
+**Observability consistency**: Matches the error-recording pattern already used in
+`internal/admin/postgres/instrument.go` for DB operations.
+
+#### 12G — Actor Field Length and Character Validation (R7 — Medium)
+
+1. **Unit test first**: Write handler tests asserting:
+   - `AssignRole` with `assignedBy` >256 chars → 400 `validation_failed`
+   - `AssignRole` with `assignedBy` containing control chars → 400 `validation_failed`
+   - `GrantPathRule` with `createdBy` >256 chars → 400 `validation_failed`
+   - `GrantPathRule` with `createdBy` containing control chars → 400 `validation_failed`
+   - Valid strings ≤256 chars with printable ASCII → accepted
+2. Extract a `validateActorField(field, value string) *fieldDetail` helper in
+   `internal/admin/transport/http/handler.go`:
+   - Max length: 256 characters
+   - Character allow-list: printable ASCII (0x20–0x7E) — same validation pattern
+     as `RequestID` middleware (M9 Phase 11 fix)
+   - Returns `nil` if valid, or a `*fieldDetail` with the field name and message
+3. Call `validateActorField` in both `AssignRole` (after empty check) and
+   `GrantPathRule` (after empty check). Return 400 with details on failure.
+
+**Security**: Prevents log/DB bloat from oversized or control-character-laden
+actor fields. Follows the same validation pattern established in Phase 11 (M9).
+
+#### 12H — context.Canceled HTTP Semantics (R8 — Medium)
+
+1. **Unit test first**: Write test in `response_test.go` asserting:
+   - `writeServiceError` with `context.Canceled` error returns 499 (not 503)
+   - `writeServiceError` with `context.DeadlineExceeded` still returns 503
+2. Update `isDBError` in `internal/admin/transport/http/response.go`:
+   - Remove `context.Canceled` from the `isDBError` check (it is NOT an
+     infrastructure error — the client disconnected)
+3. Add a new check in `writeServiceError` before the `isDBError` check:
+   - If `errors.Is(err, context.Canceled)`: log at Warn level
+     (`responseLogger.Warn("client disconnected", zap.Error(err))`) and return
+     status 499 with code `client_closed_request`
+   - 499 is the de facto standard (Nginx convention) for client-closed connections
+
+**HTTP semantics**: 503 signals server-side failure and can trigger client retries.
+Client-initiated cancellation is not a server fault.
+
+#### 12I — Meter Creation Failure Tests (R9 — Medium)
+
+1. Write unit tests in new file `internal/admin/service/constructor_error_test.go`:
+   - `TestNewClientService_MeterFailure`: inject a `metric.Meter` implementation
+     that returns an error on `Int64Counter` (use a custom test double or
+     configure `oteltest` to fail). Assert constructor returns non-nil error.
+   - `TestNewAuthorizationService_MeterFailure`: same pattern for each of the 4
+     meter calls. Test that failure on any single call propagates.
+   - `TestNewAuditEmitter_MeterFailure`: same pattern for the single meter call.
+2. Implementation: create a `failingMeter` test helper that wraps `noop.Meter`
+   but returns `errors.New("meter creation failed")` on the configured call
+   index (first call, second call, etc.)
+
+**Constitution compliance**: §I — H4 error branches from Phase 11 are now
+regression-tested. This closes the test gap without changing production code.
+
+#### 12J — Shutdown Exit Code Test (R10 — Medium)
+
+1. Write a test in `cmd/client-admin/main_test.go` (or
+   `internal/admin/service/shutdown_test.go` if `run()` is extracted):
+   - Since `run()` is in `package main`, the simplest approach is to verify
+     the shutdown behavior indirectly via the existing system test infrastructure
+   - Alternative: extract the shutdown sequence into a testable function in the
+     service layer and unit-test it directly
+2. Practical approach: add a system test that starts the server, sends SIGTERM,
+   and verifies the process exits with code 0 under normal conditions. This
+   validates the happy path; the error path is covered by the OTel shutdown
+   fix (12K) and existing logging.
+
+**Note**: Full negative testing of `run()` requires either extracting the function
+or using `exec.Command` to launch the binary. The cost/benefit of the `exec`
+approach is low given that individual shutdown steps (HTTP, auditor) are already
+tested. Mark as best-effort.
+
+#### 12K — OTel Shutdown Exit Code Consistency (R11 — Medium)
+
+1. **Unit test first**: If `run()` extraction is feasible (see 12J), write a test
+   asserting that OTel shutdown failure results in non-zero exit code. Otherwise,
+   this is a code-review-validated mechanical fix.
+2. Update `cmd/client-admin/main.go`, in the OTel shutdown deferred function
+   (lines 58–62):
+   - Change from:
+     ```go
+     defer func() {
+         if err := otelResult.Shutdown(context.Background()); err != nil {
+             logger.Error("OTel shutdown error", zap.Error(err))
+         }
+     }()
+     ```
+   - To: move OTel shutdown into the explicit shutdown sequence (after auditor
+     close, before `logger.Info("shutdown complete")`), matching the pattern
+     used for HTTP server and auditor:
+     ```go
+     if err := otelResult.Shutdown(context.Background()); err != nil {
+         logger.Error("OTel shutdown error", zap.Error(err))
+         exitCode = 1
+     }
+     ```
+
+**Consistency**: All three shutdown steps (HTTP server, auditor, OTel) now set
+`exitCode = 1` on failure. Process supervisors get accurate exit signals.
+
+#### 12L — Stale Audit Emitter Comment (R12 — Medium)
+
+1. Update struct comment in `internal/admin/service/audit_emitter.go` (lines 17–19):
+   - From: `"On write failure it logs the error and returns nil so the caller's
+     operation is never blocked."`
+   - To: `"On write failure it logs the error and increments a failure metric.
+     The caller's operation is never blocked (Emit is void)."`
+
+**Documentation accuracy**: Comment now matches the void contract established in
+Phase 11 (C2 fix).
+
+#### 12M — Validation
+
+1. `go mod tidy` — no new dependencies expected (all imports already in go.mod;
+   `go.opentelemetry.io/otel/codes` is part of the existing OTel SDK dependency)
+2. `make fmt` — format all modified files
+3. `make lint` — verify zero lint issues
+4. `make test-unit` — all unit tests pass including new Phase 12 tests
+5. `make test-system` — all system tests pass including updated concurrent test
+6. `make vulncheck` — no new vulnerabilities
+
+**Constructor/Signature Changes**:
+- `AuthorizationCache.Len() int` — new method, no existing caller changes
+- `validateActorField` — new helper, called from two handler methods
+- `isDBError` — `context.Canceled` removed; `writeServiceError` gains new
+  branch. Behavioral change: client cancellation now returns 499 instead of 503.
+- OTel shutdown moved from `defer` to explicit sequence — behavioral change:
+  failures now affect exit code.
+
 ## Complexity Tracking
 
 No constitution violations requiring justification. The design uses the simplest
@@ -821,11 +1097,17 @@ approach for each concern:
   Phase 10 follows TDD: unit test written before each fix for C1-C2, H1-H6.
   Phase 11 follows TDD: unit tests before every fix; 5 missing negative-path system
   tests added (US2-AC4, US4-AC4, US5-AC3, US6-AC5, US7-AC3).
+  Phase 12 follows TDD: unit tests precede every production-code change for R1-R12.
+  Meter creation failure tests (R9) and concurrent test fix (R4) close residual
+  test gaps from Phase 11.
 - **§II Simple Design**: ✅ PASS. No unnecessary abstractions. Direct DB queries, simple cache,
   linear rule evaluation. OTel uses standard Go SDK patterns — no custom frameworks.
   Phase 10 fixes use stdlib patterns (`url.Redacted()`, `http.MaxBytesReader`).
   Phase 11: cache bounded growth uses simple sweep + size cap (no LRU library).
   AuditEmitter interface simplified by removing unused error return.
+  Phase 12: reject-on-full cache cap chosen over LRU (simpler, no library). Actor
+  field validation reuses the printable-ASCII pattern from Phase 11 M9. 499 status
+  follows established Nginx convention (no custom status invention).
 - **§III Layer Boundaries**: ✅ PASS. Domain (`internal/admin/domain`), Infrastructure
   (`internal/admin/postgres`, `internal/admin/cache`), Transport (`internal/admin/transport/http`),
   Application (`cmd/client-admin`) clearly separated. OTel instrumentation stays in
@@ -833,13 +1115,19 @@ approach for each concern:
   stay within their respective layers (domain validation in domain, transport fixes in transport).
   Phase 11: constraint wrapping at repo layer (infra), actor validation at handler (transport),
   interface contract at domain — each fix within its correct layer.
+  Phase 12: span error recording stays in service layer (R1, R6). Error logging stays in
+  transport layer (R3). Actor validation stays in handler (R7). Cache hard cap stays in
+  cache layer (R2). OTel shutdown stays in application layer (R11). Each fix within its
+  correct layer.
 - **§IV Interface-Driven**: ✅ PASS. Interfaces at meaningful seams: 3 repository interfaces,
   1 authorization service interface, 1 audit emitter interface. No speculative interfaces.
   OTel `metric.Meter` and `trace.Tracer` are standard SDK interfaces — injectable and
   testable with noop implementations. Phase 10 adds no new interfaces. Phase 11: AuditEmitter
   interface updated to reflect honest contract (no error return). Service constructors gain
   error return per repo constructor pattern — consistent with §IV.
-- **§V Security/Errors/Observability**: ✅ PASS (after Phase 11). Auth deferred (documented).
+  Phase 12: no new interfaces. `AuthorizationCache.Len()` is a concrete method for test
+  observability, not an interface addition. `validateActorField` is a package-private helper.
+- **§V Security/Errors/Observability**: ✅ PASS (after Phase 12). Auth deferred (documented).
   Fail-closed on DB failure: F4 fix + C2 fix ensures 503 for infrastructure pgx errors; C1
   Phase 11 fix ensures class-23 constraint violations are NOT misclassified as 503.
   Best-effort audit with logging + OTel counter (F2 fix); honest contract (C2 Phase 11 fix).
@@ -853,3 +1141,8 @@ approach for each concern:
   Domain validation enforces Effect/PatternType consistency (H4 Phase 10 fix). Request body
   size limit prevents memory exhaustion (H6 Phase 10 fix). Cache bounded growth prevents
   memory leak (M10 Phase 11 fix).
+  Phase 12 additions: CheckAuthorization traces now accurately report errors (R1). Cache
+  enforces hard cap (R2). 503/500 error paths log underlying errors (R3). Audit traces
+  record write failures (R6). Actor fields length-bounded and character-validated (R7).
+  Client cancellation returns 499 not 503 (R8). OTel shutdown failure sets non-zero exit
+  code (R11). Error wrapping consistent across all service methods (R5).
