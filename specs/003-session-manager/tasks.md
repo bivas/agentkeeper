@@ -41,29 +41,29 @@ first and at least one Testcontainers-based system test.
 
 ### Domain Types and Validation
 
-- [ ] T004 [P] Define `Session` entity, `SessionStatus` enum (`active`, `expired`, `revoked`), and validation rules (clientID non-zero UUID, tokenHash 64 hex chars, expiresAt after createdAt, valid status) in `internal/session/domain/session.go`; include unit tests in `internal/session/domain/session_test.go`
-- [ ] T005 [P] Define `ClientCredential` entity, `CredentialStatus` enum (`active`, `revoked`), and validation rules (clientID non-zero UUID, secretHash non-empty, valid status) in `internal/session/domain/credential.go`; include unit tests in `internal/session/domain/credential_test.go`
-- [ ] T006 [P] Define domain error types (`ErrNotFound`, `ErrConflict`, `ErrSessionExpired`, `ErrSessionRevoked`, `ErrUnauthorized`, `ErrClientNotActive`, `ErrInfrastructure`) and `ValidationError`/`FieldError` in `internal/session/domain/errors.go`
-- [ ] T007 [P] Define repository interfaces `SessionRepository` and `CredentialRepository` with all method signatures per plan in `internal/session/domain/repository.go`
-- [ ] T008 [P] Define service/component interfaces `SessionService`, `Authenticator`, `ClientRegistryClient`, `SessionCache`, `AuditEmitter` in `internal/session/domain/service.go`
+- [X] T004 [P] Define `Session` entity, `SessionStatus` enum (`active`, `expired`, `revoked`), and validation rules (clientID non-zero UUID, tokenHash 64 hex chars, expiresAt after createdAt, valid status) in `internal/session/domain/session.go`; include unit tests in `internal/session/domain/session_test.go`
+- [X] T005 [P] Define `ClientCredential` entity, `CredentialStatus` enum (`active`, `revoked`), and validation rules (clientID non-zero UUID, secretHash non-empty, valid status) in `internal/session/domain/credential.go`; include unit tests in `internal/session/domain/credential_test.go`
+- [X] T006 [P] Define domain error types (`ErrNotFound`, `ErrConflict`, `ErrSessionExpired`, `ErrSessionRevoked`, `ErrUnauthorized`, `ErrClientNotActive`, `ErrInfrastructure`) and `ValidationError`/`FieldError` in `internal/session/domain/errors.go`
+- [X] T007 [P] Define repository interfaces `SessionRepository` and `CredentialRepository` with all method signatures per plan in `internal/session/domain/repository.go`
+- [X] T008 [P] Define service/component interfaces `SessionService`, `Authenticator`, `ClientRegistryClient`, `SessionCache`, `AuditEmitter` in `internal/session/domain/service.go`
 
 ### PostgreSQL Infrastructure
 
-- [ ] T009 Create migration SQL files `internal/session/postgres/migrations/001_initial.up.sql` (sessions + client_credentials tables with indexes per data-model.md) and `internal/session/postgres/migrations/001_initial.down.sql`
-- [ ] T010 [P] Implement shared DB instrumentation helper (OTel metrics/traces for DB operations) in `internal/session/postgres/instrument.go`
-- [ ] T011 [P] Implement infrastructure error wrapping (pgx error → domain error mapping) in `internal/session/postgres/errors.go`
-- [ ] T012 Implement migration runner using golang-migrate with embedded SQL (same pattern as admin) in `internal/session/postgres/migrate.go`
+- [X] T009 Create migration SQL files `internal/session/postgres/migrations/001_initial.up.sql` (sessions + client_credentials tables with indexes per data-model.md) and `internal/session/postgres/migrations/001_initial.down.sql`
+- [X] T010 [P] Implement shared DB instrumentation helper (OTel metrics/traces for DB operations) in `internal/session/postgres/instrument.go`
+- [X] T011 [P] Implement infrastructure error wrapping (pgx error → domain error mapping) in `internal/session/postgres/errors.go`
+- [X] T012 Implement migration runner using golang-migrate with embedded SQL (same pattern as admin) in `internal/session/postgres/migrate.go`
 
 ### Repository Implementations
 
-- [ ] T013 Write `SessionRepository` tests using Testcontainers PostgreSQL covering Create, GetByID, GetByTokenHash, UpdateLastActivity, RefreshExpiry, RevokeByClient, SweepExpired in `internal/session/postgres/session_repo_test.go`
-- [ ] T014 Implement `SessionRepository` PostgreSQL (all 7 methods: Create, GetByID, GetByTokenHash, UpdateLastActivity, RefreshExpiry, RevokeByClient, SweepExpired) in `internal/session/postgres/session_repo.go`
-- [ ] T015 Write `CredentialRepository` tests using Testcontainers PostgreSQL covering Create, GetActiveByClientID, UpdateLastUsed in `internal/session/postgres/credential_repo_test.go`
-- [ ] T016 Implement `CredentialRepository` PostgreSQL (Create, GetActiveByClientID, UpdateLastUsed) in `internal/session/postgres/credential_repo.go`
+- [X] T013 Write `SessionRepository` tests using Testcontainers PostgreSQL covering Create, GetByID, GetByTokenHash, UpdateLastActivity, RefreshExpiry, RevokeByClient, SweepExpired in `internal/session/postgres/session_repo_test.go`
+- [X] T014 Implement `SessionRepository` PostgreSQL (all 7 methods: Create, GetByID, GetByTokenHash, UpdateLastActivity, RefreshExpiry, RevokeByClient, SweepExpired) in `internal/session/postgres/session_repo.go`
+- [X] T015 Write `CredentialRepository` tests using Testcontainers PostgreSQL covering Create, GetActiveByClientID, UpdateLastUsed in `internal/session/postgres/credential_repo_test.go`
+- [X] T016 Implement `CredentialRepository` PostgreSQL (Create, GetActiveByClientID, UpdateLastUsed) in `internal/session/postgres/credential_repo.go`
 
 ### Transport Helpers
 
-- [ ] T017 Implement shared response/error helpers (`writeJSON`, `writeServiceError` mapping domain errors to HTTP status codes per contracts) in `internal/session/transport/http/response.go`
+- [X] T017 Implement shared response/error helpers (`writeJSON`, `writeServiceError` mapping domain errors to HTTP status codes per contracts) in `internal/session/transport/http/response.go`
 
 **Checkpoint**: Foundation ready — domain types, repositories, migrations, and response helpers are complete. User story implementation can now begin.
 
