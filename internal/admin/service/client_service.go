@@ -1,0 +1,271 @@
+package service
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/google/uuid"
+	"go.uber.org/zap"
+
+	"github.com/bivas/agentkeeper/internal/admin/cache"
+	"github.com/bivas/agentkeeper/internal/admin/domain"
+)
+
+type clientService struct {
+	clientRepo     domain.ClientRepository
+	clientRoleRepo domain.ClientRoleRepository
+	pathRuleRepo   domain.PathRuleRepository
+	auditEmitter   domain.AuditEmitter
+	cache          *cache.AuthorizationCache
+	logger         *zap.Logger
+}
+
+// NewClientService creates a ClientService with the given dependencies.
+func NewClientService(
+	clientRepo domain.ClientRepository,
+	clientRoleRepo domain.ClientRoleRepository,
+	pathRuleRepo domain.PathRuleRepository,
+	auditEmitter domain.AuditEmitter,
+	authzCache *cache.AuthorizationCache,
+	logger *zap.Logger,
+) domain.ClientService {
+	return &clientService{
+		clientRepo:     clientRepo,
+		clientRoleRepo: clientRoleRepo,
+		pathRuleRepo:   pathRuleRepo,
+		auditEmitter:   auditEmitter,
+		cache:          authzCache,
+		logger:         logger,
+	}
+}
+
+func (s *clientService) Create(ctx context.Context, req domain.CreateClientRequest) (*domain.Client, error) {
+	client := &domain.Client{
+		ID:          uuid.New(),
+		DisplayName: req.DisplayName,
+		Status:      domain.ClientStatusActive,
+		Metadata:    req.Metadata,
+	}
+
+	if err := client.Validate(); err != nil {
+		return nil, err
+	}
+
+	unique, err := s.clientRepo.IsDisplayNameUnique(ctx, req.DisplayName)
+	if err != nil {
+		return nil, fmt.Errorf("check display name uniqueness: %w", err)
+	}
+	if !unique {
+		return nil, fmt.Errorf("%w: display name %q already exists", domain.ErrConflict, req.DisplayName)
+	}
+
+	if err := s.clientRepo.Create(ctx, client); err != nil {
+		return nil, fmt.Errorf("persist client: %w", err)
+	}
+
+	s.logger.Info("admin.client.created",
+		zap.String("client_id", client.ID.String()),
+		zap.String("display_name", client.DisplayName),
+	)
+
+	_ = s.auditEmitter.Emit(ctx, domain.AuditEvent{
+		Action:     "client.create",
+		ActorID:    "system",
+		ActorType:  "system",
+		TargetID:   client.ID.String(),
+		TargetType: "client",
+		Result:     "success",
+		Metadata:   map[string]string{"display_name": client.DisplayName},
+	})
+
+	return client, nil
+}
+
+func (s *clientService) Get(ctx context.Context, id uuid.UUID) (*domain.ClientProfile, error) {
+	profile, err := s.clientRepo.GetProfile(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return profile, nil
+}
+
+func (s *clientService) Delete(ctx context.Context, id uuid.UUID) error {
+	client, err := s.clientRepo.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	if client.Status != domain.ClientStatusActive {
+		return fmt.Errorf("%w: cannot delete client with status %q", domain.ErrClientNotActive, client.Status)
+	}
+
+	if err := s.clientRepo.Delete(ctx, id); err != nil {
+		return fmt.Errorf("soft-delete client: %w", err)
+	}
+
+	s.cache.Invalidate(id)
+
+	s.logger.Info("admin.client.deleted",
+		zap.String("client_id", id.String()),
+	)
+
+	_ = s.auditEmitter.Emit(ctx, domain.AuditEvent{
+		Action:     "client.delete",
+		ActorID:    "system",
+		ActorType:  "system",
+		TargetID:   id.String(),
+		TargetType: "client",
+		Result:     "success",
+	})
+
+	return nil
+}
+
+func (s *clientService) AssignRole(ctx context.Context, clientID, roleID uuid.UUID, assignedBy string) error {
+	if err := s.requireActiveClient(ctx, clientID); err != nil {
+		return err
+	}
+
+	assignment := &domain.ClientRoleAssignment{
+		ClientID:   clientID,
+		RoleID:     roleID,
+		AssignedBy: assignedBy,
+	}
+
+	if err := s.clientRoleRepo.Assign(ctx, assignment); err != nil {
+		return fmt.Errorf("assign role: %w", err)
+	}
+
+	s.logger.Info("admin.role.assigned",
+		zap.String("client_id", clientID.String()),
+		zap.String("role_id", roleID.String()),
+	)
+
+	_ = s.auditEmitter.Emit(ctx, domain.AuditEvent{
+		Action:     "client.role.assign",
+		ActorID:    assignedBy,
+		ActorType:  "operator",
+		TargetID:   clientID.String(),
+		TargetType: "client",
+		Result:     "success",
+		Metadata:   map[string]string{"role_id": roleID.String()},
+	})
+
+	return nil
+}
+
+func (s *clientService) RevokeRole(ctx context.Context, clientID, roleID uuid.UUID) error {
+	if err := s.requireActiveClient(ctx, clientID); err != nil {
+		return err
+	}
+
+	if err := s.clientRoleRepo.Revoke(ctx, clientID, roleID); err != nil {
+		return err
+	}
+
+	s.logger.Info("admin.role.revoked",
+		zap.String("client_id", clientID.String()),
+		zap.String("role_id", roleID.String()),
+	)
+
+	_ = s.auditEmitter.Emit(ctx, domain.AuditEvent{
+		Action:     "client.role.revoke",
+		ActorID:    "system",
+		ActorType:  "system",
+		TargetID:   clientID.String(),
+		TargetType: "client",
+		Result:     "success",
+		Metadata:   map[string]string{"role_id": roleID.String()},
+	})
+
+	return nil
+}
+
+func (s *clientService) GrantPathRule(ctx context.Context, req domain.GrantPathRuleRequest) (*domain.PathRule, error) {
+	if err := s.requireActiveClient(ctx, req.ClientID); err != nil {
+		return nil, err
+	}
+
+	rule := &domain.PathRule{
+		ID:          uuid.New(),
+		ClientID:    req.ClientID,
+		Pattern:     req.Pattern,
+		PatternType: domain.DerivePatternType(req.Pattern),
+		Effect:      "allow",
+		CreatedBy:   req.CreatedBy,
+	}
+
+	if err := rule.Validate(); err != nil {
+		return nil, err
+	}
+
+	if err := s.pathRuleRepo.Grant(ctx, rule); err != nil {
+		return nil, err
+	}
+
+	s.cache.Invalidate(req.ClientID)
+
+	s.logger.Info("admin.path_rule.granted",
+		zap.String("client_id", req.ClientID.String()),
+		zap.String("pattern", req.Pattern),
+	)
+
+	_ = s.auditEmitter.Emit(ctx, domain.AuditEvent{
+		Action:     "client.path.grant",
+		ActorID:    req.CreatedBy,
+		ActorType:  "operator",
+		TargetID:   req.ClientID.String(),
+		TargetType: "client",
+		Result:     "success",
+		Metadata: map[string]string{
+			"rule_id": rule.ID.String(),
+			"pattern": req.Pattern,
+		},
+	})
+
+	return rule, nil
+}
+
+func (s *clientService) RevokePathRule(ctx context.Context, ruleID uuid.UUID) error {
+	rule, err := s.pathRuleRepo.GetByID(ctx, ruleID)
+	if err != nil {
+		return err
+	}
+
+	if err := s.pathRuleRepo.Revoke(ctx, ruleID); err != nil {
+		return err
+	}
+
+	s.cache.Invalidate(rule.ClientID)
+
+	s.logger.Info("admin.path_rule.revoked",
+		zap.String("rule_id", ruleID.String()),
+		zap.String("client_id", rule.ClientID.String()),
+	)
+
+	_ = s.auditEmitter.Emit(ctx, domain.AuditEvent{
+		Action:     "client.path.revoke",
+		ActorID:    "system",
+		ActorType:  "system",
+		TargetID:   rule.ClientID.String(),
+		TargetType: "client",
+		Result:     "success",
+		Metadata: map[string]string{
+			"rule_id": ruleID.String(),
+			"pattern": rule.Pattern,
+		},
+	})
+
+	return nil
+}
+
+func (s *clientService) requireActiveClient(ctx context.Context, clientID uuid.UUID) error {
+	client, err := s.clientRepo.GetByID(ctx, clientID)
+	if err != nil {
+		return err
+	}
+	if client.Status != domain.ClientStatusActive {
+		return fmt.Errorf("%w: client status is %q", domain.ErrClientNotActive, client.Status)
+	}
+	return nil
+}

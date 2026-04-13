@@ -71,22 +71,22 @@ first and at least one Testcontainers-based system test (Constitution §I TDD).
 
 **⚠️ CRITICAL**: Phase 2 must be complete before starting this phase (services depend on repository interfaces and may reference domain types).
 
-- [ ] T018 [P] Write AuthorizationCache unit tests (TTL expiry, explicit invalidation, concurrent read/write safety, cache miss) in internal/admin/cache/authorization_cache_test.go
-- [ ] T019 [P] Implement AuthorizationCache (30s TTL, sync.RWMutex + map, per-client invalidation, lazy eviction) in internal/admin/cache/authorization_cache.go
-- [ ] T020 [P] Write AuditEmitter unit tests (successful emission, failure with best-effort logging, metric increment on failure) in internal/admin/service/audit_emitter_test.go
-- [ ] T021 [P] Implement AuditEmitter interface wrapping pkg/audit.Auditor with best-effort semantics in internal/admin/service/audit_emitter.go
-- [ ] T022 [US1] Write ClientService unit tests for create and get (mock repos, mock audit emitter) in internal/admin/service/client_service_test.go
-- [ ] T023 [US1] Implement ClientService create (UUID generation, persist, audit emission) and get in internal/admin/service/client_service.go
-- [ ] T024 [US6] Write ClientService unit tests for soft-delete (status transition, audit emission) in internal/admin/service/client_service_test.go
-- [ ] T025 [US6] Implement ClientService soft-delete (set deletedAt, status=deleted, audit emission) in internal/admin/service/client_service.go
-- [ ] T026 [US5] Write RoleService unit tests (create, list, delete with FK check, duplicate name rejection) in internal/admin/service/role_service_test.go
-- [ ] T027 [US5] Implement RoleService (create, list, delete with assignment count check) in internal/admin/service/role_service.go
-- [ ] T028 [US4] Write role assignment/revocation unit tests (assign, idempotent re-assign, revoke, reject on non-active client, audit emission) in internal/admin/service/client_service_test.go
-- [ ] T029 [US4] Implement role assign/revoke on ClientService (idempotent assign with ON CONFLICT, status check, audit emission) in internal/admin/service/client_service.go
-- [ ] T030 [US2] Write path rule grant/revoke unit tests (grant, revoke, duplicate rejection, non-active client rejection, cache invalidation, audit emission) in internal/admin/service/client_service_test.go
-- [ ] T031 [US2] Implement path rule grant/revoke on ClientService (persist, cache invalidation, audit emission) in internal/admin/service/client_service.go
-- [ ] T032 [US3] Write AuthorizationService unit tests (exact match, prefix match, default-deny, cache hit/miss, non-active client denied, client not found) in internal/admin/service/authorization_service_test.go
-- [ ] T033 [US3] Implement AuthorizationService (evaluation algorithm: status check → cache lookup → exact match → longest prefix match → default deny) in internal/admin/service/authorization_service.go
+- [X] T018 [P] Write AuthorizationCache unit tests (TTL expiry, explicit invalidation, concurrent read/write safety, cache miss) in internal/admin/cache/authorization_cache_test.go
+- [X] T019 [P] Implement AuthorizationCache (30s TTL, sync.RWMutex + map, per-client invalidation, lazy eviction) in internal/admin/cache/authorization_cache.go
+- [X] T020 [P] Write AuditEmitter unit tests (successful emission, failure with best-effort logging, metric increment on failure) in internal/admin/service/audit_emitter_test.go
+- [X] T021 [P] Implement AuditEmitter interface wrapping pkg/audit.Auditor with best-effort semantics in internal/admin/service/audit_emitter.go
+- [X] T022 [US1] Write ClientService unit tests for create and get (mock repos, mock audit emitter) in internal/admin/service/client_service_test.go
+- [X] T023 [US1] Implement ClientService create (UUID generation, persist, audit emission) and get in internal/admin/service/client_service.go
+- [X] T024 [US6] Write ClientService unit tests for soft-delete (status transition, audit emission) in internal/admin/service/client_service_test.go
+- [X] T025 [US6] Implement ClientService soft-delete (set deletedAt, status=deleted, audit emission) in internal/admin/service/client_service.go
+- [X] T026 [US5] Write RoleService unit tests (create, list, delete with FK check, duplicate name rejection) in internal/admin/service/role_service_test.go
+- [X] T027 [US5] Implement RoleService (create, list, delete with assignment count check) in internal/admin/service/role_service.go
+- [X] T028 [US4] Write role assignment/revocation unit tests (assign, idempotent re-assign, revoke, reject on non-active client, audit emission) in internal/admin/service/client_service_test.go
+- [X] T029 [US4] Implement role assign/revoke on ClientService (idempotent assign with ON CONFLICT, status check, audit emission) in internal/admin/service/client_service.go
+- [X] T030 [US2] Write path rule grant/revoke unit tests (grant, revoke, duplicate rejection, non-active client rejection, cache invalidation, audit emission) in internal/admin/service/client_service_test.go
+- [X] T031 [US2] Implement path rule grant/revoke on ClientService (persist, cache invalidation, audit emission) in internal/admin/service/client_service.go
+- [X] T032 [US3] Write AuthorizationService unit tests (exact match, prefix match, default-deny, cache hit/miss, non-active client denied, client not found) in internal/admin/service/authorization_service_test.go
+- [X] T033 [US3] Implement AuthorizationService (evaluation algorithm: status check → cache lookup → exact match → longest prefix match → default deny) in internal/admin/service/authorization_service.go
 
 **Checkpoint**: All service logic implemented with passing unit tests using mock repositories. Cache and audit emission verified.
 

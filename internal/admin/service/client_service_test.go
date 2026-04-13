@@ -1,0 +1,533 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+
+	"github.com/bivas/agentkeeper/internal/admin/cache"
+	"github.com/bivas/agentkeeper/internal/admin/domain"
+)
+
+func newTestClientService(opts ...func(*clientServiceDeps)) *clientService {
+	deps := &clientServiceDeps{
+		clientRepo:     &mockClientRepository{},
+		clientRoleRepo: &mockClientRoleRepository{},
+		pathRuleRepo:   &mockPathRuleRepository{},
+		auditEmitter:   &mockAuditEmitter{},
+		cache:          cache.New(30 * time.Second),
+		logger:         zap.NewNop(),
+	}
+	for _, o := range opts {
+		o(deps)
+	}
+	return &clientService{
+		clientRepo:     deps.clientRepo,
+		clientRoleRepo: deps.clientRoleRepo,
+		pathRuleRepo:   deps.pathRuleRepo,
+		auditEmitter:   deps.auditEmitter,
+		cache:          deps.cache,
+		logger:         deps.logger,
+	}
+}
+
+type clientServiceDeps struct {
+	clientRepo     domain.ClientRepository
+	clientRoleRepo domain.ClientRoleRepository
+	pathRuleRepo   domain.PathRuleRepository
+	auditEmitter   *mockAuditEmitter
+	cache          *cache.AuthorizationCache
+	logger         *zap.Logger
+}
+
+// --- T022: Create and Get ---
+
+func TestClientService_Create_Success(t *testing.T) {
+	audit := &mockAuditEmitter{}
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.auditEmitter = audit
+	})
+
+	client, err := svc.Create(context.Background(), domain.CreateClientRequest{
+		DisplayName: "test-agent",
+		Metadata:    map[string]string{"team": "platform"},
+	})
+
+	require.NoError(t, err)
+	assert.NotEqual(t, uuid.Nil, client.ID)
+	assert.Equal(t, "test-agent", client.DisplayName)
+	assert.Equal(t, domain.ClientStatusActive, client.Status)
+	assert.Equal(t, map[string]string{"team": "platform"}, client.Metadata)
+
+	require.Len(t, audit.events, 1)
+	assert.Equal(t, "client.create", audit.events[0].Action)
+	assert.Equal(t, client.ID.String(), audit.events[0].TargetID)
+}
+
+func TestClientService_Create_DuplicateName(t *testing.T) {
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			isDisplayNameUniqueFn: func(_ context.Context, _ string) (bool, error) {
+				return false, nil
+			},
+		}
+	})
+
+	_, err := svc.Create(context.Background(), domain.CreateClientRequest{
+		DisplayName: "existing-agent",
+	})
+
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, domain.ErrConflict))
+}
+
+func TestClientService_Create_ValidationError(t *testing.T) {
+	svc := newTestClientService()
+
+	_, err := svc.Create(context.Background(), domain.CreateClientRequest{
+		DisplayName: "",
+	})
+
+	require.Error(t, err)
+	assert.True(t, domain.IsValidationError(err))
+}
+
+func TestClientService_Create_RepoError(t *testing.T) {
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			createFn: func(_ context.Context, _ *domain.Client) error {
+				return errors.New("db connection failed")
+			},
+		}
+	})
+
+	_, err := svc.Create(context.Background(), domain.CreateClientRequest{
+		DisplayName: "test-agent",
+	})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "db connection failed")
+}
+
+func TestClientService_Get_Success(t *testing.T) {
+	clientID := uuid.New()
+	expectedProfile := &domain.ClientProfile{
+		Client: domain.Client{
+			ID:          clientID,
+			DisplayName: "my-agent",
+			Status:      domain.ClientStatusActive,
+		},
+		Roles: []domain.Role{{ID: uuid.New(), Name: "reader"}},
+		PathRules: []domain.PathRule{{
+			ID:       uuid.New(),
+			ClientID: clientID,
+			Pattern:  "secrets/*",
+		}},
+	}
+
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getProfileFn: func(_ context.Context, id uuid.UUID) (*domain.ClientProfile, error) {
+				if id == clientID {
+					return expectedProfile, nil
+				}
+				return nil, domain.ErrNotFound
+			},
+		}
+	})
+
+	profile, err := svc.Get(context.Background(), clientID)
+	require.NoError(t, err)
+	assert.Equal(t, expectedProfile, profile)
+}
+
+func TestClientService_Get_NotFound(t *testing.T) {
+	svc := newTestClientService()
+
+	_, err := svc.Get(context.Background(), uuid.New())
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, domain.ErrNotFound))
+}
+
+// --- T024: Soft-Delete ---
+
+func TestClientService_Delete_Success(t *testing.T) {
+	clientID := uuid.New()
+	audit := &mockAuditEmitter{}
+	deleteCalled := false
+
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, id uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{
+					ID:     id,
+					Status: domain.ClientStatusActive,
+				}, nil
+			},
+			deleteFn: func(_ context.Context, _ uuid.UUID) error {
+				deleteCalled = true
+				return nil
+			},
+		}
+		d.auditEmitter = audit
+	})
+
+	err := svc.Delete(context.Background(), clientID)
+	require.NoError(t, err)
+	assert.True(t, deleteCalled)
+
+	require.Len(t, audit.events, 1)
+	assert.Equal(t, "client.delete", audit.events[0].Action)
+	assert.Equal(t, clientID.String(), audit.events[0].TargetID)
+}
+
+func TestClientService_Delete_NotFound(t *testing.T) {
+	svc := newTestClientService()
+
+	err := svc.Delete(context.Background(), uuid.New())
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, domain.ErrNotFound))
+}
+
+func TestClientService_Delete_AlreadyDeleted(t *testing.T) {
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{Status: domain.ClientStatusDeleted}, nil
+			},
+		}
+	})
+
+	err := svc.Delete(context.Background(), uuid.New())
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, domain.ErrClientNotActive))
+}
+
+// --- T028: Role Assignment/Revocation ---
+
+func TestClientService_AssignRole_Success(t *testing.T) {
+	clientID := uuid.New()
+	roleID := uuid.New()
+	audit := &mockAuditEmitter{}
+	assignCalled := false
+
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		}
+		d.clientRoleRepo = &mockClientRoleRepository{
+			assignFn: func(_ context.Context, a *domain.ClientRoleAssignment) error {
+				assignCalled = true
+				assert.Equal(t, clientID, a.ClientID)
+				assert.Equal(t, roleID, a.RoleID)
+				assert.Equal(t, "operator-1", a.AssignedBy)
+				return nil
+			},
+		}
+		d.auditEmitter = audit
+	})
+
+	err := svc.AssignRole(context.Background(), clientID, roleID, "operator-1")
+	require.NoError(t, err)
+	assert.True(t, assignCalled)
+
+	require.Len(t, audit.events, 1)
+	assert.Equal(t, "client.role.assign", audit.events[0].Action)
+	assert.Equal(t, clientID.String(), audit.events[0].TargetID)
+}
+
+func TestClientService_AssignRole_Idempotent(t *testing.T) {
+	clientID := uuid.New()
+	roleID := uuid.New()
+	callCount := 0
+
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		}
+		d.clientRoleRepo = &mockClientRoleRepository{
+			assignFn: func(_ context.Context, _ *domain.ClientRoleAssignment) error {
+				callCount++
+				return nil
+			},
+		}
+	})
+
+	require.NoError(t, svc.AssignRole(context.Background(), clientID, roleID, "op"))
+	require.NoError(t, svc.AssignRole(context.Background(), clientID, roleID, "op"))
+	assert.Equal(t, 2, callCount)
+}
+
+func TestClientService_AssignRole_NonActiveClient(t *testing.T) {
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{Status: domain.ClientStatusDeleted}, nil
+			},
+		}
+	})
+
+	err := svc.AssignRole(context.Background(), uuid.New(), uuid.New(), "op")
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, domain.ErrClientNotActive))
+}
+
+func TestClientService_RevokeRole_Success(t *testing.T) {
+	clientID := uuid.New()
+	roleID := uuid.New()
+	audit := &mockAuditEmitter{}
+	revokeCalled := false
+
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		}
+		d.clientRoleRepo = &mockClientRoleRepository{
+			revokeFn: func(_ context.Context, _ uuid.UUID, _ uuid.UUID) error {
+				revokeCalled = true
+				return nil
+			},
+		}
+		d.auditEmitter = audit
+	})
+
+	err := svc.RevokeRole(context.Background(), clientID, roleID)
+	require.NoError(t, err)
+	assert.True(t, revokeCalled)
+
+	require.Len(t, audit.events, 1)
+	assert.Equal(t, "client.role.revoke", audit.events[0].Action)
+}
+
+func TestClientService_RevokeRole_NotFound(t *testing.T) {
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{Status: domain.ClientStatusActive}, nil
+			},
+		}
+		d.clientRoleRepo = &mockClientRoleRepository{
+			revokeFn: func(_ context.Context, _ uuid.UUID, _ uuid.UUID) error {
+				return domain.ErrNotFound
+			},
+		}
+	})
+
+	err := svc.RevokeRole(context.Background(), uuid.New(), uuid.New())
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, domain.ErrNotFound))
+}
+
+// --- T030: Path Rule Grant/Revoke ---
+
+func TestClientService_GrantPathRule_Success(t *testing.T) {
+	clientID := uuid.New()
+	audit := &mockAuditEmitter{}
+	authzCache := cache.New(30 * time.Second)
+	authzCache.Set(clientID, []domain.PathRule{})
+
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		}
+		d.auditEmitter = audit
+		d.cache = authzCache
+	})
+
+	rule, err := svc.GrantPathRule(context.Background(), domain.GrantPathRuleRequest{
+		ClientID:  clientID,
+		Pattern:   "payments/db-password",
+		CreatedBy: "operator-1",
+	})
+
+	require.NoError(t, err)
+	assert.NotEqual(t, uuid.Nil, rule.ID)
+	assert.Equal(t, clientID, rule.ClientID)
+	assert.Equal(t, "payments/db-password", rule.Pattern)
+	assert.Equal(t, domain.PatternTypeExact, rule.PatternType)
+	assert.Equal(t, "allow", rule.Effect)
+
+	require.Len(t, audit.events, 1)
+	assert.Equal(t, "client.path.grant", audit.events[0].Action)
+
+	_, cached := authzCache.Get(clientID)
+	assert.False(t, cached, "cache should be invalidated after grant")
+}
+
+func TestClientService_GrantPathRule_WildcardPattern(t *testing.T) {
+	clientID := uuid.New()
+
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		}
+	})
+
+	rule, err := svc.GrantPathRule(context.Background(), domain.GrantPathRuleRequest{
+		ClientID:  clientID,
+		Pattern:   "payments/*",
+		CreatedBy: "operator-1",
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, domain.PatternTypePrefixWildcard, rule.PatternType)
+}
+
+func TestClientService_GrantPathRule_DuplicateRejection(t *testing.T) {
+	clientID := uuid.New()
+
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		}
+		d.pathRuleRepo = &mockPathRuleRepository{
+			grantFn: func(_ context.Context, _ *domain.PathRule) error {
+				return fmt.Errorf("%w: path rule already exists", domain.ErrConflict)
+			},
+		}
+	})
+
+	_, err := svc.GrantPathRule(context.Background(), domain.GrantPathRuleRequest{
+		ClientID:  clientID,
+		Pattern:   "payments/db-password",
+		CreatedBy: "operator-1",
+	})
+
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, domain.ErrConflict))
+}
+
+func TestClientService_GrantPathRule_NonActiveClient(t *testing.T) {
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{Status: domain.ClientStatusDeleted}, nil
+			},
+		}
+	})
+
+	_, err := svc.GrantPathRule(context.Background(), domain.GrantPathRuleRequest{
+		ClientID:  uuid.New(),
+		Pattern:   "payments/*",
+		CreatedBy: "op",
+	})
+
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, domain.ErrClientNotActive))
+}
+
+func TestClientService_GrantPathRule_InvalidPattern(t *testing.T) {
+	clientID := uuid.New()
+
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		}
+	})
+
+	_, err := svc.GrantPathRule(context.Background(), domain.GrantPathRuleRequest{
+		ClientID:  clientID,
+		Pattern:   "",
+		CreatedBy: "op",
+	})
+
+	require.Error(t, err)
+	assert.True(t, domain.IsValidationError(err))
+}
+
+func TestClientService_RevokePathRule_Success(t *testing.T) {
+	ruleID := uuid.New()
+	clientID := uuid.New()
+	audit := &mockAuditEmitter{}
+	authzCache := cache.New(30 * time.Second)
+	authzCache.Set(clientID, []domain.PathRule{})
+
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.pathRuleRepo = &mockPathRuleRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.PathRule, error) {
+				return &domain.PathRule{
+					ID:       ruleID,
+					ClientID: clientID,
+					Pattern:  "payments/*",
+				}, nil
+			},
+		}
+		d.auditEmitter = audit
+		d.cache = authzCache
+	})
+
+	err := svc.RevokePathRule(context.Background(), ruleID)
+	require.NoError(t, err)
+
+	require.Len(t, audit.events, 1)
+	assert.Equal(t, "client.path.revoke", audit.events[0].Action)
+
+	_, cached := authzCache.Get(clientID)
+	assert.False(t, cached, "cache should be invalidated after revoke")
+}
+
+func TestClientService_RevokePathRule_NotFound(t *testing.T) {
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.pathRuleRepo = &mockPathRuleRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.PathRule, error) {
+				return nil, domain.ErrNotFound
+			},
+		}
+	})
+
+	err := svc.RevokePathRule(context.Background(), uuid.New())
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, domain.ErrNotFound))
+}
+
+func TestClientService_GrantPathRule_CacheInvalidation(t *testing.T) {
+	clientID := uuid.New()
+	authzCache := cache.New(30 * time.Second)
+
+	authzCache.Set(clientID, []domain.PathRule{
+		{ID: uuid.New(), ClientID: clientID, Pattern: "old/*"},
+	})
+
+	_, ok := authzCache.Get(clientID)
+	require.True(t, ok, "precondition: cache should have entry")
+
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		}
+		d.cache = authzCache
+	})
+
+	_, err := svc.GrantPathRule(context.Background(), domain.GrantPathRuleRequest{
+		ClientID:  clientID,
+		Pattern:   "new/path",
+		CreatedBy: "op",
+	})
+	require.NoError(t, err)
+
+	_, ok = authzCache.Get(clientID)
+	assert.False(t, ok, "cache entry should be invalidated after grant")
+}
