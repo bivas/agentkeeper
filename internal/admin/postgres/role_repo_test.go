@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -12,9 +13,16 @@ import (
 	adminpg "github.com/bivas/agentkeeper/internal/admin/postgres"
 )
 
+func newRoleRepo(t *testing.T, pool *pgxpool.Pool) *adminpg.RoleRepository {
+	t.Helper()
+	repo, err := adminpg.NewRoleRepository(pool, noopMeter(), noopTracer())
+	require.NoError(t, err)
+	return repo
+}
+
 func TestRoleRepository_SeedRoles(t *testing.T) {
 	pool := setupTestDB(t)
-	repo := adminpg.NewRoleRepository(pool)
+	repo := newRoleRepo(t, pool)
 	ctx := context.Background()
 
 	roles, err := repo.List(ctx)
@@ -32,7 +40,7 @@ func TestRoleRepository_SeedRoles(t *testing.T) {
 
 func TestRoleRepository_Create(t *testing.T) {
 	pool := setupTestDB(t)
-	repo := adminpg.NewRoleRepository(pool)
+	repo := newRoleRepo(t, pool)
 	ctx := context.Background()
 
 	role := &domain.Role{
@@ -50,7 +58,7 @@ func TestRoleRepository_Create(t *testing.T) {
 
 func TestRoleRepository_Create_DuplicateName(t *testing.T) {
 	pool := setupTestDB(t)
-	repo := adminpg.NewRoleRepository(pool)
+	repo := newRoleRepo(t, pool)
 	ctx := context.Background()
 
 	role := &domain.Role{
@@ -63,7 +71,7 @@ func TestRoleRepository_Create_DuplicateName(t *testing.T) {
 
 func TestRoleRepository_GetByID_NotFound(t *testing.T) {
 	pool := setupTestDB(t)
-	repo := adminpg.NewRoleRepository(pool)
+	repo := newRoleRepo(t, pool)
 	ctx := context.Background()
 
 	_, err := repo.GetByID(ctx, uuid.New())
@@ -72,7 +80,7 @@ func TestRoleRepository_GetByID_NotFound(t *testing.T) {
 
 func TestRoleRepository_Delete(t *testing.T) {
 	pool := setupTestDB(t)
-	repo := adminpg.NewRoleRepository(pool)
+	repo := newRoleRepo(t, pool)
 	ctx := context.Background()
 
 	role := &domain.Role{
@@ -90,7 +98,7 @@ func TestRoleRepository_Delete(t *testing.T) {
 
 func TestRoleRepository_Delete_NotFound(t *testing.T) {
 	pool := setupTestDB(t)
-	repo := adminpg.NewRoleRepository(pool)
+	repo := newRoleRepo(t, pool)
 	ctx := context.Background()
 
 	err := repo.Delete(ctx, uuid.New())
@@ -99,9 +107,9 @@ func TestRoleRepository_Delete_NotFound(t *testing.T) {
 
 func TestRoleRepository_CountAssignments(t *testing.T) {
 	pool := setupTestDB(t)
-	roleRepo := adminpg.NewRoleRepository(pool)
-	clientRepo := adminpg.NewClientRepository(pool)
-	crRepo := adminpg.NewClientRoleRepository(pool)
+	roleRepo := newRoleRepo(t, pool)
+	clientRepo := newClientRepo(t, pool)
+	crRepo := newClientRoleRepo(t, pool)
 	ctx := context.Background()
 
 	role := &domain.Role{ID: uuid.New(), Name: "countable"}
@@ -131,7 +139,7 @@ func TestRoleRepository_CountAssignments(t *testing.T) {
 
 func TestRoleRepository_List(t *testing.T) {
 	pool := setupTestDB(t)
-	repo := adminpg.NewRoleRepository(pool)
+	repo := newRoleRepo(t, pool)
 	ctx := context.Background()
 
 	custom := &domain.Role{ID: uuid.New(), Name: "custom"}

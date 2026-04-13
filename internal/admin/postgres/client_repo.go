@@ -12,6 +12,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/bivas/agentkeeper/internal/admin/domain"
 )
@@ -19,11 +21,16 @@ import (
 // ClientRepository implements domain.ClientRepository with PostgreSQL.
 type ClientRepository struct {
 	pool *pgxpool.Pool
+	inst *dbInstrument
 }
 
 // NewClientRepository creates a new ClientRepository backed by the given pool.
-func NewClientRepository(pool *pgxpool.Pool) *ClientRepository {
-	return &ClientRepository{pool: pool}
+func NewClientRepository(pool *pgxpool.Pool, meter metric.Meter, tracer trace.Tracer) (*ClientRepository, error) {
+	inst, err := newDBInstrument(meter, tracer)
+	if err != nil {
+		return nil, err
+	}
+	return &ClientRepository{pool: pool, inst: inst}, nil
 }
 
 // Create persists a new Client and populates its CreatedAt/UpdatedAt fields.
@@ -33,31 +40,40 @@ func (r *ClientRepository) Create(ctx context.Context, client *domain.Client) er
 		return fmt.Errorf("marshal metadata: %w", err)
 	}
 
-	err = r.pool.QueryRow(ctx,
-		`INSERT INTO clients (id, display_name, status, metadata)
-		 VALUES ($1, $2, $3, $4)
-		 RETURNING created_at, updated_at`,
-		client.ID, client.DisplayName, string(client.Status), metaJSON,
-	).Scan(&client.CreatedAt, &client.UpdatedAt)
-	if err != nil {
-		if isUniqueViolation(err) {
-			return fmt.Errorf("%w: display name %q already exists", domain.ErrConflict, client.DisplayName)
+	return r.inst.observe(ctx, "INSERT", "clients", func(ctx context.Context) error {
+		err := r.pool.QueryRow(ctx,
+			`INSERT INTO clients (id, display_name, status, metadata)
+			 VALUES ($1, $2, $3, $4)
+			 RETURNING created_at, updated_at`,
+			client.ID, client.DisplayName, string(client.Status), metaJSON,
+		).Scan(&client.CreatedAt, &client.UpdatedAt)
+		if err != nil {
+			if isUniqueViolation(err) {
+				return fmt.Errorf("%w: display name %q already exists", domain.ErrConflict, client.DisplayName)
+			}
+			return fmt.Errorf("insert client: %w", err)
 		}
-		return fmt.Errorf("insert client: %w", err)
-	}
-	return nil
+		return nil
+	})
 }
 
 // GetByID retrieves a single Client by primary key.
 func (r *ClientRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.Client, error) {
-	row := r.pool.QueryRow(ctx,
-		`SELECT id, display_name, status, metadata, created_at, updated_at, deleted_at
-		 FROM clients WHERE id = $1`, id,
-	)
-	return scanClient(row)
+	var client *domain.Client
+	err := r.inst.observe(ctx, "SELECT", "clients", func(ctx context.Context) error {
+		var err error
+		row := r.pool.QueryRow(ctx,
+			`SELECT id, display_name, status, metadata, created_at, updated_at, deleted_at
+			 FROM clients WHERE id = $1`, id,
+		)
+		client, err = scanClient(row)
+		return err
+	})
+	return client, err
 }
 
 // GetProfile retrieves a Client together with its assigned roles and path rules.
+// Sub-queries are individually instrumented via GetByID and dedicated helpers.
 func (r *ClientRepository) GetProfile(ctx context.Context, id uuid.UUID) (*domain.ClientProfile, error) {
 	client, err := r.GetByID(ctx, id)
 	if err != nil {
@@ -83,32 +99,36 @@ func (r *ClientRepository) GetProfile(ctx context.Context, id uuid.UUID) (*domai
 
 // Delete performs a soft-delete by setting status to "deleted".
 func (r *ClientRepository) Delete(ctx context.Context, id uuid.UUID) error {
-	now := time.Now().UTC()
-	tag, err := r.pool.Exec(ctx,
-		`UPDATE clients SET status = 'deleted', deleted_at = $1, updated_at = $1
-		 WHERE id = $2 AND status != 'deleted'`,
-		now, id,
-	)
-	if err != nil {
-		return fmt.Errorf("soft-delete client: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		exists, _ := r.exists(ctx, id)
-		if !exists {
-			return domain.ErrNotFound
+	return r.inst.observe(ctx, "UPDATE", "clients", func(ctx context.Context) error {
+		now := time.Now().UTC()
+		tag, err := r.pool.Exec(ctx,
+			`UPDATE clients SET status = 'deleted', deleted_at = $1, updated_at = $1
+			 WHERE id = $2 AND status != 'deleted'`,
+			now, id,
+		)
+		if err != nil {
+			return fmt.Errorf("soft-delete client: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			exists, _ := r.exists(ctx, id)
+			if !exists {
+				return domain.ErrNotFound
+			}
+			return nil
 		}
 		return nil
-	}
-	return nil
+	})
 }
 
 // IsDisplayNameUnique returns true when no active client uses the given name.
 func (r *ClientRepository) IsDisplayNameUnique(ctx context.Context, displayName string) (bool, error) {
 	var count int
-	err := r.pool.QueryRow(ctx,
-		`SELECT COUNT(*) FROM clients WHERE display_name = $1 AND status != 'deleted'`,
-		displayName,
-	).Scan(&count)
+	err := r.inst.observe(ctx, "SELECT", "clients", func(ctx context.Context) error {
+		return r.pool.QueryRow(ctx,
+			`SELECT COUNT(*) FROM clients WHERE display_name = $1 AND status != 'deleted'`,
+			displayName,
+		).Scan(&count)
+	})
 	if err != nil {
 		return false, fmt.Errorf("check display name uniqueness: %w", err)
 	}
@@ -117,56 +137,64 @@ func (r *ClientRepository) IsDisplayNameUnique(ctx context.Context, displayName 
 
 func (r *ClientRepository) exists(ctx context.Context, id uuid.UUID) (bool, error) {
 	var count int
-	err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM clients WHERE id = $1`, id).Scan(&count)
+	err := r.inst.observe(ctx, "SELECT", "clients", func(ctx context.Context) error {
+		return r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM clients WHERE id = $1`, id).Scan(&count)
+	})
 	return count > 0, err
 }
 
 func (r *ClientRepository) queryClientRoles(ctx context.Context, clientID uuid.UUID) ([]domain.Role, error) {
-	rows, err := r.pool.Query(ctx,
-		`SELECT r.id, r.name, r.created_at
-		 FROM roles r
-		 JOIN client_roles cr ON cr.role_id = r.id
-		 WHERE cr.client_id = $1
-		 ORDER BY r.name`, clientID,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
 	var roles []domain.Role
-	for rows.Next() {
-		var role domain.Role
-		if err := rows.Scan(&role.ID, &role.Name, &role.CreatedAt); err != nil {
-			return nil, err
+	err := r.inst.observe(ctx, "SELECT", "client_roles", func(ctx context.Context) error {
+		rows, err := r.pool.Query(ctx,
+			`SELECT r.id, r.name, r.created_at
+			 FROM roles r
+			 JOIN client_roles cr ON cr.role_id = r.id
+			 WHERE cr.client_id = $1
+			 ORDER BY r.name`, clientID,
+		)
+		if err != nil {
+			return err
 		}
-		roles = append(roles, role)
-	}
-	return roles, rows.Err()
+		defer rows.Close()
+
+		for rows.Next() {
+			var role domain.Role
+			if err := rows.Scan(&role.ID, &role.Name, &role.CreatedAt); err != nil {
+				return err
+			}
+			roles = append(roles, role)
+		}
+		return rows.Err()
+	})
+	return roles, err
 }
 
 func (r *ClientRepository) queryClientPathRules(ctx context.Context, clientID uuid.UUID) ([]domain.PathRule, error) {
-	rows, err := r.pool.Query(ctx,
-		`SELECT id, client_id, pattern, pattern_type, effect, created_at, created_by
-		 FROM path_rules WHERE client_id = $1
-		 ORDER BY pattern`, clientID,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
 	var rules []domain.PathRule
-	for rows.Next() {
-		var pr domain.PathRule
-		var pt string
-		if err := rows.Scan(&pr.ID, &pr.ClientID, &pr.Pattern, &pt, &pr.Effect, &pr.CreatedAt, &pr.CreatedBy); err != nil {
-			return nil, err
+	err := r.inst.observe(ctx, "SELECT", "path_rules", func(ctx context.Context) error {
+		rows, err := r.pool.Query(ctx,
+			`SELECT id, client_id, pattern, pattern_type, effect, created_at, created_by
+			 FROM path_rules WHERE client_id = $1
+			 ORDER BY pattern`, clientID,
+		)
+		if err != nil {
+			return err
 		}
-		pr.PatternType = domain.PatternType(pt)
-		rules = append(rules, pr)
-	}
-	return rules, rows.Err()
+		defer rows.Close()
+
+		for rows.Next() {
+			var pr domain.PathRule
+			var pt string
+			if err := rows.Scan(&pr.ID, &pr.ClientID, &pr.Pattern, &pt, &pr.Effect, &pr.CreatedAt, &pr.CreatedBy); err != nil {
+				return err
+			}
+			pr.PatternType = domain.PatternType(pt)
+			rules = append(rules, pr)
+		}
+		return rows.Err()
+	})
+	return rules, err
 }
 
 func scanClient(row pgx.Row) (*domain.Client, error) {

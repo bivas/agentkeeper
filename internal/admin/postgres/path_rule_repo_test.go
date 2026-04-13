@@ -5,12 +5,20 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bivas/agentkeeper/internal/admin/domain"
 	adminpg "github.com/bivas/agentkeeper/internal/admin/postgres"
 )
+
+func newPathRuleRepo(t *testing.T, pool *pgxpool.Pool) *adminpg.PathRuleRepository {
+	t.Helper()
+	repo, err := adminpg.NewPathRuleRepository(pool, noopMeter(), noopTracer())
+	require.NoError(t, err)
+	return repo
+}
 
 func newTestClient(t *testing.T, repo domain.ClientRepository) *domain.Client {
 	t.Helper()
@@ -25,8 +33,8 @@ func newTestClient(t *testing.T, repo domain.ClientRepository) *domain.Client {
 
 func TestPathRuleRepository_Grant(t *testing.T) {
 	pool := setupTestDB(t)
-	clientRepo := adminpg.NewClientRepository(pool)
-	prRepo := adminpg.NewPathRuleRepository(pool)
+	clientRepo := newClientRepo(t, pool)
+	prRepo := newPathRuleRepo(t, pool)
 	ctx := context.Background()
 
 	client := newTestClient(t, clientRepo)
@@ -56,8 +64,8 @@ func TestPathRuleRepository_Grant(t *testing.T) {
 
 func TestPathRuleRepository_Grant_Wildcard(t *testing.T) {
 	pool := setupTestDB(t)
-	clientRepo := adminpg.NewClientRepository(pool)
-	prRepo := adminpg.NewPathRuleRepository(pool)
+	clientRepo := newClientRepo(t, pool)
+	prRepo := newPathRuleRepo(t, pool)
 	ctx := context.Background()
 
 	client := newTestClient(t, clientRepo)
@@ -80,8 +88,8 @@ func TestPathRuleRepository_Grant_Wildcard(t *testing.T) {
 
 func TestPathRuleRepository_Revoke(t *testing.T) {
 	pool := setupTestDB(t)
-	clientRepo := adminpg.NewClientRepository(pool)
-	prRepo := adminpg.NewPathRuleRepository(pool)
+	clientRepo := newClientRepo(t, pool)
+	prRepo := newPathRuleRepo(t, pool)
 	ctx := context.Background()
 
 	client := newTestClient(t, clientRepo)
@@ -105,7 +113,7 @@ func TestPathRuleRepository_Revoke(t *testing.T) {
 
 func TestPathRuleRepository_Revoke_NotFound(t *testing.T) {
 	pool := setupTestDB(t)
-	prRepo := adminpg.NewPathRuleRepository(pool)
+	prRepo := newPathRuleRepo(t, pool)
 	ctx := context.Background()
 
 	err := prRepo.Revoke(ctx, uuid.New())
@@ -114,8 +122,8 @@ func TestPathRuleRepository_Revoke_NotFound(t *testing.T) {
 
 func TestPathRuleRepository_ListByClient(t *testing.T) {
 	pool := setupTestDB(t)
-	clientRepo := adminpg.NewClientRepository(pool)
-	prRepo := adminpg.NewPathRuleRepository(pool)
+	clientRepo := newClientRepo(t, pool)
+	prRepo := newPathRuleRepo(t, pool)
 	ctx := context.Background()
 
 	client := newTestClient(t, clientRepo)
@@ -135,8 +143,8 @@ func TestPathRuleRepository_ListByClient(t *testing.T) {
 
 func TestPathRuleRepository_DuplicateConstraint(t *testing.T) {
 	pool := setupTestDB(t)
-	clientRepo := adminpg.NewClientRepository(pool)
-	prRepo := adminpg.NewPathRuleRepository(pool)
+	clientRepo := newClientRepo(t, pool)
+	prRepo := newPathRuleRepo(t, pool)
 	ctx := context.Background()
 
 	client := newTestClient(t, clientRepo)
@@ -165,7 +173,7 @@ func TestPathRuleRepository_DuplicateConstraint(t *testing.T) {
 
 func TestPathRuleRepository_GetByID_NotFound(t *testing.T) {
 	pool := setupTestDB(t)
-	prRepo := adminpg.NewPathRuleRepository(pool)
+	prRepo := newPathRuleRepo(t, pool)
 	ctx := context.Background()
 
 	_, err := prRepo.GetByID(ctx, uuid.New())

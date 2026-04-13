@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -12,11 +13,18 @@ import (
 	adminpg "github.com/bivas/agentkeeper/internal/admin/postgres"
 )
 
+func newClientRoleRepo(t *testing.T, pool *pgxpool.Pool) *adminpg.ClientRoleRepository {
+	t.Helper()
+	repo, err := adminpg.NewClientRoleRepository(pool, noopMeter(), noopTracer())
+	require.NoError(t, err)
+	return repo
+}
+
 func TestClientRoleRepository_Assign(t *testing.T) {
 	pool := setupTestDB(t)
-	clientRepo := adminpg.NewClientRepository(pool)
-	roleRepo := adminpg.NewRoleRepository(pool)
-	crRepo := adminpg.NewClientRoleRepository(pool)
+	clientRepo := newClientRepo(t, pool)
+	roleRepo := newRoleRepo(t, pool)
+	crRepo := newClientRoleRepo(t, pool)
 	ctx := context.Background()
 
 	client := &domain.Client{
@@ -45,9 +53,9 @@ func TestClientRoleRepository_Assign(t *testing.T) {
 
 func TestClientRoleRepository_Assign_Idempotent(t *testing.T) {
 	pool := setupTestDB(t)
-	clientRepo := adminpg.NewClientRepository(pool)
-	roleRepo := adminpg.NewRoleRepository(pool)
-	crRepo := adminpg.NewClientRoleRepository(pool)
+	clientRepo := newClientRepo(t, pool)
+	roleRepo := newRoleRepo(t, pool)
+	crRepo := newClientRoleRepo(t, pool)
 	ctx := context.Background()
 
 	client := &domain.Client{
@@ -77,9 +85,9 @@ func TestClientRoleRepository_Assign_Idempotent(t *testing.T) {
 
 func TestClientRoleRepository_Revoke(t *testing.T) {
 	pool := setupTestDB(t)
-	clientRepo := adminpg.NewClientRepository(pool)
-	roleRepo := adminpg.NewRoleRepository(pool)
-	crRepo := adminpg.NewClientRoleRepository(pool)
+	clientRepo := newClientRepo(t, pool)
+	roleRepo := newRoleRepo(t, pool)
+	crRepo := newClientRoleRepo(t, pool)
 	ctx := context.Background()
 
 	client := &domain.Client{
@@ -109,7 +117,7 @@ func TestClientRoleRepository_Revoke(t *testing.T) {
 
 func TestClientRoleRepository_Revoke_NotFound(t *testing.T) {
 	pool := setupTestDB(t)
-	crRepo := adminpg.NewClientRoleRepository(pool)
+	crRepo := newClientRoleRepo(t, pool)
 	ctx := context.Background()
 
 	err := crRepo.Revoke(ctx, uuid.New(), uuid.New())
@@ -118,8 +126,8 @@ func TestClientRoleRepository_Revoke_NotFound(t *testing.T) {
 
 func TestClientRoleRepository_ListByClient_Empty(t *testing.T) {
 	pool := setupTestDB(t)
-	clientRepo := adminpg.NewClientRepository(pool)
-	crRepo := adminpg.NewClientRoleRepository(pool)
+	clientRepo := newClientRepo(t, pool)
+	crRepo := newClientRoleRepo(t, pool)
 	ctx := context.Background()
 
 	client := &domain.Client{

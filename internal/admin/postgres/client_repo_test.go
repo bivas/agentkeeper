@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -12,9 +13,16 @@ import (
 	adminpg "github.com/bivas/agentkeeper/internal/admin/postgres"
 )
 
+func newClientRepo(t *testing.T, pool *pgxpool.Pool) *adminpg.ClientRepository {
+	t.Helper()
+	repo, err := adminpg.NewClientRepository(pool, noopMeter(), noopTracer())
+	require.NoError(t, err)
+	return repo
+}
+
 func TestClientRepository_Create(t *testing.T) {
 	pool := setupTestDB(t)
-	repo := adminpg.NewClientRepository(pool)
+	repo := newClientRepo(t, pool)
 	ctx := context.Background()
 
 	client := &domain.Client{
@@ -40,7 +48,7 @@ func TestClientRepository_Create(t *testing.T) {
 
 func TestClientRepository_GetByID_NotFound(t *testing.T) {
 	pool := setupTestDB(t)
-	repo := adminpg.NewClientRepository(pool)
+	repo := newClientRepo(t, pool)
 	ctx := context.Background()
 
 	_, err := repo.GetByID(ctx, uuid.New())
@@ -49,10 +57,10 @@ func TestClientRepository_GetByID_NotFound(t *testing.T) {
 
 func TestClientRepository_GetProfile(t *testing.T) {
 	pool := setupTestDB(t)
-	clientRepo := adminpg.NewClientRepository(pool)
-	roleRepo := adminpg.NewRoleRepository(pool)
-	crRepo := adminpg.NewClientRoleRepository(pool)
-	prRepo := adminpg.NewPathRuleRepository(pool)
+	clientRepo := newClientRepo(t, pool)
+	roleRepo := newRoleRepo(t, pool)
+	crRepo := newClientRoleRepo(t, pool)
+	prRepo := newPathRuleRepo(t, pool)
 	ctx := context.Background()
 
 	client := &domain.Client{
@@ -94,7 +102,7 @@ func TestClientRepository_GetProfile(t *testing.T) {
 
 func TestClientRepository_Delete(t *testing.T) {
 	pool := setupTestDB(t)
-	repo := adminpg.NewClientRepository(pool)
+	repo := newClientRepo(t, pool)
 	ctx := context.Background()
 
 	client := &domain.Client{
@@ -115,7 +123,7 @@ func TestClientRepository_Delete(t *testing.T) {
 
 func TestClientRepository_Delete_NotFound(t *testing.T) {
 	pool := setupTestDB(t)
-	repo := adminpg.NewClientRepository(pool)
+	repo := newClientRepo(t, pool)
 	ctx := context.Background()
 
 	err := repo.Delete(ctx, uuid.New())
@@ -124,7 +132,7 @@ func TestClientRepository_Delete_NotFound(t *testing.T) {
 
 func TestClientRepository_IsDisplayNameUnique(t *testing.T) {
 	pool := setupTestDB(t)
-	repo := adminpg.NewClientRepository(pool)
+	repo := newClientRepo(t, pool)
 	ctx := context.Background()
 
 	unique, err := repo.IsDisplayNameUnique(ctx, "unique-name")
@@ -145,7 +153,7 @@ func TestClientRepository_IsDisplayNameUnique(t *testing.T) {
 
 func TestClientRepository_UniqueNameConstraint_AllowsDeletedDuplicate(t *testing.T) {
 	pool := setupTestDB(t)
-	repo := adminpg.NewClientRepository(pool)
+	repo := newClientRepo(t, pool)
 	ctx := context.Background()
 
 	c1 := &domain.Client{

@@ -9,9 +9,16 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
+	"go.opentelemetry.io/otel/metric"
+	metricNoop "go.opentelemetry.io/otel/metric/noop"
+	"go.opentelemetry.io/otel/trace"
+	traceNoop "go.opentelemetry.io/otel/trace/noop"
 
 	adminpg "github.com/bivas/agentkeeper/internal/admin/postgres"
 )
+
+func noopMeter() metric.Meter  { return metricNoop.Meter{} }
+func noopTracer() trace.Tracer { return traceNoop.Tracer{} }
 
 const (
 	testDBName = "agentkeeper_test"

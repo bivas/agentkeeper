@@ -85,10 +85,26 @@ func run() int {
 	}
 
 	// Build repositories
-	clientRepo := postgres.NewClientRepository(pool)
-	roleRepo := postgres.NewRoleRepository(pool)
-	clientRoleRepo := postgres.NewClientRoleRepository(pool)
-	pathRuleRepo := postgres.NewPathRuleRepository(pool)
+	clientRepo, err := postgres.NewClientRepository(pool, meter, tracer)
+	if err != nil {
+		logger.Error("creating client repository", zap.Error(err))
+		return 1
+	}
+	roleRepo, err := postgres.NewRoleRepository(pool, meter, tracer)
+	if err != nil {
+		logger.Error("creating role repository", zap.Error(err))
+		return 1
+	}
+	clientRoleRepo, err := postgres.NewClientRoleRepository(pool, meter, tracer)
+	if err != nil {
+		logger.Error("creating client role repository", zap.Error(err))
+		return 1
+	}
+	pathRuleRepo, err := postgres.NewPathRuleRepository(pool, meter, tracer)
+	if err != nil {
+		logger.Error("creating path rule repository", zap.Error(err))
+		return 1
+	}
 
 	// Build audit emitter
 	auditor, err := audit.NewFileAuditor(cfg.Audit, logger)

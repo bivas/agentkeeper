@@ -20,6 +20,8 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
+	metricNoop "go.opentelemetry.io/otel/metric/noop"
+	traceNoop "go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 
 	"github.com/bivas/agentkeeper/internal/admin/cache"
@@ -83,17 +85,24 @@ func setupAdminTestEnv(t *testing.T) *adminTestEnv {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = fileAuditor.Close(ctx) })
 
-	clientRepo := adminpg.NewClientRepository(pool)
-	roleRepo := adminpg.NewRoleRepository(pool)
-	clientRoleRepo := adminpg.NewClientRoleRepository(pool)
-	pathRuleRepo := adminpg.NewPathRuleRepository(pool)
+	meter := metricNoop.Meter{}
+	tracer := traceNoop.Tracer{}
 
-	auditEmitter := service.NewAuditEmitter(fileAuditor, "client-admin", logger)
+	clientRepo, err := adminpg.NewClientRepository(pool, meter, tracer)
+	require.NoError(t, err)
+	roleRepo, err := adminpg.NewRoleRepository(pool, meter, tracer)
+	require.NoError(t, err)
+	clientRoleRepo, err := adminpg.NewClientRoleRepository(pool, meter, tracer)
+	require.NoError(t, err)
+	pathRuleRepo, err := adminpg.NewPathRuleRepository(pool, meter, tracer)
+	require.NoError(t, err)
+
+	auditEmitter := service.NewAuditEmitter(fileAuditor, "client-admin", logger, meter, tracer)
 	authzCache := cache.New(30 * time.Second)
 
-	clientSvc := service.NewClientService(clientRepo, clientRoleRepo, pathRuleRepo, auditEmitter, authzCache, logger)
+	clientSvc := service.NewClientService(clientRepo, clientRoleRepo, pathRuleRepo, auditEmitter, authzCache, logger, meter)
 	roleSvc := service.NewRoleService(roleRepo, logger)
-	authzSvc := service.NewAuthorizationService(clientRepo, pathRuleRepo, authzCache, logger)
+	authzSvc := service.NewAuthorizationService(clientRepo, pathRuleRepo, authzCache, logger, meter, tracer)
 
 	handler := transporthttp.NewHandler(clientSvc, roleSvc, authzSvc, logger)
 	healthHandler := transporthttp.NewHealthHandler(pool)
