@@ -24,7 +24,7 @@ func TestDBInstrument_Observe_Success(t *testing.T) {
 	require.NoError(t, err)
 
 	called := false
-	err = inst.observe(context.Background(), "INSERT", "clients", func(ctx context.Context) error {
+	err = inst.observe(context.Background(), "INSERT", "clients", func(_ context.Context) error {
 		called = true
 		return nil
 	})
@@ -38,7 +38,7 @@ func TestDBInstrument_Observe_PropagatesError(t *testing.T) {
 	require.NoError(t, err)
 
 	sentinel := errors.New("db failure")
-	err = inst.observe(context.Background(), "SELECT", "roles", func(ctx context.Context) error {
+	err = inst.observe(context.Background(), "SELECT", "roles", func(_ context.Context) error {
 		return sentinel
 	})
 
