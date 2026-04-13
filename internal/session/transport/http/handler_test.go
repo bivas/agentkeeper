@@ -1,0 +1,222 @@
+package http
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+
+	"github.com/bivas/agentkeeper/internal/session/domain"
+)
+
+func newTestHandler() *Handler {
+	return &Handler{
+		sessions: &mockSessionService{},
+		creds:    &mockCredentialRepo{},
+		logger:   zap.NewNop(),
+	}
+}
+
+func TestHandler_CreateSession_Success(t *testing.T) {
+	sessionID := uuid.New()
+	clientID := uuid.New()
+	now := time.Now().UTC().Truncate(time.Second)
+	expiresAt := now.Add(time.Hour)
+
+	h := newTestHandler()
+	h.sessions = &mockSessionService{
+		createFn: func(_ context.Context, cID uuid.UUID, secret string) (*domain.Session, string, error) {
+			assert.Equal(t, clientID, cID)
+			assert.Equal(t, "my-secret", secret)
+			return &domain.Session{
+				ID:        sessionID,
+				ClientID:  cID,
+				Status:    domain.SessionStatusActive,
+				CreatedAt: now,
+				ExpiresAt: expiresAt,
+			}, "abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234", nil
+		},
+	}
+
+	body := `{"clientId":"` + clientID.String() + `","secret":"my-secret"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", bytes.NewBufferString(body))
+	rr := httptest.NewRecorder()
+
+	h.CreateSession(rr, req)
+
+	assert.Equal(t, http.StatusCreated, rr.Code)
+
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, sessionID.String(), resp["sessionId"])
+	assert.Equal(t, clientID.String(), resp["clientId"])
+	assert.NotEmpty(t, resp["token"])
+	assert.NotEmpty(t, resp["expiresAt"])
+}
+
+func TestHandler_CreateSession_InvalidJSON(t *testing.T) {
+	h := newTestHandler()
+	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", bytes.NewBufferString("{invalid"))
+	rr := httptest.NewRecorder()
+
+	h.CreateSession(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+}
+
+func TestHandler_CreateSession_MissingClientID(t *testing.T) {
+	h := newTestHandler()
+	body := `{"secret":"my-secret"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", bytes.NewBufferString(body))
+	rr := httptest.NewRecorder()
+
+	h.CreateSession(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+
+	var resp errorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "validation_failed", resp.Error)
+}
+
+func TestHandler_CreateSession_MissingSecret(t *testing.T) {
+	h := newTestHandler()
+	body := `{"clientId":"` + uuid.New().String() + `"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", bytes.NewBufferString(body))
+	rr := httptest.NewRecorder()
+
+	h.CreateSession(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+
+	var resp errorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "validation_failed", resp.Error)
+}
+
+func TestHandler_CreateSession_Unauthorized(t *testing.T) {
+	h := newTestHandler()
+	h.sessions = &mockSessionService{
+		createFn: func(_ context.Context, _ uuid.UUID, _ string) (*domain.Session, string, error) {
+			return nil, "", domain.ErrUnauthorized
+		},
+	}
+
+	body := `{"clientId":"` + uuid.New().String() + `","secret":"bad"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", bytes.NewBufferString(body))
+	rr := httptest.NewRecorder()
+
+	h.CreateSession(rr, req)
+
+	assert.Equal(t, http.StatusUnauthorized, rr.Code)
+
+	var resp errorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "unauthorized", resp.Error)
+}
+
+func TestHandler_CreateSession_ClientNotActive(t *testing.T) {
+	h := newTestHandler()
+	h.sessions = &mockSessionService{
+		createFn: func(_ context.Context, _ uuid.UUID, _ string) (*domain.Session, string, error) {
+			return nil, "", domain.ErrClientNotActive
+		},
+	}
+
+	body := `{"clientId":"` + uuid.New().String() + `","secret":"secret"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", bytes.NewBufferString(body))
+	rr := httptest.NewRecorder()
+
+	h.CreateSession(rr, req)
+
+	assert.Equal(t, http.StatusUnprocessableEntity, rr.Code)
+
+	var resp errorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "client_not_active", resp.Error)
+}
+
+func TestHandler_CreateSession_InvalidClientIDFormat(t *testing.T) {
+	h := newTestHandler()
+	body := `{"clientId":"not-a-uuid","secret":"secret"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", bytes.NewBufferString(body))
+	rr := httptest.NewRecorder()
+
+	h.CreateSession(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+
+	var resp errorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "validation_failed", resp.Error)
+}
+
+func TestHandler_CreateCredential_Success(t *testing.T) {
+	clientID := uuid.New()
+
+	h := newTestHandler()
+	h.creds = &mockCredentialRepo{
+		createFn: func(_ context.Context, cred *domain.ClientCredential) error {
+			assert.Equal(t, clientID, cred.ClientID)
+			assert.NotEmpty(t, cred.SecretHash)
+			return nil
+		},
+	}
+
+	body := `{"clientId":"` + clientID.String() + `"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/credentials", bytes.NewBufferString(body))
+	rr := httptest.NewRecorder()
+
+	h.CreateCredential(rr, req)
+
+	assert.Equal(t, http.StatusCreated, rr.Code)
+
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, clientID.String(), resp["clientId"])
+	assert.NotEmpty(t, resp["secret"])
+	assert.NotEmpty(t, resp["credentialId"])
+	assert.NotEmpty(t, resp["createdAt"])
+}
+
+func TestHandler_CreateCredential_InvalidJSON(t *testing.T) {
+	h := newTestHandler()
+	req := httptest.NewRequest(http.MethodPost, "/v1/credentials", bytes.NewBufferString("not-json"))
+	rr := httptest.NewRecorder()
+
+	h.CreateCredential(rr, req)
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+}
+
+func TestHandler_CreateCredential_MissingClientID(t *testing.T) {
+	h := newTestHandler()
+	body := `{}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/credentials", bytes.NewBufferString(body))
+	rr := httptest.NewRecorder()
+
+	h.CreateCredential(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+	var resp errorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "validation_failed", resp.Error)
+}
+
+func TestHandler_CreateCredential_InvalidClientIDFormat(t *testing.T) {
+	h := newTestHandler()
+	body := `{"clientId":"not-uuid"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/credentials", bytes.NewBufferString(body))
+	rr := httptest.NewRecorder()
+
+	h.CreateCredential(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+}

@@ -1,0 +1,228 @@
+//go:build system
+
+package system
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/require"
+	"github.com/testcontainers/testcontainers-go"
+	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
+	"github.com/testcontainers/testcontainers-go/wait"
+	metricNoop "go.opentelemetry.io/otel/metric/noop"
+	traceNoop "go.opentelemetry.io/otel/trace/noop"
+	"go.uber.org/zap"
+
+	sessionpg "github.com/bivas/agentkeeper/internal/session/postgres"
+	"github.com/bivas/agentkeeper/internal/session/registry"
+	"github.com/bivas/agentkeeper/internal/session/service"
+	transporthttp "github.com/bivas/agentkeeper/internal/session/transport/http"
+	"github.com/bivas/agentkeeper/pkg/audit"
+)
+
+type sessionTestEnv struct {
+	baseURL      string
+	auditDir     string
+	pool         *pgxpool.Pool
+	mockAdminSrv *httptest.Server
+	adminHandler http.HandlerFunc
+}
+
+func setupSessionTestEnv(t *testing.T) *sessionTestEnv {
+	t.Helper()
+	ctx := context.Background()
+
+	pgContainer, err := tcpostgres.Run(ctx,
+		"postgres:16-alpine",
+		tcpostgres.WithDatabase("agentkeeper_session_test"),
+		tcpostgres.WithUsername("testuser"),
+		tcpostgres.WithPassword("testpass"),
+		testcontainers.WithWaitStrategy(
+			wait.ForLog("database system is ready to accept connections").
+				WithOccurrence(2).
+				WithStartupTimeout(30*time.Second),
+		),
+	)
+	require.NoError(t, err, "start postgres container")
+	t.Cleanup(func() {
+		if err := pgContainer.Terminate(ctx); err != nil {
+			t.Logf("terminate postgres container: %v", err)
+		}
+	})
+
+	connStr, err := pgContainer.ConnectionString(ctx, "sslmode=disable")
+	require.NoError(t, err)
+
+	require.NoError(t, sessionpg.RunMigrations(connStr))
+
+	pool, err := pgxpool.New(ctx, connStr)
+	require.NoError(t, err)
+	t.Cleanup(func() { pool.Close() })
+
+	auditDir := t.TempDir()
+	logger := zap.NewNop()
+
+	fileAuditor, err := audit.NewFileAuditor(audit.Config{
+		OutputDir:     auditDir,
+		MaxFileSize:   1 << 30,
+		FsyncPerEvent: true,
+		DrainTimeout:  5 * time.Second,
+	}, logger)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = fileAuditor.Close(ctx) })
+
+	meter := metricNoop.Meter{}
+	tracer := traceNoop.Tracer{}
+
+	env := &sessionTestEnv{
+		auditDir: auditDir,
+		pool:     pool,
+	}
+
+	env.adminHandler = func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}
+	env.mockAdminSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		env.adminHandler(w, r)
+	}))
+	t.Cleanup(env.mockAdminSrv.Close)
+
+	sessionRepo, err := sessionpg.NewSessionRepository(pool, meter, tracer)
+	require.NoError(t, err)
+	credRepo, err := sessionpg.NewCredentialRepository(pool, meter, tracer)
+	require.NoError(t, err)
+
+	auditEmitter, err := service.NewAuditEmitter(fileAuditor, "session-manager", logger, meter, tracer)
+	require.NoError(t, err)
+
+	authenticator := service.NewAuthenticator(credRepo)
+	registryClient := registry.NewClient(env.mockAdminSrv.URL, 5*time.Second, logger, tracer)
+
+	sessionSvc := service.NewSessionService(
+		sessionRepo, credRepo, authenticator, registryClient,
+		nil,
+		auditEmitter,
+		time.Hour,
+	)
+
+	handler := transporthttp.NewHandler(sessionSvc, credRepo, logger)
+	router := transporthttp.NewRouter(handler, logger)
+
+	srv := httptest.NewServer(router)
+	t.Cleanup(srv.Close)
+
+	env.baseURL = srv.URL
+	return env
+}
+
+func (e *sessionTestEnv) postJSON(t *testing.T, path string, body interface{}) *http.Response {
+	t.Helper()
+	data, err := json.Marshal(body)
+	require.NoError(t, err)
+	resp, err := http.Post(e.baseURL+path, "application/json", bytes.NewReader(data))
+	require.NoError(t, err)
+	return resp
+}
+
+func decodeSessionBody[T any](t *testing.T, resp *http.Response) T {
+	t.Helper()
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	var v T
+	require.NoError(t, json.Unmarshal(raw, &v), "unmarshal response: %s", string(raw))
+	return v
+}
+
+func (e *sessionTestEnv) setMockAdminActiveClient(roles []string) {
+	e.adminHandler = func(w http.ResponseWriter, r *http.Request) {
+		roleList := make([]map[string]string, len(roles))
+		for i, rn := range roles {
+			roleList[i] = map[string]string{"id": "role-" + rn, "name": rn}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{
+			"id":     r.URL.Path[len("/v1/clients/"):],
+			"status": "active",
+			"roles":  roleList,
+		})
+	}
+}
+
+func (e *sessionTestEnv) setMockAdminSuspendedClient() {
+	e.adminHandler = func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{
+			"id":     r.URL.Path[len("/v1/clients/"):],
+			"status": "suspended",
+		})
+	}
+}
+
+type sessionCredResp struct {
+	CredentialID string `json:"credentialId"`
+	ClientID     string `json:"clientId"`
+	Secret       string `json:"secret"`
+	CreatedAt    string `json:"createdAt"`
+}
+
+type sessionCreateResp struct {
+	SessionID string `json:"sessionId"`
+	Token     string `json:"token"`
+	ExpiresAt string `json:"expiresAt"`
+	ClientID  string `json:"clientId"`
+}
+
+type sessionErrorResp struct {
+	Error   string `json:"error"`
+	Message string `json:"message"`
+}
+
+func (e *sessionTestEnv) provisionCredential(t *testing.T, clientID string) string {
+	t.Helper()
+	resp := e.postJSON(t, "/v1/credentials", map[string]string{"clientId": clientID})
+	require.Equal(t, http.StatusCreated, resp.StatusCode)
+	cred := decodeSessionBody[sessionCredResp](t, resp)
+	return cred.Secret
+}
+
+func (e *sessionTestEnv) sessionAuditEvents(t *testing.T) []audit.Event {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(e.auditDir, "audit-*.jsonl"))
+	require.NoError(t, err)
+
+	var events []audit.Event
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		require.NoError(t, err)
+		for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+			if line == "" {
+				continue
+			}
+			var evt audit.Event
+			require.NoError(t, json.Unmarshal([]byte(line), &evt))
+			events = append(events, evt)
+		}
+	}
+	return events
+}
+
+func findSessionAuditEvent(events []audit.Event, action string) *audit.Event {
+	for i := range events {
+		if events[i].Action == action {
+			return &events[i]
+		}
+	}
+	return nil
+}

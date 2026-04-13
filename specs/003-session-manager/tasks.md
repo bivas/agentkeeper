@@ -79,23 +79,23 @@ first and at least one Testcontainers-based system test.
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T018 [P] [US1] Write unit tests for `ClientRegistryClient` using httptest server (active client, suspended client, deleted client, network failure, 5xx response) in `internal/session/registry/client_test.go`
-- [ ] T019 [P] [US1] Write unit tests for `Authenticator` (valid secret matches bcrypt hash, invalid secret, no active credentials for client, revoked credential skipped) in `internal/session/service/authenticator_test.go`
-- [ ] T020 [P] [US1] Write unit tests for `AuditEmitter` (success emission, failure with best-effort logging, metric increment) in `internal/session/service/audit_emitter_test.go`
-- [ ] T021 [P] [US1] Write unit tests for `SessionService.Create` with mock repos, authenticator, registry client, audit emitter (authenticate → resolve client → generate token → hash → persist → audit → return token) in `internal/session/service/session_service_test.go`
-- [ ] T022 [P] [US1] Write unit tests for POST /v1/sessions handler and POST /v1/credentials handler with mock session service (valid request, invalid JSON, validation errors, 401, 422) in `internal/session/transport/http/handler_test.go`
-- [ ] T023 [P] [US1] Create shared system test helpers (Testcontainers PostgreSQL setup, test server startup, HTTP client helpers, mock client-admin httptest server, credential provisioning helper) in `tests/system/session_helpers_test.go`
-- [ ] T024 [US1] Write US-1 system test: provision credential → POST /sessions with valid creds → verify 201 + token + sessionId + expiry; POST with invalid creds → verify 401; POST with suspended client → verify 422; verify audit events in `tests/system/us1_session_create_test.go`
+- [X] T018 [P] [US1] Write unit tests for `ClientRegistryClient` using httptest server (active client, suspended client, deleted client, network failure, 5xx response) in `internal/session/registry/client_test.go`
+- [X] T019 [P] [US1] Write unit tests for `Authenticator` (valid secret matches bcrypt hash, invalid secret, no active credentials for client, revoked credential skipped) in `internal/session/service/authenticator_test.go`
+- [X] T020 [P] [US1] Write unit tests for `AuditEmitter` (success emission, failure with best-effort logging, metric increment) in `internal/session/service/audit_emitter_test.go`
+- [X] T021 [P] [US1] Write unit tests for `SessionService.Create` with mock repos, authenticator, registry client, audit emitter (authenticate → resolve client → generate token → hash → persist → audit → return token) in `internal/session/service/session_service_test.go`
+- [X] T022 [P] [US1] Write unit tests for POST /v1/sessions handler and POST /v1/credentials handler with mock session service (valid request, invalid JSON, validation errors, 401, 422) in `internal/session/transport/http/handler_test.go`
+- [X] T023 [P] [US1] Create shared system test helpers (Testcontainers PostgreSQL setup, test server startup, HTTP client helpers, mock client-admin httptest server, credential provisioning helper) in `tests/system/session_helpers_test.go`
+- [X] T024 [US1] Write US-1 system test: provision credential → POST /sessions with valid creds → verify 201 + token + sessionId + expiry; POST with invalid creds → verify 401; POST with suspended client → verify 422; verify audit events in `tests/system/us1_session_create_test.go`
 
 ### Implementation for User Story 1
 
-- [ ] T025 [P] [US1] Implement `ClientRegistryClient` HTTP client (GetClient with OTel span, timeout, error mapping to ErrClientNotActive/ErrInfrastructure) in `internal/session/registry/client.go`
-- [ ] T026 [P] [US1] Implement bcrypt-based `Authenticator` (compare hash against active credentials from CredentialRepository, update last_used_at on match) in `internal/session/service/authenticator.go`
-- [ ] T027 [P] [US1] Implement `AuditEmitter` wrapping `pkg/audit.Auditor` with best-effort emission, failure logging, and metrics in `internal/session/service/audit_emitter.go`
-- [ ] T028 [US1] Implement `SessionService.Create` method (authenticate → resolve client via registry → generate 32-byte token via crypto/rand → SHA-256 hash → persist session → emit audit → return token) in `internal/session/service/session_service.go`
-- [ ] T029 [US1] Implement POST /v1/sessions handler (parse request, call service.Create, return 201 with token/sessionId/expiresAt or error) in `internal/session/transport/http/handler.go`
-- [ ] T030 [US1] Implement POST /v1/credentials handler (parse request, generate secret, bcrypt hash, persist via CredentialRepository, return 201 with plaintext secret shown once) in `internal/session/transport/http/handler.go`
-- [ ] T031 [US1] Wire router with POST /v1/sessions and POST /v1/credentials routes in `internal/session/transport/http/routes.go`
+- [X] T025 [P] [US1] Implement `ClientRegistryClient` HTTP client (GetClient with OTel span, timeout, error mapping to ErrClientNotActive/ErrInfrastructure) in `internal/session/registry/client.go`
+- [X] T026 [P] [US1] Implement bcrypt-based `Authenticator` (compare hash against active credentials from CredentialRepository, update last_used_at on match) in `internal/session/service/authenticator.go`
+- [X] T027 [P] [US1] Implement `AuditEmitter` wrapping `pkg/audit.Auditor` with best-effort emission, failure logging, and metrics in `internal/session/service/audit_emitter.go`
+- [X] T028 [US1] Implement `SessionService.Create` method (authenticate → resolve client via registry → generate 32-byte token via crypto/rand → SHA-256 hash → persist session → emit audit → return token) in `internal/session/service/session_service.go`
+- [X] T029 [US1] Implement POST /v1/sessions handler (parse request, call service.Create, return 201 with token/sessionId/expiresAt or error) in `internal/session/transport/http/handler.go`
+- [X] T030 [US1] Implement POST /v1/credentials handler (parse request, generate secret, bcrypt hash, persist via CredentialRepository, return 201 with plaintext secret shown once) in `internal/session/transport/http/handler.go`
+- [X] T031 [US1] Wire router with POST /v1/sessions and POST /v1/credentials routes in `internal/session/transport/http/routes.go`
 
 **Checkpoint**: US-1 complete — clients can authenticate and receive session tokens. POST /credentials provisions secrets. Audit trail operational.
 
