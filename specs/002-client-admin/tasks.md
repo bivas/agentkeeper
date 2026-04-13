@@ -188,51 +188,51 @@ first and at least one Testcontainers-based system test (Constitution §I TDD).
 
 ### 9A — OTel Provider Setup
 
-- [ ] T069 Add OTel SDK dependencies to go.mod: go.opentelemetry.io/otel, /metric, /trace, /sdk, /sdk/metric, /exporters/stdout/stdoutmetric, /exporters/stdout/stdouttrace, go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp. Run go mod tidy.
-- [ ] T070 Create OTel provider setup in cmd/client-admin/otel.go: initialise MeterProvider and TracerProvider with stdout exporters (configurable via viper), return a shutdown function. Add OTelConfig section to cmd/client-admin/config.go.
-- [ ] T071 Wire OTel providers in cmd/client-admin/main.go: call OTel setup after config load, register global providers, defer shutdown. Create metric.Meter and trace.Tracer instances and pass to service/repository constructors.
-- [ ] T072 Add otelhttp.NewMiddleware to chi router in internal/admin/transport/http/routes.go for automatic HTTP request metrics and traces (covers admin_http_request_duration_seconds).
+- [X] T069 Add OTel SDK dependencies to go.mod: go.opentelemetry.io/otel, /metric, /trace, /sdk, /sdk/metric, /exporters/stdout/stdoutmetric, /exporters/stdout/stdouttrace, go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp. Run go mod tidy.
+- [X] T070 Create OTel provider setup in cmd/client-admin/otel.go: initialise MeterProvider and TracerProvider with stdout exporters (configurable via viper), return a shutdown function. Add OTelConfig section to cmd/client-admin/config.go.
+- [X] T071 Wire OTel providers in cmd/client-admin/main.go: call OTel setup after config load, register global providers, defer shutdown. Create metric.Meter and trace.Tracer instances and pass to service/repository constructors.
+- [X] T072 Add otelhttp.NewMiddleware to chi router in internal/admin/transport/http/routes.go for automatic HTTP request metrics and traces (covers admin_http_request_duration_seconds).
 
 **Checkpoint**: OTel providers initialised, HTTP-level metrics and traces emitted on every request.
 
 ### 9B — Service-Layer Metrics & Traces (F1 + F2 fix)
 
-- [ ] T073 [P] Write AuditEmitter unit tests for OTel counter increment (success and failure paths) and trace span creation in internal/admin/service/audit_emitter_test.go
-- [ ] T074 [F2] Update AuditEmitter constructor to accept metric.Meter and trace.Tracer. Add admin_audit_emit_total counter (attr: status=success|failure). Add trace span audit.emit. Increment counter on every Emit() call. in internal/admin/service/audit_emitter.go
-- [ ] T075 [P] Write AuthorizationService unit tests for OTel metrics (decisions counter, duration histogram, cache hit/miss counters) and trace span in internal/admin/service/authorization_service_test.go
-- [ ] T076 Update AuthorizationService constructor to accept metric.Meter and trace.Tracer. Add admin_authz_decisions_total counter (attrs: result, reason), admin_authz_duration_seconds histogram, admin_authz_cache_hits_total and admin_authz_cache_misses_total counters. Add trace span authz.evaluate. in internal/admin/service/authorization_service.go
-- [ ] T077 [P] Update ClientService constructor to accept metric.Meter. Add admin_clients_created_total and admin_clients_deleted_total counters. Record on successful Create() and Delete() calls. in internal/admin/service/client_service.go
+- [X] T073 [P] Write AuditEmitter unit tests for OTel counter increment (success and failure paths) and trace span creation in internal/admin/service/audit_emitter_test.go
+- [X] T074 [F2] Update AuditEmitter constructor to accept metric.Meter and trace.Tracer. Add admin_audit_emit_total counter (attr: status=success|failure). Add trace span audit.emit. Increment counter on every Emit() call. in internal/admin/service/audit_emitter.go
+- [X] T075 [P] Write AuthorizationService unit tests for OTel metrics (decisions counter, duration histogram, cache hit/miss counters) and trace span in internal/admin/service/authorization_service_test.go
+- [X] T076 Update AuthorizationService constructor to accept metric.Meter and trace.Tracer. Add admin_authz_decisions_total counter (attrs: result, reason), admin_authz_duration_seconds histogram, admin_authz_cache_hits_total and admin_authz_cache_misses_total counters. Add trace span authz.evaluate. in internal/admin/service/authorization_service.go
+- [X] T077 [P] Update ClientService constructor to accept metric.Meter. Add admin_clients_created_total and admin_clients_deleted_total counters. Record on successful Create() and Delete() calls. in internal/admin/service/client_service.go
 
 **Checkpoint**: All 7 service-layer metrics recording. Audit failure counter working (F2 fixed). Authorization and audit trace spans emitted.
 
 ### 9C — Repository-Level Instrumentation (F1)
 
-- [ ] T078 Create shared instrumentation helper in internal/admin/postgres/instrument.go: wraps DB operations with admin_db_query_duration_seconds histogram (attrs: operation, table) and trace span db.query (attrs: db.operation, db.table).
-- [ ] T079 [P] Update all repository constructors (ClientRepository, RoleRepository, PathRuleRepository, ClientRoleRepository) to accept metric.Meter and trace.Tracer. Wrap all DB operations with instrumentation helper. in internal/admin/postgres/*.go
+- [X] T078 Create shared instrumentation helper in internal/admin/postgres/instrument.go: wraps DB operations with admin_db_query_duration_seconds histogram (attrs: operation, table) and trace span db.query (attrs: db.operation, db.table).
+- [X] T079 [P] Update all repository constructors (ClientRepository, RoleRepository, PathRuleRepository, ClientRoleRepository) to accept metric.Meter and trace.Tracer. Wrap all DB operations with instrumentation helper. in internal/admin/postgres/*.go
 
 **Checkpoint**: All DB queries instrumented with duration histogram and trace spans. All 9 planned metrics implemented.
 
 ### 9D — Bug Fixes (F4, F5, F6)
 
-- [ ] T080 [P] [F4] Write unit tests for DB error detection in writeServiceError: verify pgx connection errors and context deadline exceeded return 503 Service Unavailable in internal/admin/transport/http/response_test.go
-- [ ] T081 [F4] Add DB error detection to writeServiceError: check for pgconn errors, connection refused, context.DeadlineExceeded on DB paths → return 503 with service_unavailable code in internal/admin/transport/http/response.go
-- [ ] T082 [P] [F5] Write unit tests for RevokePathRule client ownership validation: verify cross-client revocation returns 404 in internal/admin/transport/http/handler_test.go and internal/admin/service/client_service_test.go
-- [ ] T083 [F5] Parse clientId URL parameter in RevokePathRule handler. Update ClientService.RevokePathRule signature to accept clientID uuid.UUID. Verify rule ownership in service before revoking — return ErrNotFound if rule does not belong to specified client. in internal/admin/transport/http/handler.go and internal/admin/service/client_service.go
-- [ ] T084 [P] [F6] Write unit test for writeJSON encoding error logging in internal/admin/transport/http/response_test.go
-- [ ] T085 [F6] Replace _ = json.NewEncoder(w).Encode(v) with error check and zap.Error logging in internal/admin/transport/http/response.go. Accept *zap.Logger parameter or use package-level logger.
+- [X] T080 [P] [F4] Write unit tests for DB error detection in writeServiceError: verify pgx connection errors and context deadline exceeded return 503 Service Unavailable in internal/admin/transport/http/response_test.go
+- [X] T081 [F4] Add DB error detection to writeServiceError: check for pgconn errors, connection refused, context.DeadlineExceeded on DB paths → return 503 with service_unavailable code in internal/admin/transport/http/response.go
+- [X] T082 [P] [F5] Write unit tests for RevokePathRule client ownership validation: verify cross-client revocation returns 404 in internal/admin/transport/http/handler_test.go and internal/admin/service/client_service_test.go
+- [X] T083 [F5] Parse clientId URL parameter in RevokePathRule handler. Update ClientService.RevokePathRule signature to accept clientID uuid.UUID. Verify rule ownership in service before revoking — return ErrNotFound if rule does not belong to specified client. in internal/admin/transport/http/handler.go and internal/admin/service/client_service.go
+- [X] T084 [P] [F6] Write unit test for writeJSON encoding error logging in internal/admin/transport/http/response_test.go
+- [X] T085 [F6] Replace _ = json.NewEncoder(w).Encode(v) with error check and zap.Error logging in internal/admin/transport/http/response.go. Accept *zap.Logger parameter or use package-level logger.
 
 **Checkpoint**: All bug fixes implemented with tests. 503 on DB failure, cross-client revocation blocked, encoding errors logged.
 
 ### 9E — Test Gap Fix (F3)
 
-- [ ] T086 [F3] [US5] Add audit event verification to us5_role_crud_test.go: after role assignment verify client.role.assign audit event, after role revocation verify client.role.revoke audit event. Consistent with other user story system tests. in tests/system/us5_role_crud_test.go
+- [X] T086 [F3] [US5] Add audit event verification to us5_role_crud_test.go: after role assignment verify client.role.assign audit event, after role revocation verify client.role.revoke audit event. Consistent with other user story system tests. in tests/system/us5_role_crud_test.go
 
 **Checkpoint**: All 7 user story system tests verify audit events consistently.
 
 ### 9F — Validation
 
-- [ ] T087 Update all unit test files to pass noop OTel meter/tracer to modified constructors (services, repositories, audit emitter). Verify all existing tests still pass.
-- [ ] T088 Run go mod tidy, make fmt, make lint, make test-unit, make test-system, make vulncheck. All must pass with zero errors.
+- [X] T087 Update all unit test files to pass noop OTel meter/tracer to modified constructors (services, repositories, audit emitter). Verify all existing tests still pass.
+- [X] T088 Run go mod tidy, make fmt, make lint, make test-unit, make test-system, make vulncheck. All must pass with zero errors.
 
 **Checkpoint**: All validation gates pass. Feature ready for ship.
 
