@@ -448,6 +448,58 @@ first and at least one Testcontainers-based system test (Constitution §I TDD).
 
 ---
 
+## Phase 13: Code Review Cycle 5 Fixes — Transport Layer Decoupling, Shutdown Safety & Test Quality
+
+**Purpose**: Fix 1 critical and 5 high findings from Code Review Cycle 5 ([AGE-127](/AGE/issues/AGE-127)). Critical finding (C1) eliminates a Constitution §III violation: transport layer imports `pgconn` infrastructure types. High findings address OTel shutdown safety (H1), remaining bare error returns (H2), silent cache rejection (H3), test logger data race hazard (H4), and order-coupled meter failure tests (H5).
+
+**Source**: Re-plan issue [AGE-129](/AGE/issues/AGE-129), Code Review Cycle 5 findings from [AGE-127](/AGE/issues/AGE-127).
+
+**⚠️ CRITICAL**: Phase 12 must be complete (this phase modifies code across domain, infrastructure, transport, service, cache, application, and test layers; some fixes touch the same files as Phase 12).
+
+### 13A — Transport Layer pgconn Decoupling (C1 — Critical)
+
+- [ ] T164 [C1] Add ErrInfrastructure sentinel error to internal/admin/domain/errors.go with documentation: signals database or external system failure that is NOT a domain constraint violation; callers should return 503 when this sentinel is present
+- [ ] T165 [P] [C1] Write unit tests for wrapInfraError in internal/admin/postgres/errors_test.go covering: non-class-23 *pgconn.PgError → wrapped with ErrInfrastructure, class-23 *pgconn.PgError → unchanged, *pgconn.ConnectError → wrapped, *net.OpError → wrapped, context.DeadlineExceeded → wrapped, generic error → unchanged
+- [ ] T166 [C1] Create wrapInfraError helper in internal/admin/postgres/errors.go: if err is *pgconn.PgError with class-23 code → return unchanged; if *pgconn.PgError (non-class-23), *pgconn.ConnectError, *net.OpError, or context.DeadlineExceeded → return fmt.Errorf("%w: %w", domain.ErrInfrastructure, err); otherwise return unchanged
+- [ ] T167 [C1] Apply wrapInfraError in dbInstrument.observe in internal/admin/postgres/instrument.go: after fn(ctx) returns non-nil error, call wrapInfraError(err) before returning to consistently classify infrastructure errors at the repo boundary
+- [ ] T168 [C1] Replace isDBError implementation in internal/admin/transport/http/response.go: change to errors.Is(err, domain.ErrInfrastructure); remove pgconn import ("github.com/jackc/pgx/v5/pgconn"); remove "net" and "strings" imports if no longer used by other functions in the file
+- [ ] T169 [C1] Update internal/admin/transport/http/response_test.go: remove pgconn import; replace pgconn-based isDBError tests with sentinel-based tests using fmt.Errorf("%w: underlying", domain.ErrInfrastructure); move class-23 exclusion tests to errors_test.go; verify context.DeadlineExceeded and net.OpError tests are covered in errors_test.go
+
+### 13B — OTel Shutdown Bounded Context (H1 — High)
+
+- [ ] T170 [H1] Update OTel shutdown in cmd/client-admin/main.go: replace context.Background() with context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout) for bounded shutdown consistent with HTTP server shutdown pattern
+
+### 13C — Consistent Error Wrapping in Service Methods (H2 — High)
+
+- [ ] T171 [P] [H2] Write unit tests asserting errors from Delete (GetByID error path), GrantPathRule (pathRuleRepo.Grant error path), and requireActiveClient (GetByID error path) in internal/admin/service/client_service_test.go, and Create (roleRepo.Create error path) and Delete (roleRepo.Delete error path) in internal/admin/service/role_service_test.go are wrapped with descriptive context (use errors.Is to verify original error preserved while asserting wrapper contains prefix)
+- [ ] T172 [H2] Wrap bare error returns in internal/admin/service/client_service.go: Delete line 116 → "delete client: %w", GrantPathRule line 224 → "grant path rule: %w", requireActiveClient line 294 → "require active client: %w"
+- [ ] T173 [H2] Wrap bare error returns in internal/admin/service/role_service.go: Create line 40 → "create role: %w", Delete line 64 → "delete role: %w"
+
+### 13D — Cache Rejection Telemetry (H3 — High)
+
+- [ ] T174 [P] [H3] Write unit tests in internal/admin/cache/authorization_cache_test.go asserting: at maxSize with all fresh entries, Set with new key increments rejection counter; below capacity, Set does NOT increment counter. Use OTel metricdata.ScopeMetrics or test-observable counter.
+- [ ] T175 [H3] Update AuthorizationCache in internal/admin/cache/authorization_cache.go: add rejectCounter metric.Int64Counter field; update New signature to New(ttl time.Duration, maxSize int, meter metric.Meter) (*AuthorizationCache, error); create admin_authz_cache_rejections_total counter with description "Authorization cache entries rejected due to hard cap"; increment counter on hard-cap rejection path in Set; return error if meter creation fails
+- [ ] T176 [H3] Update callers of cache.New: cmd/client-admin/main.go pass meter and handle new error return; update all test files calling cache.New to pass noop.Meter{} and add require.NoError for error return
+
+### 13E — Response Logger Test Isolation (H4 — High)
+
+- [ ] T177 [H4] Add package-scope var loggerMu sync.Mutex and swapResponseLogger(t *testing.T, l *zap.Logger) helper to internal/admin/transport/http/response_test.go: Lock on entry, set responseLogger, Cleanup restores previous logger and Unlock
+- [ ] T178 [H4] Update all four response_test.go test sites to use swapResponseLogger: TestWriteJSON_EncodingError_Logged, TestWriteServiceError_DBError_LogsAtError, TestWriteServiceError_Fallback500_LogsAtError, TestWriteServiceError_ContextCanceled_Returns499 — replace 3-line prev/assign/defer pattern with single swapResponseLogger call
+
+### 13F — Name-Based Meter Failure Testing (H5 — High)
+
+- [ ] T179 [H5] Refactor failingMeter in internal/admin/service/constructor_error_test.go: replace failOnCall int / callCount int fields with failOnName string; update Int64Counter and Float64Histogram to match on metric name string instead of call ordinal; return errMeterCreate when name matches, delegate to noop.Meter otherwise
+- [ ] T180 [H5] Update all test callsites in constructor_error_test.go to use failOnName with specific metric names: admin_clients_created_total, admin_clients_deleted_total, admin_authz_decisions_total, admin_authz_duration_seconds, admin_authz_cache_hits_total, admin_authz_cache_misses_total, admin_audit_emit_total
+
+### 13G — Validation
+
+- [ ] T181 Run go mod tidy, make fmt, make lint, make test-unit, make test-system, make vulncheck — all must pass with zero errors
+- [ ] T182 Code cleanup: verify no TODO/FIXME left unresolved from Phase 13 changes, ensure all modified functions have accurate doc comments
+
+**Checkpoint**: All 6 Code Review Cycle 5 findings fixed with tests. Transport layer decoupled from pgconn via domain.ErrInfrastructure sentinel (C1), OTel shutdown bounded by timeout (H1), error wrapping consistent across all service methods (H2), cache rejection emits counter metric (H3), response logger test-safe for t.Parallel() (H4), meter failure tests resilient to constructor order changes (H5).
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
@@ -464,6 +516,7 @@ first and at least one Testcontainers-based system test (Constitution §I TDD).
 - **Phase 10 (QR Fixes)**: Depends on Phase 9 (modifies code across all layers; some fixes touch same files as Phase 9)
 - **Phase 11 (CR3 Fixes)**: Depends on Phase 10 (modifies code across all layers; fixes touch same files as Phase 9-10: response.go, client_service.go, audit_emitter.go, middleware.go, main.go, domain/service.go, cache)
 - **Phase 12 (CR4 Fixes)**: Depends on Phase 11 (modifies code across service, transport, cache, application, and test layers; fixes touch same files as Phase 11: authorization_service.go, response.go, authorization_cache.go, audit_emitter.go, handler.go, main.go)
+- **Phase 13 (CR5 Fixes)**: Depends on Phase 12 (modifies code across domain, infrastructure, transport, service, cache, application, and test layers; 13A touches response.go and postgres/ files, 13D touches authorization_cache.go and main.go, 13E touches response_test.go, 13F touches constructor_error_test.go)
 
 ### User Story Dependencies
 
@@ -493,6 +546,7 @@ first and at least one Testcontainers-based system test (Constitution §I TDD).
 - **Phase 10**: Test tasks T089, T093, T097, T099, T101 can all run in parallel (different files). Sub-phases 10B, 10G, 10H share response.go — sequence those implementations. Sub-phases 10A, 10C, 10D, 10E, 10F target independent files.
 - **Phase 11**: Test tasks T111, T119, T125, T128, T130, T133, T135-T139 can all run in parallel (different files). Sub-phases 11A and 11B are independent. 11C and 11D-11E are independent. 11F-11H are independent (different middleware/cache/domain files). 11I system tests are all independent. 11B (AuditEmitter interface change) must complete before 11D (constructor error propagation) since both modify audit_emitter.go.
 - **Phase 12**: Test tasks T143, T145, T147, T150, T152, T154, T158 can all run in parallel (different files). Sub-phases 12A (authorization_service.go) and 12B (authorization_cache.go) are independent. 12C and 12H both target response.go — sequence those (12C first). 12A must complete before 12E (both touch authorization_service.go). 12F must complete before 12L (both touch audit_emitter.go). 12K must complete before 12J (tests depend on 12K impl). 12D (test-only fix) is fully independent. 12G (handler.go) is fully independent. 12I (new test file) is fully independent.
+- **Phase 13**: Test tasks T165 (postgres/errors_test.go), T171 (client_service_test.go, role_service_test.go), T174 (authorization_cache_test.go) can run in parallel (different files). 13A is sequential internally (T164→T165→T166→T167→T168→T169). 13A must complete before 13E (both touch response_test.go). 13B and 13D both touch main.go — sequence those (13B first, then 13D). 13C (service files) is independent of 13A. 13E (test-only, response_test.go) is independent of 13D. 13F (test-only, constructor_error_test.go) is fully independent. Sub-phases 13B, 13C, 13F can run in parallel with 13A.
 
 ---
 
@@ -567,7 +621,7 @@ With a single Software Engineer:
 
 | Metric | Value |
 |--------|-------|
-| Total tasks | 163 |
+| Total tasks | 182 |
 | Phase 1 (Foundation) | 9 tasks |
 | Phase 2 (Infrastructure) | 8 tasks |
 | Phase 3 (Service) | 16 tasks |
@@ -580,11 +634,13 @@ With a single Software Engineer:
 | Phase 10 (QR Fixes) | 22 tasks |
 | Phase 11 (CR3 Fixes) | 32 tasks |
 | Phase 12 (CR4 Fixes) | 21 tasks |
+| Phase 13 (CR5 Fixes) | 19 tasks |
 | User stories covered | 7 (US1-US7) |
 | System tests per story | 1 each (7 total) + 5 negative-path additions |
 | Findings addressed (Phase 9) | F1 (critical), F2 (high), F3 (high), F4 (medium), F5 (medium), F6 (low) |
 | Findings addressed (Phase 10) | C1 (critical), C2 (critical), H1 (high), H2 (high), H3 (high), H4 (high), H5 (high), H6 (high) |
 | Findings addressed (Phase 11) | C1 (critical), C2 (critical), H3 (high), H4 (high), H5 (high), M9 (medium), M10 (medium), M11 (medium), M12 (medium), M13 (medium) |
 | Findings addressed (Phase 12) | R1 (high), R2 (high), R3 (high), R4 (high), R5 (medium), R6 (medium), R7 (medium), R8 (medium), R9 (medium), R10 (medium), R11 (medium), R12 (medium) |
-| Parallel phases | Phases 1, 2, 3 (partial), 4 (partial), 7, 9 (partial), 10 (partial), 11 (partial), 12 (partial) |
+| Findings addressed (Phase 13) | C1 (critical), H1 (high), H2 (high), H3 (high), H4 (high), H5 (high) |
+| Parallel phases | Phases 1, 2, 3 (partial), 4 (partial), 7, 9 (partial), 10 (partial), 11 (partial), 12 (partial), 13 (partial) |
 | MVP scope | US1 + US2 + US3 (P1 stories) |
