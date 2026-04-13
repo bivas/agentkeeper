@@ -72,4 +72,15 @@ func TestUS5_RoleCRUD_SeedCreateListDeleteLifecycle(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	rolesList = decodeBody[adminListRolesResp](t, resp)
 	assert.Len(t, rolesList.Roles, initialCount)
+
+	// Verify audit events for role assignment and revocation
+	events := env.auditEvents(t)
+
+	assignEvt := findAuditEvent(events, "client.role.assign", client.ID)
+	require.NotNil(t, assignEvt, "expected client.role.assign audit event")
+	assert.Equal(t, "success", assignEvt.Result.Status)
+
+	revokeEvt := findAuditEvent(events, "client.role.revoke", client.ID)
+	require.NotNil(t, revokeEvt, "expected client.role.revoke audit event")
+	assert.Equal(t, "success", revokeEvt.Result.Status)
 }
