@@ -6,12 +6,15 @@ GO := go
 GOFLAGS := -v
 LDFLAGS := -s -w
 
-.PHONY: all build test test-unit test-system lint fmt vulncheck clean
+.PHONY: all build docker-build test test-unit test-system lint fmt vulncheck clean
 
 all: fmt lint test build
 
 build:
 	CGO_ENABLED=0 $(GO) build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(BINARY_NAME) $(CMD_DIR)
+
+docker-build:
+	docker build -t $(BINARY_NAME):latest .
 
 test: test-unit test-system
 
