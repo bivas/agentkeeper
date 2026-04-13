@@ -10,6 +10,7 @@ import (
 // ClientStatus represents the lifecycle state of a client.
 type ClientStatus string
 
+// ClientStatus enum values.
 const (
 	ClientStatusActive    ClientStatus = "active"
 	ClientStatusSuspended ClientStatus = "suspended"

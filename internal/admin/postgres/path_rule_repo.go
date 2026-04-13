@@ -22,6 +22,7 @@ func NewPathRuleRepository(pool *pgxpool.Pool) *PathRuleRepository {
 	return &PathRuleRepository{pool: pool}
 }
 
+// Grant persists a new PathRule and populates its CreatedAt field.
 func (r *PathRuleRepository) Grant(ctx context.Context, rule *domain.PathRule) error {
 	err := r.pool.QueryRow(ctx,
 		`INSERT INTO path_rules (id, client_id, pattern, pattern_type, effect, created_by)
@@ -39,6 +40,7 @@ func (r *PathRuleRepository) Grant(ctx context.Context, rule *domain.PathRule) e
 	return nil
 }
 
+// Revoke deletes a PathRule by primary key, returning ErrNotFound when absent.
 func (r *PathRuleRepository) Revoke(ctx context.Context, id uuid.UUID) error {
 	tag, err := r.pool.Exec(ctx, `DELETE FROM path_rules WHERE id = $1`, id)
 	if err != nil {
@@ -50,6 +52,7 @@ func (r *PathRuleRepository) Revoke(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
+// ListByClient returns all path rules for the given client, ordered by pattern.
 func (r *PathRuleRepository) ListByClient(ctx context.Context, clientID uuid.UUID) ([]domain.PathRule, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT id, client_id, pattern, pattern_type, effect, created_at, created_by
@@ -71,6 +74,7 @@ func (r *PathRuleRepository) ListByClient(ctx context.Context, clientID uuid.UUI
 	return rules, rows.Err()
 }
 
+// GetByID retrieves a single PathRule by primary key.
 func (r *PathRuleRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.PathRule, error) {
 	row := r.pool.QueryRow(ctx,
 		`SELECT id, client_id, pattern, pattern_type, effect, created_at, created_by

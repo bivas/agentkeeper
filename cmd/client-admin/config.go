@@ -12,11 +12,11 @@ import (
 
 // DatabaseConfig holds PostgreSQL connection pool settings.
 type DatabaseConfig struct {
-	URL            string        `mapstructure:"url"`
-	MaxOpenConns   int32         `mapstructure:"max_open_conns"`
-	MaxIdleConns   int32         `mapstructure:"max_idle_conns"`
+	URL             string        `mapstructure:"url"`
+	MaxOpenConns    int32         `mapstructure:"max_open_conns"`
+	MaxIdleConns    int32         `mapstructure:"max_idle_conns"`
 	ConnMaxLifetime time.Duration `mapstructure:"conn_max_lifetime"`
-	MigrateOnStart bool          `mapstructure:"migrate_on_start"`
+	MigrateOnStart  bool          `mapstructure:"migrate_on_start"`
 }
 
 // CacheConfig holds authorization cache settings.

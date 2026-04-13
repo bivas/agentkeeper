@@ -20,6 +20,7 @@ func NewClientRoleRepository(pool *pgxpool.Pool) *ClientRoleRepository {
 	return &ClientRoleRepository{pool: pool}
 }
 
+// Assign creates a client–role association, idempotently ignoring duplicates.
 func (r *ClientRoleRepository) Assign(ctx context.Context, assignment *domain.ClientRoleAssignment) error {
 	_, err := r.pool.Exec(ctx,
 		`INSERT INTO client_roles (client_id, role_id, assigned_by)
@@ -33,6 +34,7 @@ func (r *ClientRoleRepository) Assign(ctx context.Context, assignment *domain.Cl
 	return nil
 }
 
+// Revoke removes a client–role association, returning ErrNotFound when absent.
 func (r *ClientRoleRepository) Revoke(ctx context.Context, clientID, roleID uuid.UUID) error {
 	tag, err := r.pool.Exec(ctx,
 		`DELETE FROM client_roles WHERE client_id = $1 AND role_id = $2`,
@@ -47,6 +49,7 @@ func (r *ClientRoleRepository) Revoke(ctx context.Context, clientID, roleID uuid
 	return nil
 }
 
+// ListByClient returns all roles assigned to the given client, ordered by name.
 func (r *ClientRoleRepository) ListByClient(ctx context.Context, clientID uuid.UUID) ([]domain.Role, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT r.id, r.name, r.created_at

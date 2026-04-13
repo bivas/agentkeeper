@@ -1,3 +1,4 @@
+// Package http implements the HTTP transport layer for the client-admin API.
 package http
 
 import (
@@ -69,6 +70,7 @@ type roleRefResponse struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
+// CreateClient handles POST /v1/clients.
 func (h *Handler) CreateClient(w http.ResponseWriter, r *http.Request) {
 	var req createClientRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -95,6 +97,7 @@ func (h *Handler) CreateClient(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// GetClient handles GET /v1/clients/{clientId}.
 func (h *Handler) GetClient(w http.ResponseWriter, r *http.Request) {
 	id, err := parseUUID(chi.URLParam(r, "clientId"))
 	if err != nil {
@@ -142,6 +145,7 @@ func (h *Handler) GetClient(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// DeleteClient handles DELETE /v1/clients/{clientId}.
 func (h *Handler) DeleteClient(w http.ResponseWriter, r *http.Request) {
 	id, err := parseUUID(chi.URLParam(r, "clientId"))
 	if err != nil {
@@ -173,6 +177,7 @@ type listRolesResponse struct {
 	Roles []roleResponse `json:"roles"`
 }
 
+// CreateRole handles POST /v1/roles.
 func (h *Handler) CreateRole(w http.ResponseWriter, r *http.Request) {
 	var req createRoleRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -193,6 +198,7 @@ func (h *Handler) CreateRole(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// ListRoles handles GET /v1/roles.
 func (h *Handler) ListRoles(w http.ResponseWriter, r *http.Request) {
 	roles, err := h.roles.List(r.Context())
 	if err != nil {
@@ -212,6 +218,7 @@ func (h *Handler) ListRoles(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, listRolesResponse{Roles: resp})
 }
 
+// DeleteRole handles DELETE /v1/roles/{roleId}.
 func (h *Handler) DeleteRole(w http.ResponseWriter, r *http.Request) {
 	id, err := parseUUID(chi.URLParam(r, "roleId"))
 	if err != nil {
@@ -239,6 +246,7 @@ type assignRoleResponse struct {
 	RoleID   string `json:"roleId"`
 }
 
+// AssignRole handles POST /v1/clients/{clientId}/roles.
 func (h *Handler) AssignRole(w http.ResponseWriter, r *http.Request) {
 	clientID, err := parseUUID(chi.URLParam(r, "clientId"))
 	if err != nil {
@@ -269,6 +277,7 @@ func (h *Handler) AssignRole(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// RevokeRole handles DELETE /v1/clients/{clientId}/roles/{roleId}.
 func (h *Handler) RevokeRole(w http.ResponseWriter, r *http.Request) {
 	clientID, err := parseUUID(chi.URLParam(r, "clientId"))
 	if err != nil {
@@ -306,6 +315,7 @@ type pathRuleResponse struct {
 	CreatedAt   time.Time `json:"createdAt"`
 }
 
+// GrantPathRule handles POST /v1/clients/{clientId}/path-rules.
 func (h *Handler) GrantPathRule(w http.ResponseWriter, r *http.Request) {
 	clientID, err := parseUUID(chi.URLParam(r, "clientId"))
 	if err != nil {
@@ -339,6 +349,7 @@ func (h *Handler) GrantPathRule(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// RevokePathRule handles DELETE /v1/clients/{clientId}/path-rules/{ruleId}.
 func (h *Handler) RevokePathRule(w http.ResponseWriter, r *http.Request) {
 	ruleID, err := parseUUID(chi.URLParam(r, "ruleId"))
 	if err != nil {
@@ -376,6 +387,7 @@ type matchedRuleResponse struct {
 	Effect      string `json:"effect"`
 }
 
+// CheckAuthorization handles POST /v1/authorize.
 func (h *Handler) CheckAuthorization(w http.ResponseWriter, r *http.Request) {
 	var req checkAuthorizationRequest
 	if err := decodeJSON(r, &req); err != nil {

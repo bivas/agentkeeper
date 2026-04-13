@@ -48,7 +48,7 @@ func TestRequestLogging_LogsRequestAndResponse(t *testing.T) {
 	core, logs := observer.New(zap.InfoLevel)
 	logger := zap.New(core)
 
-	handler := RequestLogging(logger)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RequestLogging(logger)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
@@ -74,7 +74,7 @@ func TestPanicRecovery_CatchesPanic(t *testing.T) {
 	core, logs := observer.New(zap.ErrorLevel)
 	logger := zap.New(core)
 
-	handler := PanicRecovery(logger)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := PanicRecovery(logger)(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
 		panic("something went wrong")
 	}))
 
@@ -95,7 +95,7 @@ func TestPanicRecovery_NoEffect_WhenNoPanic(t *testing.T) {
 	core, _ := observer.New(zap.ErrorLevel)
 	logger := zap.New(core)
 
-	handler := PanicRecovery(logger)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := PanicRecovery(logger)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	}))
@@ -132,7 +132,7 @@ func TestRequestLogging_IncludesRequestID(t *testing.T) {
 	core, logs := observer.New(zap.InfoLevel)
 	logger := zap.New(core)
 
-	inner := RequestLogging(logger)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	inner := RequestLogging(logger)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	handler := RequestID(inner)

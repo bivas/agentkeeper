@@ -16,7 +16,7 @@ type mockDBPinger struct {
 	err error
 }
 
-func (m *mockDBPinger) Ping(ctx context.Context) error {
+func (m *mockDBPinger) Ping(_ context.Context) error {
 	return m.err
 }
 

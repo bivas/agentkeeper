@@ -82,7 +82,7 @@ func TestAuthorizationCache_ExplicitInvalidation(t *testing.T) {
 	assert.Nil(t, got)
 }
 
-func TestAuthorizationCache_InvalidateNonExistent(t *testing.T) {
+func TestAuthorizationCache_InvalidateNonExistent(_ *testing.T) {
 	cache := New(30 * time.Second)
 	cache.Invalidate(uuid.New())
 }
@@ -144,7 +144,7 @@ func TestAuthorizationCache_MultipleClients(t *testing.T) {
 	assert.Equal(t, rules2, got2)
 }
 
-func TestAuthorizationCache_ConcurrentReadWrite(t *testing.T) {
+func TestAuthorizationCache_ConcurrentReadWrite(_ *testing.T) {
 	cache := New(30 * time.Second)
 	clientID := uuid.New()
 	rules := sampleRules(clientID)
@@ -156,11 +156,12 @@ func TestAuthorizationCache_ConcurrentReadWrite(t *testing.T) {
 		wg.Add(1)
 		go func(n int) {
 			defer wg.Done()
-			if n%3 == 0 {
+			switch n % 3 {
+			case 0:
 				cache.Set(clientID, rules)
-			} else if n%3 == 1 {
+			case 1:
 				cache.Get(clientID)
-			} else {
+			default:
 				cache.Invalidate(clientID)
 			}
 		}(i)

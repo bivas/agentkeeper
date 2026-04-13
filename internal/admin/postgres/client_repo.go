@@ -1,3 +1,5 @@
+// Package postgres implements PostgreSQL-backed repository interfaces for the
+// client-admin service.
 package postgres
 
 import (
@@ -24,6 +26,7 @@ func NewClientRepository(pool *pgxpool.Pool) *ClientRepository {
 	return &ClientRepository{pool: pool}
 }
 
+// Create persists a new Client and populates its CreatedAt/UpdatedAt fields.
 func (r *ClientRepository) Create(ctx context.Context, client *domain.Client) error {
 	metaJSON, err := metadataToJSON(client.Metadata)
 	if err != nil {
@@ -45,6 +48,7 @@ func (r *ClientRepository) Create(ctx context.Context, client *domain.Client) er
 	return nil
 }
 
+// GetByID retrieves a single Client by primary key.
 func (r *ClientRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.Client, error) {
 	row := r.pool.QueryRow(ctx,
 		`SELECT id, display_name, status, metadata, created_at, updated_at, deleted_at
@@ -53,6 +57,7 @@ func (r *ClientRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.C
 	return scanClient(row)
 }
 
+// GetProfile retrieves a Client together with its assigned roles and path rules.
 func (r *ClientRepository) GetProfile(ctx context.Context, id uuid.UUID) (*domain.ClientProfile, error) {
 	client, err := r.GetByID(ctx, id)
 	if err != nil {
@@ -76,6 +81,7 @@ func (r *ClientRepository) GetProfile(ctx context.Context, id uuid.UUID) (*domai
 	}, nil
 }
 
+// Delete performs a soft-delete by setting status to "deleted".
 func (r *ClientRepository) Delete(ctx context.Context, id uuid.UUID) error {
 	now := time.Now().UTC()
 	tag, err := r.pool.Exec(ctx,
@@ -96,6 +102,7 @@ func (r *ClientRepository) Delete(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
+// IsDisplayNameUnique returns true when no active client uses the given name.
 func (r *ClientRepository) IsDisplayNameUnique(ctx context.Context, displayName string) (bool, error) {
 	var count int
 	err := r.pool.QueryRow(ctx,

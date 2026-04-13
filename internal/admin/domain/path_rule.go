@@ -12,6 +12,7 @@ import (
 // PatternType classifies a PathRule pattern.
 type PatternType string
 
+// PatternType enum values.
 const (
 	PatternTypeExact          PatternType = "exact"
 	PatternTypePrefixWildcard PatternType = "prefix_wildcard"

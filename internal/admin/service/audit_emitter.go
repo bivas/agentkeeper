@@ -1,3 +1,4 @@
+// Package service implements business logic for the client-admin domain.
 package service
 
 import (

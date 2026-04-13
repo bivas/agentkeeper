@@ -9,13 +9,13 @@ import (
 )
 
 type mockClientService struct {
-	createFn      func(ctx context.Context, req domain.CreateClientRequest) (*domain.Client, error)
-	getFn         func(ctx context.Context, id uuid.UUID) (*domain.ClientProfile, error)
-	deleteFn      func(ctx context.Context, id uuid.UUID) error
-	assignRoleFn  func(ctx context.Context, clientID, roleID uuid.UUID, assignedBy string) error
-	revokeRoleFn  func(ctx context.Context, clientID, roleID uuid.UUID) error
-	grantPathFn   func(ctx context.Context, req domain.GrantPathRuleRequest) (*domain.PathRule, error)
-	revokePathFn  func(ctx context.Context, ruleID uuid.UUID) error
+	createFn     func(ctx context.Context, req domain.CreateClientRequest) (*domain.Client, error)
+	getFn        func(ctx context.Context, id uuid.UUID) (*domain.ClientProfile, error)
+	deleteFn     func(ctx context.Context, id uuid.UUID) error
+	assignRoleFn func(ctx context.Context, clientID, roleID uuid.UUID, assignedBy string) error
+	revokeRoleFn func(ctx context.Context, clientID, roleID uuid.UUID) error
+	grantPathFn  func(ctx context.Context, req domain.GrantPathRuleRequest) (*domain.PathRule, error)
+	revokePathFn func(ctx context.Context, ruleID uuid.UUID) error
 }
 
 func (m *mockClientService) Create(ctx context.Context, req domain.CreateClientRequest) (*domain.Client, error) {
