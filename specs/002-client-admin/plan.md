@@ -437,6 +437,7 @@ This keeps the design testable and avoids global state.
 - `admin_authz_cache_misses_total` (counter) — cache misses
 - `admin_audit_emit_total` (counter) — by status (success/failure)
 - `admin_db_query_duration_seconds` (histogram) — by operation
+- `admin_authz_cache_rejections_total` (counter) — cache entries rejected at hard cap
 - `admin_http_request_duration_seconds` (histogram) — by endpoint and status
 
 **Traces (OpenTelemetry)**:
@@ -1079,6 +1080,297 @@ Phase 11 (C2 fix).
 - OTel shutdown moved from `defer` to explicit sequence — behavioral change:
   failures now affect exit code.
 
+### Phase 13: Code Review Cycle 5 Fixes — Transport Layer Decoupling, Shutdown Safety & Test Quality (C1, H1–H5)
+
+**Source**: Code Reviewer Cycle 5 findings report ([AGE-127](/AGE/issues/AGE-127)).
+
+**Rationale**: CR5 verified all 12 Phase 12 (CR4) fixes are correctly implemented but
+surfaced 1 Critical + 5 High new findings. The critical finding (C1) is a constitution
+§III violation: the transport layer imports `pgconn`, a PostgreSQL infrastructure type.
+The five high findings address shutdown safety (H1), error wrapping inconsistency (H2),
+silent operational failure (H3), test isolation hazard (H4), and order-coupled test
+helpers (H5). Five medium findings (M1–M5) do not block ship but may be addressed if
+the surrounding code is touched.
+
+| Finding | Severity | Root Cause | Fix Scope |
+|---------|----------|------------|-----------|
+| C1 | **CRITICAL** | `response.go:11` imports `pgconn`; `isDBError` references infrastructure types directly | Introduce `domain.ErrInfrastructure` sentinel; wrap infra errors centrally in `dbInstrument.observe`; replace pgconn checks in transport with `errors.Is` |
+| H1 | **HIGH** | `main.go:190` calls `otelResult.Shutdown(context.Background())` with no deadline | Use `context.WithTimeout` with `cfg.Server.ShutdownTimeout` |
+| H2 | **HIGH** | `client_service.go` Delete/GrantPathRule/requireActiveClient and `role_service.go` Create/Delete return bare repo errors without `fmt.Errorf` wrapping | Wrap all bare returns with descriptive context |
+| H3 | **HIGH** | `authorization_cache.go:72` — hard-cap rejection is silent; no metric/log signal | Add `admin_authz_cache_rejections_total` counter; accept `metric.Meter` in cache constructor |
+| H4 | **HIGH** | `response_test.go` — tests swap package-level `responseLogger` via direct assignment + defer; data race if `t.Parallel()` added | Introduce test-scoped mutex + `swapResponseLogger` helper that serializes logger access |
+| H5 | **HIGH** | `constructor_error_test.go` — `failingMeter` fails by call ordinal; silently passes on wrong counter if creation order changes | Match on metric name string instead of call index |
+
+#### 13A — Transport Layer pgconn Decoupling (C1 — Critical)
+
+The transport layer (`internal/admin/transport/http/response.go`) imports
+`github.com/jackc/pgx/v5/pgconn` to type-check `*pgconn.PgError` and
+`*pgconn.ConnectError` in `isDBError`. Constitution §III mandates cross-layer
+access through well-defined contracts. PostgreSQL driver types are infrastructure
+details that must not leak into the transport layer.
+
+**Design**: Introduce a `domain.ErrInfrastructure` sentinel error. The repository
+layer (specifically `dbInstrument.observe`) wraps non-domain pgconn errors with
+this sentinel before they propagate. The transport layer checks
+`errors.Is(err, domain.ErrInfrastructure)` instead of importing pgconn.
+
+1. **Domain sentinel** — add to `internal/admin/domain/errors.go`:
+   - `ErrInfrastructure = errors.New("infrastructure error")` — signals a
+     database or external system failure that is NOT a domain constraint violation
+   - Document: callers should return 503 when this sentinel is present
+
+2. **Repo-layer wrapping** — update `internal/admin/postgres/errors.go`:
+   - Add `wrapInfraError(err error) error` helper:
+     - If `err` is `*pgconn.PgError` with class-23 code → return `err` unchanged
+       (constraint violations are domain errors, already wrapped as
+       `ErrConflict`/`ErrNotFound` by individual repo methods)
+     - If `err` is `*pgconn.PgError` (non-class-23), `*pgconn.ConnectError`,
+       `*net.OpError`, or `context.DeadlineExceeded` →
+       return `fmt.Errorf("%w: %w", domain.ErrInfrastructure, err)`
+       (preserves the original error chain for logging while adding the sentinel)
+     - Otherwise → return `err` unchanged
+
+3. **Centralized application** — update `internal/admin/postgres/instrument.go`:
+   - In `dbInstrument.observe`, after `fn(ctx)` returns a non-nil error, call
+     `wrapInfraError(err)` before returning. This ensures every repo operation
+     classifies infrastructure errors consistently without modifying individual
+     repo methods.
+   - **Unit test first**: write test in `internal/admin/postgres/errors_test.go`
+     for `wrapInfraError` covering: non-class-23 PgError → wrapped,
+     class-23 PgError → unchanged, ConnectError → wrapped, net.OpError → wrapped,
+     context.DeadlineExceeded → wrapped, generic error → unchanged
+
+4. **Transport layer cleanup** — update `internal/admin/transport/http/response.go`:
+   - Replace `isDBError` implementation:
+     ```go
+     func isDBError(err error) bool {
+         return errors.Is(err, domain.ErrInfrastructure)
+     }
+     ```
+   - Remove the `pgconn` import (`"github.com/jackc/pgx/v5/pgconn"`)
+   - Remove the `"net"` and `"strings"` imports (no longer needed by `isDBError`;
+     verify no other function in the file uses them before removing)
+
+5. **Transport test cleanup** — update `internal/admin/transport/http/response_test.go`:
+   - Remove the `pgconn` import
+   - Replace all `isDBError` tests that construct `*pgconn.PgError` or
+     `*pgconn.ConnectError` with equivalent tests using
+     `fmt.Errorf("%w: ...", domain.ErrInfrastructure)` — these now test the
+     transport layer's contract (sentinel-based detection) rather than
+     infrastructure type knowledge
+   - Remove class-23 exclusion tests from `response_test.go` — that logic now
+     lives in the repo layer and is tested in `errors_test.go`
+   - Keep `context.DeadlineExceeded` and `*net.OpError` tests only if `isDBError`
+     still checks those directly; after the refactor it should not (the repo
+     layer's `wrapInfraError` handles them), so these tests also move to
+     `errors_test.go`
+
+**Constitution compliance**: §III — transport layer no longer imports infrastructure
+types. The boundary is enforced through `domain.ErrInfrastructure`, a domain-level
+contract. §IV — the interface seam is a sentinel error, the simplest Go contract
+for error classification. §II — no new abstractions; sentinel errors are idiomatic Go.
+
+#### 13B — OTel Shutdown Bounded Context (H1 — High)
+
+1. Update `cmd/client-admin/main.go:190`:
+   - From: `otelResult.Shutdown(context.Background())`
+   - To:
+     ```go
+     otelShutdownCtx, otelShutdownCancel := context.WithTimeout(
+         context.Background(), cfg.Server.ShutdownTimeout,
+     )
+     defer otelShutdownCancel()
+     if err := otelResult.Shutdown(otelShutdownCtx); err != nil {
+     ```
+   - This reuses the existing `cfg.Server.ShutdownTimeout` configuration,
+     consistent with the HTTP server shutdown context (line 171)
+2. No new tests needed — the shutdown path is exercised by existing system tests
+   and the OTel shutdown timeout is a configuration concern, not a logic branch.
+   The fix is mechanical: adding a deadline to an existing context.
+
+**Constitution compliance**: §V — the process no longer hangs indefinitely when
+the OTel collector is unreachable. Shutdown remains bounded and diagnosable.
+
+#### 13C — Consistent Error Wrapping in Service Methods (H2 — High)
+
+Phase 12E fixed error wrapping in `Get`, `RevokeRole`, `RevokePathRule`, and
+`loadRules`/`CheckAuthorization`. CR5 identified five remaining bare-return sites.
+
+1. **Unit test first**: Write tests asserting errors from the following methods
+   are wrapped with descriptive context (use `errors.Is` to verify original error
+   preservation while asserting the wrapper contains a prefix):
+   - `client_service.go` `Delete` — `GetByID` error path (line 116)
+   - `client_service.go` `GrantPathRule` — `pathRuleRepo.Grant` error path (line 224)
+   - `client_service.go` `requireActiveClient` — `GetByID` error path (line 294)
+   - `role_service.go` `Create` — `roleRepo.Create` error path (line 40)
+   - `role_service.go` `Delete` — `roleRepo.Delete` error path (line 64)
+
+2. Update `internal/admin/service/client_service.go`:
+   - `Delete` line 116: `return err` → `return fmt.Errorf("delete client: %w", err)`
+   - `GrantPathRule` line 224-225: `return nil, err` →
+     `return nil, fmt.Errorf("grant path rule: %w", err)`
+   - `requireActiveClient` line 294: `return err` →
+     `return fmt.Errorf("require active client: %w", err)`
+
+3. Update `internal/admin/service/role_service.go`:
+   - `Create` line 40: `return nil, err` →
+     `return nil, fmt.Errorf("create role: %w", err)`
+   - `Delete` line 64: `return err` →
+     `return fmt.Errorf("delete role: %w", err)`
+
+**Constitution compliance**: §V — consistent error wrapping provides error chain
+context for production diagnosis. All service methods now follow the same pattern
+established by the Phase 12E fixes.
+
+#### 13D — Cache Rejection Telemetry (H3 — High)
+
+When the authorization cache hard cap rejects a new entry (line 72-74), `Set`
+returns silently. §V requires operational issues to be diagnosable. A persistently
+full cache means every authz check for uncached clients hits the DB, with no
+signal to operators.
+
+1. **Unit test first**: Write test in `authorization_cache_test.go` asserting:
+   - When cache is at `maxSize` with all fresh entries, `Set` with a new key
+     increments the rejection counter
+   - When cache is below capacity, `Set` does NOT increment the counter
+   - Counter is queryable via OTel test infrastructure (`metricdata.ScopeMetrics`)
+     or by wrapping with a test-observable counter
+
+2. Update `internal/admin/cache/authorization_cache.go`:
+   - Add `rejectCounter metric.Int64Counter` field to `AuthorizationCache`
+   - Update `New` signature: `New(ttl time.Duration, maxSize int, meter metric.Meter) (*AuthorizationCache, error)`:
+     - Create `admin_authz_cache_rejections_total` counter with description
+       "Authorization cache entries rejected due to hard cap"
+     - Return error if meter creation fails
+   - In `Set`, on the hard-cap rejection path (line 72-74): increment
+     `c.rejectCounter.Add(context.Background(), 1)` before returning
+   - Add a `context.Background()` import — cache operations don't have a request
+     context, so use background (metric recording only, non-blocking)
+
+3. Update callers:
+   - `cmd/client-admin/main.go`: pass `meter` to `cache.New()`:
+     ```go
+     authzCache, err := cache.New(cfg.Cache.AuthorizationTTL, cfg.Cache.MaxSize, meter)
+     ```
+   - Handle the new error return
+   - Update all test files that call `cache.New()` to pass `noop.Meter{}` and
+     handle the error return (noop meter never fails, add `require.NoError`)
+
+**Constitution compliance**: §V — operational issues are now diagnosable. Operators
+can alert on the rejection counter to detect cache sizing problems. §IV —
+`metric.Meter` is an existing OTel interface already used throughout the codebase.
+
+#### 13E — Response Logger Test Isolation (H4 — High)
+
+Four tests in `response_test.go` swap the package-level `responseLogger` via
+direct assignment + `defer` restore. If `t.Parallel()` is added to any of these
+tests, concurrent reads/writes to `responseLogger` cause a data race.
+
+1. **Add serialization helper** — in `response_test.go`:
+   - Add a `var loggerMu sync.Mutex` at package scope
+   - Create helper:
+     ```go
+     func swapResponseLogger(t *testing.T, l *zap.Logger) {
+         t.Helper()
+         loggerMu.Lock()
+         prev := responseLogger
+         responseLogger = l
+         t.Cleanup(func() {
+             responseLogger = prev
+             loggerMu.Unlock()
+         })
+     }
+     ```
+
+2. **Update all four test sites** that swap `responseLogger`:
+   - `TestWriteJSON_EncodingError_Logged` (lines 84-86)
+   - `TestWriteServiceError_DBError_LogsAtError` (lines 138-140)
+   - `TestWriteServiceError_Fallback500_LogsAtError` (lines 158-160)
+   - `TestWriteServiceError_ContextCanceled_Returns499` (lines 201-203)
+   - Replace the 3-line `prev := ...; responseLogger = ...; defer func() { ... }()`
+     pattern with a single call to `swapResponseLogger(t, zap.New(core))`
+
+3. No production code changes needed — the fix is test-infrastructure only.
+
+**Constitution compliance**: §I — tests are now safe for `t.Parallel()` without
+data races. §II — mutex + helper is the simplest approach that fully eliminates
+the race without changing production code signatures.
+
+#### 13F — Name-Based Meter Failure Testing (H5 — High)
+
+`failingMeter` in `constructor_error_test.go` fails by call ordinal
+(`failOnCall: 2`). If constructor meter creation order changes (e.g., a new
+counter is added before the existing ones), the test silently passes on the wrong
+counter. Tests must be resilient to creation order.
+
+1. **Refactor `failingMeter`** in `internal/admin/service/constructor_error_test.go`:
+   - Replace `failOnCall int` / `callCount int` fields with `failOnName string`
+   - Update `Int64Counter`:
+     ```go
+     func (m *failingMeter) Int64Counter(name string, opts ...metric.Int64CounterOption) (metric.Int64Counter, error) {
+         if name == m.failOnName {
+             return nil, errMeterCreate
+         }
+         return m.Meter.Int64Counter(name, opts...)
+     }
+     ```
+   - Update `Float64Histogram`:
+     ```go
+     func (m *failingMeter) Float64Histogram(name string, opts ...metric.Float64HistogramOption) (metric.Float64Histogram, error) {
+         if name == m.failOnName {
+             return nil, errMeterCreate
+         }
+         return m.Meter.Float64Histogram(name, opts...)
+     }
+     ```
+
+2. **Update all test callsites** to use metric name instead of ordinal:
+   - `TestNewClientService_MeterFailure_CreatedCounter`:
+     `&failingMeter{failOnName: "admin_clients_created_total"}`
+   - `TestNewClientService_MeterFailure_DeletedCounter`:
+     `&failingMeter{failOnName: "admin_clients_deleted_total"}`
+   - `TestNewAuthorizationService_MeterFailure_Decisions`:
+     `&failingMeter{failOnName: "admin_authz_decisions_total"}`
+   - `TestNewAuthorizationService_MeterFailure_Duration`:
+     `&failingMeter{failOnName: "admin_authz_duration_seconds"}`
+   - `TestNewAuthorizationService_MeterFailure_CacheHits`:
+     `&failingMeter{failOnName: "admin_authz_cache_hits_total"}`
+   - `TestNewAuthorizationService_MeterFailure_CacheMisses`:
+     `&failingMeter{failOnName: "admin_authz_cache_misses_total"}`
+   - `TestNewAuditEmitter_MeterFailure`:
+     `&failingMeter{failOnName: "admin_audit_emit_total"}`
+
+3. No production code changes needed — the fix is test-infrastructure only.
+
+**Constitution compliance**: §I — tests now explicitly target the metric they
+intend to fail, making failures meaningful regardless of constructor internal
+ordering. Tests are self-documenting and resilient to future metric additions.
+
+#### 13G — Validation
+
+1. `go mod tidy` — no new external dependencies expected (all imports already in
+   go.mod; `domain.ErrInfrastructure` is a stdlib sentinel)
+2. `make fmt` — format all modified files
+3. `make lint` — verify zero lint issues
+4. `make test-unit` — all unit tests pass including new Phase 13 tests
+5. `make test-system` — all system tests pass (C1 refactor changes error wrapping
+   that system tests exercise; verify no regressions)
+6. `make vulncheck` — no new vulnerabilities
+
+**Constructor/Signature Changes**:
+- `cache.New` gains `metric.Meter` parameter and `error` return — callers in
+  `main.go` and all test files updated. Behavioral change: cache rejection is
+  now metered.
+- `isDBError` — implementation simplified to sentinel check; no signature change.
+  Behavioral change: infrastructure error detection now depends on repo-layer
+  wrapping rather than transport-layer type introspection.
+- `wrapInfraError` — new package-private function in `postgres/errors.go`.
+  Applied centrally in `dbInstrument.observe`.
+- `domain.ErrInfrastructure` — new sentinel. No interface changes.
+- `failingMeter` — test-only struct, field change from `failOnCall`/`callCount`
+  to `failOnName`. No production code impact.
+- `swapResponseLogger` — test-only helper. No production code impact.
+
 ## Complexity Tracking
 
 No constitution violations requiring justification. The design uses the simplest
@@ -1100,6 +1392,10 @@ approach for each concern:
   Phase 12 follows TDD: unit tests precede every production-code change for R1-R12.
   Meter creation failure tests (R9) and concurrent test fix (R4) close residual
   test gaps from Phase 11.
+  Phase 13 follows TDD: `wrapInfraError` unit tests before repo-layer wrapping (13A),
+  error wrapping tests before service fixes (13C), cache rejection counter tests
+  before cache changes (13D). Test isolation (13E) and name-based meter tests (13F)
+  are test-infrastructure improvements that strengthen existing coverage.
 - **§II Simple Design**: ✅ PASS. No unnecessary abstractions. Direct DB queries, simple cache,
   linear rule evaluation. OTel uses standard Go SDK patterns — no custom frameworks.
   Phase 10 fixes use stdlib patterns (`url.Redacted()`, `http.MaxBytesReader`).
@@ -1108,6 +1404,9 @@ approach for each concern:
   Phase 12: reject-on-full cache cap chosen over LRU (simpler, no library). Actor
   field validation reuses the printable-ASCII pattern from Phase 11 M9. 499 status
   follows established Nginx convention (no custom status invention).
+  Phase 13: `domain.ErrInfrastructure` is a simple sentinel error (idiomatic Go,
+  no abstraction overhead). Cache rejection counter reuses existing OTel `metric.Meter`
+  pattern. Test mutex helper is minimal infrastructure for race safety.
 - **§III Layer Boundaries**: ✅ PASS. Domain (`internal/admin/domain`), Infrastructure
   (`internal/admin/postgres`, `internal/admin/cache`), Transport (`internal/admin/transport/http`),
   Application (`cmd/client-admin`) clearly separated. OTel instrumentation stays in
@@ -1119,6 +1418,12 @@ approach for each concern:
   transport layer (R3). Actor validation stays in handler (R7). Cache hard cap stays in
   cache layer (R2). OTel shutdown stays in application layer (R11). Each fix within its
   correct layer.
+  Phase 13: C1 fix eliminates the §III violation — transport layer no longer imports
+  `pgconn`. Infrastructure error classification moved to repo layer via
+  `wrapInfraError` in `dbInstrument.observe`. Transport layer uses
+  `domain.ErrInfrastructure` sentinel (domain contract). Cache telemetry stays in
+  cache layer (infra). Error wrapping stays in service layer. Each fix within its
+  correct layer.
 - **§IV Interface-Driven**: ✅ PASS. Interfaces at meaningful seams: 3 repository interfaces,
   1 authorization service interface, 1 audit emitter interface. No speculative interfaces.
   OTel `metric.Meter` and `trace.Tracer` are standard SDK interfaces — injectable and
@@ -1127,6 +1432,9 @@ approach for each concern:
   error return per repo constructor pattern — consistent with §IV.
   Phase 12: no new interfaces. `AuthorizationCache.Len()` is a concrete method for test
   observability, not an interface addition. `validateActorField` is a package-private helper.
+  Phase 13: `domain.ErrInfrastructure` is a sentinel error (the simplest Go contract for
+  error classification), not an interface. Cache gains `metric.Meter` dependency — same
+  OTel interface already used by services and repos. No new speculative interfaces.
 - **§V Security/Errors/Observability**: ✅ PASS (after Phase 12). Auth deferred (documented).
   Fail-closed on DB failure: F4 fix + C2 fix ensures 503 for infrastructure pgx errors; C1
   Phase 11 fix ensures class-23 constraint violations are NOT misclassified as 503.
@@ -1146,3 +1454,10 @@ approach for each concern:
   record write failures (R6). Actor fields length-bounded and character-validated (R7).
   Client cancellation returns 499 not 503 (R8). OTel shutdown failure sets non-zero exit
   code (R11). Error wrapping consistent across all service methods (R5).
+  Phase 13 additions: Transport layer decoupled from pgconn (C1) — infrastructure error
+  detection via `domain.ErrInfrastructure` sentinel at repo layer. OTel shutdown bounded
+  by timeout (H1) — process cannot hang indefinitely. Remaining bare error returns wrapped
+  with context (H2). Cache hard-cap rejection now emits `admin_authz_cache_rejections_total`
+  counter (H3) — operators can detect persistent cache saturation. Test logger swap
+  serialized via mutex (H4) — `t.Parallel()` safe. Meter failure tests match on name
+  not ordinal (H5) — resilient to constructor order changes.
