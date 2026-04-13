@@ -3,9 +3,11 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
+	"strings"
 	"net/http/httptest"
 	"testing"
 
@@ -125,6 +127,33 @@ func TestWriteServiceError_ClientNotActive_StableMessage(t *testing.T) {
 	assert.Equal(t, "client_not_active", resp.Error)
 	assert.Equal(t, "client is not active", resp.Message)
 	assert.NotContains(t, resp.Message, "grant")
+}
+
+// --- T105: decodeJSON body size limit ---
+
+func TestDecodeJSON_BodyOverLimit_ReturnsError(t *testing.T) {
+	oversizedBody := strings.Repeat("x", 1<<20+1)
+	body := `{"name":"` + oversizedBody + `"}`
+	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+	rr := httptest.NewRecorder()
+
+	var v map[string]string
+	err := decodeJSON(rr, req, &v)
+	require.Error(t, err, "body >1MB should return an error")
+
+	var maxBytesErr *http.MaxBytesError
+	assert.True(t, errors.As(err, &maxBytesErr), "error should be *http.MaxBytesError")
+}
+
+func TestDecodeJSON_BodyUnderLimit_Succeeds(t *testing.T) {
+	body := `{"name":"ok"}`
+	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+	rr := httptest.NewRecorder()
+
+	var v map[string]string
+	err := decodeJSON(rr, req, &v)
+	require.NoError(t, err)
+	assert.Equal(t, "ok", v["name"])
 }
 
 // --- T091: isDBError pgconn recognition ---

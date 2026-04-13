@@ -101,7 +101,10 @@ func isDBError(err error) bool {
 	return errors.As(err, &opErr)
 }
 
-func decodeJSON(r *http.Request, v any) error {
+const maxRequestBodyBytes = 1 << 20 // 1 MB
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
 	defer func() { _ = r.Body.Close() }()
 	return json.NewDecoder(r.Body).Decode(v)
 }

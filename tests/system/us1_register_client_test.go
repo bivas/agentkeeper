@@ -3,7 +3,9 @@
 package system
 
 import (
+	"bytes"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -71,4 +73,21 @@ func TestUS1_RegisterClient_EmptyNameReturns400(t *testing.T) {
 
 	errResp := decodeBody[adminErrorResp](t, resp)
 	assert.Equal(t, "validation_failed", errResp.Error)
+}
+
+// T108: Sending >1MB JSON payload returns 413.
+func TestUS1_RegisterClient_OversizedBody_Returns413(t *testing.T) {
+	env := setupAdminTestEnv(t)
+
+	oversizedName := strings.Repeat("a", 1<<20+1)
+	body := []byte(`{"displayName":"` + oversizedName + `"}`)
+
+	resp, err := http.Post(env.baseURL+"/v1/clients", "application/json", bytes.NewReader(body))
+	require.NoError(t, err)
+	defer resp.Body.Close()
+
+	assert.Equal(t, http.StatusRequestEntityTooLarge, resp.StatusCode)
+
+	errResp := decodeBody[adminErrorResp](t, resp)
+	assert.Equal(t, "request_too_large", errResp.Error)
 }

@@ -2,6 +2,7 @@
 package http
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
@@ -73,8 +74,8 @@ type roleRefResponse struct {
 // CreateClient handles POST /v1/clients.
 func (h *Handler) CreateClient(w http.ResponseWriter, r *http.Request) {
 	var req createClientRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "validation_failed", "Invalid request body")
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeDecodeError(w, err)
 		return
 	}
 
@@ -180,8 +181,8 @@ type listRolesResponse struct {
 // CreateRole handles POST /v1/roles.
 func (h *Handler) CreateRole(w http.ResponseWriter, r *http.Request) {
 	var req createRoleRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "validation_failed", "Invalid request body")
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeDecodeError(w, err)
 		return
 	}
 
@@ -255,8 +256,8 @@ func (h *Handler) AssignRole(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req assignRoleRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "validation_failed", "Invalid request body")
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeDecodeError(w, err)
 		return
 	}
 
@@ -324,8 +325,8 @@ func (h *Handler) GrantPathRule(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req grantPathRuleRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "validation_failed", "Invalid request body")
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeDecodeError(w, err)
 		return
 	}
 
@@ -396,8 +397,8 @@ type matchedRuleResponse struct {
 // CheckAuthorization handles POST /v1/authorize.
 func (h *Handler) CheckAuthorization(w http.ResponseWriter, r *http.Request) {
 	var req checkAuthorizationRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "validation_failed", "Invalid request body")
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeDecodeError(w, err)
 		return
 	}
 
@@ -433,6 +434,15 @@ func (h *Handler) CheckAuthorization(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func writeDecodeError(w http.ResponseWriter, err error) {
+	var maxBytesErr *http.MaxBytesError
+	if errors.As(err, &maxBytesErr) {
+		writeError(w, http.StatusRequestEntityTooLarge, "request_too_large", "Request body too large")
+		return
+	}
+	writeError(w, http.StatusBadRequest, "validation_failed", "Invalid request body")
 }
 
 func parseUUID(s string) (uuid.UUID, error) {
