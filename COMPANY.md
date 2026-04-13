@@ -29,6 +29,7 @@ across MCP servers, agent skills, and brokered APIs.
 Board (Human Operator)
 └── 👑 CEO
     ├── 🧠 CTO
+    │   ├── 🔗 GitHub Syncer
     │   ├── 🔍 Product Researcher
     │   ├── 📋 Product Owner
     │   └── 🔧 Principal Engineer
@@ -75,15 +76,21 @@ The board reviews these artifacts directly on the issue before approval.
 
 ### 4. PRD Board Approval Gate
 
-No speckit command may run until the board explicitly approves the PRD via Paperclip's
-approval flow. The Product Owner creates the approval request; the pipeline halts until
-the board grants approval.
+No speckit command may run until the board explicitly approves the PRD. The CTO creates
+a Paperclip approval request (type `custom`) BEFORE board review, linking it to the PRD
+issue. The GitHub Syncer detects the board's approval comment on GitHub and notifies the
+CTO. The CTO verifies the Paperclip approval status is `approved` before advancing the
+pipeline. The Product Owner validates the approval exists before running any speckit
+command.
 
 ### 5. Single Active PRD
 
-Only one PRD may be actively in development at any time. No agent may start work on a
-second PRD while one is in-flight. The board controls the pipeline — nothing moves
-without human sign-off.
+Only one PRD may be in active speckit development (specify through ship) at any time.
+However, the Product Researcher SHOULD proactively research and draft the next PRD in
+the queue so it is ready for board approval when the current development completes. The
+CTO assigns research work from the backlog. Even if the board has approved additional
+PRDs, only one enters the speckit workflow at a time. The board controls the pipeline —
+nothing moves without human sign-off.
 
 ### 6. Clean PR Requirement
 
@@ -114,9 +121,31 @@ should do.
 All agent budgets MUST be set to unlimited (`budgetMonthlyCents: null`). No agent
 may have a capped monthly budget. Budget override approvals should never be triggered.
 
+### 10. Atomic Agent Activation
+
+Agent activation and deactivation MUST be atomic. Any agent activating or deactivating
+another MUST set BOTH `status` AND `runtimeConfig.heartbeat` in a single PATCH call.
+Setting `status` without updating heartbeat (or vice versa) is a policy breach that
+causes pipeline stalls. The CTO audits agent states each heartbeat for status/heartbeat
+drift.
+
+> NOTE: The Paperclip API does not currently enforce this atomicity server-side. This
+> is a documented discipline requirement until API-level validation is added.
+
+### 11. GitHub Synchronization
+
+GitHub issues are the board's primary interface. All pipeline-significant events MUST
+be reflected on the corresponding GitHub issue: PRD completion (with `PRD` label),
+specification start, PR creation, PR merge, and issue closure. The GitHub Syncer agent
+monitors GitHub for new issues, comments, and label changes, and propagates them to
+Paperclip. Updates from Paperclip to GitHub use the Paperclip user account where
+possible.
+
 ## Mandatory Policy Blocks
 
-Every agent's `AGENTS.md` MUST include these verbatim blocks:
+Every agent's `AGENTS.md` MUST include these policy blocks. Always-on agents (CEO,
+CTO, GitHub Syncer) use adapted lifecycle blocks that reflect their always-enabled
+heartbeat; all other agents use the standard lifecycle block below.
 
 ### Git Branch Policy
 
@@ -134,11 +163,12 @@ Every agent's `AGENTS.md` MUST include these verbatim blocks:
 
 ### Lifecycle Policy
 
-> **LIFECYCLE POLICY.** You start idle with heartbeat disabled.
-> You are activated only when needed for the current pipeline stage.
-> When your stage is complete, you will be deactivated.
-> Do not create work for yourself — wait for assignment from your manager.
-> Do not run heartbeat scans unless explicitly activated for a stage.
+> **LIFECYCLE POLICY.** The CEO, CTO, and GitHub Syncer run with heartbeat always
+> enabled — they are never deactivated. All other agents start idle with heartbeat
+> disabled. They are activated by the CTO when needed for the current pipeline stage
+> and deactivated when their stage is complete. Do not create work for yourself —
+> wait for assignment from your manager. Do not run heartbeat scans unless explicitly
+> activated for a stage.
 
 ### Commit Co-Author
 
@@ -160,15 +190,19 @@ Co-Authored-By: Paperclip <noreply@paperclip.ing>
 
 ## Pipeline Stages and Active Agents
 
-| Stage | Description | Active Agents |
-|-------|-------------|---------------|
-| Idle | No active PRD | CEO, CTO (monitoring only) |
-| Research | Issue investigation | Product Researcher |
-| Specify | PRD creation + approval | Product Owner |
-| Plan | LLD creation | Principal Engineer |
-| Tasks | Task breakdown | Task Owner |
-| Implement | Phase-by-phase coding | Task Owner, Software Engineer |
-| Verify & Review | Speckit verify + review gates | Task Owner, Code Reviewer |
-| Quality Review | Manual code quality audit | Task Owner, Quality Reviewer |
-| Security Review | Vulnerability assessment | CISO |
-| Ship | PR + push + merge | Principal Engineer |
+The CTO manages all agent activation/deactivation for pipeline stages. The CEO
+monitors CTO health and escalates to the board if the pipeline stalls. The GitHub
+Syncer runs continuously across all stages.
+
+| Stage | Description | Managed By | Active Agents |
+|-------|-------------|------------|---------------|
+| Idle | No active PRD | CTO | CEO, CTO, GitHub Syncer (monitoring only) |
+| Research | Issue investigation | CTO | Product Researcher, GitHub Syncer |
+| Specify | PRD creation + approval | CTO | Product Owner, GitHub Syncer |
+| Plan | LLD creation | CTO | Principal Engineer, GitHub Syncer |
+| Tasks | Task breakdown | CTO | Task Owner, GitHub Syncer |
+| Implement | Phase-by-phase coding | CTO | Task Owner, Software Engineer, GitHub Syncer |
+| Verify & Review | Speckit verify + review gates | CTO | Task Owner, Code Reviewer, GitHub Syncer |
+| Quality Review | Manual code quality audit | CTO | Task Owner, Quality Reviewer, GitHub Syncer |
+| Security Review | Vulnerability assessment | CTO | CISO, GitHub Syncer |
+| Ship | PR + push + merge | CTO | Principal Engineer, GitHub Syncer |

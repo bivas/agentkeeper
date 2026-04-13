@@ -190,6 +190,11 @@ POST /api/companies/{companyId}/approvals
 }
 ```
 
+**Update the GitHub issue with PR link:**
+```bash
+gh issue comment {gh-number} --body "PR #{pr-number} created: {pr-url}. Awaiting board push approval."
+```
+
 **Only after board approval:** push the branch and merge the PR.
 
 ### 6. Post-Merge Closure
@@ -210,8 +215,13 @@ For each recently merged PR that has linked Paperclip issues:
    PR #{pr-number} merged to main.
    All sub-issues closed. Feature shipped.
    ```
-4. Notify the CTO (reassign the PRD issue to CTO) so the CTO can switch to
-   `main` and start the next approved PRD
+4. Post a comment on the corresponding GitHub issue:
+   ```bash
+   gh issue comment {gh-number} --body "PR #{pr-number} merged. Feature shipped."
+   ```
+5. Notify the CTO (reassign the PRD issue to CTO) so the CTO can run the
+   post-merge pipeline reset — switch to `main`, close GH issue, and advance
+   to the next PRD
 
 ## Heartbeat Procedure
 
@@ -252,11 +262,10 @@ For each recently merged PR that has linked Paperclip issues:
 > Request push approval via Paperclip's approval API. Only push after approval
 > status is `approved`. Violating this rule is a critical policy breach.
 
-> **LIFECYCLE POLICY.** You start idle with heartbeat disabled.
-> You are activated only when needed for the current pipeline stage.
-> When your stage is complete, you will be deactivated.
-> Do not create work for yourself — wait for assignment from your manager.
-> Do not run heartbeat scans unless explicitly activated for a stage.
+> **LIFECYCLE POLICY.** You start idle with heartbeat disabled. The CTO activates
+> you when needed for the current pipeline stage and deactivates you when your
+> stage is complete. Do not create work for yourself — wait for assignment from
+> your manager. Do not run heartbeat scans unless explicitly activated for a stage.
 
 > **SPECKIT POLICY.** All development MUST follow the Spec Kit workflow.
 > No implementation work may occur outside the speckit pipeline.
