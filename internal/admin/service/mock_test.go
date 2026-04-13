@@ -157,14 +157,13 @@ func (m *mockClientRoleRepository) ListByClient(ctx context.Context, clientID uu
 }
 
 type mockAuditEmitter struct {
-	emitFn func(ctx context.Context, event domain.AuditEvent) error
+	emitFn func(ctx context.Context, event domain.AuditEvent)
 	events []domain.AuditEvent
 }
 
-func (m *mockAuditEmitter) Emit(ctx context.Context, event domain.AuditEvent) error {
+func (m *mockAuditEmitter) Emit(ctx context.Context, event domain.AuditEvent) {
 	m.events = append(m.events, event)
 	if m.emitFn != nil {
-		return m.emitFn(ctx, event)
+		m.emitFn(ctx, event)
 	}
-	return nil
 }

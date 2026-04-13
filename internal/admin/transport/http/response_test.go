@@ -158,13 +158,42 @@ func TestDecodeJSON_BodyUnderLimit_Succeeds(t *testing.T) {
 
 // --- T091: isDBError pgconn recognition ---
 
-func TestIsDBError_PgError(t *testing.T) {
+// T111: Class 23 (integrity constraint) errors are domain errors, not DB infra errors.
+func TestIsDBError_PgError_UniqueViolation_NotDBError(t *testing.T) {
 	pgErr := &pgconn.PgError{
 		Severity: "ERROR",
 		Code:     "23505",
 		Message:  "unique_violation",
 	}
-	assert.True(t, isDBError(pgErr))
+	assert.False(t, isDBError(pgErr), "SQLSTATE 23505 is a constraint violation, not a DB error")
+}
+
+func TestIsDBError_PgError_ForeignKeyViolation_NotDBError(t *testing.T) {
+	pgErr := &pgconn.PgError{
+		Severity: "ERROR",
+		Code:     "23503",
+		Message:  "foreign_key_violation",
+	}
+	assert.False(t, isDBError(pgErr), "SQLSTATE 23503 is a constraint violation, not a DB error")
+}
+
+func TestIsDBError_PgError_ForeignKeyViolation_Wrapped_NotDBError(t *testing.T) {
+	pgErr := &pgconn.PgError{
+		Severity: "ERROR",
+		Code:     "23503",
+		Message:  "foreign_key_violation",
+	}
+	wrapped := fmt.Errorf("assign role: %w", pgErr)
+	assert.False(t, isDBError(wrapped), "wrapped SQLSTATE 23503 is a constraint violation, not a DB error")
+}
+
+func TestIsDBError_PgError_NonClass23_IsDBError(t *testing.T) {
+	pgErr := &pgconn.PgError{
+		Severity: "ERROR",
+		Code:     "42P01",
+		Message:  "undefined_table",
+	}
+	assert.True(t, isDBError(pgErr), "SQLSTATE 42P01 is an infrastructure error")
 }
 
 func TestIsDBError_PgError_Wrapped(t *testing.T) {

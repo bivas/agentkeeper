@@ -4,8 +4,11 @@ package system
 
 import (
 	"bytes"
+	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -73,6 +76,64 @@ func TestUS1_RegisterClient_EmptyNameReturns400(t *testing.T) {
 
 	errResp := decodeBody[adminErrorResp](t, resp)
 	assert.Equal(t, "validation_failed", errResp.Error)
+}
+
+// T114: Concurrent creation with the same name must return 409, never 503.
+// This exercises the race-condition path where both requests pass the
+// service-level uniqueness check and one hits the DB unique constraint.
+func TestUS1_RegisterClient_ConcurrentDuplicateName_Returns409Not503(t *testing.T) {
+	env := setupAdminTestEnv(t)
+
+	const concurrency = 5
+	const clientName = "race-condition-bot"
+
+	body, err := json.Marshal(map[string]interface{}{"displayName": clientName})
+	require.NoError(t, err)
+
+	type result struct {
+		statusCode int
+	}
+
+	results := make(chan result, concurrency)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+
+	for i := 0; i < concurrency; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			resp, postErr := http.Post(env.baseURL+"/v1/clients", "application/json", bytes.NewReader(body))
+			if postErr != nil {
+				return
+			}
+			_, _ = io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			results <- result{statusCode: resp.StatusCode}
+		}()
+	}
+
+	close(start)
+	wg.Wait()
+	close(results)
+
+	var created, conflict, serverError int
+	for r := range results {
+		switch r.statusCode {
+		case http.StatusCreated:
+			created++
+		case http.StatusConflict:
+			conflict++
+		case http.StatusServiceUnavailable:
+			serverError++
+		}
+	}
+
+	assert.Equal(t, 1, created, "exactly one creation should succeed")
+	assert.True(t, conflict >= 1, "at least one request should get 409 conflict")
+	assert.Equal(t, 0, serverError, "constraint violations must not produce 503")
+	assert.Equal(t, concurrency, created+conflict,
+		"all requests should resolve to either 201 or 409")
 }
 
 // T108: Sending >1MB JSON payload returns 413.

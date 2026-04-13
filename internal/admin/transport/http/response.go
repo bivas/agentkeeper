@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"go.uber.org/zap"
@@ -91,7 +92,9 @@ func isDBError(err error) bool {
 	}
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
-		return true
+		// SQLSTATE class 23 = integrity constraint violations (unique, FK, check).
+		// These are domain-level errors, not infrastructure failures.
+		return !strings.HasPrefix(pgErr.Code, "23")
 	}
 	var connErr *pgconn.ConnectError
 	if errors.As(err, &connErr) {

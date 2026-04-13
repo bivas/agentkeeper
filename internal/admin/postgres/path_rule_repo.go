@@ -43,6 +43,9 @@ func (r *PathRuleRepository) Grant(ctx context.Context, rule *domain.PathRule) e
 			if isUniqueViolation(err) {
 				return fmt.Errorf("%w: path rule %q already exists for client", domain.ErrConflict, rule.Pattern)
 			}
+			if isForeignKeyViolation(err) {
+				return fmt.Errorf("%w: referenced client does not exist", domain.ErrNotFound)
+			}
 			return fmt.Errorf("insert path rule: %w", err)
 		}
 		return nil

@@ -37,6 +37,9 @@ func (r *ClientRoleRepository) Assign(ctx context.Context, assignment *domain.Cl
 			assignment.ClientID, assignment.RoleID, assignment.AssignedBy,
 		)
 		if err != nil {
+			if isForeignKeyViolation(err) {
+				return fmt.Errorf("%w: referenced client or role does not exist", domain.ErrNotFound)
+			}
 			return fmt.Errorf("assign role: %w", err)
 		}
 		return nil

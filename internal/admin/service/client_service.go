@@ -83,7 +83,7 @@ func (s *clientService) Create(ctx context.Context, req domain.CreateClientReque
 		zap.String("display_name", client.DisplayName),
 	)
 
-	_ = s.auditEmitter.Emit(ctx, domain.AuditEvent{
+	s.auditEmitter.Emit(ctx, domain.AuditEvent{
 		Action:     "client.create",
 		ActorID:    "system",
 		ActorType:  "system",
@@ -125,7 +125,7 @@ func (s *clientService) Delete(ctx context.Context, id uuid.UUID) error {
 		zap.String("client_id", id.String()),
 	)
 
-	_ = s.auditEmitter.Emit(ctx, domain.AuditEvent{
+	s.auditEmitter.Emit(ctx, domain.AuditEvent{
 		Action:     "client.delete",
 		ActorID:    "system",
 		ActorType:  "system",
@@ -157,7 +157,7 @@ func (s *clientService) AssignRole(ctx context.Context, clientID, roleID uuid.UU
 		zap.String("role_id", roleID.String()),
 	)
 
-	_ = s.auditEmitter.Emit(ctx, domain.AuditEvent{
+	s.auditEmitter.Emit(ctx, domain.AuditEvent{
 		Action:     "client.role.assign",
 		ActorID:    assignedBy,
 		ActorType:  "operator",
@@ -184,7 +184,7 @@ func (s *clientService) RevokeRole(ctx context.Context, clientID, roleID uuid.UU
 		zap.String("role_id", roleID.String()),
 	)
 
-	_ = s.auditEmitter.Emit(ctx, domain.AuditEvent{
+	s.auditEmitter.Emit(ctx, domain.AuditEvent{
 		Action:     "client.role.revoke",
 		ActorID:    "system",
 		ActorType:  "system",
@@ -226,7 +226,7 @@ func (s *clientService) GrantPathRule(ctx context.Context, req domain.GrantPathR
 		zap.String("pattern", req.Pattern),
 	)
 
-	_ = s.auditEmitter.Emit(ctx, domain.AuditEvent{
+	s.auditEmitter.Emit(ctx, domain.AuditEvent{
 		Action:     "client.path.grant",
 		ActorID:    req.CreatedBy,
 		ActorType:  "operator",
@@ -263,7 +263,7 @@ func (s *clientService) RevokePathRule(ctx context.Context, clientID, ruleID uui
 		zap.String("client_id", rule.ClientID.String()),
 	)
 
-	_ = s.auditEmitter.Emit(ctx, domain.AuditEvent{
+	s.auditEmitter.Emit(ctx, domain.AuditEvent{
 		Action:     "client.path.revoke",
 		ActorID:    "system",
 		ActorType:  "system",

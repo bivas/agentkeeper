@@ -38,7 +38,7 @@ func NewAuditEmitter(auditor audit.Auditor, serviceName string, logger *zap.Logg
 	}
 }
 
-func (e *auditEmitter) Emit(ctx context.Context, evt domain.AuditEvent) error {
+func (e *auditEmitter) Emit(ctx context.Context, evt domain.AuditEvent) {
 	ctx, span := e.tracer.Start(ctx, "audit.emit")
 	defer span.End()
 
@@ -72,6 +72,4 @@ func (e *auditEmitter) Emit(ctx context.Context, evt domain.AuditEvent) error {
 	} else {
 		e.emitCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("status", "success")))
 	}
-
-	return nil
 }

@@ -55,8 +55,10 @@ type AuthorizationService interface {
 }
 
 // AuditEmitter defines best-effort audit event emission.
+// Emit is fire-and-forget: errors are handled internally via logging and
+// metrics (FR-016, Board Q-5). Callers must not rely on error feedback.
 type AuditEmitter interface {
-	Emit(ctx context.Context, event AuditEvent) error
+	Emit(ctx context.Context, event AuditEvent)
 }
 
 // AuditEvent carries the data for a single audit event to be emitted.

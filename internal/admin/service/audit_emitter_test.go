@@ -63,8 +63,7 @@ func TestAuditEmitter_SuccessfulEmission(t *testing.T) {
 		Metadata:   map[string]string{"display_name": "test-agent"},
 	}
 
-	err := emitter.Emit(context.Background(), evt)
-	require.NoError(t, err)
+	emitter.Emit(context.Background(), evt)
 
 	assert.Equal(t, "client.create", captured.Action)
 	assert.Equal(t, "operator-1", captured.Actor.ID)
@@ -98,8 +97,7 @@ func TestAuditEmitter_FailureWithBestEffort(t *testing.T) {
 		Result:     "success",
 	}
 
-	err := emitter.Emit(context.Background(), evt)
-	assert.NoError(t, err, "best-effort: error should not propagate")
+	emitter.Emit(context.Background(), evt)
 
 	require.Equal(t, 1, logs.Len())
 	logEntry := logs.All()[0]
@@ -126,8 +124,7 @@ func TestAuditEmitter_NilMetadata(t *testing.T) {
 		Result:     "success",
 	}
 
-	err := emitter.Emit(context.Background(), evt)
-	require.NoError(t, err)
+	emitter.Emit(context.Background(), evt)
 }
 
 // --- T073: OTel Counter & Trace Span Tests ---
@@ -140,11 +137,10 @@ func TestAuditEmitter_OTel_CounterIncrementOnSuccess(t *testing.T) {
 	auditor := &mockAuditor{}
 	emitter := NewAuditEmitter(auditor, "client-admin", zap.NewNop(), meter, traceNoop.Tracer{})
 
-	err := emitter.Emit(context.Background(), domain.AuditEvent{
+	emitter.Emit(context.Background(), domain.AuditEvent{
 		Action: "client.create", ActorID: "op", ActorType: "operator",
 		TargetID: "c-1", TargetType: "client", Result: "success",
 	})
-	require.NoError(t, err)
 
 	var rm metricdata.ResourceMetrics
 	require.NoError(t, reader.Collect(context.Background(), &rm))
@@ -165,11 +161,10 @@ func TestAuditEmitter_OTel_CounterIncrementOnFailure(t *testing.T) {
 	}
 	emitter := NewAuditEmitter(auditor, "client-admin", zap.NewNop(), meter, traceNoop.Tracer{})
 
-	err := emitter.Emit(context.Background(), domain.AuditEvent{
+	emitter.Emit(context.Background(), domain.AuditEvent{
 		Action: "client.delete", ActorID: "op", ActorType: "operator",
 		TargetID: "c-2", TargetType: "client", Result: "success",
 	})
-	require.NoError(t, err)
 
 	var rm metricdata.ResourceMetrics
 	require.NoError(t, reader.Collect(context.Background(), &rm))
@@ -186,11 +181,10 @@ func TestAuditEmitter_OTel_TraceSpanCreated(t *testing.T) {
 	auditor := &mockAuditor{}
 	emitter := NewAuditEmitter(auditor, "client-admin", zap.NewNop(), noop.Meter{}, tracer)
 
-	err := emitter.Emit(context.Background(), domain.AuditEvent{
+	emitter.Emit(context.Background(), domain.AuditEvent{
 		Action: "client.create", ActorID: "op", ActorType: "operator",
 		TargetID: "c-1", TargetType: "client", Result: "success",
 	})
-	require.NoError(t, err)
 
 	spans := exporter.GetSpans()
 	require.Len(t, spans, 1)
@@ -209,11 +203,10 @@ func TestAuditEmitter_OTel_TraceSpanOnFailure(t *testing.T) {
 	}
 	emitter := NewAuditEmitter(auditor, "client-admin", zap.NewNop(), noop.Meter{}, tracer)
 
-	err := emitter.Emit(context.Background(), domain.AuditEvent{
+	emitter.Emit(context.Background(), domain.AuditEvent{
 		Action: "client.delete", ActorID: "op", ActorType: "operator",
 		TargetID: "c-2", TargetType: "client", Result: "success",
 	})
-	require.NoError(t, err)
 
 	spans := exporter.GetSpans()
 	require.Len(t, spans, 1)
