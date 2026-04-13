@@ -60,18 +60,31 @@ func (c *AuthorizationCache) Get(clientID uuid.UUID) ([]domain.PathRule, bool) {
 
 // Set stores path rules for a client, replacing any existing entry.
 // If the cache is at maxSize capacity, expired entries are swept first.
+// If still at capacity after sweep and the key is new, the entry is rejected
+// (hard cap enforcement).
 func (c *AuthorizationCache) Set(clientID uuid.UUID, rules []domain.PathRule) {
 	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	if c.maxSize > 0 && len(c.entries) >= c.maxSize {
 		if _, exists := c.entries[clientID]; !exists {
 			c.sweepExpiredLocked()
+			if len(c.entries) >= c.maxSize {
+				return
+			}
 		}
 	}
 	c.entries[clientID] = cacheEntry{
 		rules:     rules,
 		expiresAt: time.Now().Add(c.ttl),
 	}
-	c.mu.Unlock()
+}
+
+// Len returns the current number of entries in the cache.
+func (c *AuthorizationCache) Len() int {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return len(c.entries)
 }
 
 // Invalidate removes the cached entry for a specific client.

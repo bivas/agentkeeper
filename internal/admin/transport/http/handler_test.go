@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -702,6 +703,95 @@ func TestHandler_GrantPathRule_EmptyCreatedBy_Returns400(t *testing.T) {
 	assert.Equal(t, "validation_failed", resp.Error)
 	require.Len(t, resp.Details, 1)
 	assert.Equal(t, "createdBy", resp.Details[0].Field)
+}
+
+// --- T154: Actor field length and character validation ---
+
+func TestHandler_AssignRole_LongAssignedBy_Returns400(t *testing.T) {
+	h := newTestHandler()
+	clientID := uuid.New()
+	roleID := uuid.New()
+	longAssignedBy := strings.Repeat("a", 257)
+	body := fmt.Sprintf(`{"roleId":"%s","assignedBy":"%s"}`, roleID, longAssignedBy)
+	req := httptest.NewRequest(http.MethodPost, "/v1/clients/"+clientID.String()+"/roles", bytes.NewBufferString(body))
+	req = withChiURLParam(req, "clientId", clientID.String())
+	rr := httptest.NewRecorder()
+
+	h.AssignRole(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+	var resp errorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "validation_failed", resp.Error)
+	require.Len(t, resp.Details, 1)
+	assert.Equal(t, "assignedBy", resp.Details[0].Field)
+}
+
+func TestHandler_AssignRole_ControlCharsAssignedBy_Returns400(t *testing.T) {
+	h := newTestHandler()
+	clientID := uuid.New()
+	roleID := uuid.New()
+	body := fmt.Sprintf(`{"roleId":"%s","assignedBy":"op\ninjected"}`, roleID)
+	req := httptest.NewRequest(http.MethodPost, "/v1/clients/"+clientID.String()+"/roles", bytes.NewBufferString(body))
+	req = withChiURLParam(req, "clientId", clientID.String())
+	rr := httptest.NewRecorder()
+
+	h.AssignRole(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+	var resp errorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "validation_failed", resp.Error)
+}
+
+func TestHandler_GrantPathRule_LongCreatedBy_Returns400(t *testing.T) {
+	h := newTestHandler()
+	clientID := uuid.New()
+	longCreatedBy := strings.Repeat("a", 257)
+	body := fmt.Sprintf(`{"pattern":"payments/*","createdBy":"%s"}`, longCreatedBy)
+	req := httptest.NewRequest(http.MethodPost, "/v1/clients/"+clientID.String()+"/path-rules", bytes.NewBufferString(body))
+	req = withChiURLParam(req, "clientId", clientID.String())
+	rr := httptest.NewRecorder()
+
+	h.GrantPathRule(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+	var resp errorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "validation_failed", resp.Error)
+	require.Len(t, resp.Details, 1)
+	assert.Equal(t, "createdBy", resp.Details[0].Field)
+}
+
+func TestHandler_GrantPathRule_ControlCharsCreatedBy_Returns400(t *testing.T) {
+	h := newTestHandler()
+	clientID := uuid.New()
+	body := `{"pattern":"payments/*","createdBy":"op\x00evil"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/clients/"+clientID.String()+"/path-rules", bytes.NewBufferString(body))
+	req = withChiURLParam(req, "clientId", clientID.String())
+	rr := httptest.NewRecorder()
+
+	h.GrantPathRule(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+}
+
+func TestHandler_AssignRole_ValidAssignedBy_Accepted(t *testing.T) {
+	h := newTestHandler()
+	h.clients = &mockClientService{
+		assignRoleFn: func(_ context.Context, _, _ uuid.UUID, _ string) error { return nil },
+	}
+
+	clientID := uuid.New()
+	roleID := uuid.New()
+	body := fmt.Sprintf(`{"roleId":"%s","assignedBy":"valid-operator-256chars"}`, roleID)
+	req := httptest.NewRequest(http.MethodPost, "/v1/clients/"+clientID.String()+"/roles", bytes.NewBufferString(body))
+	req = withChiURLParam(req, "clientId", clientID.String())
+	rr := httptest.NewRecorder()
+
+	h.AssignRole(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
 }
 
 // --- T045: Authorization handler tests ---

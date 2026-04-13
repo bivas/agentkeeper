@@ -78,16 +78,24 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		return
 	}
 
+	if errors.Is(err, context.Canceled) {
+		responseLogger.Warn("client closed request", zap.Error(err))
+		writeError(w, 499, "client_closed_request", "Client closed request")
+		return
+	}
+
 	if isDBError(err) {
+		responseLogger.Error("infrastructure error", zap.Error(err))
 		writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Service temporarily unavailable")
 		return
 	}
 
+	responseLogger.Error("unhandled service error", zap.Error(err))
 	writeError(w, http.StatusInternalServerError, "internal_error", "Internal server error")
 }
 
 func isDBError(err error) bool {
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+	if errors.Is(err, context.DeadlineExceeded) {
 		return true
 	}
 	var pgErr *pgconn.PgError

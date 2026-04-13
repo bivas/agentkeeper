@@ -131,6 +131,45 @@ func TestWriteServiceError_ClientNotActive_StableMessage(t *testing.T) {
 
 // --- T105: decodeJSON body size limit ---
 
+// --- T147: writeServiceError logs errors on 503 and 500 paths ---
+
+func TestWriteServiceError_DBError_LogsAtError(t *testing.T) {
+	core, logs := observer.New(zapcore.ErrorLevel)
+	prev := responseLogger
+	responseLogger = zap.New(core)
+	defer func() { responseLogger = prev }()
+
+	dbErr := &net.OpError{
+		Op:  "dial",
+		Net: "tcp",
+		Err: fmt.Errorf("connection refused"),
+	}
+	rr := httptest.NewRecorder()
+	writeServiceError(rr, dbErr)
+
+	assert.Equal(t, http.StatusServiceUnavailable, rr.Code)
+	require.Equal(t, 1, logs.Len(), "503 path should log at Error level")
+	entry := logs.All()[0]
+	assert.Equal(t, zapcore.ErrorLevel, entry.Level)
+	assert.Equal(t, "infrastructure error", entry.Message)
+}
+
+func TestWriteServiceError_Fallback500_LogsAtError(t *testing.T) {
+	core, logs := observer.New(zapcore.ErrorLevel)
+	prev := responseLogger
+	responseLogger = zap.New(core)
+	defer func() { responseLogger = prev }()
+
+	rr := httptest.NewRecorder()
+	writeServiceError(rr, fmt.Errorf("unexpected failure"))
+
+	assert.Equal(t, http.StatusInternalServerError, rr.Code)
+	require.Equal(t, 1, logs.Len(), "500 path should log at Error level")
+	entry := logs.All()[0]
+	assert.Equal(t, zapcore.ErrorLevel, entry.Level)
+	assert.Equal(t, "unhandled service error", entry.Message)
+}
+
 func TestDecodeJSON_BodyOverLimit_ReturnsError(t *testing.T) {
 	oversizedBody := strings.Repeat("x", 1<<20+1)
 	body := `{"name":"` + oversizedBody + `"}`
@@ -154,6 +193,34 @@ func TestDecodeJSON_BodyUnderLimit_Succeeds(t *testing.T) {
 	err := decodeJSON(rr, req, &v)
 	require.NoError(t, err)
 	assert.Equal(t, "ok", v["name"])
+}
+
+// --- T156: context.Canceled → 499, not 503 ---
+
+func TestWriteServiceError_ContextCanceled_Returns499(t *testing.T) {
+	core, logs := observer.New(zapcore.WarnLevel)
+	prev := responseLogger
+	responseLogger = zap.New(core)
+	defer func() { responseLogger = prev }()
+
+	rr := httptest.NewRecorder()
+	writeServiceError(rr, fmt.Errorf("query: %w", context.Canceled))
+
+	assert.Equal(t, 499, rr.Code)
+
+	var resp errorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "client_closed_request", resp.Error)
+
+	require.Equal(t, 1, logs.Len(), "should log at Warn level")
+	assert.Equal(t, zapcore.WarnLevel, logs.All()[0].Level)
+}
+
+func TestWriteServiceError_ContextDeadlineExceeded_Still503(t *testing.T) {
+	rr := httptest.NewRecorder()
+	writeServiceError(rr, fmt.Errorf("query: %w", context.DeadlineExceeded))
+
+	assert.Equal(t, http.StatusServiceUnavailable, rr.Code)
 }
 
 // --- T091: isDBError pgconn recognition ---
@@ -221,13 +288,13 @@ func TestIsDBError_ConnectError_Wrapped(t *testing.T) {
 	assert.True(t, isDBError(wrapped))
 }
 
-func TestIsDBError_ContextCanceled(t *testing.T) {
-	assert.True(t, isDBError(context.Canceled))
+func TestIsDBError_ContextCanceled_NotDBError(t *testing.T) {
+	assert.False(t, isDBError(context.Canceled), "context.Canceled should not be classified as a DB error")
 }
 
-func TestIsDBError_ContextCanceled_Wrapped(t *testing.T) {
+func TestIsDBError_ContextCanceled_Wrapped_NotDBError(t *testing.T) {
 	wrapped := fmt.Errorf("query rows: %w", context.Canceled)
-	assert.True(t, isDBError(wrapped))
+	assert.False(t, isDBError(wrapped), "wrapped context.Canceled should not be classified as a DB error")
 }
 
 func TestIsDBError_ContextDeadlineExceeded(t *testing.T) {

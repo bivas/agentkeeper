@@ -247,6 +247,92 @@ func TestAuthorizationCache_Sweep_RemovesAllExpired(t *testing.T) {
 	assert.True(t, ok, "fresh entry should survive sweep")
 }
 
+// --- T145: Hard cap enforcement ---
+
+func TestAuthorizationCache_HardCap_AllFresh_RejectsNew(t *testing.T) {
+	c := New(30*time.Second, 2)
+	id1 := uuid.New()
+	id2 := uuid.New()
+	id3 := uuid.New()
+
+	c.Set(id1, sampleRules(id1))
+	c.Set(id2, sampleRules(id2))
+
+	// Both entries are fresh; cache is at capacity
+	c.Set(id3, sampleRules(id3))
+
+	// id3 should NOT be inserted (reject-on-full hard cap)
+	_, ok := c.Get(id3)
+	assert.False(t, ok, "new entry should be rejected when cache is full with all fresh entries")
+
+	assert.Equal(t, 2, c.Len(), "cache size should remain at maxSize")
+}
+
+func TestAuthorizationCache_HardCap_WithExpired_SweepsThenInserts(t *testing.T) {
+	c := New(1*time.Second, 2)
+	id1 := uuid.New()
+	id2 := uuid.New()
+	id3 := uuid.New()
+
+	c.Set(id1, sampleRules(id1))
+	c.Set(id2, sampleRules(id2))
+
+	// Expire id1
+	c.mu.Lock()
+	e := c.entries[id1]
+	e.expiresAt = time.Now().Add(-1 * time.Second)
+	c.entries[id1] = e
+	c.mu.Unlock()
+
+	c.Set(id3, sampleRules(id3))
+
+	_, ok := c.Get(id3)
+	assert.True(t, ok, "new entry should be inserted after sweeping expired entries")
+
+	_, ok = c.Get(id1)
+	assert.False(t, ok, "expired entry should have been swept")
+
+	assert.LessOrEqual(t, c.Len(), 2, "cache must not exceed maxSize")
+}
+
+func TestAuthorizationCache_HardCap_ExistingKeyUpdate_Succeeds(t *testing.T) {
+	c := New(30*time.Second, 2)
+	id1 := uuid.New()
+	id2 := uuid.New()
+
+	c.Set(id1, sampleRules(id1))
+	c.Set(id2, sampleRules(id2))
+
+	newRules := []domain.PathRule{{
+		ID:       uuid.New(),
+		ClientID: id1,
+		Pattern:  "updated/*",
+		Effect:   "allow",
+	}}
+	c.Set(id1, newRules)
+
+	got, ok := c.Get(id1)
+	require.True(t, ok, "existing key update should succeed at capacity")
+	assert.Equal(t, newRules, got)
+	assert.Equal(t, 2, c.Len(), "cache size should remain at maxSize")
+}
+
+func TestAuthorizationCache_Len(t *testing.T) {
+	c := New(30*time.Second, 0)
+	assert.Equal(t, 0, c.Len())
+
+	id1 := uuid.New()
+	c.Set(id1, sampleRules(id1))
+	assert.Equal(t, 1, c.Len())
+
+	id2 := uuid.New()
+	c.Set(id2, sampleRules(id2))
+	assert.Equal(t, 2, c.Len())
+
+	c.Invalidate(id1)
+	assert.Equal(t, 1, c.Len())
+}
+
 func TestAuthorizationCache_LazyEviction(t *testing.T) {
 	cache := New(50*time.Millisecond, 0)
 	client1 := uuid.New()

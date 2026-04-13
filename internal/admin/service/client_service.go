@@ -105,7 +105,7 @@ func (s *clientService) Create(ctx context.Context, req domain.CreateClientReque
 func (s *clientService) Get(ctx context.Context, id uuid.UUID) (*domain.ClientProfile, error) {
 	profile, err := s.clientRepo.GetProfile(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("get client profile: %w", err)
 	}
 	return profile, nil
 }
@@ -182,7 +182,7 @@ func (s *clientService) RevokeRole(ctx context.Context, clientID, roleID uuid.UU
 	}
 
 	if err := s.clientRoleRepo.Revoke(ctx, clientID, roleID); err != nil {
-		return err
+		return fmt.Errorf("revoke role: %w", err)
 	}
 
 	s.logger.Info("admin.role.revoked",
@@ -255,7 +255,7 @@ func (s *clientService) RevokePathRule(ctx context.Context, clientID, ruleID uui
 
 	rule, err := s.pathRuleRepo.GetByID(ctx, ruleID)
 	if err != nil {
-		return err
+		return fmt.Errorf("get path rule: %w", err)
 	}
 
 	if rule.ClientID != clientID {
@@ -263,7 +263,7 @@ func (s *clientService) RevokePathRule(ctx context.Context, clientID, ruleID uui
 	}
 
 	if err := s.pathRuleRepo.Revoke(ctx, ruleID); err != nil {
-		return err
+		return fmt.Errorf("revoke path rule: %w", err)
 	}
 
 	s.cache.Invalidate(rule.ClientID)

@@ -55,11 +55,6 @@ func run() int {
 		logger.Error("setting up OTel", zap.Error(err))
 		return 1
 	}
-	defer func() {
-		if err := otelResult.Shutdown(context.Background()); err != nil {
-			logger.Error("OTel shutdown error", zap.Error(err))
-		}
-	}()
 	logger.Info("OTel providers initialised",
 		zap.Bool("enabled", cfg.OTel.Enabled),
 		zap.String("metric_exporter", cfg.OTel.MetricExporter),
@@ -189,6 +184,11 @@ func run() int {
 
 	if err := auditor.Close(drainCtx); err != nil {
 		logger.Error("auditor close error", zap.Error(err))
+		exitCode = 1
+	}
+
+	if err := otelResult.Shutdown(context.Background()); err != nil {
+		logger.Error("OTel shutdown error", zap.Error(err))
 		exitCode = 1
 	}
 

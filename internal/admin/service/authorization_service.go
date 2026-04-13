@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
@@ -97,7 +98,9 @@ func (s *authorizationService) CheckAuthorization(ctx context.Context, clientID 
 				DenialReason: "client not found",
 			}, nil
 		}
-		return nil, err
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "client lookup failed")
+		return nil, fmt.Errorf("lookup client: %w", err)
 	}
 
 	if client.Status != domain.ClientStatusActive {
@@ -116,7 +119,9 @@ func (s *authorizationService) CheckAuthorization(ctx context.Context, clientID 
 
 	rules, err := s.loadRules(ctx, clientID)
 	if err != nil {
-		return nil, err
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "load rules failed")
+		return nil, fmt.Errorf("list rules for client %s: %w", clientID, err)
 	}
 
 	result := evaluate(rules, path)

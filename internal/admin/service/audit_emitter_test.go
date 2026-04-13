@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric/noop"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
@@ -218,6 +219,59 @@ func TestAuditEmitter_OTel_TraceSpanOnFailure(t *testing.T) {
 	spans := exporter.GetSpans()
 	require.Len(t, spans, 1)
 	assert.Equal(t, "audit.emit", spans[0].Name)
+}
+
+// --- T152: Span records error and sets error status on write failure ---
+
+func TestAuditEmitter_OTel_SpanRecordsErrorOnWriteFailure(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	tracer := tp.Tracer("test")
+
+	auditor := &mockAuditor{
+		writeFn: func(_ context.Context, _ audit.Event) (audit.WriteResult, error) {
+			return audit.WriteResult{}, errors.New("disk full")
+		},
+	}
+	emitter, err := NewAuditEmitter(auditor, "client-admin", zap.NewNop(), noop.Meter{}, tracer)
+	require.NoError(t, err)
+
+	emitter.Emit(context.Background(), domain.AuditEvent{
+		Action: "client.create", ActorID: "op", ActorType: "operator",
+		TargetID: "c-1", TargetType: "client", Result: "success",
+	})
+
+	spans := exporter.GetSpans()
+	require.Len(t, spans, 1)
+	assert.Equal(t, "audit.emit", spans[0].Name)
+	assert.Equal(t, codes.Error, spans[0].Status.Code)
+	assert.Equal(t, "audit write failed", spans[0].Status.Description)
+
+	foundErr := false
+	for _, evt := range spans[0].Events {
+		if evt.Name == "exception" {
+			foundErr = true
+		}
+	}
+	assert.True(t, foundErr, "span should have recorded an error event")
+}
+
+func TestAuditEmitter_OTel_SpanNoErrorOnSuccess(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	tracer := tp.Tracer("test")
+
+	emitter, err := NewAuditEmitter(&mockAuditor{}, "client-admin", zap.NewNop(), noop.Meter{}, tracer)
+	require.NoError(t, err)
+
+	emitter.Emit(context.Background(), domain.AuditEvent{
+		Action: "client.create", ActorID: "op", ActorType: "operator",
+		TargetID: "c-1", TargetType: "client", Result: "success",
+	})
+
+	spans := exporter.GetSpans()
+	require.Len(t, spans, 1)
+	assert.Equal(t, codes.Unset, spans[0].Status.Code)
 }
 
 // findCounterDataPoint searches for a counter metric with the given name and attribute,

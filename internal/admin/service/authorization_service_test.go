@@ -2,12 +2,14 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric/noop"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
@@ -661,6 +663,152 @@ func TestAuthorizationService_NonAllowEffectPrefixMatch_Denied(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, result.Allowed, "non-allow prefix rule should result in denial")
 	assert.Equal(t, "no matching rule", result.DenialReason)
+}
+
+// --- T143: Span error recording on infrastructure errors ---
+
+func TestAuthorizationService_SpanRecordsError_OnClientLookupFailure(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	tracer := tp.Tracer("test")
+
+	infraErr := errors.New("connection refused")
+	svc, err := NewAuthorizationService(
+		&mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return nil, infraErr
+			},
+		},
+		&mockPathRuleRepository{},
+		cache.New(30*time.Second, 0),
+		zap.NewNop(),
+		noop.Meter{},
+		tracer,
+	)
+	require.NoError(t, err)
+
+	_, err = svc.CheckAuthorization(context.Background(), uuid.New(), "any/path")
+	require.Error(t, err)
+
+	spans := exporter.GetSpans()
+	require.Len(t, spans, 1)
+	assert.Equal(t, "authz.evaluate", spans[0].Name)
+	assert.Equal(t, codes.Error, spans[0].Status.Code)
+	assert.Equal(t, "client lookup failed", spans[0].Status.Description)
+	require.NotEmpty(t, spans[0].Events)
+	foundErr := false
+	for _, evt := range spans[0].Events {
+		if evt.Name == "exception" {
+			foundErr = true
+		}
+	}
+	assert.True(t, foundErr, "span should have recorded an error event")
+}
+
+func TestAuthorizationService_SpanRecordsError_OnLoadRulesFailure(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	tracer := tp.Tracer("test")
+
+	clientID := uuid.New()
+	svc, err := NewAuthorizationService(
+		&mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		},
+		&mockPathRuleRepository{
+			listByClientFn: func(_ context.Context, _ uuid.UUID) ([]domain.PathRule, error) {
+				return nil, errors.New("db timeout")
+			},
+		},
+		cache.New(30*time.Second, 0),
+		zap.NewNop(),
+		noop.Meter{},
+		tracer,
+	)
+	require.NoError(t, err)
+
+	_, err = svc.CheckAuthorization(context.Background(), clientID, "any/path")
+	require.Error(t, err)
+
+	spans := exporter.GetSpans()
+	require.Len(t, spans, 1)
+	assert.Equal(t, "authz.evaluate", spans[0].Name)
+	assert.Equal(t, codes.Error, spans[0].Status.Code)
+	assert.Equal(t, "load rules failed", spans[0].Status.Description)
+	require.NotEmpty(t, spans[0].Events)
+	foundErr := false
+	for _, evt := range spans[0].Events {
+		if evt.Name == "exception" {
+			foundErr = true
+		}
+	}
+	assert.True(t, foundErr, "span should have recorded an error event")
+}
+
+func TestAuthorizationService_SpanNoError_OnErrNotFound(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	tracer := tp.Tracer("test")
+
+	svc, err := NewAuthorizationService(
+		&mockClientRepository{},
+		&mockPathRuleRepository{},
+		cache.New(30*time.Second, 0),
+		zap.NewNop(),
+		noop.Meter{},
+		tracer,
+	)
+	require.NoError(t, err)
+
+	result, err := svc.CheckAuthorization(context.Background(), uuid.New(), "any/path")
+	require.NoError(t, err)
+	assert.False(t, result.Allowed)
+
+	spans := exporter.GetSpans()
+	require.Len(t, spans, 1)
+	assert.Equal(t, codes.Unset, spans[0].Status.Code)
+}
+
+// --- T150: Error wrapping in authorization service ---
+
+func TestAuthorizationService_CheckAuthorization_ClientLookupError_Wrapped(t *testing.T) {
+	infraErr := errors.New("connection refused")
+	svc := newTestAuthorizationService(func(d *authzServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return nil, infraErr
+			},
+		}
+	})
+
+	_, err := svc.CheckAuthorization(context.Background(), uuid.New(), "any/path")
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, infraErr), "original error must be preserved")
+	assert.Contains(t, err.Error(), "lookup client")
+}
+
+func TestAuthorizationService_CheckAuthorization_LoadRulesError_Wrapped(t *testing.T) {
+	rulesErr := errors.New("db timeout")
+	clientID := uuid.New()
+	svc := newTestAuthorizationService(func(d *authzServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		}
+		d.pathRuleRepo = &mockPathRuleRepository{
+			listByClientFn: func(_ context.Context, _ uuid.UUID) ([]domain.PathRule, error) {
+				return nil, rulesErr
+			},
+		}
+	})
+
+	_, err := svc.CheckAuthorization(context.Background(), clientID, "any/path")
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, rulesErr), "original error must be preserved")
+	assert.Contains(t, err.Error(), "list rules for client")
 }
 
 func TestAuthorizationService_MixedEffects_AllowWins(t *testing.T) {

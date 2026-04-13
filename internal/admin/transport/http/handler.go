@@ -276,6 +276,14 @@ func (h *Handler) AssignRole(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	if detail := validateActorField("assignedBy", req.AssignedBy); detail != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{
+			Error:   "validation_failed",
+			Message: "Request validation failed",
+			Details: []fieldDetail{*detail},
+		})
+		return
+	}
 
 	if err := h.clients.AssignRole(r.Context(), clientID, roleID, req.AssignedBy); err != nil {
 		writeServiceError(w, err)
@@ -345,6 +353,14 @@ func (h *Handler) GrantPathRule(w http.ResponseWriter, r *http.Request) {
 			Error:   "validation_failed",
 			Message: "Request validation failed",
 			Details: []fieldDetail{{Field: "createdBy", Message: "must not be empty"}},
+		})
+		return
+	}
+	if detail := validateActorField("createdBy", req.CreatedBy); detail != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{
+			Error:   "validation_failed",
+			Message: "Request validation failed",
+			Details: []fieldDetail{*detail},
 		})
 		return
 	}
@@ -466,4 +482,18 @@ func writeDecodeError(w http.ResponseWriter, err error) {
 
 func parseUUID(s string) (uuid.UUID, error) {
 	return uuid.Parse(s)
+}
+
+const maxActorFieldLen = 256
+
+func validateActorField(field, value string) *fieldDetail {
+	if len(value) > maxActorFieldLen {
+		return &fieldDetail{Field: field, Message: "must be at most 256 characters"}
+	}
+	for _, c := range value {
+		if c < 0x20 || c > 0x7E {
+			return &fieldDetail{Field: field, Message: "must contain only printable ASCII characters"}
+		}
+	}
+	return nil
 }

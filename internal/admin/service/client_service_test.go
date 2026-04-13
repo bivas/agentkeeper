@@ -567,6 +567,93 @@ func TestClientService_RevokePathRule_DeletedClientReturnsNotActive(t *testing.T
 	assert.True(t, errors.Is(err, domain.ErrClientNotActive), "RevokePathRule on deleted client must return ErrClientNotActive")
 }
 
+// --- T150: Consistent error wrapping ---
+
+func TestClientService_Get_RepoError_Wrapped(t *testing.T) {
+	repoErr := errors.New("pg connection lost")
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getProfileFn: func(_ context.Context, _ uuid.UUID) (*domain.ClientProfile, error) {
+				return nil, repoErr
+			},
+		}
+	})
+
+	_, err := svc.Get(context.Background(), uuid.New())
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, repoErr), "original error must be preserved")
+	assert.Contains(t, err.Error(), "get client profile")
+}
+
+func TestClientService_RevokeRole_RepoError_Wrapped(t *testing.T) {
+	repoErr := errors.New("network error")
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{Status: domain.ClientStatusActive}, nil
+			},
+		}
+		d.clientRoleRepo = &mockClientRoleRepository{
+			revokeFn: func(_ context.Context, _, _ uuid.UUID) error {
+				return repoErr
+			},
+		}
+	})
+
+	err := svc.RevokeRole(context.Background(), uuid.New(), uuid.New())
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, repoErr), "original error must be preserved")
+	assert.Contains(t, err.Error(), "revoke role")
+}
+
+func TestClientService_RevokePathRule_GetByID_RepoError_Wrapped(t *testing.T) {
+	repoErr := errors.New("timeout")
+	clientID := uuid.New()
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		}
+		d.pathRuleRepo = &mockPathRuleRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.PathRule, error) {
+				return nil, repoErr
+			},
+		}
+	})
+
+	err := svc.RevokePathRule(context.Background(), clientID, uuid.New())
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, repoErr), "original error must be preserved")
+	assert.Contains(t, err.Error(), "get path rule")
+}
+
+func TestClientService_RevokePathRule_Revoke_RepoError_Wrapped(t *testing.T) {
+	repoErr := errors.New("disk full")
+	clientID := uuid.New()
+	ruleID := uuid.New()
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		}
+		d.pathRuleRepo = &mockPathRuleRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.PathRule, error) {
+				return &domain.PathRule{ID: ruleID, ClientID: clientID, Pattern: "p/*"}, nil
+			},
+			revokeFn: func(_ context.Context, _ uuid.UUID) error {
+				return repoErr
+			},
+		}
+	})
+
+	err := svc.RevokePathRule(context.Background(), clientID, ruleID)
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, repoErr), "original error must be preserved")
+	assert.Contains(t, err.Error(), "revoke path rule")
+}
+
 func TestClientService_GrantPathRule_CacheInvalidation(t *testing.T) {
 	clientID := uuid.New()
 	authzCache := cache.New(30*time.Second, 0)

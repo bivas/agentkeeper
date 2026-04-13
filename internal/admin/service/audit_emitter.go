@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
@@ -15,8 +16,8 @@ import (
 )
 
 // auditEmitter wraps pkg/audit.Auditor with best-effort semantics.
-// On write failure it logs the error and returns nil so the caller's
-// operation is never blocked.
+// Emit is void — on write failure it logs the error and increments the
+// failure metric so the caller's operation is never blocked.
 type auditEmitter struct {
 	auditor     audit.Auditor
 	serviceName string
@@ -67,6 +68,8 @@ func (e *auditEmitter) Emit(ctx context.Context, evt domain.AuditEvent) {
 	}
 
 	if _, err := e.auditor.Write(ctx, event); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "audit write failed")
 		e.emitCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("status", "failure")))
 		e.logger.Error("admin.audit.emit_failed",
 			zap.String("action", evt.Action),

@@ -105,6 +105,7 @@ func TestUS1_RegisterClient_ConcurrentDuplicateName_Returns409Not503(t *testing.
 			<-start
 			resp, postErr := http.Post(env.baseURL+"/v1/clients", "application/json", bytes.NewReader(body))
 			if postErr != nil {
+				results <- result{statusCode: -1}
 				return
 			}
 			_, _ = io.ReadAll(resp.Body)
@@ -117,9 +118,11 @@ func TestUS1_RegisterClient_ConcurrentDuplicateName_Returns409Not503(t *testing.
 	wg.Wait()
 	close(results)
 
-	var created, conflict, serverError int
+	var created, conflict, serverError, transportError int
 	for r := range results {
 		switch r.statusCode {
+		case -1:
+			transportError++
 		case http.StatusCreated:
 			created++
 		case http.StatusConflict:
@@ -129,6 +132,9 @@ func TestUS1_RegisterClient_ConcurrentDuplicateName_Returns409Not503(t *testing.
 		}
 	}
 
+	total := created + conflict + serverError + transportError
+	assert.Equal(t, concurrency, total, "all goroutines should send a result")
+	assert.Equal(t, 0, transportError, "no transport errors expected")
 	assert.Equal(t, 1, created, "exactly one creation should succeed")
 	assert.True(t, conflict >= 1, "at least one request should get 409 conflict")
 	assert.Equal(t, 0, serverError, "constraint violations must not produce 503")
