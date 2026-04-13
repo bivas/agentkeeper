@@ -120,7 +120,7 @@ func run() int {
 	}
 
 	// Build cache
-	authzCache := cache.New(cfg.Cache.AuthorizationTTL)
+	authzCache := cache.New(cfg.Cache.AuthorizationTTL, cfg.Cache.MaxSize)
 
 	// Build services
 	clientSvc, err := service.NewClientService(clientRepo, clientRoleRepo, pathRuleRepo, auditEmitter, authzCache, logger, meter)
@@ -176,8 +176,11 @@ func run() int {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
 	defer cancel()
 
+	exitCode := 0
+
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		logger.Error("HTTP server shutdown error", zap.Error(err))
+		exitCode = 1
 	}
 
 	// Close audit subsystem
@@ -186,11 +189,12 @@ func run() int {
 
 	if err := auditor.Close(drainCtx); err != nil {
 		logger.Error("auditor close error", zap.Error(err))
+		exitCode = 1
 	}
 
 	// pool.Close() is deferred above — closes DB connections last
 	logger.Info("shutdown complete")
-	return 0
+	return exitCode
 }
 
 func connectDB(ctx context.Context, cfg DatabaseConfig) (*pgxpool.Pool, error) {

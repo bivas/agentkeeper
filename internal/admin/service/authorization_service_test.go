@@ -24,7 +24,7 @@ func newTestAuthorizationService(opts ...func(*authzServiceDeps)) *authorization
 	deps := &authzServiceDeps{
 		clientRepo:   &mockClientRepository{},
 		pathRuleRepo: &mockPathRuleRepository{},
-		cache:        cache.New(30 * time.Second),
+		cache:        cache.New(30*time.Second, 0),
 		logger:       zap.NewNop(),
 	}
 	for _, o := range opts {
@@ -213,7 +213,7 @@ func TestAuthorizationService_ClientNotFound(t *testing.T) {
 func TestAuthorizationService_CacheHit(t *testing.T) {
 	clientID := uuid.New()
 	ruleID := uuid.New()
-	authzCache := cache.New(30 * time.Second)
+	authzCache := cache.New(30*time.Second, 0)
 
 	cachedRules := []domain.PathRule{
 		{
@@ -252,7 +252,7 @@ func TestAuthorizationService_CacheHit(t *testing.T) {
 func TestAuthorizationService_CacheMiss(t *testing.T) {
 	clientID := uuid.New()
 	ruleID := uuid.New()
-	authzCache := cache.New(30 * time.Second)
+	authzCache := cache.New(30*time.Second, 0)
 
 	repoCallCount := 0
 	svc := newTestAuthorizationService(func(d *authzServiceDeps) {
@@ -388,7 +388,7 @@ func TestAuthorizationService_OTel_DecisionsCounterAllowed(t *testing.T) {
 				}}, nil
 			},
 		},
-		cache.New(30*time.Second),
+		cache.New(30*time.Second, 0),
 		zap.NewNop(),
 		meter,
 		traceNoop.Tracer{},
@@ -422,7 +422,7 @@ func TestAuthorizationService_OTel_DecisionsCounterDenied(t *testing.T) {
 				return nil, nil
 			},
 		},
-		cache.New(30*time.Second),
+		cache.New(30*time.Second, 0),
 		zap.NewNop(),
 		meter,
 		traceNoop.Tracer{},
@@ -456,7 +456,7 @@ func TestAuthorizationService_OTel_DurationHistogramRecorded(t *testing.T) {
 				return nil, nil
 			},
 		},
-		cache.New(30*time.Second),
+		cache.New(30*time.Second, 0),
 		zap.NewNop(),
 		meter,
 		traceNoop.Tracer{},
@@ -479,7 +479,7 @@ func TestAuthorizationService_OTel_CacheHitCounter(t *testing.T) {
 	meter := mp.Meter("test")
 
 	clientID := uuid.New()
-	authzCache := cache.New(30 * time.Second)
+	authzCache := cache.New(30*time.Second, 0)
 	authzCache.Set(clientID, []domain.PathRule{{
 		ID: uuid.New(), ClientID: clientID,
 		Pattern: "cached/*", PatternType: domain.PatternTypePrefixWildcard, Effect: "allow",
@@ -527,7 +527,7 @@ func TestAuthorizationService_OTel_CacheMissCounter(t *testing.T) {
 				return nil, nil
 			},
 		},
-		cache.New(30*time.Second),
+		cache.New(30*time.Second, 0),
 		zap.NewNop(),
 		meter,
 		traceNoop.Tracer{},
@@ -561,7 +561,7 @@ func TestAuthorizationService_OTel_TraceSpan(t *testing.T) {
 				return nil, nil
 			},
 		},
-		cache.New(30*time.Second),
+		cache.New(30*time.Second, 0),
 		zap.NewNop(),
 		noop.Meter{},
 		tracer,
@@ -584,7 +584,7 @@ func TestAuthorizationService_OTel_DecisionsCounterClientNotFound(t *testing.T) 
 	svc, err := NewAuthorizationService(
 		&mockClientRepository{},
 		&mockPathRuleRepository{},
-		cache.New(30*time.Second),
+		cache.New(30*time.Second, 0),
 		zap.NewNop(),
 		meter,
 		traceNoop.Tracer{},

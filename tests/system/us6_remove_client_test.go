@@ -59,3 +59,23 @@ func TestUS6_RemoveClient_SoftDeleteDeniesAuthButStillRetrievable(t *testing.T) 
 	require.NotNil(t, evt, "expected client.delete audit event")
 	assert.Equal(t, "success", evt.Result.Status)
 }
+
+// T138: US6-AC5: Grant path rule to deleted client → 422
+func TestUS6_RemoveClient_GrantPathRuleToDeletedClient_Returns422(t *testing.T) {
+	env := setupAdminTestEnv(t)
+	client := createTestClient(t, env, "grant-deleted-bot")
+
+	// Soft-delete the client
+	resp := env.del(t, "/v1/clients/"+client.ID)
+	require.Equal(t, http.StatusNoContent, resp.StatusCode)
+
+	// Grant path rule to deleted client → 422
+	resp = env.postJSON(t, fmt.Sprintf("/v1/clients/%s/path-rules", client.ID), map[string]interface{}{
+		"pattern":   "secrets/api-key",
+		"createdBy": "operator-001",
+	})
+	assert.Equal(t, http.StatusUnprocessableEntity, resp.StatusCode)
+
+	errResp := decodeBody[adminErrorResp](t, resp)
+	assert.Equal(t, "client_not_active", errResp.Error)
+}

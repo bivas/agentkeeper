@@ -84,3 +84,29 @@ func TestUS5_RoleCRUD_SeedCreateListDeleteLifecycle(t *testing.T) {
 	require.NotNil(t, revokeEvt, "expected client.role.revoke audit event")
 	assert.Equal(t, "success", revokeEvt.Result.Status)
 }
+
+// T137: US5-AC3: Delete role with active assignments → rejected (409)
+func TestUS5_RoleCRUD_DeleteAssignedRole_Returns409(t *testing.T) {
+	env := setupAdminTestEnv(t)
+	client := createTestClient(t, env, "assigned-role-bot")
+
+	resp := env.postJSON(t, "/v1/roles", map[string]interface{}{
+		"name": "active-role",
+	})
+	require.Equal(t, http.StatusCreated, resp.StatusCode)
+	role := decodeBody[adminRoleResp](t, resp)
+
+	// Assign the role
+	resp = env.postJSON(t, fmt.Sprintf("/v1/clients/%s/roles", client.ID), map[string]interface{}{
+		"roleId":     role.ID,
+		"assignedBy": "operator-001",
+	})
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	// Attempt to delete → 409
+	resp = env.del(t, "/v1/roles/"+role.ID)
+	assert.Equal(t, http.StatusConflict, resp.StatusCode)
+
+	errResp := decodeBody[adminErrorResp](t, resp)
+	assert.Equal(t, "conflict", errResp.Error)
+}

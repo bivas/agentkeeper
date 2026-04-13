@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -91,6 +92,31 @@ func TestPanicRecovery_CatchesPanic(t *testing.T) {
 	assert.Equal(t, "http.panic_recovered", logs.All()[0].Message)
 }
 
+func TestPanicRecovery_IncludesStackTrace(t *testing.T) {
+	core, logs := observer.New(zap.ErrorLevel)
+	logger := zap.New(core)
+
+	handler := PanicRecovery(logger)(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+		panic("stack trace test")
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rr := httptest.NewRecorder()
+
+	assert.NotPanics(t, func() {
+		handler.ServeHTTP(rr, req)
+	})
+
+	require.GreaterOrEqual(t, logs.Len(), 1)
+	entry := logs.All()[0]
+
+	fieldMap := make(map[string]any)
+	for _, f := range entry.Context {
+		fieldMap[f.Key] = f.Interface
+	}
+	assert.Contains(t, fieldMap, "stacktrace", "panic log must include a stacktrace field")
+}
+
 func TestPanicRecovery_NoEffect_WhenNoPanic(t *testing.T) {
 	core, _ := observer.New(zap.ErrorLevel)
 	logger := zap.New(core)
@@ -126,6 +152,72 @@ func TestStatusRecorder_DefaultsTo200(t *testing.T) {
 	_, _ = sr.Write([]byte("ok"))
 
 	assert.Equal(t, http.StatusOK, sr.statusCode)
+}
+
+func TestRequestIDMiddleware_RejectsControlChars(t *testing.T) {
+	tests := []struct {
+		name  string
+		value string
+	}{
+		{"newline", "req-id-with\nnewline"},
+		{"carriage_return", "req-id-with\rreturn"},
+		{"null_byte", "req-id-with\x00null"},
+		{"tab", "req-id-with\ttab"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var captured string
+			handler := RequestID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				captured = r.Header.Get("X-Request-Id")
+				w.WriteHeader(http.StatusOK)
+			}))
+
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.Header.Set("X-Request-Id", tc.value)
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+
+			assert.NotEqual(t, tc.value, captured, "control-char ID should be replaced")
+			assert.NotEmpty(t, captured, "a new UUID should be generated")
+			assert.Len(t, captured, 36, "generated value should be a UUID")
+		})
+	}
+}
+
+func TestRequestIDMiddleware_RejectsOverlongID(t *testing.T) {
+	longID := strings.Repeat("a", 129)
+
+	var captured string
+	handler := RequestID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		captured = r.Header.Get("X-Request-Id")
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("X-Request-Id", longID)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	assert.NotEqual(t, longID, captured, "overlong ID should be replaced")
+	assert.Len(t, captured, 36, "generated value should be a UUID")
+	_ = rr
+}
+
+func TestRequestIDMiddleware_AcceptsValidAlphanumeric(t *testing.T) {
+	validID := "abc-123-XYZ-456"
+	var captured string
+	handler := RequestID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		captured = r.Header.Get("X-Request-Id")
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("X-Request-Id", validID)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	assert.Equal(t, validID, captured, "valid alphanumeric ID should be propagated")
+	_ = rr
 }
 
 func TestRequestLogging_IncludesRequestID(t *testing.T) {

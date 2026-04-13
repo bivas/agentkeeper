@@ -100,7 +100,7 @@ func setupAdminTestEnv(t *testing.T) *adminTestEnv {
 
 	auditEmitter, err := service.NewAuditEmitter(fileAuditor, "client-admin", logger, meter, tracer)
 	require.NoError(t, err)
-	authzCache := cache.New(30 * time.Second)
+	authzCache := cache.New(30*time.Second, 0)
 
 	clientSvc, err := service.NewClientService(clientRepo, clientRoleRepo, pathRuleRepo, auditEmitter, authzCache, logger, meter)
 	require.NoError(t, err)

@@ -3,26 +3,42 @@ package http
 import (
 	"fmt"
 	"net/http"
+	"runtime/debug"
 	"time"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
 
+const maxRequestIDLen = 128
+
 const headerRequestID = "X-Request-Id"
 
 // RequestID ensures every request carries a unique X-Request-Id.
-// If the caller provides one it is propagated; otherwise a new UUID is generated.
+// If the caller provides a valid one (printable ASCII, ≤128 chars) it is
+// propagated; otherwise a new UUID is generated.
 func RequestID(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := r.Header.Get(headerRequestID)
-		if id == "" {
+		if id == "" || !isValidRequestID(id) {
 			id = uuid.New().String()
 			r.Header.Set(headerRequestID, id)
 		}
 		w.Header().Set(headerRequestID, id)
 		next.ServeHTTP(w, r)
 	})
+}
+
+func isValidRequestID(id string) bool {
+	if len(id) > maxRequestIDLen {
+		return false
+	}
+	for i := range len(id) {
+		if id[i] < 0x20 || id[i] > 0x7E {
+			return false
+		}
+	}
+	return true
 }
 
 // RequestLogging returns middleware that logs each request with method, path,
@@ -57,6 +73,7 @@ func PanicRecovery(logger *zap.Logger) func(http.Handler) http.Handler {
 						zap.String("method", r.Method),
 						zap.String("path", r.URL.Path),
 						zap.String("error", fmt.Sprintf("%v", rec)),
+						zap.ByteString("stacktrace", debug.Stack()),
 					)
 					writeError(w, http.StatusInternalServerError, "internal_error", "Internal server error")
 				}

@@ -68,6 +68,28 @@ func TestUS2_PathRules_GrantQueryRevoke(t *testing.T) {
 	assert.Equal(t, "success", revokeEvt.Result.Status)
 }
 
+// T135: US2-AC4: Grant duplicate path pattern → 409
+func TestUS2_PathRules_DuplicatePattern_Returns409(t *testing.T) {
+	env := setupAdminTestEnv(t)
+	client := createTestClient(t, env, "dup-pattern-bot")
+
+	resp := env.postJSON(t, fmt.Sprintf("/v1/clients/%s/path-rules", client.ID), map[string]interface{}{
+		"pattern":   "payments/db-password",
+		"createdBy": "operator-001",
+	})
+	require.Equal(t, http.StatusCreated, resp.StatusCode)
+	resp.Body.Close()
+
+	resp = env.postJSON(t, fmt.Sprintf("/v1/clients/%s/path-rules", client.ID), map[string]interface{}{
+		"pattern":   "payments/db-password",
+		"createdBy": "operator-001",
+	})
+	assert.Equal(t, http.StatusConflict, resp.StatusCode)
+
+	errResp := decodeBody[adminErrorResp](t, resp)
+	assert.Equal(t, "conflict", errResp.Error)
+}
+
 // T127: Revoke path rule from deleted client → 422
 func TestUS2_PathRules_RevokeFromDeletedClient_Returns422(t *testing.T) {
 	env := setupAdminTestEnv(t)

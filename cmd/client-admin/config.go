@@ -22,6 +22,7 @@ type DatabaseConfig struct {
 // CacheConfig holds authorization cache settings.
 type CacheConfig struct {
 	AuthorizationTTL time.Duration `mapstructure:"authorization_ttl"`
+	MaxSize          int           `mapstructure:"max_size"`
 }
 
 // ServerConfig holds HTTP server settings.
@@ -99,6 +100,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("database.migrate_on_start", true)
 
 	v.SetDefault("cache.authorization_ttl", "30s")
+	v.SetDefault("cache.max_size", 10000)
 
 	v.SetDefault("audit.output_dir", "/var/lib/agentkeeper/audit")
 	v.SetDefault("audit.max_file_size", 1<<30)

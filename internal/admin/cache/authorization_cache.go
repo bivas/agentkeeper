@@ -16,18 +16,22 @@ type cacheEntry struct {
 }
 
 // AuthorizationCache stores path rules per client with a configurable TTL.
-// It is safe for concurrent use.
+// It is safe for concurrent use. When maxSize > 0, Set sweeps expired entries
+// upon reaching capacity to keep the cache bounded.
 type AuthorizationCache struct {
 	mu      sync.RWMutex
 	entries map[uuid.UUID]cacheEntry
 	ttl     time.Duration
+	maxSize int
 }
 
-// New creates an AuthorizationCache with the given TTL for each entry.
-func New(ttl time.Duration) *AuthorizationCache {
+// New creates an AuthorizationCache with the given TTL and maximum number of
+// entries. A maxSize of 0 means unlimited.
+func New(ttl time.Duration, maxSize int) *AuthorizationCache {
 	return &AuthorizationCache{
 		entries: make(map[uuid.UUID]cacheEntry),
 		ttl:     ttl,
+		maxSize: maxSize,
 	}
 }
 
@@ -55,8 +59,14 @@ func (c *AuthorizationCache) Get(clientID uuid.UUID) ([]domain.PathRule, bool) {
 }
 
 // Set stores path rules for a client, replacing any existing entry.
+// If the cache is at maxSize capacity, expired entries are swept first.
 func (c *AuthorizationCache) Set(clientID uuid.UUID, rules []domain.PathRule) {
 	c.mu.Lock()
+	if c.maxSize > 0 && len(c.entries) >= c.maxSize {
+		if _, exists := c.entries[clientID]; !exists {
+			c.sweepExpiredLocked()
+		}
+	}
 	c.entries[clientID] = cacheEntry{
 		rules:     rules,
 		expiresAt: time.Now().Add(c.ttl),
@@ -69,4 +79,21 @@ func (c *AuthorizationCache) Invalidate(clientID uuid.UUID) {
 	c.mu.Lock()
 	delete(c.entries, clientID)
 	c.mu.Unlock()
+}
+
+// Sweep removes all expired entries from the cache.
+func (c *AuthorizationCache) Sweep() {
+	c.mu.Lock()
+	c.sweepExpiredLocked()
+	c.mu.Unlock()
+}
+
+// sweepExpiredLocked removes all expired entries. Caller must hold c.mu.
+func (c *AuthorizationCache) sweepExpiredLocked() {
+	now := time.Now()
+	for id, entry := range c.entries {
+		if now.After(entry.expiresAt) {
+			delete(c.entries, id)
+		}
+	}
 }

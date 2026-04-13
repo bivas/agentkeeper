@@ -32,7 +32,7 @@ func sampleRules(clientID uuid.UUID) []domain.PathRule {
 }
 
 func TestAuthorizationCache_SetAndGet(t *testing.T) {
-	cache := New(30 * time.Second)
+	cache := New(30*time.Second, 0)
 	clientID := uuid.New()
 	rules := sampleRules(clientID)
 
@@ -44,7 +44,7 @@ func TestAuthorizationCache_SetAndGet(t *testing.T) {
 }
 
 func TestAuthorizationCache_Miss(t *testing.T) {
-	cache := New(30 * time.Second)
+	cache := New(30*time.Second, 0)
 
 	got, ok := cache.Get(uuid.New())
 	assert.False(t, ok, "expected cache miss")
@@ -52,7 +52,7 @@ func TestAuthorizationCache_Miss(t *testing.T) {
 }
 
 func TestAuthorizationCache_TTLExpiry(t *testing.T) {
-	cache := New(50 * time.Millisecond)
+	cache := New(50*time.Millisecond, 0)
 	clientID := uuid.New()
 	rules := sampleRules(clientID)
 
@@ -70,7 +70,7 @@ func TestAuthorizationCache_TTLExpiry(t *testing.T) {
 }
 
 func TestAuthorizationCache_ExplicitInvalidation(t *testing.T) {
-	cache := New(30 * time.Second)
+	cache := New(30*time.Second, 0)
 	clientID := uuid.New()
 	rules := sampleRules(clientID)
 
@@ -83,12 +83,12 @@ func TestAuthorizationCache_ExplicitInvalidation(t *testing.T) {
 }
 
 func TestAuthorizationCache_InvalidateNonExistent(_ *testing.T) {
-	cache := New(30 * time.Second)
+	cache := New(30*time.Second, 0)
 	cache.Invalidate(uuid.New())
 }
 
 func TestAuthorizationCache_OverwriteEntry(t *testing.T) {
-	cache := New(30 * time.Second)
+	cache := New(30*time.Second, 0)
 	clientID := uuid.New()
 
 	rules1 := sampleRules(clientID)
@@ -111,7 +111,7 @@ func TestAuthorizationCache_OverwriteEntry(t *testing.T) {
 }
 
 func TestAuthorizationCache_MultipleClients(t *testing.T) {
-	cache := New(30 * time.Second)
+	cache := New(30*time.Second, 0)
 	client1 := uuid.New()
 	client2 := uuid.New()
 
@@ -145,7 +145,7 @@ func TestAuthorizationCache_MultipleClients(t *testing.T) {
 }
 
 func TestAuthorizationCache_ConcurrentReadWrite(_ *testing.T) {
-	cache := New(30 * time.Second)
+	cache := New(30*time.Second, 0)
 	clientID := uuid.New()
 	rules := sampleRules(clientID)
 
@@ -170,8 +170,85 @@ func TestAuthorizationCache_ConcurrentReadWrite(_ *testing.T) {
 	wg.Wait()
 }
 
+func TestAuthorizationCache_MaxSize_SweepOnCapacity(t *testing.T) {
+	c := New(1*time.Second, 2)
+	id1 := uuid.New()
+	id2 := uuid.New()
+	id3 := uuid.New()
+
+	c.Set(id1, sampleRules(id1))
+	c.Set(id2, sampleRules(id2))
+
+	// Cache is at capacity (2). Make id1 expired.
+	c.mu.Lock()
+	e := c.entries[id1]
+	e.expiresAt = time.Now().Add(-1 * time.Second)
+	c.entries[id1] = e
+	c.mu.Unlock()
+
+	// Set id3 should trigger sweep, evict expired id1, then succeed
+	c.Set(id3, sampleRules(id3))
+
+	c.mu.RLock()
+	assert.LessOrEqual(t, len(c.entries), 2, "cache must not exceed maxSize")
+	c.mu.RUnlock()
+
+	_, ok := c.Get(id1)
+	assert.False(t, ok, "expired entry should have been swept")
+
+	_, ok = c.Get(id2)
+	assert.True(t, ok, "non-expired entry should remain")
+
+	_, ok = c.Get(id3)
+	assert.True(t, ok, "new entry should be present")
+}
+
+func TestAuthorizationCache_DoesNotGrowBeyondMaxSize(t *testing.T) {
+	maxSize := 3
+	c := New(50*time.Millisecond, maxSize)
+
+	for i := range 10 {
+		id := uuid.New()
+		c.Set(id, sampleRules(id))
+		if i >= maxSize {
+			// Wait for TTL to expire so sweep can reclaim entries
+			time.Sleep(60 * time.Millisecond)
+		}
+	}
+
+	c.mu.RLock()
+	size := len(c.entries)
+	c.mu.RUnlock()
+
+	assert.LessOrEqual(t, size, maxSize, "cache must not exceed maxSize")
+}
+
+func TestAuthorizationCache_Sweep_RemovesAllExpired(t *testing.T) {
+	c := New(50*time.Millisecond, 100)
+	ids := make([]uuid.UUID, 5)
+	for i := range ids {
+		ids[i] = uuid.New()
+		c.Set(ids[i], sampleRules(ids[i]))
+	}
+
+	time.Sleep(80 * time.Millisecond)
+
+	// Add one fresh entry
+	freshID := uuid.New()
+	c.Set(freshID, sampleRules(freshID))
+
+	c.Sweep()
+
+	c.mu.RLock()
+	assert.Equal(t, 1, len(c.entries), "only the fresh entry should remain after sweep")
+	c.mu.RUnlock()
+
+	_, ok := c.Get(freshID)
+	assert.True(t, ok, "fresh entry should survive sweep")
+}
+
 func TestAuthorizationCache_LazyEviction(t *testing.T) {
-	cache := New(50 * time.Millisecond)
+	cache := New(50*time.Millisecond, 0)
 	client1 := uuid.New()
 	client2 := uuid.New()
 

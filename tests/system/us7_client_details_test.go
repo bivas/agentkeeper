@@ -91,3 +91,14 @@ func TestUS7_ClientDetails_FullProfileWithRolesAndPathRules(t *testing.T) {
 	assert.NotEmpty(t, profile.CreatedAt)
 	assert.NotEmpty(t, profile.UpdatedAt)
 }
+
+// T139: US7-AC3: Get non-existent client → 404
+func TestUS7_ClientDetails_NonExistentClient_Returns404(t *testing.T) {
+	env := setupAdminTestEnv(t)
+
+	resp := env.get(t, "/v1/clients/00000000-0000-0000-0000-000000000000")
+	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
+
+	errResp := decodeBody[adminErrorResp](t, resp)
+	assert.Equal(t, "not_found", errResp.Error)
+}

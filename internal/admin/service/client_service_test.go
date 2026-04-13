@@ -25,7 +25,7 @@ func newTestClientService(opts ...func(*clientServiceDeps)) *clientService {
 		clientRoleRepo: &mockClientRoleRepository{},
 		pathRuleRepo:   &mockPathRuleRepository{},
 		auditEmitter:   &mockAuditEmitter{},
-		cache:          cache.New(30 * time.Second),
+		cache:          cache.New(30*time.Second, 0),
 		logger:         zap.NewNop(),
 	}
 	for _, o := range opts {
@@ -344,7 +344,7 @@ func TestClientService_RevokeRole_NotFound(t *testing.T) {
 func TestClientService_GrantPathRule_Success(t *testing.T) {
 	clientID := uuid.New()
 	audit := &mockAuditEmitter{}
-	authzCache := cache.New(30 * time.Second)
+	authzCache := cache.New(30*time.Second, 0)
 	authzCache.Set(clientID, []domain.PathRule{})
 
 	svc := newTestClientService(func(d *clientServiceDeps) {
@@ -468,7 +468,7 @@ func TestClientService_RevokePathRule_Success(t *testing.T) {
 	ruleID := uuid.New()
 	clientID := uuid.New()
 	audit := &mockAuditEmitter{}
-	authzCache := cache.New(30 * time.Second)
+	authzCache := cache.New(30*time.Second, 0)
 	authzCache.Set(clientID, []domain.PathRule{})
 
 	svc := newTestClientService(func(d *clientServiceDeps) {
@@ -569,7 +569,7 @@ func TestClientService_RevokePathRule_DeletedClientReturnsNotActive(t *testing.T
 
 func TestClientService_GrantPathRule_CacheInvalidation(t *testing.T) {
 	clientID := uuid.New()
-	authzCache := cache.New(30 * time.Second)
+	authzCache := cache.New(30*time.Second, 0)
 
 	authzCache.Set(clientID, []domain.PathRule{
 		{ID: uuid.New(), ClientID: clientID, Pattern: "old/*"},
@@ -610,7 +610,7 @@ func TestClientService_OTel_CreatedCounter(t *testing.T) {
 		&mockClientRoleRepository{},
 		&mockPathRuleRepository{},
 		&mockAuditEmitter{},
-		cache.New(30*time.Second),
+		cache.New(30*time.Second, 0),
 		zap.NewNop(),
 		meter,
 	)
@@ -643,7 +643,7 @@ func TestClientService_OTel_DeletedCounter(t *testing.T) {
 		&mockClientRoleRepository{},
 		&mockPathRuleRepository{},
 		&mockAuditEmitter{},
-		cache.New(30*time.Second),
+		cache.New(30*time.Second, 0),
 		zap.NewNop(),
 		meter,
 	)
@@ -673,7 +673,7 @@ func TestClientService_OTel_CreatedCounterNotIncrementedOnError(t *testing.T) {
 		&mockClientRoleRepository{},
 		&mockPathRuleRepository{},
 		&mockAuditEmitter{},
-		cache.New(30*time.Second),
+		cache.New(30*time.Second, 0),
 		zap.NewNop(),
 		meter,
 	)

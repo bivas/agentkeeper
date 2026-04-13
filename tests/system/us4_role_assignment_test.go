@@ -66,3 +66,29 @@ func TestUS4_RoleAssignment_AssignIdempotentRevoke(t *testing.T) {
 	require.NotNil(t, revokeEvt, "expected client.role.revoke audit event")
 	assert.Equal(t, "success", revokeEvt.Result.Status)
 }
+
+// T136: US4-AC4: Assign role to deleted client → 422
+func TestUS4_RoleAssignment_AssignToDeletedClient_Returns422(t *testing.T) {
+	env := setupAdminTestEnv(t)
+	client := createTestClient(t, env, "deleted-assign-bot")
+
+	resp := env.postJSON(t, "/v1/roles", map[string]interface{}{
+		"name": "temp-role",
+	})
+	require.Equal(t, http.StatusCreated, resp.StatusCode)
+	role := decodeBody[adminRoleResp](t, resp)
+
+	// Soft-delete the client
+	resp = env.del(t, "/v1/clients/"+client.ID)
+	require.Equal(t, http.StatusNoContent, resp.StatusCode)
+
+	// Assign role to the deleted client → 422
+	resp = env.postJSON(t, fmt.Sprintf("/v1/clients/%s/roles", client.ID), map[string]interface{}{
+		"roleId":     role.ID,
+		"assignedBy": "operator-001",
+	})
+	assert.Equal(t, http.StatusUnprocessableEntity, resp.StatusCode)
+
+	errResp := decodeBody[adminErrorResp](t, resp)
+	assert.Equal(t, "client_not_active", errResp.Error)
+}
