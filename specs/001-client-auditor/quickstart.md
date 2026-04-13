@@ -15,24 +15,8 @@ make build
 ## Run Locally
 
 ```bash
-# Create config file
-cat > config.yaml <<EOF
-audit:
-  outputDir: ./audit-data
-  maxFileSize: 1073741824   # 1 GB
-  rotateDayBoundary: true
-  fsyncPerEvent: true
-  drainTimeout: 30s
-
-server:
-  address: ":8090"
-
-log:
-  level: info
-EOF
-
-# Run the service
-./bin/client-auditor --config config.yaml
+# Run using the default config in deploy/
+./bin/client-auditor --config deploy/config.yaml
 ```
 
 ## Use the Go Library
