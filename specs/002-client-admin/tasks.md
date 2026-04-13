@@ -32,15 +32,15 @@ first and at least one Testcontainers-based system test (Constitution §I TDD).
 
 **Purpose**: Define all domain entities, validation rules, error types, repository interfaces, and service interfaces. No external dependencies — pure Go types and logic.
 
-- [ ] T001 Define domain error types (ErrNotFound, ErrConflict, ErrClientNotActive, ErrValidation) in internal/admin/domain/errors.go
-- [ ] T002 [P] Write Client entity validation unit tests (valid/invalid display names, status values, metadata limits) in internal/admin/domain/client_test.go
-- [ ] T003 [P] Define Client entity, ClientStatus enum, and validation rules in internal/admin/domain/client.go
-- [ ] T004 [P] Write Role entity validation unit tests (valid/invalid names, lowercase enforcement, length limits) in internal/admin/domain/role_test.go
-- [ ] T005 [P] Define Role entity and validation rules in internal/admin/domain/role.go
-- [ ] T006 [P] Write PathRule entity validation unit tests (exact patterns, wildcard patterns, invalid patterns, length limits) in internal/admin/domain/path_rule_test.go
-- [ ] T007 [P] Define PathRule entity, PatternType enum, pattern validation, and patternType derivation in internal/admin/domain/path_rule.go
-- [ ] T008 Define repository interfaces (ClientRepository, RoleRepository, PathRuleRepository) in internal/admin/domain/repository.go
-- [ ] T009 Define service interfaces (ClientService, RoleService, AuthorizationService) and AuditEmitter interface in internal/admin/domain/service.go
+- [X] T001 Define domain error types (ErrNotFound, ErrConflict, ErrClientNotActive, ErrValidation) in internal/admin/domain/errors.go
+- [X] T002 [P] Write Client entity validation unit tests (valid/invalid display names, status values, metadata limits) in internal/admin/domain/client_test.go
+- [X] T003 [P] Define Client entity, ClientStatus enum, and validation rules in internal/admin/domain/client.go
+- [X] T004 [P] Write Role entity validation unit tests (valid/invalid names, lowercase enforcement, length limits) in internal/admin/domain/role_test.go
+- [X] T005 [P] Define Role entity and validation rules in internal/admin/domain/role.go
+- [X] T006 [P] Write PathRule entity validation unit tests (exact patterns, wildcard patterns, invalid patterns, length limits) in internal/admin/domain/path_rule_test.go
+- [X] T007 [P] Define PathRule entity, PatternType enum, pattern validation, and patternType derivation in internal/admin/domain/path_rule.go
+- [X] T008 Define repository interfaces (ClientRepository, RoleRepository, PathRuleRepository) in internal/admin/domain/repository.go
+- [X] T009 Define service interfaces (ClientService, RoleService, AuthorizationService) and AuditEmitter interface in internal/admin/domain/service.go
 
 **Checkpoint**: All domain types, validation, interfaces defined. No external dependencies. Unit tests for all validation rules pass.
 
