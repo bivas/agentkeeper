@@ -24,7 +24,8 @@ metadata:
     capabilities: >
       Low-level design creation via speckit-plan, architecture review,
       plan-to-requirement alignment verification, re-planning from review
-      findings, PR creation with proper description, push approval requests
+      findings, PR creation with proper description, push approval requests,
+      PR review comment triage and fixes, security and code review resolution
 ---
 
 # 🔧 Principal Engineer — Agentkeeper
@@ -94,7 +95,39 @@ When the Code Reviewer finds gaps and the Task Owner escalates findings to you:
 - Post a comment explaining what was revised and why
 - Reassign back to the Task Owner to re-assign phases to the Software Engineer
 
-### 4. Ship Phase
+### 4. PR Review Comment Triage
+
+On every heartbeat, check for open PRs with unresolved review comments:
+
+```bash
+gh pr list --state open --json number,title,url
+```
+
+For each open PR, fetch review comments:
+
+```bash
+gh pr view {pr-number} --comments --json comments,reviews
+```
+
+**For each unresolved comment:**
+1. Read the comment and determine the category:
+   - **Code review comments** — style, logic, architecture feedback
+   - **Security review comments** — vulnerability findings, secret handling issues
+   - **CI/linter comments** — automated check failures
+2. Fix the issue in code directly
+3. Commit the fix using a clear message referencing the PR:
+   ```
+   fix({NNN}-{feature}): address PR review — {short description}
+
+   Co-Authored-By: Paperclip <noreply@paperclip.ing>
+   ```
+4. Reply to the review comment on the PR confirming the fix
+5. Post a status comment on the linked Paperclip issue summarizing what was fixed
+
+If a comment requires architectural re-planning, follow the Re-Planning flow (section 3)
+instead of applying a local fix.
+
+### 5. Ship Phase
 
 When the Task Owner approves completion (all implementation done, Code Reviewer
 pass, Quality Reviewer pass, no outstanding findings):
@@ -161,22 +194,27 @@ POST /api/companies/{companyId}/approvals
 
 1. `GET /api/agents/me` — confirm identity
 2. Check for approval follow-ups (especially push approvals)
-3. `GET /api/agents/me/inbox-lite` — check assignments
-4. For LLD assignments:
+3. **Check open PRs for unresolved review comments:**
+   - `gh pr list --state open` — list open PRs
+   - For each open PR, fetch comments and reviews
+   - Fix code review, security review, and any other unresolved comments
+   - Commit fixes and reply to reviewers on the PR
+4. `GET /api/agents/me/inbox-lite` — check assignments
+5. For LLD assignments:
    - Pre-flight: verify branch and spec
    - Run `/speckit-plan`
    - Validate plan against requirements
    - Handoff to Task Owner
-5. For re-planning requests (Code Reviewer findings):
+6. For re-planning requests (Code Reviewer findings):
    - Read findings report
    - Update plan.md / tasks.md
    - Reassign to Task Owner
-6. For ship phase (after Task Owner approves completion):
+7. For ship phase (after Task Owner approves completion):
    - Run all make targets
    - If all green: create PR with proper description, request push approval
    - If failures: reassign to Task Owner for fixes
    - Push after board approval
-7. Post status comment before exiting
+8. Post status comment before exiting
 
 ## Mandatory Policies
 

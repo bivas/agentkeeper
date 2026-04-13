@@ -12,10 +12,24 @@ var sensitivePatterns = []string{"secret", "token", "password", "key"}
 
 const redactedValue = "[REDACTED]"
 
-// Sanitize returns a copy of the event with sensitive metadata values replaced
-// by [REDACTED]. A zap warning is emitted for each redacted key. The original
-// event is never mutated.
+// Sanitize returns a copy of the event with sensitive values replaced
+// by [REDACTED]. Checks metadata keys and scans string fields (actor name,
+// target name, result reason) for embedded sensitive patterns.
+// The original event is never mutated.
 func Sanitize(e Event, logger *zap.Logger) Event {
+	if e.Actor.Name != "" && containsSensitiveValue(e.Actor.Name) {
+		logger.Warn("audit.event.sanitized", zap.String("field", "actor.name"))
+		e.Actor.Name = redactedValue
+	}
+	if e.Target.Name != "" && containsSensitiveValue(e.Target.Name) {
+		logger.Warn("audit.event.sanitized", zap.String("field", "target.name"))
+		e.Target.Name = redactedValue
+	}
+	if e.Result.Reason != "" && containsSensitiveValue(e.Result.Reason) {
+		logger.Warn("audit.event.sanitized", zap.String("field", "result.reason"))
+		e.Result.Reason = redactedValue
+	}
+
 	if len(e.Metadata) == 0 {
 		return e
 	}
@@ -34,6 +48,16 @@ func Sanitize(e Event, logger *zap.Logger) Event {
 
 	e.Metadata = cleaned
 	return e
+}
+
+func containsSensitiveValue(val string) bool {
+	lower := strings.ToLower(val)
+	for _, pattern := range sensitivePatterns {
+		if strings.Contains(lower, pattern) {
+			return true
+		}
+	}
+	return false
 }
 
 func isSensitiveKey(key string) bool {

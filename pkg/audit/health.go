@@ -1,5 +1,7 @@
 package audit
 
+import "time"
+
 // HealthStatus reports the current state of the audit writer.
 type HealthStatus struct {
 	Healthy       bool   `json:"healthy"`
@@ -10,8 +12,9 @@ type HealthStatus struct {
 
 // BatchResult reports the outcome for a single event within a WriteBatch call.
 type BatchResult struct {
-	Index    int    `json:"index"`
-	ID       string `json:"id,omitempty"`
-	Accepted bool   `json:"accepted"`
-	Error    error  `json:"-"`
+	Index     int       `json:"index"`
+	ID        string    `json:"id,omitempty"`
+	Timestamp time.Time `json:"timestamp,omitempty"`
+	Accepted  bool      `json:"accepted"`
+	Error     error     `json:"-"`
 }

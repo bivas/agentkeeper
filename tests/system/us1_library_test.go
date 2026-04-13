@@ -95,10 +95,10 @@ func TestUS1_GoLibrary_EndToEnd(t *testing.T) {
 		e := validEvent()
 		e.Action = "secret.read"
 		e.CorrelationID = "single-" + string(rune('A'+i))
-		id, err := auditor.Write(ctx, e)
+		wr, err := auditor.Write(ctx, e)
 		require.NoError(t, err)
-		require.NotEmpty(t, id)
-		singleIDs = append(singleIDs, id)
+		require.NotEmpty(t, wr.ID)
+		singleIDs = append(singleIDs, wr.ID)
 	}
 
 	// Phase 2: Write a batch of events
@@ -120,10 +120,10 @@ func TestUS1_GoLibrary_EndToEnd(t *testing.T) {
 
 	// Phase 3: Verify invalid event is rejected
 	invalidEvent := audit.Event{}
-	id, err := auditor.Write(ctx, invalidEvent)
+	wr, err := auditor.Write(ctx, invalidEvent)
 	require.Error(t, err)
 	assert.True(t, audit.IsValidationError(err))
-	assert.Empty(t, id)
+	assert.Empty(t, wr.ID)
 
 	// Phase 4: Batch with mixed valid/invalid
 	mixedBatch := []audit.Event{

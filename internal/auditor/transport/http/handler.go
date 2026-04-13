@@ -7,10 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"time"
 
 	"github.com/bivas/agentkeeper/pkg/audit"
 	"go.uber.org/zap"
+)
+
+const (
+	maxSingleBodyBytes = 1 << 20  // 1 MiB
+	maxBatchBodyBytes  = 10 << 20 // 10 MiB
 )
 
 // Handler provides HTTP endpoints for audit event ingestion.
@@ -26,13 +30,19 @@ func NewHandler(a audit.Auditor, logger *zap.Logger) *Handler {
 
 // HandleEvent handles POST /v1/events for single event ingestion.
 func (h *Handler) HandleEvent(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxSingleBodyBytes)
+
 	var event audit.Event
 	if err := json.NewDecoder(r.Body).Decode(&event); err != nil {
+		if isMaxBytesError(err) {
+			writeBadRequest(w, h.logger, "payload_too_large", "Request body exceeds 1 MiB limit")
+			return
+		}
 		writeBadRequest(w, h.logger, "invalid_json", "Malformed JSON in request body")
 		return
 	}
 
-	id, err := h.auditor.Write(r.Context(), event)
+	wr, err := h.auditor.Write(r.Context(), event)
 	if err != nil {
 		var ve *audit.ValidationError
 		switch {
@@ -51,17 +61,23 @@ func (h *Handler) HandleEvent(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, h.logger, http.StatusAccepted, singleEventResponse{
-		ID:        id,
-		Timestamp: time.Now().UTC(),
+		ID:        wr.ID,
+		Timestamp: wr.Timestamp,
 	})
 }
 
 // HandleBatch handles POST /v1/events/batch for batch event ingestion.
 func (h *Handler) HandleBatch(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBatchBodyBytes)
+
 	var req struct {
 		Events []audit.Event `json:"events"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if isMaxBytesError(err) {
+			writeBadRequest(w, h.logger, "payload_too_large", "Request body exceeds 10 MiB limit")
+			return
+		}
 		writeBadRequest(w, h.logger, "invalid_json", "Malformed JSON in request body")
 		return
 	}
@@ -88,7 +104,6 @@ func (h *Handler) HandleBatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	now := time.Now().UTC()
 	accepted, rejected := 0, 0
 	entries := make([]batchResultEntry, len(results))
 	for i, res := range results {
@@ -97,7 +112,7 @@ func (h *Handler) HandleBatch(w http.ResponseWriter, r *http.Request) {
 			entries[i] = batchResultEntry{
 				Index:     res.Index,
 				ID:        res.ID,
-				Timestamp: now,
+				Timestamp: res.Timestamp,
 				Status:    "accepted",
 			}
 		} else {
@@ -128,4 +143,9 @@ func (h *Handler) HandleBatch(w http.ResponseWriter, r *http.Request) {
 		Rejected: rejected,
 		Results:  entries,
 	})
+}
+
+func isMaxBytesError(err error) bool {
+	var maxBytesErr *http.MaxBytesError
+	return errors.As(err, &maxBytesErr)
 }

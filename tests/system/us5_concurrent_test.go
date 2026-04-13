@@ -56,12 +56,12 @@ func TestUS5_ConcurrentWriters_ZeroLoss(t *testing.T) {
 				e := validEvent()
 				e.Action = fmt.Sprintf("concurrent.us5.g%d.e%d", goroutineIdx, i)
 				e.CorrelationID = fmt.Sprintf("us5-g%d-e%d", goroutineIdx, i)
-				id, writeErr := auditor.Write(ctx, e)
+				wr, writeErr := auditor.Write(ctx, e)
 				if writeErr != nil {
 					errsCh <- fmt.Errorf("goroutine %d event %d: %w", goroutineIdx, i, writeErr)
 					continue
 				}
-				idsCh <- id
+				idsCh <- wr.ID
 			}
 		}(g)
 	}
@@ -147,12 +147,12 @@ func TestUS5_ConcurrentWriters_WithRotation(t *testing.T) {
 			for i := 0; i < eventsPerGoroutine; i++ {
 				e := validEvent()
 				e.Action = fmt.Sprintf("rotation.us5.g%d.e%d", goroutineIdx, i)
-				id, writeErr := auditor.Write(ctx, e)
+				wr, writeErr := auditor.Write(ctx, e)
 				if writeErr != nil {
 					errsCh <- fmt.Errorf("goroutine %d event %d: %w", goroutineIdx, i, writeErr)
 					continue
 				}
-				idsCh <- id
+				idsCh <- wr.ID
 			}
 		}(g)
 	}

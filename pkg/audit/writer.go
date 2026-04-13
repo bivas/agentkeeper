@@ -43,6 +43,8 @@ type FileWriter struct {
 	closed   bool
 	nowFunc  func() time.Time
 
+	stopFsync chan struct{}
+
 	activeWriters  atomic.Int64
 	waitingWriters atomic.Int64
 
@@ -78,6 +80,12 @@ func newFileWriter(cfg Config, logger *zap.Logger) (*FileWriter, error) {
 	}
 
 	fw.healthy = true
+
+	if !cfg.FsyncPerEvent && cfg.BatchFsyncInterval > 0 {
+		fw.stopFsync = make(chan struct{})
+		go fw.batchFsyncLoop()
+	}
+
 	return fw, nil
 }
 
@@ -143,7 +151,7 @@ func (fw *FileWriter) openNewFile() error {
 	name := fmt.Sprintf("%s%s-%04d%s", filePrefix, fw.fileDate, fw.fileSeq, fileExtension)
 	path := filepath.Join(fw.cfg.OutputDir, name)
 
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o640)
 	if err != nil {
 		fw.healthy = false
 		return fmt.Errorf("opening audit file %s: %w", name, err)
@@ -156,7 +164,7 @@ func (fw *FileWriter) openNewFile() error {
 	return nil
 }
 
-func (fw *FileWriter) Write(ctx context.Context, event Event) (string, error) {
+func (fw *FileWriter) Write(ctx context.Context, event Event) (WriteResult, error) {
 	fw.activeWriters.Add(1)
 	defer fw.activeWriters.Add(-1)
 
@@ -173,7 +181,7 @@ func (fw *FileWriter) Write(ctx context.Context, event Event) (string, error) {
 			zap.Error(err),
 		)
 		fw.eventsWritten.Add(ctx, 1, metric.WithAttributes(attribute.String("status", "rejected")))
-		return "", err
+		return WriteResult{}, err
 	}
 
 	event = Sanitize(event, fw.logger)
@@ -187,25 +195,28 @@ func (fw *FileWriter) Write(ctx context.Context, event Event) (string, error) {
 	defer fw.mu.Unlock()
 
 	if fw.closed {
-		return "", ErrWriterUnavailable
+		return WriteResult{}, ErrWriterUnavailable
 	}
+
 	if !fw.healthy {
-		return "", ErrWriterUnavailable
+		if err := fw.tryRecoverIO(); err != nil {
+			return WriteResult{}, ErrWriterUnavailable
+		}
 	}
 
 	fw.concurrentWritersGauge.Record(ctx, fw.activeWriters.Load())
 	fw.writeQueueDepthGauge.Record(ctx, fw.waitingWriters.Load())
 
 	if err := fw.rotateDayBoundaryIfNeeded(ctx); err != nil {
-		return "", err
+		return WriteResult{}, err
 	}
 
 	if err := fw.writeEvent(ctx, event); err != nil {
-		return "", err
+		return WriteResult{}, err
 	}
 
 	if err := fw.rotateSizeIfNeeded(ctx); err != nil {
-		return "", err
+		return WriteResult{}, err
 	}
 
 	span.SetAttributes(attribute.String("event.id", event.ID))
@@ -215,7 +226,7 @@ func (fw *FileWriter) Write(ctx context.Context, event Event) (string, error) {
 	)
 	fw.eventsWritten.Add(ctx, 1, metric.WithAttributes(attribute.String("status", "accepted")))
 
-	return event.ID, nil
+	return WriteResult{ID: event.ID, Timestamp: event.Timestamp}, nil
 }
 
 func (fw *FileWriter) writeEvent(ctx context.Context, event Event) error {
@@ -318,13 +329,14 @@ func (fw *FileWriter) WriteBatch(ctx context.Context, events []Event) ([]BatchRe
 	for i, event := range events {
 		results[i].Index = i
 
-		id, err := fw.Write(ctx, event)
+		wr, err := fw.Write(ctx, event)
 		if err != nil {
 			results[i].Accepted = false
 			results[i].Error = err
 		} else {
 			results[i].Accepted = true
-			results[i].ID = id
+			results[i].ID = wr.ID
+			results[i].Timestamp = wr.Timestamp
 		}
 	}
 
@@ -354,8 +366,50 @@ func (fw *FileWriter) Health() HealthStatus {
 	return status
 }
 
+// tryRecoverIO attempts to re-open a new audit file after a transient I/O error.
+// Must be called with fw.mu held.
+func (fw *FileWriter) tryRecoverIO() error {
+	fw.logger.Info("audit.writer.recovery_attempt")
+	if fw.file != nil {
+		_ = fw.file.Close()
+	}
+	if err := fw.openNewFile(); err != nil {
+		fw.logger.Error("audit.writer.recovery_failed", zap.Error(err))
+		return err
+	}
+	fw.healthy = true
+	fw.logger.Info("audit.writer.recovery_succeeded")
+	return nil
+}
+
+func (fw *FileWriter) batchFsyncLoop() {
+	ticker := time.NewTicker(fw.cfg.BatchFsyncInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-fw.stopFsync:
+			return
+		case <-ticker.C:
+			fw.mu.Lock()
+			if fw.closed || fw.file == nil {
+				fw.mu.Unlock()
+				return
+			}
+			if err := fw.file.Sync(); err != nil {
+				fw.logger.Error("audit.batch_fsync.error", zap.Error(err))
+			}
+			fw.mu.Unlock()
+		}
+	}
+}
+
 // Close flushes and closes the active audit file; idempotent when already closed.
 func (fw *FileWriter) Close(_ context.Context) error {
+	if fw.stopFsync != nil {
+		close(fw.stopFsync)
+	}
+
 	fw.mu.Lock()
 	defer fw.mu.Unlock()
 
