@@ -15,7 +15,7 @@ type mockClientService struct {
 	assignRoleFn func(ctx context.Context, clientID, roleID uuid.UUID, assignedBy string) error
 	revokeRoleFn func(ctx context.Context, clientID, roleID uuid.UUID) error
 	grantPathFn  func(ctx context.Context, req domain.GrantPathRuleRequest) (*domain.PathRule, error)
-	revokePathFn func(ctx context.Context, ruleID uuid.UUID) error
+	revokePathFn func(ctx context.Context, clientID, ruleID uuid.UUID) error
 }
 
 func (m *mockClientService) Create(ctx context.Context, req domain.CreateClientRequest) (*domain.Client, error) {
@@ -60,9 +60,9 @@ func (m *mockClientService) GrantPathRule(ctx context.Context, req domain.GrantP
 	return nil, nil
 }
 
-func (m *mockClientService) RevokePathRule(ctx context.Context, ruleID uuid.UUID) error {
+func (m *mockClientService) RevokePathRule(ctx context.Context, clientID, ruleID uuid.UUID) error {
 	if m.revokePathFn != nil {
-		return m.revokePathFn(ctx, ruleID)
+		return m.revokePathFn(ctx, clientID, ruleID)
 	}
 	return nil
 }

@@ -1,12 +1,23 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
+
+	"go.uber.org/zap"
 
 	"github.com/bivas/agentkeeper/internal/admin/domain"
 )
+
+var responseLogger = zap.NewNop()
+
+// SetResponseLogger configures the package-level logger used by response helpers.
+func SetResponseLogger(l *zap.Logger) {
+	responseLogger = l
+}
 
 // errorResponse is the wire format for API errors.
 type errorResponse struct {
@@ -23,7 +34,9 @@ type fieldDetail struct {
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		responseLogger.Error("json encode failed", zap.Error(err))
+	}
 }
 
 func writeError(w http.ResponseWriter, status int, code, message string) {
@@ -61,7 +74,20 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		return
 	}
 
+	if isDBError(err) {
+		writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Service temporarily unavailable")
+		return
+	}
+
 	writeError(w, http.StatusInternalServerError, "internal_error", "Internal server error")
+}
+
+func isDBError(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var opErr *net.OpError
+	return errors.As(err, &opErr)
 }
 
 func decodeJSON(r *http.Request, v any) error {

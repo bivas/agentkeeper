@@ -482,7 +482,7 @@ func TestClientService_RevokePathRule_Success(t *testing.T) {
 		d.cache = authzCache
 	})
 
-	err := svc.RevokePathRule(context.Background(), ruleID)
+	err := svc.RevokePathRule(context.Background(), clientID, ruleID)
 	require.NoError(t, err)
 
 	require.Len(t, audit.events, 1)
@@ -501,9 +501,33 @@ func TestClientService_RevokePathRule_NotFound(t *testing.T) {
 		}
 	})
 
-	err := svc.RevokePathRule(context.Background(), uuid.New())
+	err := svc.RevokePathRule(context.Background(), uuid.New(), uuid.New())
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, domain.ErrNotFound))
+}
+
+// --- T082: Cross-client revocation must return 404 ---
+
+func TestClientService_RevokePathRule_CrossClientReturnsNotFound(t *testing.T) {
+	ruleID := uuid.New()
+	ownerClientID := uuid.New()
+	attackerClientID := uuid.New()
+
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.pathRuleRepo = &mockPathRuleRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.PathRule, error) {
+				return &domain.PathRule{
+					ID:       ruleID,
+					ClientID: ownerClientID,
+					Pattern:  "payments/*",
+				}, nil
+			},
+		}
+	})
+
+	err := svc.RevokePathRule(context.Background(), attackerClientID, ruleID)
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, domain.ErrNotFound), "cross-client revocation must return ErrNotFound")
 }
 
 func TestClientService_GrantPathRule_CacheInvalidation(t *testing.T) {

@@ -39,7 +39,7 @@ type ClientService interface {
 	AssignRole(ctx context.Context, clientID, roleID uuid.UUID, assignedBy string) error
 	RevokeRole(ctx context.Context, clientID, roleID uuid.UUID) error
 	GrantPathRule(ctx context.Context, req GrantPathRuleRequest) (*PathRule, error)
-	RevokePathRule(ctx context.Context, ruleID uuid.UUID) error
+	RevokePathRule(ctx context.Context, clientID, ruleID uuid.UUID) error
 }
 
 // RoleService defines business operations for role management.

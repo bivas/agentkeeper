@@ -591,13 +591,18 @@ func TestHandler_GrantPathRule_Conflict(t *testing.T) {
 }
 
 func TestHandler_RevokePathRule_Success(t *testing.T) {
-	h := newTestHandler()
-	h.clients = &mockClientService{
-		revokePathFn: func(_ context.Context, _ uuid.UUID) error { return nil },
-	}
-
 	clientID := uuid.New()
 	ruleID := uuid.New()
+
+	h := newTestHandler()
+	h.clients = &mockClientService{
+		revokePathFn: func(_ context.Context, gotClientID, gotRuleID uuid.UUID) error {
+			assert.Equal(t, clientID, gotClientID, "handler must pass clientId to service")
+			assert.Equal(t, ruleID, gotRuleID)
+			return nil
+		},
+	}
+
 	req := httptest.NewRequest(http.MethodDelete, "/v1/clients/"+clientID.String()+"/path-rules/"+ruleID.String(), nil)
 	req = withChiURLParam(req, "clientId", clientID.String())
 	req = withChiURLParam(req, "ruleId", ruleID.String())
@@ -611,7 +616,29 @@ func TestHandler_RevokePathRule_Success(t *testing.T) {
 func TestHandler_RevokePathRule_NotFound(t *testing.T) {
 	h := newTestHandler()
 	h.clients = &mockClientService{
-		revokePathFn: func(_ context.Context, _ uuid.UUID) error { return domain.ErrNotFound },
+		revokePathFn: func(_ context.Context, _, _ uuid.UUID) error { return domain.ErrNotFound },
+	}
+
+	clientID := uuid.New()
+	ruleID := uuid.New()
+	req := httptest.NewRequest(http.MethodDelete, "/v1/clients/"+clientID.String()+"/path-rules/"+ruleID.String(), nil)
+	req = withChiURLParam(req, "clientId", clientID.String())
+	req = withChiURLParam(req, "ruleId", ruleID.String())
+	rr := httptest.NewRecorder()
+
+	h.RevokePathRule(rr, req)
+
+	assert.Equal(t, http.StatusNotFound, rr.Code)
+}
+
+// --- T082: Cross-client revocation test at handler level ---
+
+func TestHandler_RevokePathRule_CrossClient_Returns404(t *testing.T) {
+	h := newTestHandler()
+	h.clients = &mockClientService{
+		revokePathFn: func(_ context.Context, _, _ uuid.UUID) error {
+			return domain.ErrNotFound
+		},
 	}
 
 	clientID := uuid.New()

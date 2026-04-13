@@ -242,10 +242,14 @@ func (s *clientService) GrantPathRule(ctx context.Context, req domain.GrantPathR
 	return rule, nil
 }
 
-func (s *clientService) RevokePathRule(ctx context.Context, ruleID uuid.UUID) error {
+func (s *clientService) RevokePathRule(ctx context.Context, clientID, ruleID uuid.UUID) error {
 	rule, err := s.pathRuleRepo.GetByID(ctx, ruleID)
 	if err != nil {
 		return err
+	}
+
+	if rule.ClientID != clientID {
+		return domain.ErrNotFound
 	}
 
 	if err := s.pathRuleRepo.Revoke(ctx, ruleID); err != nil {

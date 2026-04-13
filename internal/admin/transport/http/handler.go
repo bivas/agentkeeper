@@ -351,13 +351,19 @@ func (h *Handler) GrantPathRule(w http.ResponseWriter, r *http.Request) {
 
 // RevokePathRule handles DELETE /v1/clients/{clientId}/path-rules/{ruleId}.
 func (h *Handler) RevokePathRule(w http.ResponseWriter, r *http.Request) {
+	clientID, err := parseUUID(chi.URLParam(r, "clientId"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "Invalid client ID")
+		return
+	}
+
 	ruleID, err := parseUUID(chi.URLParam(r, "ruleId"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "validation_failed", "Invalid rule ID")
 		return
 	}
 
-	if err := h.clients.RevokePathRule(r.Context(), ruleID); err != nil {
+	if err := h.clients.RevokePathRule(r.Context(), clientID, ruleID); err != nil {
 		writeServiceError(w, err)
 		return
 	}

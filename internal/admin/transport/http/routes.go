@@ -10,6 +10,8 @@ import (
 
 // NewRouter builds a chi.Router with all client-admin routes and middleware.
 func NewRouter(handler *Handler, health *HealthHandler, logger *zap.Logger) chi.Router {
+	SetResponseLogger(logger)
+
 	r := chi.NewRouter()
 
 	r.Use(func(next http.Handler) http.Handler {
