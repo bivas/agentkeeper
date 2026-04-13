@@ -63,6 +63,16 @@ func (pr *PathRule) Validate() error {
 		}
 	}
 
+	if pr.PatternType == "" {
+		fields = append(fields, FieldError{Field: "patternType", Message: "must not be empty"})
+	} else if pr.Pattern != "" && pr.PatternType != DerivePatternType(pr.Pattern) {
+		fields = append(fields, FieldError{Field: "patternType", Message: "must match derived pattern type for the given pattern"})
+	}
+
+	if pr.Effect != "allow" {
+		fields = append(fields, FieldError{Field: "effect", Message: "must be \"allow\""})
+	}
+
 	if len(fields) > 0 {
 		return NewValidationError(fields...)
 	}

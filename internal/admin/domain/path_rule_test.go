@@ -11,10 +11,11 @@ import (
 
 func validPathRule() *PathRule {
 	return &PathRule{
-		ID:       uuid.New(),
-		ClientID: uuid.New(),
-		Pattern:  "payments/db-password",
-		Effect:   "allow",
+		ID:          uuid.New(),
+		ClientID:    uuid.New(),
+		Pattern:     "payments/db-password",
+		PatternType: PatternTypeExact,
+		Effect:      "allow",
 	}
 }
 
@@ -26,12 +27,14 @@ func TestPathRule_Validate_ValidExact(t *testing.T) {
 func TestPathRule_Validate_ValidWildcard(t *testing.T) {
 	pr := validPathRule()
 	pr.Pattern = "payments/*"
+	pr.PatternType = PatternTypePrefixWildcard
 	assert.NoError(t, pr.Validate())
 }
 
 func TestPathRule_Validate_ValidNestedWildcard(t *testing.T) {
 	pr := validPathRule()
 	pr.Pattern = "services/payments/secrets/*"
+	pr.PatternType = PatternTypePrefixWildcard
 	assert.NoError(t, pr.Validate())
 }
 
@@ -104,8 +107,101 @@ func TestPathRule_Validate_ValidPatterns(t *testing.T) {
 	for _, p := range patterns {
 		pr := validPathRule()
 		pr.Pattern = p
+		pr.PatternType = DerivePatternType(p)
 		assert.NoError(t, pr.Validate(), "pattern %q should be valid", p)
 	}
+}
+
+// T101: PatternType must equal DerivePatternType(Pattern).
+
+func TestPathRule_Validate_PatternTypeMismatch_Exact(t *testing.T) {
+	pr := validPathRule()
+	pr.Pattern = "payments/db-password"
+	pr.PatternType = PatternTypePrefixWildcard
+	err := pr.Validate()
+	require.Error(t, err)
+	assert.True(t, IsValidationError(err))
+	ve := err.(*ValidationError)
+	assert.Equal(t, "patternType", ve.Fields[0].Field)
+}
+
+func TestPathRule_Validate_PatternTypeMismatch_Wildcard(t *testing.T) {
+	pr := validPathRule()
+	pr.Pattern = "payments/*"
+	pr.PatternType = PatternTypeExact
+	err := pr.Validate()
+	require.Error(t, err)
+	assert.True(t, IsValidationError(err))
+	ve := err.(*ValidationError)
+	assert.Equal(t, "patternType", ve.Fields[0].Field)
+}
+
+func TestPathRule_Validate_EmptyPatternType(t *testing.T) {
+	pr := validPathRule()
+	pr.PatternType = ""
+	err := pr.Validate()
+	require.Error(t, err)
+	assert.True(t, IsValidationError(err))
+	ve := err.(*ValidationError)
+	found := false
+	for _, f := range ve.Fields {
+		if f.Field == "patternType" {
+			found = true
+		}
+	}
+	assert.True(t, found, "should have patternType error")
+}
+
+func TestPathRule_Validate_CorrectPatternType(t *testing.T) {
+	pr := validPathRule()
+	pr.Pattern = "payments/db-password"
+	pr.PatternType = PatternTypeExact
+	assert.NoError(t, pr.Validate())
+
+	pr2 := validPathRule()
+	pr2.Pattern = "payments/*"
+	pr2.PatternType = PatternTypePrefixWildcard
+	assert.NoError(t, pr2.Validate())
+}
+
+// T101: Effect must be "allow".
+
+func TestPathRule_Validate_EffectNotAllow(t *testing.T) {
+	pr := validPathRule()
+	pr.Effect = "deny"
+	err := pr.Validate()
+	require.Error(t, err)
+	assert.True(t, IsValidationError(err))
+	ve := err.(*ValidationError)
+	found := false
+	for _, f := range ve.Fields {
+		if f.Field == "effect" {
+			found = true
+		}
+	}
+	assert.True(t, found, "should have effect error")
+}
+
+func TestPathRule_Validate_EmptyEffect(t *testing.T) {
+	pr := validPathRule()
+	pr.Effect = ""
+	err := pr.Validate()
+	require.Error(t, err)
+	assert.True(t, IsValidationError(err))
+	ve := err.(*ValidationError)
+	found := false
+	for _, f := range ve.Fields {
+		if f.Field == "effect" {
+			found = true
+		}
+	}
+	assert.True(t, found, "should have effect error")
+}
+
+func TestPathRule_Validate_EffectAllow(t *testing.T) {
+	pr := validPathRule()
+	pr.Effect = "allow"
+	assert.NoError(t, pr.Validate())
 }
 
 func TestDerivePatternType(t *testing.T) {
