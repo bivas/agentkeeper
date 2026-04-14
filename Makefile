@@ -6,15 +6,23 @@ GO := go
 GOFLAGS := -v
 LDFLAGS := -s -w
 
-.PHONY: all build docker-build test test-unit test-system lint fmt vulncheck clean
+.PHONY: all build build-auditor build-admin \
+        docker-build \
+        test test-unit test-system lint fmt vulncheck clean
 
 all: fmt lint test build
 
 build:
 	CGO_ENABLED=0 $(GO) build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(BINARY_NAME) $(CMD_DIR)
 
+build-auditor:
+	CGO_ENABLED=0 $(GO) build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(AUDITOR_BINARY) $(AUDITOR_CMD)
+
+build-admin:
+	CGO_ENABLED=0 $(GO) build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(ADMIN_BINARY) $(ADMIN_CMD)
+
 docker-build:
-	docker build -t $(BINARY_NAME):latest .
+	docker build -t agentkeeper:latest -f Dockerfile .
 
 test: test-unit test-system
 

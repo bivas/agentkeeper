@@ -1,0 +1,216 @@
+// Package postgres implements PostgreSQL-backed repository interfaces for the
+// client-admin service.
+package postgres
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/bivas/agentkeeper/internal/admin/domain"
+)
+
+// ClientRepository implements domain.ClientRepository with PostgreSQL.
+type ClientRepository struct {
+	pool *pgxpool.Pool
+	inst *dbInstrument
+}
+
+// NewClientRepository creates a new ClientRepository backed by the given pool.
+func NewClientRepository(pool *pgxpool.Pool, meter metric.Meter, tracer trace.Tracer) (*ClientRepository, error) {
+	inst, err := newDBInstrument(meter, tracer)
+	if err != nil {
+		return nil, err
+	}
+	return &ClientRepository{pool: pool, inst: inst}, nil
+}
+
+// Create persists a new Client and populates its CreatedAt/UpdatedAt fields.
+func (r *ClientRepository) Create(ctx context.Context, client *domain.Client) error {
+	metaJSON, err := metadataToJSON(client.Metadata)
+	if err != nil {
+		return fmt.Errorf("marshal metadata: %w", err)
+	}
+
+	return r.inst.observe(ctx, "INSERT", "clients", func(ctx context.Context) error {
+		err := r.pool.QueryRow(ctx,
+			`INSERT INTO clients (id, display_name, status, metadata)
+			 VALUES ($1, $2, $3, $4)
+			 RETURNING created_at, updated_at`,
+			client.ID, client.DisplayName, string(client.Status), metaJSON,
+		).Scan(&client.CreatedAt, &client.UpdatedAt)
+		if err != nil {
+			if isUniqueViolation(err) {
+				return fmt.Errorf("%w: display name %q already exists", domain.ErrConflict, client.DisplayName)
+			}
+			return fmt.Errorf("insert client: %w", err)
+		}
+		return nil
+	})
+}
+
+// GetByID retrieves a single Client by primary key.
+func (r *ClientRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.Client, error) {
+	var client *domain.Client
+	err := r.inst.observe(ctx, "SELECT", "clients", func(ctx context.Context) error {
+		var err error
+		row := r.pool.QueryRow(ctx,
+			`SELECT id, display_name, status, metadata, created_at, updated_at, deleted_at
+			 FROM clients WHERE id = $1`, id,
+		)
+		client, err = scanClient(row)
+		return err
+	})
+	return client, err
+}
+
+// GetProfile retrieves a Client together with its assigned roles and path rules.
+// Sub-queries are individually instrumented via GetByID and dedicated helpers.
+func (r *ClientRepository) GetProfile(ctx context.Context, id uuid.UUID) (*domain.ClientProfile, error) {
+	client, err := r.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+
+	roles, err := r.queryClientRoles(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("query client roles: %w", err)
+	}
+
+	rules, err := r.queryClientPathRules(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("query client path rules: %w", err)
+	}
+
+	return &domain.ClientProfile{
+		Client:    *client,
+		Roles:     roles,
+		PathRules: rules,
+	}, nil
+}
+
+// Delete performs a soft-delete by atomically setting status to "deleted"
+// only when the client is currently active.
+func (r *ClientRepository) Delete(ctx context.Context, id uuid.UUID) error {
+	return r.inst.observe(ctx, "UPDATE", "clients", func(ctx context.Context) error {
+		now := time.Now().UTC()
+		tag, err := r.pool.Exec(ctx,
+			`UPDATE clients SET status = 'deleted', deleted_at = $1, updated_at = $1
+			 WHERE id = $2 AND status = 'active'`,
+			now, id,
+		)
+		if err != nil {
+			return fmt.Errorf("soft-delete client: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return domain.ErrNotFound
+		}
+		return nil
+	})
+}
+
+// IsDisplayNameUnique returns true when no active client uses the given name.
+func (r *ClientRepository) IsDisplayNameUnique(ctx context.Context, displayName string) (bool, error) {
+	var count int
+	err := r.inst.observe(ctx, "SELECT", "clients", func(ctx context.Context) error {
+		return r.pool.QueryRow(ctx,
+			`SELECT COUNT(*) FROM clients WHERE display_name = $1 AND status != 'deleted'`,
+			displayName,
+		).Scan(&count)
+	})
+	if err != nil {
+		return false, fmt.Errorf("check display name uniqueness: %w", err)
+	}
+	return count == 0, nil
+}
+
+func (r *ClientRepository) queryClientRoles(ctx context.Context, clientID uuid.UUID) ([]domain.Role, error) {
+	var roles []domain.Role
+	err := r.inst.observe(ctx, "SELECT", "client_roles", func(ctx context.Context) error {
+		rows, err := r.pool.Query(ctx,
+			`SELECT r.id, r.name, r.created_at
+			 FROM roles r
+			 JOIN client_roles cr ON cr.role_id = r.id
+			 WHERE cr.client_id = $1
+			 ORDER BY r.name`, clientID,
+		)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			var role domain.Role
+			if err := rows.Scan(&role.ID, &role.Name, &role.CreatedAt); err != nil {
+				return err
+			}
+			roles = append(roles, role)
+		}
+		return rows.Err()
+	})
+	return roles, err
+}
+
+func (r *ClientRepository) queryClientPathRules(ctx context.Context, clientID uuid.UUID) ([]domain.PathRule, error) {
+	var rules []domain.PathRule
+	err := r.inst.observe(ctx, "SELECT", "path_rules", func(ctx context.Context) error {
+		rows, err := r.pool.Query(ctx,
+			`SELECT id, client_id, pattern, pattern_type, effect, created_at, created_by
+			 FROM path_rules WHERE client_id = $1
+			 ORDER BY pattern`, clientID,
+		)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			var pr domain.PathRule
+			var pt string
+			if err := rows.Scan(&pr.ID, &pr.ClientID, &pr.Pattern, &pt, &pr.Effect, &pr.CreatedAt, &pr.CreatedBy); err != nil {
+				return err
+			}
+			pr.PatternType = domain.PatternType(pt)
+			rules = append(rules, pr)
+		}
+		return rows.Err()
+	})
+	return rules, err
+}
+
+func scanClient(row pgx.Row) (*domain.Client, error) {
+	var c domain.Client
+	var status string
+	var metaJSON []byte
+
+	err := row.Scan(&c.ID, &c.DisplayName, &status, &metaJSON, &c.CreatedAt, &c.UpdatedAt, &c.DeletedAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.ErrNotFound
+		}
+		return nil, fmt.Errorf("scan client: %w", err)
+	}
+	c.Status = domain.ClientStatus(status)
+
+	if len(metaJSON) > 0 {
+		if err := json.Unmarshal(metaJSON, &c.Metadata); err != nil {
+			return nil, fmt.Errorf("unmarshal metadata: %w", err)
+		}
+	}
+	return &c, nil
+}
+
+func metadataToJSON(m map[string]string) ([]byte, error) {
+	if m == nil {
+		return nil, nil
+	}
+	return json.Marshal(m)
+}

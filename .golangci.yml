@@ -4,6 +4,15 @@ run:
   timeout: 5m
 
 linters:
+  exclusions:
+    rules:
+      - path: "internal/admin/transport/http/"
+        linters:
+          - revive
+        text: "var-naming: avoid package names"
+      - path: "_test\\.go$"
+        linters:
+          - noctx
   enable:
     - errcheck
     - govet

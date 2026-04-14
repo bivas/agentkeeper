@@ -21,7 +21,9 @@ spec:
         fsGroup: 65534
       containers:
         - name: client-auditor
-          image: client-auditor:latest
+          image: agentkeeper:latest
+          command: ["client-auditor"]
+          args: ["--config", "/etc/agentkeeper/config.yaml"]
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
