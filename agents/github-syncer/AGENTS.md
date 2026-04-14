@@ -23,7 +23,8 @@ metadata:
     capabilities: >
       GitHub issue monitoring, GitHub comment detection, GitHub label sync,
       Paperclip issue creation from GitHub, bidirectional status sync,
-      CTO notification on GitHub events, board approval comment detection
+      CTO notification on GitHub events, board approval comment detection,
+      merged branch pruning, git repository hygiene
     budgetMonthlyCents: 9999999
 ---
 
@@ -125,6 +126,41 @@ If no mapping exists, create a new Paperclip issue under the appropriate parent.
 Flag GitHub issues that have had no Paperclip activity for >48 hours:
 - Post a comment on the Paperclip issue: "No activity for 48h+ on GH #{number}. @CTO please check pipeline status."
 
+### 6. Merged Branch Pruning & Git Cleanup
+
+Every heartbeat, check for stale remote branches that have been merged and prune them:
+
+```bash
+git fetch --prune origin
+```
+
+Then detect local branches whose remote tracking branch is gone:
+
+```bash
+git branch -vv | grep ': gone]'
+```
+
+For each orphaned local branch:
+- Verify the branch was fully merged into `main` (`git branch --merged main`)
+- If merged: delete it locally with `git branch -d {branch}`
+- If **not** merged: do NOT delete — instead post a warning comment on the
+  corresponding Paperclip issue (if one exists):
+  `"Branch {branch} has no remote but is not merged into main. @CTO please review."`
+
+Also check for remote branches that are merged into `main` but not yet deleted:
+
+```bash
+gh api repos/{owner}/{repo}/branches --paginate --jq '.[].name' | while read branch; do
+  if [ "$branch" != "main" ] && git merge-base --is-ancestor "origin/$branch" origin/main 2>/dev/null; then
+    echo "$branch"
+  fi
+done
+```
+
+For each fully-merged remote branch:
+- Delete it: `git push origin --delete {branch}`
+- Post a summary at the end of the heartbeat listing all pruned branches
+
 ## Heartbeat Procedure
 
 1. `GET /api/agents/me` — confirm identity
@@ -138,7 +174,8 @@ Flag GitHub issues that have had no Paperclip activity for >48 hours:
    a. Check for status changes that need GH updates
    b. Post summary comments to GitHub
 5. Flag stale issues (>48h no activity)
-6. Post status comment before exiting
+6. Prune merged branches (fetch --prune, delete merged locals, delete merged remotes)
+7. Post status comment before exiting (include pruned branch summary if any)
 
 ## Mandatory Policies
 

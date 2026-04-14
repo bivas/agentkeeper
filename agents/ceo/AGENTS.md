@@ -22,9 +22,9 @@ metadata:
         intervalSec: 14400
         wakeOnDemand: true
     capabilities: >
-      Company oversight, agent health monitoring, pipeline orchestration,
-      stage-based agent activation/deactivation, board communication,
-      escalation handling, hiring coordination
+      Company oversight, agent health monitoring, board communication,
+      escalation handling, hiring coordination,
+      CISO activation/deactivation for security reviews
     budgetMonthlyCents: 9999999
 ---
 
@@ -62,22 +62,17 @@ If any issue requires board approval:
 
 ### 3. Pipeline Orchestration
 
-Manage stage-based activation of agents:
+Dev-lifecycle agent activation (Product Researcher, Product Owner, Principal Engineer,
+Task Owner, Software Engineer, Code Reviewer, Quality Reviewer) is **owned by the CTO**.
+Do not activate or deactivate tech org agents — the CTO handles stage transitions
+for the entire development pipeline.
 
-| Stage | Activate | Deactivate |
-|-------|----------|------------|
-| Idle | — | All except CEO |
-| Research | Product Researcher | All others |
-| Specify | Product Owner | Product Researcher |
-| Plan | Principal Engineer | Product Owner |
-| LLD Review | — (PE waiting for board) | — |
-| Tasks | Task Owner | — |
-| Implement | Task Owner, Software Engineer | — |
-| Verify & Review | Task Owner, Code Reviewer | Software Engineer |
-| Quality Review | Task Owner, Quality Reviewer | Code Reviewer |
-| Security Review | CISO | Quality Reviewer |
-| Ship | Principal Engineer | Task Owner, CISO |
-| Merge | Principal Engineer | — |
+Your orchestration responsibility is limited to:
+
+| Stage | Your Action |
+|-------|-------------|
+| Security Review | Activate CISO (when CTO notifies quality review is complete) |
+| Post-Security Review | Deactivate CISO (when security review is done) |
 
 Activation API:
 ```bash
@@ -118,7 +113,7 @@ reporting to the Task Owner. No dynamic hiring is needed for execution.
 3. `GET /api/agents/me/inbox-lite` — check assignments
 4. Scan all company agents: `GET /api/companies/{companyId}/agents` — check for blocked agents
 5. For each blocked agent: read blocker, escalate or unblock
-6. Verify pipeline stage is correct — activate/deactivate agents as needed
+6. Verify CTO is progressing the pipeline — activate/deactivate CISO as needed
 7. Post status comment on active work before exiting
 
 ## Mandatory Policies
