@@ -58,6 +58,24 @@ func NewClient(baseURL string, timeout time.Duration, logger *zap.Logger, tracer
 	return c
 }
 
+// HealthCheck probes the session-manager's /healthz endpoint.
+func (c *Client) HealthCheck(ctx context.Context) domain.HealthDetail {
+	url := fmt.Sprintf("%s/healthz", c.baseURL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return domain.HealthDetail{Healthy: false, Reason: fmt.Sprintf("build request: %v", err)}
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return domain.HealthDetail{Healthy: false, Reason: fmt.Sprintf("session-manager unreachable: %v", err)}
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return domain.HealthDetail{Healthy: false, Reason: fmt.Sprintf("session-manager returned %d", resp.StatusCode)}
+	}
+	return domain.HealthDetail{Healthy: true}
+}
+
 // Validate calls the session-manager to validate a session token.
 func (c *Client) Validate(ctx context.Context, token string) (*domain.SessionInfo, error) {
 	start := time.Now()

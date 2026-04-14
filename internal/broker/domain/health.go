@@ -1,5 +1,7 @@
 package domain
 
+import "context"
+
 // HealthDetail reports the health of a single dependency.
 type HealthDetail struct {
 	Healthy bool
@@ -13,4 +15,9 @@ type HealthReport struct {
 	ClientAdmin    HealthDetail
 	Provider       HealthDetail
 	Audit          HealthDetail
+}
+
+// HealthChecker abstracts a dependency health probe.
+type HealthChecker interface {
+	HealthCheck(ctx context.Context) HealthDetail
 }

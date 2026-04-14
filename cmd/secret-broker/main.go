@@ -103,6 +103,9 @@ func run(configPath, mode string) error {
 		logger,
 		tracer,
 		meter,
+		service.WithSessionHealth(sessionValidator),
+		service.WithAdminHealth(authzChecker),
+		service.WithAuditHealth(auditEmitter),
 	)
 
 	switch mode {
@@ -116,7 +119,8 @@ func run(configPath, mode string) error {
 }
 
 func runHTTP(cfg *AppConfig, svc domain.BrokerService, auditor audit.Auditor, otelResult *OTelResult, logger *zap.Logger) error {
-	router := transporthttp.NewRouter(svc, logger)
+	healthHandler := transporthttp.NewHealthHandler(svc, logger)
+	router := transporthttp.NewRouterWithHealth(svc, healthHandler, logger)
 
 	srv := &http.Server{
 		Addr:         cfg.Server.Address,

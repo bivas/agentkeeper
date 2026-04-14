@@ -43,6 +43,15 @@ var brokerResultToAuditStatus = map[string]string{
 	"error":           audit.ResultStatusError,
 }
 
+// HealthCheck reports audit subsystem health via the underlying Auditor.
+func (e *AuditEmitter) HealthCheck(_ context.Context) domain.HealthDetail {
+	hs := e.auditor.Health()
+	if !hs.Healthy {
+		return domain.HealthDetail{Healthy: false, Reason: "audit writer unhealthy"}
+	}
+	return domain.HealthDetail{Healthy: true}
+}
+
 // Emit constructs an audit.Event from the broker event and writes it.
 func (e *AuditEmitter) Emit(ctx context.Context, event domain.BrokerAuditEvent) {
 	auditStatus := brokerResultToAuditStatus[event.Result]
