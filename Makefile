@@ -1,9 +1,5 @@
-AUDITOR_BINARY  := client-auditor
-AUDITOR_CMD     := ./cmd/client-auditor
-
-ADMIN_BINARY    := client-admin
-ADMIN_CMD       := ./cmd/client-admin
-
+BINARY_NAME := client-auditor
+CMD_DIR := ./cmd/client-auditor
 BUILD_DIR := ./bin
 
 GO := go
@@ -16,7 +12,8 @@ LDFLAGS := -s -w
 
 all: fmt lint test build
 
-build: build-auditor build-admin
+build:
+	CGO_ENABLED=0 $(GO) build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(BINARY_NAME) $(CMD_DIR)
 
 build-auditor:
 	CGO_ENABLED=0 $(GO) build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(AUDITOR_BINARY) $(AUDITOR_CMD)
