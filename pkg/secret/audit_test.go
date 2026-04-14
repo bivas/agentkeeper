@@ -95,5 +95,7 @@ func TestAuditAdapter_NilEmitter(t *testing.T) {
 		Result:     "success",
 	}
 
-	adapter.Emit(context.Background(), event)
+	require.NotPanics(t, func() {
+		adapter.Emit(context.Background(), event)
+	})
 }

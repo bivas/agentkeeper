@@ -4,7 +4,7 @@ import "context"
 
 // SecretProvider is the read interface for secret retrieval.
 // Implementations must be safe for concurrent use.
-type SecretProvider interface {
+type SecretProvider interface { //nolint:revive // name prescribed by spec contract
 	// Get retrieves a secret by logical name. Returns the decrypted/decoded
 	// value or an error.
 	//

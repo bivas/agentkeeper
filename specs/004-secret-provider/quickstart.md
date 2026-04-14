@@ -52,7 +52,7 @@ provider, err := secret.NewFileProvider("/var/lib/agentkeeper/secrets",
 )
 if err != nil {
     // ErrBaseDirInaccessible or ErrKeyFileInvalid
-    log.Fatal("provider init failed", zap.Error(err))
+    logger.Fatal("provider init failed", zap.Error(err))
 }
 ```
 
