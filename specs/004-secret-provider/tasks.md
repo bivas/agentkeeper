@@ -148,14 +148,14 @@ first and at least one system test in `tests/system/`.
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T034 [P] [US5] Write failing unit tests for `FileProvider.Put()` (write new secret → file created with 0600 permissions, overwrite existing → file updated, creates intermediate directories if needed, concurrent writes from goroutines → no corruption, audit event emitted, OTel span created) in `pkg/secret/writer_test.go`
-- [ ] T035 [P] [US5] Write failing unit tests for `FileProvider.Delete()` (delete existing → file removed, delete nonexistent → `ErrNotFound`, audit event emitted, OTel span created) in `pkg/secret/writer_test.go`
-- [ ] T036 [P] [US5] Write failing US-5 system test: create provider → `Put` secret → `Get` read back → verify value; `Put` overwrite → `Get` → verify updated value; `Delete` → `Get` → verify `ErrNotFound`; concurrent `Put` from multiple goroutines to same name → verify no corruption; verify `secret.write` and `secret.delete` audit events in `tests/system/us5_secret_write_test.go`
+- [x] T034 [P] [US5] Write failing unit tests for `FileProvider.Put()` (write new secret → file created with 0600 permissions, overwrite existing → file updated, creates intermediate directories if needed, concurrent writes from goroutines → no corruption, audit event emitted, OTel span created) in `pkg/secret/writer_test.go`
+- [x] T035 [P] [US5] Write failing unit tests for `FileProvider.Delete()` (delete existing → file removed, delete nonexistent → `ErrNotFound`, audit event emitted, OTel span created) in `pkg/secret/writer_test.go`
+- [x] T036 [P] [US5] Write failing US-5 system test: create provider → `Put` secret → `Get` read back → verify value; `Put` overwrite → `Get` → verify updated value; `Delete` → `Get` → verify `ErrNotFound`; concurrent `Put` from multiple goroutines to same name → verify no corruption; verify `secret.write` and `secret.delete` audit events in `tests/system/us5_secret_write_test.go`
 
 ### Implementation for User Story 5
 
-- [ ] T037 [US5] Implement `FileProvider.Put()` — validate logical name → resolve path → acquire per-name mutex (via `sync.Map`) → encode via codec → `writeFormatted` → write to temp file in same directory → `os.Rename` for atomicity → set 0600 permissions → release mutex → emit `secret.write` audit → record OTel span and metrics in `pkg/secret/file_provider.go`
-- [ ] T038 [US5] Implement `FileProvider.Delete()` — validate logical name → resolve path → acquire per-name mutex → check file exists (`ErrNotFound` if not) → `os.Remove` → release mutex → emit `secret.delete` audit → record OTel span and metrics in `pkg/secret/file_provider.go`
+- [x] T037 [US5] Implement `FileProvider.Put()` — validate logical name → resolve path → acquire per-name mutex (via `sync.Map`) → encode via codec → `writeFormatted` → write to temp file in same directory → `os.Rename` for atomicity → set 0600 permissions → release mutex → emit `secret.write` audit → record OTel span and metrics in `pkg/secret/file_provider.go`
+- [x] T038 [US5] Implement `FileProvider.Delete()` — validate logical name → resolve path → acquire per-name mutex → check file exists (`ErrNotFound` if not) → `os.Remove` → release mutex → emit `secret.delete` audit → record OTel span and metrics in `pkg/secret/file_provider.go`
 
 **Checkpoint**: US-5 complete — secrets can be written, overwritten, and deleted. Concurrent writes serialized via per-name mutex. Atomic writes via temp file + rename.
 
