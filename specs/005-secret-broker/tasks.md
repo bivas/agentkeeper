@@ -182,7 +182,7 @@ first and at least one Testcontainers-based system test.
 
 ### Tests for User Story 6 ⚠️
 
-- [ ] T041 [P] [US6] Write failing US-6 system test: full-stack HTTP setup → store secrets at known paths → request each via broker → verify correct values → remove a secret file → request → verify `secret_not_found` error without file path details → corrupt a secret file → request → verify `internal_error` without backend details → verify all error messages contain only fixed broker-level messages (no filesystem paths, no decryption details, no provider type) — in `tests/system/us6_broker_provider_test.go`
+- [X] T041 [P] [US6] Write failing US-6 system test: full-stack HTTP setup → store secrets at known paths → request each via broker → verify correct values → remove a secret file → request → verify `secret_not_found` error without file path details → corrupt a secret file → request → verify `internal_error` without backend details → verify all error messages contain only fixed broker-level messages (no filesystem paths, no decryption details, no provider type) — in `tests/system/us6_broker_provider_test.go`
 
 **Checkpoint**: US-6 complete — provider error mapping verified. Client-facing errors contain only fixed broker-level messages.
 
@@ -198,15 +198,15 @@ first and at least one Testcontainers-based system test.
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T042 [P] [US7] Write failing unit tests for `BrokerService.Health()` with mock interfaces — all healthy → overall healthy, session-manager unhealthy → overall unhealthy with reason, client-admin unhealthy → overall unhealthy, provider unhealthy → overall unhealthy, audit unhealthy → overall unhealthy, concurrent health checks complete within timeout — in `internal/broker/service/broker_test.go`
-- [ ] T043 [P] [US7] Write failing unit tests for health HTTP handler with mock `BrokerService` — all healthy → 200 JSON with per-dependency status, any unhealthy → 503 JSON with per-dependency status identifying failing dependency — in `internal/broker/transport/http/health_test.go`
-- [ ] T044 [P] [US7] Write failing US-7 system test: full-stack setup → verify `/healthz` returns 200 healthy → stop session-manager container → verify `/healthz` returns 503 unhealthy identifying session-manager → restart session-manager → verify recovery to healthy → stop client-admin → verify unhealthy identifying client-admin → restart client-admin → verify recovery → make provider base dir inaccessible → verify unhealthy identifying provider → restore → verify recovery — in `tests/system/us7_broker_health_test.go`
+- [X] T042 [P] [US7] Write failing unit tests for `BrokerService.Health()` with mock interfaces — all healthy → overall healthy, session-manager unhealthy → overall unhealthy with reason, client-admin unhealthy → overall unhealthy, provider unhealthy → overall unhealthy, audit unhealthy → overall unhealthy, concurrent health checks complete within timeout — in `internal/broker/service/broker_test.go`
+- [X] T043 [P] [US7] Write failing unit tests for health HTTP handler with mock `BrokerService` — all healthy → 200 JSON with per-dependency status, any unhealthy → 503 JSON with per-dependency status identifying failing dependency — in `internal/broker/transport/http/health_test.go`
+- [X] T044 [P] [US7] Write failing US-7 system test: full-stack setup → verify `/healthz` returns 200 healthy → stop session-manager container → verify `/healthz` returns 503 unhealthy identifying session-manager → restart session-manager → verify recovery to healthy → stop client-admin → verify unhealthy identifying client-admin → restart client-admin → verify recovery → make provider base dir inaccessible → verify unhealthy identifying provider → restore → verify recovery — in `tests/system/us7_broker_health_test.go`
 
 ### Implementation for User Story 7
 
-- [ ] T045 [US7] Implement `BrokerService.Health()` — concurrent checks to session-manager `/healthz`, client-admin `/healthz`, `provider.Health()`, audit health; 2s timeout per check; aggregate into `HealthReport`; record `broker_health_check_total` metric — in `internal/broker/service/broker.go`
-- [ ] T046 [US7] Implement health HTTP handler `HealthCheck(w, r)` — call `BrokerService.Health()`, write 200 JSON if healthy or 503 JSON if unhealthy with per-dependency status — in `internal/broker/transport/http/health.go`
-- [ ] T047 [US7] Update HTTP router to add `GET /healthz` and `GET /readyz` → `HealthCheck` handler — in `internal/broker/transport/http/routes.go`
+- [X] T045 [US7] Implement `BrokerService.Health()` — concurrent checks to session-manager `/healthz`, client-admin `/healthz`, `provider.Health()`, audit health; 2s timeout per check; aggregate into `HealthReport`; record `broker_health_check_total` metric — in `internal/broker/service/broker.go`
+- [X] T046 [US7] Implement health HTTP handler `HealthCheck(w, r)` — call `BrokerService.Health()`, write 200 JSON if healthy or 503 JSON if unhealthy with per-dependency status — in `internal/broker/transport/http/health.go`
+- [X] T047 [US7] Update HTTP router to add `GET /healthz` and `GET /readyz` → `HealthCheck` handler — in `internal/broker/transport/http/routes.go`
 
 **Checkpoint**: US-7 complete — health endpoint verifies all dependencies. Unhealthy dependencies correctly reported. Kubernetes probes configured.
 

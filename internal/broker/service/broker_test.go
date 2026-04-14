@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -408,5 +409,163 @@ func (o *orderTrackingProvider) Get(_ context.Context, _ string) (secret.SecretV
 	return o.value, nil
 }
 
-func (o *orderTrackingProvider) Name() string             { return "file" }
-func (o *orderTrackingProvider) Health() secret.HealthStatus { return secret.HealthStatus{Healthy: true} }
+func (o *orderTrackingProvider) Name() string { return "file" }
+func (o *orderTrackingProvider) Health() secret.HealthStatus {
+	return secret.HealthStatus{Healthy: true}
+}
+
+// --- Health mock ---
+
+type mockHealthChecker struct {
+	detail domain.HealthDetail
+}
+
+func (m *mockHealthChecker) HealthCheck(_ context.Context) domain.HealthDetail {
+	return m.detail
+}
+
+type healthyProvider struct{}
+
+func (h *healthyProvider) Get(_ context.Context, _ string) (secret.SecretValue, error) {
+	return secret.SecretValue{}, nil
+}
+func (h *healthyProvider) Name() string                { return "file" }
+func (h *healthyProvider) Health() secret.HealthStatus { return secret.HealthStatus{Healthy: true} }
+
+type unhealthyProvider struct {
+	reason string
+}
+
+func (u *unhealthyProvider) Get(_ context.Context, _ string) (secret.SecretValue, error) {
+	return secret.SecretValue{}, nil
+}
+func (u *unhealthyProvider) Name() string { return "file" }
+func (u *unhealthyProvider) Health() secret.HealthStatus {
+	return secret.HealthStatus{Healthy: false, Reason: u.reason}
+}
+
+func newHealthTestService(
+	provider secret.SecretProvider,
+	sessionH, adminH, auditH domain.HealthChecker,
+) domain.BrokerService {
+	v := &mockSessionValidator{result: &domain.SessionInfo{Valid: true, ClientID: "c"}}
+	c := &mockAuthorizationChecker{result: &domain.AuthorizationResult{Allowed: true}}
+	e := &mockAuditEmitter{}
+	var opts []BrokerOption
+	if sessionH != nil {
+		opts = append(opts, WithSessionHealth(sessionH))
+	}
+	if adminH != nil {
+		opts = append(opts, WithAdminHealth(adminH))
+	}
+	if auditH != nil {
+		opts = append(opts, WithAuditHealth(auditH))
+	}
+	return NewBrokerService(v, c, provider, e, zap.NewNop(), traceNoop.Tracer{}, nil, opts...)
+}
+
+// --- Health Tests (T042) ---
+
+func TestHealth_AllHealthy(t *testing.T) {
+	svc := newHealthTestService(
+		&healthyProvider{},
+		&mockHealthChecker{domain.HealthDetail{Healthy: true}},
+		&mockHealthChecker{domain.HealthDetail{Healthy: true}},
+		&mockHealthChecker{domain.HealthDetail{Healthy: true}},
+	)
+	report := svc.Health(context.Background())
+
+	assert.True(t, report.Healthy, "overall must be healthy")
+	assert.True(t, report.SessionManager.Healthy)
+	assert.True(t, report.ClientAdmin.Healthy)
+	assert.True(t, report.Provider.Healthy)
+	assert.True(t, report.Audit.Healthy)
+}
+
+func TestHealth_SessionManagerUnhealthy(t *testing.T) {
+	svc := newHealthTestService(
+		&healthyProvider{},
+		&mockHealthChecker{domain.HealthDetail{Healthy: false, Reason: "connection refused"}},
+		&mockHealthChecker{domain.HealthDetail{Healthy: true}},
+		&mockHealthChecker{domain.HealthDetail{Healthy: true}},
+	)
+	report := svc.Health(context.Background())
+
+	assert.False(t, report.Healthy, "overall must be unhealthy")
+	assert.False(t, report.SessionManager.Healthy)
+	assert.Equal(t, "connection refused", report.SessionManager.Reason)
+	assert.True(t, report.ClientAdmin.Healthy)
+	assert.True(t, report.Provider.Healthy)
+	assert.True(t, report.Audit.Healthy)
+}
+
+func TestHealth_ClientAdminUnhealthy(t *testing.T) {
+	svc := newHealthTestService(
+		&healthyProvider{},
+		&mockHealthChecker{domain.HealthDetail{Healthy: true}},
+		&mockHealthChecker{domain.HealthDetail{Healthy: false, Reason: "timeout"}},
+		&mockHealthChecker{domain.HealthDetail{Healthy: true}},
+	)
+	report := svc.Health(context.Background())
+
+	assert.False(t, report.Healthy, "overall must be unhealthy")
+	assert.True(t, report.SessionManager.Healthy)
+	assert.False(t, report.ClientAdmin.Healthy)
+	assert.Equal(t, "timeout", report.ClientAdmin.Reason)
+}
+
+func TestHealth_ProviderUnhealthy(t *testing.T) {
+	svc := newHealthTestService(
+		&unhealthyProvider{reason: "base dir inaccessible"},
+		&mockHealthChecker{domain.HealthDetail{Healthy: true}},
+		&mockHealthChecker{domain.HealthDetail{Healthy: true}},
+		&mockHealthChecker{domain.HealthDetail{Healthy: true}},
+	)
+	report := svc.Health(context.Background())
+
+	assert.False(t, report.Healthy, "overall must be unhealthy")
+	assert.False(t, report.Provider.Healthy)
+	assert.Equal(t, "base dir inaccessible", report.Provider.Reason)
+}
+
+func TestHealth_AuditUnhealthy(t *testing.T) {
+	svc := newHealthTestService(
+		&healthyProvider{},
+		&mockHealthChecker{domain.HealthDetail{Healthy: true}},
+		&mockHealthChecker{domain.HealthDetail{Healthy: true}},
+		&mockHealthChecker{domain.HealthDetail{Healthy: false, Reason: "disk full"}},
+	)
+	report := svc.Health(context.Background())
+
+	assert.False(t, report.Healthy, "overall must be unhealthy")
+	assert.False(t, report.Audit.Healthy)
+	assert.Equal(t, "disk full", report.Audit.Reason)
+}
+
+func TestHealth_ConcurrentChecksWithinTimeout(t *testing.T) {
+	slow := &slowHealthChecker{delay: 100 * time.Millisecond, detail: domain.HealthDetail{Healthy: true}}
+	svc := newHealthTestService(
+		&healthyProvider{},
+		slow,
+		slow,
+		slow,
+	)
+
+	start := time.Now()
+	report := svc.Health(context.Background())
+	elapsed := time.Since(start)
+
+	assert.True(t, report.Healthy)
+	assert.Less(t, elapsed, 500*time.Millisecond,
+		"concurrent checks should complete faster than sequential 3×100ms")
+}
+
+type slowHealthChecker struct {
+	delay  time.Duration
+	detail domain.HealthDetail
+}
+
+func (s *slowHealthChecker) HealthCheck(_ context.Context) domain.HealthDetail {
+	time.Sleep(s.delay)
+	return s.detail
+}

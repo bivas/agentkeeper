@@ -18,14 +18,36 @@ import (
 const maxSecretSize = 1 << 20 // 1 MiB
 
 type brokerService struct {
-	validator domain.SessionValidator
-	checker   domain.AuthorizationChecker
-	provider  secret.SecretProvider
-	emitter   domain.AuditEmitter
-	logger    *zap.Logger
-	tracer    trace.Tracer
-	accessDur metric.Float64Histogram
-	accessCnt metric.Int64Counter
+	validator     domain.SessionValidator
+	checker       domain.AuthorizationChecker
+	provider      secret.SecretProvider
+	emitter       domain.AuditEmitter
+	logger        *zap.Logger
+	tracer        trace.Tracer
+	accessDur     metric.Float64Histogram
+	accessCnt     metric.Int64Counter
+	sessionHealth domain.HealthChecker
+	adminHealth   domain.HealthChecker
+	auditHealth   domain.HealthChecker
+	healthCnt     metric.Int64Counter
+}
+
+// BrokerOption is a functional option for NewBrokerService.
+type BrokerOption func(*brokerService)
+
+// WithSessionHealth sets the session-manager health checker.
+func WithSessionHealth(h domain.HealthChecker) BrokerOption {
+	return func(s *brokerService) { s.sessionHealth = h }
+}
+
+// WithAdminHealth sets the client-admin health checker.
+func WithAdminHealth(h domain.HealthChecker) BrokerOption {
+	return func(s *brokerService) { s.adminHealth = h }
+}
+
+// WithAuditHealth sets the audit subsystem health checker.
+func WithAuditHealth(h domain.HealthChecker) BrokerOption {
+	return func(s *brokerService) { s.auditHealth = h }
 }
 
 // NewBrokerService creates a BrokerService that orchestrates the access flow:
@@ -38,6 +60,7 @@ func NewBrokerService(
 	logger *zap.Logger,
 	tracer trace.Tracer,
 	meter metric.Meter,
+	opts ...BrokerOption,
 ) domain.BrokerService {
 	svc := &brokerService{
 		validator: validator,
@@ -46,6 +69,9 @@ func NewBrokerService(
 		emitter:   emitter,
 		logger:    logger,
 		tracer:    tracer,
+	}
+	for _, o := range opts {
+		o(svc)
 	}
 	if meter != nil {
 		if h, err := meter.Float64Histogram("broker_access_duration_seconds",
@@ -58,6 +84,11 @@ func NewBrokerService(
 			metric.WithDescription("Total broker access attempts"),
 		); err == nil {
 			svc.accessCnt = c
+		}
+		if c, err := meter.Int64Counter("broker_health_check_total",
+			metric.WithDescription("Total broker health check invocations"),
+		); err == nil {
+			svc.healthCnt = c
 		}
 	}
 	return svc
@@ -186,9 +217,70 @@ func (s *brokerService) Access(ctx context.Context, req domain.AccessRequest) (*
 	}, nil
 }
 
-// Health is a stub for US-7 (Phase 9). Returns healthy for now.
-func (s *brokerService) Health(_ context.Context) domain.HealthReport {
-	return domain.HealthReport{Healthy: true}
+const healthCheckTimeout = 2 * time.Second
+
+// Health concurrently checks all dependencies and returns an aggregate report.
+func (s *brokerService) Health(ctx context.Context) domain.HealthReport {
+	ctx, cancel := context.WithTimeout(ctx, healthCheckTimeout)
+	defer cancel()
+
+	if s.healthCnt != nil {
+		s.healthCnt.Add(ctx, 1)
+	}
+
+	type result struct {
+		key    string
+		detail domain.HealthDetail
+	}
+	ch := make(chan result, 4)
+
+	go func() {
+		d := domain.HealthDetail{Healthy: true}
+		if s.sessionHealth != nil {
+			d = s.sessionHealth.HealthCheck(ctx)
+		}
+		ch <- result{"session", d}
+	}()
+
+	go func() {
+		d := domain.HealthDetail{Healthy: true}
+		if s.adminHealth != nil {
+			d = s.adminHealth.HealthCheck(ctx)
+		}
+		ch <- result{"admin", d}
+	}()
+
+	go func() {
+		hs := s.provider.Health()
+		ch <- result{"provider", domain.HealthDetail{Healthy: hs.Healthy, Reason: hs.Reason}}
+	}()
+
+	go func() {
+		d := domain.HealthDetail{Healthy: true}
+		if s.auditHealth != nil {
+			d = s.auditHealth.HealthCheck(ctx)
+		}
+		ch <- result{"audit", d}
+	}()
+
+	report := domain.HealthReport{Healthy: true}
+	for i := 0; i < 4; i++ {
+		r := <-ch
+		if !r.detail.Healthy {
+			report.Healthy = false
+		}
+		switch r.key {
+		case "session":
+			report.SessionManager = r.detail
+		case "admin":
+			report.ClientAdmin = r.detail
+		case "provider":
+			report.Provider = r.detail
+		case "audit":
+			report.Audit = r.detail
+		}
+	}
+	return report
 }
 
 func (s *brokerService) emitEvent(ctx context.Context, eventType, correlationID, clientID, secretPath, providerType, result, reason string) {

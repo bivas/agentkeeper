@@ -204,9 +204,13 @@ func setupBrokerTestEnvWithTTL(t *testing.T, sessionTTL time.Duration) *brokerTe
 	brokerService := brokersvc.NewBrokerService(
 		sessionValidator, authzChecker, provider, brokerAuditEmitter,
 		logger, tracer, meter,
+		brokersvc.WithSessionHealth(sessionValidator),
+		brokersvc.WithAdminHealth(authzChecker),
+		brokersvc.WithAuditHealth(brokerAuditEmitter),
 	)
 
-	brokerRouter := brokertransport.NewRouter(brokerService, logger)
+	healthHandler := brokertransport.NewHealthHandler(brokerService, logger)
+	brokerRouter := brokertransport.NewRouterWithHealth(brokerService, healthHandler, logger)
 	brokerSrv := httptest.NewServer(brokerRouter)
 	t.Cleanup(brokerSrv.Close)
 
@@ -549,4 +553,3 @@ func mcpCallSecretGet(t *testing.T, env *brokerMCPTestEnv, args map[string]any) 
 	req.Params.Arguments = args
 	return env.mcpClient.Client().CallTool(context.Background(), req)
 }
-

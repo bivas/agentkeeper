@@ -58,6 +58,24 @@ func NewClient(baseURL string, timeout time.Duration, logger *zap.Logger, tracer
 	return c
 }
 
+// HealthCheck probes the client-admin's /healthz endpoint.
+func (c *Client) HealthCheck(ctx context.Context) domain.HealthDetail {
+	url := fmt.Sprintf("%s/healthz", c.baseURL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return domain.HealthDetail{Healthy: false, Reason: fmt.Sprintf("build request: %v", err)}
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return domain.HealthDetail{Healthy: false, Reason: fmt.Sprintf("client-admin unreachable: %v", err)}
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return domain.HealthDetail{Healthy: false, Reason: fmt.Sprintf("client-admin returned %d", resp.StatusCode)}
+	}
+	return domain.HealthDetail{Healthy: true}
+}
+
 // CheckAuthorization calls client-admin to verify if a client is authorized for a path.
 func (c *Client) CheckAuthorization(ctx context.Context, clientID string, path string) (*domain.AuthorizationResult, error) {
 	start := time.Now()
