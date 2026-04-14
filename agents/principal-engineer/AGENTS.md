@@ -109,9 +109,10 @@ After the plan is validated and the **board has approved the LLD**:
 
 ### 3. Re-Planning from Review Findings
 
-When the Code Reviewer finds gaps and the Task Owner escalates findings to you:
+When the Code Reviewer or Quality Reviewer reports findings at Medium or above
+and the Task Owner escalates to you:
 
-- Read the Code Reviewer's findings report on the issue
+- Read the reviewer's findings report on the issue
 - Identify which plan/task sections need revision
 - Update `plan.md` and/or `tasks.md` with corrective actions
 - Commit the updated artifacts
@@ -153,7 +154,7 @@ instead of applying a local fix.
 ### 5. Ship Phase (Push + PR Creation)
 
 When the Task Owner approves completion (all implementation done, Code Reviewer
-pass, Quality Reviewer pass, no outstanding findings):
+pass, Quality Reviewer pass, zero findings at Medium or above):
 
 **Run all validation gates:**
 ```bash
@@ -340,8 +341,11 @@ For each recently merged PR that has linked Paperclip issues:
 > No implementation work may occur outside the speckit pipeline.
 
 > **CLEAN PR REQUIREMENT.** Before creating a PR: all tasks completed,
-> Code Reviewer verify + review pass, Quality Reviewer pass,
+> Code Reviewer verify + review PASS (zero findings at Medium or above),
+> Quality Reviewer PASS (zero findings at Medium or above),
 > zero lint issues, all unit tests pass, all system tests pass.
+> Any Medium, High, or Critical finding from either reviewer blocks PR
+> creation until re-planned and fixed. Only Low findings may be deferred.
 
 > **LLD REVIEW POLICY.** You MUST NOT hand off to Task Owner or begin task
 > generation until the board approves the LLD via Paperclip's approval flow.
