@@ -388,6 +388,32 @@ func (p *FileProvider) nameMutex(name string) *sync.Mutex {
 	return val.(*sync.Mutex)
 }
 
+// Health reports the operational status of the provider by checking that the
+// base directory is accessible and, if encryption is configured, that the key
+// file is stat-able. It deliberately uses os.Stat instead of os.ReadFile to
+// avoid re-loading the key on every health check.
+func (p *FileProvider) Health() HealthStatus {
+	p.otel.healthCheck.Add(context.Background(), 1)
+
+	if _, err := os.Stat(p.baseDir); err != nil {
+		return HealthStatus{
+			Healthy: false,
+			Reason:  fmt.Sprintf("base directory inaccessible: %v", err),
+		}
+	}
+
+	if p.keyFilePath != "" {
+		if _, err := os.Stat(p.keyFilePath); err != nil {
+			return HealthStatus{
+				Healthy: false,
+				Reason:  fmt.Sprintf("encryption key file inaccessible: %v", err),
+			}
+		}
+	}
+
+	return HealthStatus{Healthy: true}
+}
+
 // Name returns the provider identifier.
 func (p *FileProvider) Name() string {
 	return p.providerName
