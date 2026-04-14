@@ -1,15 +1,27 @@
 package http
 
 import (
+	"net/http"
+
 	"github.com/go-chi/chi/v5"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.uber.org/zap"
 )
 
-// NewRouter builds a chi.Router with all session-manager routes.
-func NewRouter(handler *Handler, logger *zap.Logger) chi.Router {
+// NewRouter builds a chi.Router with all session-manager routes and middleware.
+func NewRouter(handler *Handler, health *HealthHandler, logger *zap.Logger) chi.Router {
 	SetResponseLogger(logger)
 
 	r := chi.NewRouter()
+
+	r.Use(func(next http.Handler) http.Handler {
+		return otelhttp.NewHandler(next, "session-manager")
+	})
+	r.Use(RequestID)
+	r.Use(PanicRecovery(logger))
+	r.Use(RequestLogging(logger))
+
+	r.Get("/healthz", health.ServeHTTP)
 
 	r.Route("/v1", func(r chi.Router) {
 		r.Post("/sessions", handler.CreateSession)

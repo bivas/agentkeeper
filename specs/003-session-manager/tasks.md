@@ -220,13 +220,13 @@ first and at least one Testcontainers-based system test.
 
 **Purpose**: Wire all components in main.go, add config/OTel/middleware/health, create deployment manifests
 
-- [ ] T057 [P] Define configuration struct (database, session, cache, client_registry, audit, server, log, otel sections) and implement viper-based config loading with `AGENTKEEPER_` env prefix in `cmd/session-manager/config.go`
-- [ ] T058 [P] Implement OTel provider setup (MeterProvider + TracerProvider, stdout or OTLP exporter) in `cmd/session-manager/otel.go`
-- [ ] T059 [P] Implement request middleware (otelhttp instrumentation, request ID propagation, panic recovery, request logging via zap) in `internal/session/transport/http/middleware.go`; include unit tests in `internal/session/transport/http/middleware_test.go`
-- [ ] T060 [P] Implement health handler (GET /healthz with DB ping + optional cache status) in `internal/session/transport/http/health.go`; include unit tests in `internal/session/transport/http/health_test.go`
-- [ ] T061 Implement `main.go` wiring: config → logger → OTel → pgxpool → migrate → repos → audit → cache (if enabled) → authenticator → registry client → session service → handler → health handler → router with middleware → http.Server → background sweep goroutine (ticker + context cancellation) → signal handling → graceful shutdown (stop sweep → stop server → close auditor → close OTel → close DB pool) in `cmd/session-manager/main.go`
-- [ ] T062 [P] Create `Dockerfile.session-manager` (multi-stage build: Go builder → scratch/distroless runtime)
-- [ ] T063 [P] Create Kustomize base manifests (`deploy/kustomize/session-manager/base/kustomization.yaml`, `deployment.yaml`, `service.yaml`, `configmap.yaml`)
+- [X] T057 [P] Define configuration struct (database, session, cache, client_registry, audit, server, log, otel sections) and implement viper-based config loading with `AGENTKEEPER_` env prefix in `cmd/session-manager/config.go`
+- [X] T058 [P] Implement OTel provider setup (MeterProvider + TracerProvider, stdout or OTLP exporter) in `cmd/session-manager/otel.go`
+- [X] T059 [P] Implement request middleware (otelhttp instrumentation, request ID propagation, panic recovery, request logging via zap) in `internal/session/transport/http/middleware.go`; include unit tests in `internal/session/transport/http/middleware_test.go`
+- [X] T060 [P] Implement health handler (GET /healthz with DB ping + optional cache status) in `internal/session/transport/http/health.go`; include unit tests in `internal/session/transport/http/health_test.go`
+- [X] T061 Implement `main.go` wiring: config → logger → OTel → pgxpool → migrate → repos → audit → cache (if enabled) → authenticator → registry client → session service → handler → health handler → router with middleware → http.Server → background sweep goroutine (ticker + context cancellation) → signal handling → graceful shutdown (stop sweep → stop server → close auditor → close OTel → close DB pool) in `cmd/session-manager/main.go`
+- [X] T062 [P] Create `Dockerfile.session-manager` (multi-stage build: Go builder → scratch/distroless runtime)
+- [X] T063 [P] Create Kustomize base manifests (`deploy/kustomize/session-manager/base/kustomization.yaml`, `deployment.yaml`, `service.yaml`, `configmap.yaml`)
 
 ---
 

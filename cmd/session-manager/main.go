@@ -1,0 +1,288 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+
+	sessioncache "github.com/bivas/agentkeeper/internal/session/cache"
+	"github.com/bivas/agentkeeper/internal/session/postgres"
+	"github.com/bivas/agentkeeper/internal/session/registry"
+	"github.com/bivas/agentkeeper/internal/session/service"
+	transporthttp "github.com/bivas/agentkeeper/internal/session/transport/http"
+	"github.com/bivas/agentkeeper/pkg/audit"
+)
+
+func main() {
+	os.Exit(run())
+}
+
+func run() int {
+	configPath := flag.String("config", "", "path to config file")
+	flag.Parse()
+
+	cfg, err := loadConfig(*configPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "loading config: %v\n", err)
+		return 1
+	}
+
+	logger, err := buildLogger(cfg.Log)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "building logger: %v\n", err)
+		return 1
+	}
+	defer func() { _ = logger.Sync() }()
+
+	logger.Info("starting session-manager",
+		zap.String("address", cfg.Server.Address),
+		zap.String("database", sanitizeDSN(cfg.Database.URL)),
+	)
+
+	ctx := context.Background()
+
+	otelResult, err := setupOTel(ctx, cfg.OTel)
+	if err != nil {
+		logger.Error("setting up OTel", zap.Error(err))
+		return 1
+	}
+	logger.Info("OTel providers initialised",
+		zap.Bool("enabled", cfg.OTel.Enabled),
+		zap.String("metric_exporter", cfg.OTel.MetricExporter),
+		zap.String("trace_exporter", cfg.OTel.TraceExporter),
+	)
+
+	meter := otelResult.Meter
+	tracer := otelResult.Tracer
+
+	pool, err := connectDB(ctx, cfg.Database)
+	if err != nil {
+		logger.Error("connecting to database", zap.Error(err))
+		return 1
+	}
+	defer pool.Close()
+
+	if cfg.Database.MigrateOnStart {
+		logger.Info("running database migrations")
+		if err := postgres.RunMigrations(cfg.Database.URL); err != nil {
+			logger.Error("running migrations", zap.Error(err))
+			return 1
+		}
+		logger.Info("database migrations complete")
+	}
+
+	sessionRepo, err := postgres.NewSessionRepository(pool, meter, tracer)
+	if err != nil {
+		logger.Error("creating session repository", zap.Error(err))
+		return 1
+	}
+	credRepo, err := postgres.NewCredentialRepository(pool, meter, tracer)
+	if err != nil {
+		logger.Error("creating credential repository", zap.Error(err))
+		return 1
+	}
+
+	auditor, err := audit.NewFileAuditor(cfg.Audit, logger)
+	if err != nil {
+		logger.Error("creating auditor", zap.Error(err))
+		return 1
+	}
+	auditEmitter, err := service.NewAuditEmitter(auditor, "session-manager", logger, meter, tracer)
+	if err != nil {
+		logger.Error("creating audit emitter", zap.Error(err))
+		return 1
+	}
+
+	var cache *sessioncache.SessionCache
+	if cfg.Cache.Enabled {
+		cache = sessioncache.New(cfg.Cache.TTL, false)
+		logger.Info("validation cache enabled", zap.Duration("ttl", cfg.Cache.TTL))
+	}
+
+	auth := service.NewAuthenticator(credRepo)
+
+	registryClient := registry.NewClient(
+		cfg.ClientRegistry.BaseURL,
+		cfg.ClientRegistry.Timeout,
+		logger,
+		tracer,
+	)
+
+	sessionSvc := service.NewSessionService(
+		sessionRepo,
+		credRepo,
+		auth,
+		registryClient,
+		cache,
+		auditEmitter,
+		cfg.Session.TTL,
+	)
+
+	handler := transporthttp.NewHandler(sessionSvc, credRepo, logger)
+	healthHandler := transporthttp.NewHealthHandler(pool, cfg.Cache.Enabled)
+	router := transporthttp.NewRouter(handler, healthHandler, logger)
+
+	srv := &http.Server{
+		Addr:         cfg.Server.Address,
+		Handler:      router,
+		ReadTimeout:  cfg.Server.ReadTimeout,
+		WriteTimeout: cfg.Server.WriteTimeout,
+		IdleTimeout:  cfg.Server.IdleTimeout,
+	}
+
+	// Start background sweep goroutine
+	sweepCtx, sweepCancel := context.WithCancel(context.Background())
+	sweepDone := make(chan struct{})
+	go func() {
+		defer close(sweepDone)
+		ticker := time.NewTicker(cfg.Session.SweepInterval)
+		defer ticker.Stop()
+		logger.Info("background sweep started", zap.Duration("interval", cfg.Session.SweepInterval))
+		for {
+			select {
+			case <-sweepCtx.Done():
+				logger.Info("background sweep stopped")
+				return
+			case <-ticker.C:
+				count, err := sessionSvc.SweepExpired(sweepCtx)
+				if err != nil {
+					logger.Error("session.sweep.completed",
+						zap.Error(err),
+					)
+				} else {
+					logger.Info("session.sweep.completed",
+						zap.Int("expired_count", count),
+					)
+				}
+			}
+		}
+	}()
+
+	// Start HTTP server
+	errCh := make(chan error, 1)
+	go func() {
+		logger.Info("HTTP server listening", zap.String("addr", cfg.Server.Address))
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	// Wait for shutdown signal or server error
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+
+	select {
+	case sig := <-sigCh:
+		logger.Info("received signal, shutting down", zap.String("signal", sig.String()))
+	case err := <-errCh:
+		if err != nil {
+			logger.Error("server error", zap.Error(err))
+			return 1
+		}
+	}
+
+	exitCode := 0
+
+	// Graceful shutdown: stop sweep first
+	sweepCancel()
+	<-sweepDone
+
+	// Stop HTTP server
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
+	defer cancel()
+
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		logger.Error("HTTP server shutdown error", zap.Error(err))
+		exitCode = 1
+	}
+
+	// Close audit subsystem
+	drainCtx, drainCancel := context.WithTimeout(context.Background(), cfg.Audit.DrainTimeout)
+	defer drainCancel()
+
+	if err := auditor.Close(drainCtx); err != nil {
+		logger.Error("auditor close error", zap.Error(err))
+		exitCode = 1
+	}
+
+	// Close OTel providers
+	otelShutdownCtx, otelShutdownCancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
+	defer otelShutdownCancel()
+
+	if err := otelResult.Shutdown(otelShutdownCtx); err != nil {
+		logger.Error("OTel shutdown error", zap.Error(err))
+		exitCode = 1
+	}
+
+	logger.Info("shutdown complete")
+	return exitCode
+}
+
+func connectDB(ctx context.Context, cfg DatabaseConfig) (*pgxpool.Pool, error) {
+	poolCfg, err := pgxpool.ParseConfig(cfg.URL)
+	if err != nil {
+		return nil, fmt.Errorf("parse database URL: %w", err)
+	}
+
+	poolCfg.MaxConns = cfg.MaxOpenConns
+	poolCfg.MinConns = cfg.MaxIdleConns
+	poolCfg.MaxConnLifetime = cfg.ConnMaxLifetime
+
+	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
+	if err != nil {
+		return nil, fmt.Errorf("create connection pool: %w", err)
+	}
+
+	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("ping database: %w", err)
+	}
+
+	return pool, nil
+}
+
+func buildLogger(cfg LogConfig) (*zap.Logger, error) {
+	level, err := zapcore.ParseLevel(cfg.Level)
+	if err != nil {
+		level = zapcore.InfoLevel
+	}
+
+	encoding := cfg.Encoding
+	if encoding == "" {
+		encoding = "json"
+	}
+
+	zapCfg := zap.Config{
+		Level:            zap.NewAtomicLevelAt(level),
+		Encoding:         encoding,
+		OutputPaths:      []string{"stdout"},
+		ErrorOutputPaths: []string{"stderr"},
+		EncoderConfig:    zap.NewProductionEncoderConfig(),
+	}
+
+	return zapCfg.Build()
+}
+
+// sanitizeDSN strips credentials from a DSN for safe logging.
+func sanitizeDSN(dsn string) string {
+	if dsn == "" {
+		return ""
+	}
+	u, err := url.Parse(dsn)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "[redacted]"
+	}
+	return u.Redacted()
+}
