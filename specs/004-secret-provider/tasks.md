@@ -169,7 +169,7 @@ first and at least one system test in `tests/system/`.
 
 ### Tests for User Story 4 ⚠️
 
-- [ ] T039 [US4] Write US-4 system test: create provider without encryption key → `Put` secret → read raw file bytes → strip 1-byte prefix → base64 decode with `encoding/base64` → verify matches original value; `Get` secret back → verify original value; verify startup warning was logged (no encryption key configured); verify file has `0x02` version byte prefix in `tests/system/us4_secret_base64_test.go`
+- [x] T039 [US4] Write US-4 system test: create provider without encryption key → `Put` secret → read raw file bytes → strip 1-byte prefix → base64 decode with `encoding/base64` → verify matches original value; `Get` secret back → verify original value; verify startup warning was logged (no encryption key configured); verify file has `0x02` version byte prefix in `tests/system/us4_secret_base64_test.go`
 
 **Checkpoint**: US-4 complete — base64 mode works for development. Startup warning logged. Files decodable with standard base64 tools after stripping version byte.
 
