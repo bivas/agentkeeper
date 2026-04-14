@@ -684,6 +684,37 @@ must be handled explicitly.
 **Verification**: OTel registration failures are logged at warn level. All unit
 tests pass. `make lint` clean.
 
+### Phase 13: Remediation — Code Review Round 2 Finding (AGE-226)
+
+**Trigger**: Code Review Round 2 (AGE-226) found 1 Medium finding.
+Must be resolved before PR submission.
+
+#### M1 (Medium): Provider `Health()` uses `os.Stat()` — does not detect permission-based inaccessibility
+
+`FileProvider.health()` in `pkg/secret/file_provider.go` uses `os.Stat(p.baseDir)`
+to verify the base directory is accessible. However, the `stat()` syscall succeeds
+even when the directory has been made inaccessible via `os.Chmod(dir, 0o000)`
+because stat only requires execute permission on the parent directory, not
+read+execute on the target directory itself. This causes 2 US-7 system tests to
+fail: `TestUS7_HealthEndpoint_ProviderBaseDirInaccessible` and
+`TestUS7_HealthEndpoint_RecoveryAfterRestart`.
+
+**Note**: This fix is in the shared `pkg/secret` library (004-secret-provider),
+not broker-specific code. The broker's health delegation logic is correct.
+
+**Changes**:
+1. In `pkg/secret/file_provider.go` `health()` method (line 418): replace
+   `os.Stat(p.baseDir)` with `os.Open(p.baseDir)` + `dir.Close()`. The `Open`
+   syscall requires read+execute permissions on the directory, which correctly
+   detects `0o000` permission restrictions that `Stat` misses.
+2. Unit test: add or update test in `pkg/secret/file_provider_test.go` verifying
+   that `Health()` returns unhealthy when the base directory has `0o000` permissions
+   and recovers when permissions are restored.
+3. Verify the 2 failing US-7 system tests now pass.
+
+**Verification**: `make test-unit` and `make test-system` pass. The health check
+correctly detects permission-based inaccessibility.
+
 ## Complexity Tracking
 
 No constitution violations requiring justification. The design uses the

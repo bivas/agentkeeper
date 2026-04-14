@@ -267,6 +267,7 @@ first and at least one Testcontainers-based system test.
 - **US-8 (Phase 10)**: Depends on US-7 (Phase 9) — deployment manifests reference health probes; also depends on Makefile/Dockerfile targets
 - **Polish (Phase 11)**: Depends on all user stories being complete
 - **Remediation (Phase 12)**: Depends on Phase 11 (all original phases complete). Addresses code review findings from AGE-223.
+- **Remediation Round 2 (Phase 13)**: Depends on Phase 12. Addresses code review round 2 finding from AGE-226.
 
 ### User Story Dependencies
 
@@ -281,7 +282,7 @@ first and at least one Testcontainers-based system test.
 
 ### Recommended Execution Order
 
-Sequential (single developer): Phase 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12
+Sequential (single developer): Phase 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13
 
 ### Within Each User Story
 
@@ -422,11 +423,32 @@ With multiple developers:
 
 ---
 
+## Phase 13: Remediation — Code Review Round 2 Finding (AGE-226)
+
+**Purpose**: Address 1 Medium finding from Code Review Round 2 before PR submission.
+**Trigger**: Code Review Round 2 issue [AGE-226](/AGE/issues/AGE-226). Finding at Medium blocks PR.
+**Depends on**: Phase 12 (all prior remediation complete)
+
+### M1 (Medium): Fix `Health()` permission detection in `pkg/secret/file_provider.go`
+
+- [ ] T081 [M1] Fix `pkg/secret/file_provider.go` `health()` method — replace `os.Stat(p.baseDir)` with `os.Open(p.baseDir)` + `dir.Close()` so that permission-based inaccessibility (e.g., `os.Chmod(dir, 0o000)`) is correctly detected; `os.Open` requires read+execute on the directory, unlike `os.Stat` which only requires execute on the parent
+- [ ] T082 [M1] Add unit test in `pkg/secret/file_provider_test.go` — verify `Health()` returns unhealthy when base directory has `0o000` permissions and recovers when permissions are restored to `0o755`
+- [ ] T083 [M1] Verify US-7 system tests pass — confirm `TestUS7_HealthEndpoint_ProviderBaseDirInaccessible` and `TestUS7_HealthEndpoint_RecoveryAfterRestart` in `tests/system/us7_broker_health_test.go` now pass
+
+### Remediation Round 2 Checkpoint
+
+- [ ] T084 Verify `make fmt` passes with no formatting changes after remediation
+- [ ] T085 Verify `make lint` passes with no warnings after remediation
+- [ ] T086 Verify `make test-unit` passes including new unit test
+- [ ] T087 Verify `make test-system` passes including previously-failing US-7 tests
+
+---
+
 ## Summary
 
 | Metric | Count |
 |--------|-------|
-| Total tasks | 80 |
+| Total tasks | 87 |
 | Phase 1 (Setup) | 2 |
 | Phase 2 (Foundational) | 18 |
 | Phase 3 (US-1 MVP) | 13 |
@@ -439,12 +461,13 @@ With multiple developers:
 | Phase 10 (US-8) | 8 |
 | Phase 11 (Polish) | 8 |
 | Phase 12 (Remediation) | 17 |
+| Phase 13 (Remediation Round 2) | 7 |
 | Parallel tasks ([P]) | 37 |
 | User stories covered | 8/8 |
 | System tests | 8 (one per user story) |
 | Functional requirements traced | 18/18 (FR-001–FR-018) |
 | Success criteria traced | 8/8 (SC-001–SC-008) |
-| Code review findings addressed | 7/7 (C1 + M1–M6) |
+| Code review findings addressed | 7/7 (C1 + M1–M6) + 1/1 (Round 2 M1) |
 
 ## Notes
 
