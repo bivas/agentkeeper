@@ -9,14 +9,14 @@ import (
 
 // ValidationResult is the outcome of a session token validation.
 type ValidationResult struct {
-	Valid            bool
-	SessionID        uuid.UUID
-	ClientID         uuid.UUID
-	Roles            []string
-	Status           SessionStatus
-	ExpiresAt        time.Time
-	RemainingTTL     time.Duration
-	DenialReason     string
+	Valid        bool
+	SessionID    uuid.UUID
+	ClientID     uuid.UUID
+	Roles        []string
+	Status       SessionStatus
+	ExpiresAt    time.Time
+	RemainingTTL time.Duration
+	DenialReason string
 }
 
 // SessionService defines business operations for session lifecycle management.

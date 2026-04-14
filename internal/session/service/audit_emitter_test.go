@@ -37,8 +37,8 @@ func (m *mockAuditor) WriteBatch(_ context.Context, _ []audit.Event) ([]audit.Ba
 	return nil, nil
 }
 
-func (m *mockAuditor) Close(_ context.Context) error   { return nil }
-func (m *mockAuditor) Health() audit.HealthStatus       { return audit.HealthStatus{Healthy: true} }
+func (m *mockAuditor) Close(_ context.Context) error { return nil }
+func (m *mockAuditor) Health() audit.HealthStatus    { return audit.HealthStatus{Healthy: true} }
 
 func TestAuditEmitter_SuccessfulEmission(t *testing.T) {
 	var captured audit.Event

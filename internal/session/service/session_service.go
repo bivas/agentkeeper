@@ -52,8 +52,8 @@ func (s *SessionServiceImpl) Create(ctx context.Context, clientID uuid.UUID, sec
 			Action:     "session.create-denied",
 			ActorID:    clientID.String(),
 			ActorType:  "client",
-			TargetID:   "",
-			TargetType: "session",
+			TargetID:   clientID.String(),
+			TargetType: "client",
 			Result:     "denied",
 			Metadata:   map[string]string{"reason": "authentication_failed"},
 		})
@@ -67,8 +67,8 @@ func (s *SessionServiceImpl) Create(ctx context.Context, clientID uuid.UUID, sec
 				Action:     "session.create-denied",
 				ActorID:    clientID.String(),
 				ActorType:  "client",
-				TargetID:   "",
-				TargetType: "session",
+				TargetID:   clientID.String(),
+				TargetType: "client",
 				Result:     "denied",
 				Metadata:   map[string]string{"reason": "client_not_active"},
 			})
