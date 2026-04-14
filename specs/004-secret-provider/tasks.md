@@ -185,13 +185,13 @@ first and at least one system test in `tests/system/`.
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T040 [P] [US6] Write failing unit tests for `FileProvider.Health()` (accessible base dir + no encryption → healthy, accessible dir + accessible key file → healthy, missing base dir → unhealthy with reason, unreadable key file → unhealthy with reason, multiple calls do not re-read key file) in `pkg/secret/health_test.go`
-- [ ] T041 [P] [US6] Write failing US-6 system test: create provider with valid dir → `Health()` → verify healthy; remove base dir → `Health()` → verify unhealthy with descriptive reason; create provider with encryption + make key file unreadable → `Health()` → verify unhealthy with reason; verify health check uses `os.Stat` not `os.ReadFile` for key in `tests/system/us6_secret_health_test.go`
+- [x] T040 [P] [US6] Write failing unit tests for `FileProvider.Health()` (accessible base dir + no encryption → healthy, accessible dir + accessible key file → healthy, missing base dir → unhealthy with reason, unreadable key file → unhealthy with reason, multiple calls do not re-read key file) in `pkg/secret/health_test.go`
+- [x] T041 [P] [US6] Write failing US-6 system test: create provider with valid dir → `Health()` → verify healthy; remove base dir → `Health()` → verify unhealthy with descriptive reason; create provider with encryption + make key file unreadable → `Health()` → verify unhealthy with reason; verify health check uses `os.Stat` not `os.ReadFile` for key in `tests/system/us6_secret_health_test.go`
 
 ### Implementation for User Story 6
 
-- [ ] T042 [US6] Implement `FileProvider.Health()` — check base dir exists and is readable via `os.Stat`; if encryption configured: check key file accessible via `os.Stat` (do NOT re-read key bytes); return `HealthStatus{Healthy: true}` or `HealthStatus{Healthy: false, Reason: "..."}` → record `secret_health_check_total` metric in `pkg/secret/file_provider.go`
-- [ ] T043 [US6] Implement `FileProvider.Name()` — return provider identifier string (e.g., `"file"`) set during construction in `pkg/secret/file_provider.go`
+- [x] T042 [US6] Implement `FileProvider.Health()` — check base dir exists and is readable via `os.Stat`; if encryption configured: check key file accessible via `os.Stat` (do NOT re-read key bytes); return `HealthStatus{Healthy: true}` or `HealthStatus{Healthy: false, Reason: "..."}` → record `secret_health_check_total` metric in `pkg/secret/file_provider.go`
+- [x] T043 [US6] Implement `FileProvider.Name()` — return provider identifier string (e.g., `"file"`) set during construction in `pkg/secret/file_provider.go`
 
 **Checkpoint**: All 6 user stories independently functional and testable. Full provider lifecycle operational.
 
