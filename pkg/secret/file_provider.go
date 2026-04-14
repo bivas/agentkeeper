@@ -78,7 +78,7 @@ func NewFileProvider(baseDir string, opts ...Option) (*FileProvider, error) {
 	}
 
 	var resolver nameResolver
-	if cfg.nameMappings != nil && len(cfg.nameMappings) > 0 {
+	if len(cfg.nameMappings) > 0 {
 		r, err := newExplicitMapResolver(absBase, cfg.nameMappings)
 		if err != nil {
 			return nil, err
@@ -160,7 +160,7 @@ func (p *FileProvider) Get(ctx context.Context, name string) (SecretValue, error
 	return val, err
 }
 
-func (p *FileProvider) get(ctx context.Context, name string) (SecretValue, error) {
+func (p *FileProvider) get(_ context.Context, name string) (SecretValue, error) {
 	if err := ValidateName(name); err != nil {
 		return SecretValue{}, err
 	}
@@ -289,22 +289,22 @@ func (p *FileProvider) put(_ context.Context, name string, value []byte) error {
 	tmpPath := tmpFile.Name()
 
 	if _, err := tmpFile.Write(formatted); err != nil {
-		tmpFile.Close()
-		os.Remove(tmpPath)
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpPath)
 		return fmt.Errorf("failed to write temp file: %w", err)
 	}
 	if err := tmpFile.Close(); err != nil {
-		os.Remove(tmpPath)
+		_ = os.Remove(tmpPath)
 		return fmt.Errorf("failed to close temp file: %w", err)
 	}
 
 	if err := os.Chmod(tmpPath, 0o600); err != nil {
-		os.Remove(tmpPath)
+		_ = os.Remove(tmpPath)
 		return fmt.Errorf("failed to set file permissions: %w", err)
 	}
 
 	if err := os.Rename(tmpPath, absPath); err != nil {
-		os.Remove(tmpPath)
+		_ = os.Remove(tmpPath)
 		return fmt.Errorf("failed to rename temp file: %w", err)
 	}
 

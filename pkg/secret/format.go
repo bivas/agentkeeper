@@ -2,6 +2,7 @@ package secret
 
 import "fmt"
 
+// Format version bytes prefixed to each stored secret file on disk.
 const (
 	FormatVersionEncrypted byte = 0x01
 	FormatVersionBase64    byte = 0x02

@@ -5,7 +5,7 @@ import "context"
 // SecretWriter is the write interface for secret lifecycle management.
 // Segregated from SecretProvider so read-only consumers do not depend
 // on write capabilities.
-type SecretWriter interface {
+type SecretWriter interface { //nolint:revive // name prescribed by spec contract
 	// Put stores a secret under the given logical name. If a secret already
 	// exists for this name, it is overwritten.
 	//

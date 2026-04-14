@@ -201,14 +201,14 @@ first and at least one system test in `tests/system/`.
 
 **Purpose**: Quality validation, requirement cross-reference, developer workflow verification
 
-- [ ] T044 [P] Verify `make fmt` passes with no formatting changes
-- [ ] T045 [P] Verify `make lint` passes with no warnings for `pkg/secret/...`
-- [ ] T046 Verify `make test-unit` passes including all `pkg/secret/...` unit tests
-- [ ] T047 Verify `make test-system` passes including all `tests/system/us*_secret_*` system tests
-- [ ] T048 [P] Verify `make vulncheck` passes
-- [ ] T049 Cross-reference implementation against all 18 functional requirements (FR-001 through FR-018 from spec.md) — verify each has corresponding code and test coverage
-- [ ] T050 Cross-reference implementation against all 8 success criteria (SC-001 through SC-008 from spec.md) — verify each is satisfied
-- [ ] T051 Run quickstart.md validation — ensure all code examples in `specs/004-secret-provider/quickstart.md` are accurate and representative
+- [x] T044 [P] Verify `make fmt` passes with no formatting changes
+- [x] T045 [P] Verify `make lint` passes with no warnings for `pkg/secret/...`
+- [x] T046 Verify `make test-unit` passes including all `pkg/secret/...` unit tests
+- [x] T047 Verify `make test-system` passes including all `tests/system/us*_secret_*` system tests
+- [x] T048 [P] Verify `make vulncheck` passes
+- [x] T049 Cross-reference implementation against all 18 functional requirements (FR-001 through FR-018 from spec.md) — verify each has corresponding code and test coverage
+- [x] T050 Cross-reference implementation against all 8 success criteria (SC-001 through SC-008 from spec.md) — verify each is satisfied
+- [x] T051 Run quickstart.md validation — ensure all code examples in `specs/004-secret-provider/quickstart.md` are accurate and representative
 
 ---
 

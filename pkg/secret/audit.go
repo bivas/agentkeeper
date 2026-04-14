@@ -1,3 +1,6 @@
+// Package secret provides a file-based secret management library with optional
+// AES-256-GCM encryption, logical name mapping, audit event emission, and
+// OpenTelemetry instrumentation.
 package secret
 
 import (

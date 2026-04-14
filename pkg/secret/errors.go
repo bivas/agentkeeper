@@ -2,6 +2,7 @@ package secret
 
 import "errors"
 
+// Sentinel errors returned by the secret provider operations.
 var (
 	ErrNotFound            = errors.New("secret not found")
 	ErrPathTraversal       = errors.New("path traversal detected")
