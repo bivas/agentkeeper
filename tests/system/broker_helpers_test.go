@@ -5,6 +5,7 @@ package system
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -49,9 +50,18 @@ type brokerTestEnv struct {
 	adminURL   string
 	auditDir   string
 	secretsDir string
+
+	brokerSrv  *httptest.Server
+	sessionSrv *httptest.Server
+	adminSrv   *httptest.Server
 }
 
 func setupBrokerTestEnv(t *testing.T) *brokerTestEnv {
+	t.Helper()
+	return setupBrokerTestEnvWithTTL(t, time.Hour)
+}
+
+func setupBrokerTestEnvWithTTL(t *testing.T, sessionTTL time.Duration) *brokerTestEnv {
 	t.Helper()
 	ctx := context.Background()
 	logger := zap.NewNop()
@@ -162,7 +172,7 @@ func setupBrokerTestEnv(t *testing.T) *brokerTestEnv {
 
 	sessionSvc, err := sessionsvc.NewSessionService(
 		sessionRepo, credRepo, auth, registryClient, nil,
-		sessionAuditEmitter, logger, meter, tracer, time.Hour,
+		sessionAuditEmitter, logger, meter, tracer, sessionTTL,
 	)
 	require.NoError(t, err)
 
@@ -202,6 +212,9 @@ func setupBrokerTestEnv(t *testing.T) *brokerTestEnv {
 		adminURL:   adminSrv.URL,
 		auditDir:   auditDir,
 		secretsDir: secretsDir,
+		brokerSrv:  brokerSrv,
+		sessionSrv: sessionSrv,
+		adminSrv:   adminSrv,
 	}
 }
 
@@ -222,7 +235,7 @@ func brokerAccessSecret(t *testing.T, brokerURL, token, path string) *http.Respo
 
 func adminCreateClient(t *testing.T, adminURL, clientName string) string {
 	t.Helper()
-	body, _ := json.Marshal(map[string]string{"name": clientName})
+	body, _ := json.Marshal(map[string]string{"displayName": clientName})
 	resp, err := http.Post(adminURL+"/v1/clients", "application/json", bytes.NewReader(body))
 	require.NoError(t, err)
 	defer resp.Body.Close()
@@ -235,7 +248,12 @@ func adminCreateClient(t *testing.T, adminURL, clientName string) string {
 
 func adminGrantPathRule(t *testing.T, adminURL, clientID, pathPattern string) {
 	t.Helper()
-	body, _ := json.Marshal(map[string]string{"pathPattern": pathPattern, "permission": "read"})
+	adminGrantPathRuleReturnID(t, adminURL, clientID, pathPattern)
+}
+
+func adminGrantPathRuleReturnID(t *testing.T, adminURL, clientID, pathPattern string) string {
+	t.Helper()
+	body, _ := json.Marshal(map[string]string{"pattern": pathPattern, "createdBy": "system-test"})
 	resp, err := http.Post(
 		fmt.Sprintf("%s/v1/clients/%s/path-rules", adminURL, clientID),
 		"application/json",
@@ -244,6 +262,32 @@ func adminGrantPathRule(t *testing.T, adminURL, clientID, pathPattern string) {
 	require.NoError(t, err)
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusCreated, resp.StatusCode, "POST path-rules failed: %d", resp.StatusCode)
+
+	var result map[string]interface{}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&result))
+	return result["id"].(string)
+}
+
+func adminRevokePathRule(t *testing.T, adminURL, clientID, ruleID string) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodDelete,
+		fmt.Sprintf("%s/v1/clients/%s/path-rules/%s", adminURL, clientID, ruleID), nil)
+	require.NoError(t, err)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusNoContent, resp.StatusCode, "DELETE path-rule failed: %d", resp.StatusCode)
+}
+
+func sessionRevokeByClient(t *testing.T, sessionURL, clientID string) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodDelete,
+		fmt.Sprintf("%s/v1/sessions/by-client/%s", sessionURL, clientID), nil)
+	require.NoError(t, err)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode, "DELETE sessions/by-client failed: %d", resp.StatusCode)
 }
 
 func sessionProvisionCredentials(t *testing.T, sessionURL, clientID string) (string, string) {
@@ -256,12 +300,12 @@ func sessionProvisionCredentials(t *testing.T, sessionURL, clientID string) (str
 
 	var result map[string]interface{}
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&result))
-	return result["clientId"].(string), result["clientSecret"].(string)
+	return result["clientId"].(string), result["secret"].(string)
 }
 
 func sessionCreateSession(t *testing.T, sessionURL, clientID, clientSecret string) string {
 	t.Helper()
-	body, _ := json.Marshal(map[string]string{"clientId": clientID, "clientSecret": clientSecret})
+	body, _ := json.Marshal(map[string]string{"clientId": clientID, "secret": clientSecret})
 	resp, err := http.Post(sessionURL+"/v1/sessions", "application/json", bytes.NewReader(body))
 	require.NoError(t, err)
 	defer resp.Body.Close()
@@ -276,10 +320,10 @@ func writeSecretFile(t *testing.T, secretsDir, name string, data []byte) {
 	t.Helper()
 	dir := filepath.Dir(filepath.Join(secretsDir, name))
 	require.NoError(t, os.MkdirAll(dir, 0o755))
-	// Version 1 plaintext format: 0x01 byte + raw data
-	content := make([]byte, 0, 1+len(data))
-	content = append(content, 0x01)
-	content = append(content, data...)
+	encoded := base64.StdEncoding.EncodeToString(data)
+	content := make([]byte, 0, 1+len(encoded))
+	content = append(content, 0x02) // FormatVersionBase64
+	content = append(content, []byte(encoded)...)
 	require.NoError(t, os.WriteFile(filepath.Join(secretsDir, name), content, 0o644))
 }
 

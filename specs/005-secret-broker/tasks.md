@@ -118,7 +118,7 @@ first and at least one Testcontainers-based system test.
 
 ### Tests for User Story 2 ⚠️
 
-- [ ] T034 [P] [US2] Write failing US-2 system test: full-stack setup → create valid session → request secret with valid token → verify success → expire session → request with expired token → verify immediate 401 rejection → revoke session → request with revoked token → verify 401 → request with non-existent token → verify 401 → stop session-manager container → request → verify denial (fail-closed) → verify `secret.access.unauthenticated` audit events for all rejected requests — in `tests/system/us2_broker_session_test.go`
+- [X] T034 [P] [US2] Write failing US-2 system test: full-stack setup → create valid session → request secret with valid token → verify success → expire session → request with expired token → verify immediate 401 rejection → revoke session → request with revoked token → verify 401 → request with non-existent token → verify 401 → stop session-manager container → request → verify denial (fail-closed) → verify `secret.access.unauthenticated` audit events for all rejected requests — in `tests/system/us2_broker_session_test.go`
 
 **Checkpoint**: US-2 complete — session validation gate verified end-to-end. Fail-closed behavior on session-manager unavailability confirmed.
 
@@ -132,7 +132,7 @@ first and at least one Testcontainers-based system test.
 
 ### Tests for User Story 3 ⚠️
 
-- [ ] T035 [P] [US3] Write failing US-3 system test: full-stack setup → configure rules allowing `payments/db-password` but not `admin/master-key` → request `payments/db-password` → verify 200 success → request `admin/master-key` → verify 403 denial → verify no `secret.access` audit event for denied request (only `secret.access.denied`) confirming no provider I/O → stop client-admin container → request → verify denial (fail-closed) → revoke authorization rule → request previously authorized path → verify 403 (no broker-side caching) → verify `secret.access.denied` audit events — in `tests/system/us3_broker_authz_test.go`
+- [X] T035 [P] [US3] Write failing US-3 system test: full-stack setup → configure rules allowing `payments/db-password` but not `admin/master-key` → request `payments/db-password` → verify 200 success → request `admin/master-key` → verify 403 denial → verify no `secret.access` audit event for denied request (only `secret.access.denied`) confirming no provider I/O → stop client-admin container → request → verify denial (fail-closed) → revoke authorization rule → request previously authorized path → verify 403 (no broker-side caching) → verify `secret.access.denied` audit events — in `tests/system/us3_broker_authz_test.go`
 
 **Checkpoint**: US-3 complete — authorization enforcement verified end-to-end. Default-deny, fail-closed, and no-cache behaviors confirmed.
 
@@ -146,7 +146,7 @@ first and at least one Testcontainers-based system test.
 
 ### Tests for User Story 4 ⚠️
 
-- [ ] T036 [P] [US4] Write failing US-4 system test: full-stack setup → successful secret retrieval → verify `secret.access` audit event with client ID, path, provider type, correlation ID, timestamp → unauthorized request → verify `secret.access.denied` event with denial reason → invalid session request → verify `secret.access.unauthenticated` event → trigger provider error (remove secret file) → verify `secret.access.error` event without secret value or backend paths in event → verify all events include correlation IDs linking session, client, and request trace — in `tests/system/us4_broker_audit_test.go`
+- [X] T036 [P] [US4] Write failing US-4 system test: full-stack setup → successful secret retrieval → verify `secret.access` audit event with client ID, path, provider type, correlation ID, timestamp → unauthorized request → verify `secret.access.denied` event with denial reason → invalid session request → verify `secret.access.unauthenticated` event → trigger provider error (remove secret file) → verify `secret.access.error` event without secret value or backend paths in event → verify all events include correlation IDs linking session, client, and request trace — in `tests/system/us4_broker_audit_test.go`
 
 **Checkpoint**: US-4 complete — all 4 audit event types verified with correlation IDs. Best-effort audit emission confirmed.
 
