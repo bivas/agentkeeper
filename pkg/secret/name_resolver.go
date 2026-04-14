@@ -1,7 +1,9 @@
 package secret
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -86,5 +88,5 @@ func isContained(baseDir, target string) bool {
 }
 
 func isNotExist(err error) bool {
-	return strings.Contains(err.Error(), "no such file or directory")
+	return errors.Is(err, os.ErrNotExist)
 }

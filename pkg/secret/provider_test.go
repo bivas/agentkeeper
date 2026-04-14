@@ -10,6 +10,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/metric"
+	metricnoop "go.opentelemetry.io/otel/metric/noop"
+	"go.opentelemetry.io/otel/trace"
+	tracenoop "go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -307,4 +311,28 @@ func TestFileProvider_Get_OTelSpanCreated(t *testing.T) {
 	val, err := p.Get(context.Background(), "otel-secret")
 	require.NoError(t, err)
 	assert.Equal(t, []byte("value"), val.Data)
+}
+
+func TestWithMeterProvider(t *testing.T) {
+	baseDir := t.TempDir()
+	mp := metricnoop.NewMeterProvider()
+
+	p, err := NewFileProvider(baseDir, WithMeterProvider(mp))
+	require.NoError(t, err)
+	require.NotNil(t, p)
+	require.NotNil(t, p.otel)
+
+	var _ metric.MeterProvider = mp
+}
+
+func TestWithTracerProvider(t *testing.T) {
+	baseDir := t.TempDir()
+	tp := tracenoop.NewTracerProvider()
+
+	p, err := NewFileProvider(baseDir, WithTracerProvider(tp))
+	require.NoError(t, err)
+	require.NotNil(t, p)
+	require.NotNil(t, p.otel)
+
+	var _ trace.TracerProvider = tp
 }
