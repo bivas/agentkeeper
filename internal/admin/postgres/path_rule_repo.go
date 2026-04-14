@@ -30,11 +30,14 @@ func NewPathRuleRepository(pool *pgxpool.Pool, meter metric.Meter, tracer trace.
 }
 
 // Grant persists a new PathRule and populates its CreatedAt field.
+// The INSERT uses a subquery to atomically verify the client is active,
+// eliminating the TOCTOU race between status check and mutation.
 func (r *PathRuleRepository) Grant(ctx context.Context, rule *domain.PathRule) error {
 	return r.inst.observe(ctx, "INSERT", "path_rules", func(ctx context.Context) error {
 		err := r.pool.QueryRow(ctx,
 			`INSERT INTO path_rules (id, client_id, pattern, pattern_type, effect, created_by)
-			 VALUES ($1, $2, $3, $4, $5, $6)
+			 SELECT $1, $2, $3, $4, $5, $6
+			 WHERE EXISTS (SELECT 1 FROM clients WHERE id = $2 AND status = 'active')
 			 RETURNING created_at`,
 			rule.ID, rule.ClientID, rule.Pattern, string(rule.PatternType),
 			rule.Effect, rule.CreatedBy,
@@ -42,6 +45,9 @@ func (r *PathRuleRepository) Grant(ctx context.Context, rule *domain.PathRule) e
 		if err != nil {
 			if isUniqueViolation(err) {
 				return fmt.Errorf("%w: path rule %q already exists for client", domain.ErrConflict, rule.Pattern)
+			}
+			if errors.Is(err, pgx.ErrNoRows) {
+				return domain.ErrClientNotActive
 			}
 			if isForeignKeyViolation(err) {
 				return fmt.Errorf("%w: referenced client does not exist", domain.ErrNotFound)
@@ -52,14 +58,32 @@ func (r *PathRuleRepository) Grant(ctx context.Context, rule *domain.PathRule) e
 	})
 }
 
-// Revoke deletes a PathRule by primary key, returning ErrNotFound when absent.
+// Revoke deletes a PathRule by primary key. The DELETE uses a USING JOIN
+// to atomically verify the owning client is active, preventing revocations
+// on deleted clients.
 func (r *PathRuleRepository) Revoke(ctx context.Context, id uuid.UUID) error {
 	return r.inst.observe(ctx, "DELETE", "path_rules", func(ctx context.Context) error {
-		tag, err := r.pool.Exec(ctx, `DELETE FROM path_rules WHERE id = $1`, id)
+		tag, err := r.pool.Exec(ctx,
+			`DELETE FROM path_rules pr
+			 USING clients c
+			 WHERE pr.id = $1
+			   AND c.id = pr.client_id AND c.status = 'active'`,
+			id,
+		)
 		if err != nil {
 			return fmt.Errorf("delete path rule: %w", err)
 		}
 		if tag.RowsAffected() == 0 {
+			var exists bool
+			if err := r.pool.QueryRow(ctx,
+				`SELECT EXISTS(SELECT 1 FROM path_rules WHERE id = $1)`,
+				id,
+			).Scan(&exists); err != nil {
+				return fmt.Errorf("revoke path rule disambiguation: %w", err)
+			}
+			if exists {
+				return domain.ErrClientNotActive
+			}
 			return domain.ErrNotFound
 		}
 		return nil

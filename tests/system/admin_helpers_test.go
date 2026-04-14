@@ -47,7 +47,7 @@ func setupAdminTestEnv(t *testing.T) *adminTestEnv {
 	ctx := context.Background()
 
 	pgContainer, err := tcpostgres.Run(ctx,
-		"postgres:16-alpine",
+		"postgres:18-alpine",
 		tcpostgres.WithDatabase("agentkeeper_test"),
 		tcpostgres.WithUsername("testuser"),
 		tcpostgres.WithPassword("testpass"),
@@ -109,9 +109,8 @@ func setupAdminTestEnv(t *testing.T) *adminTestEnv {
 	authzSvc, err := service.NewAuthorizationService(clientRepo, pathRuleRepo, authzCache, logger, meter, tracer)
 	require.NoError(t, err)
 
-	handler := transporthttp.NewHandler(clientSvc, roleSvc, authzSvc, logger)
-	healthHandler := transporthttp.NewHealthHandler(pool)
-	router := transporthttp.NewRouter(handler, healthHandler, logger)
+	handler := transporthttp.NewHandler(clientSvc, roleSvc, authzSvc, pool, logger)
+	router := transporthttp.NewRouter(handler, logger)
 
 	srv := httptest.NewServer(router)
 	t.Cleanup(srv.Close)

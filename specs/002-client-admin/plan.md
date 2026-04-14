@@ -17,7 +17,7 @@ architecture established by 001-client-auditor.
 
 **Language/Version**: Go 1.26+ (per go.mod; latest stable per constitution)
 **Primary Dependencies**: chi (HTTP router), viper (config), zap (logging), OpenTelemetry SDK (metrics/traces), testify (assertions), Testcontainers-go (system tests), google/uuid (IDs), pgx/v5 + pgxpool (PostgreSQL), golang-migrate/v4 (migrations), pkg/audit (audit emission)
-**Storage**: PostgreSQL 16+ with 4 tables (clients, roles, client_roles, path_rules)
+**Storage**: PostgreSQL 18+ with 4 tables (clients, roles, client_roles, path_rules)
 **Testing**: Go `testing` + testify for unit tests; Testcontainers with PostgreSQL module for system tests
 **Target Platform**: Linux containers on Kubernetes
 **Project Type**: Go microservice (`cmd/client-admin`) consuming `pkg/audit` library
@@ -66,8 +66,9 @@ architecture established by 001-client-auditor.
 
 - **Required toolchain (constitution Technical Standards)**: ✅ PASS. All mandated tools
   included: viper, zap, OpenTelemetry, testing + testify, golangci-lint, gofmt, goimports.
-  All required make targets planned. Note: cobra is not used — the service uses flag + viper
-  (same as 001-client-auditor) since there are no subcommands.
+  All required make targets planned. Phase 14 migrates CLI from `flag` to `cobra` per
+  constitution mandate. The service has no subcommands but uses cobra's root command
+  pattern for flag parsing and help generation.
 
 ## Project Structure
 
@@ -87,10 +88,10 @@ specs/002-client-admin/
 ### Source Code (repository root)
 
 ```text
-go.mod                            # Updated with new dependencies (pgx, migrate)
+go.mod                            # Updated with new dependencies (pgx, migrate, cobra)
 go.sum
 Makefile                          # Updated with client-admin build target
-config.yaml                       # Default configuration for client-admin
+Dockerfile                        # Unified multi-binary Dockerfile (Phase 14)
 
 internal/
 └── admin/
@@ -125,7 +126,7 @@ internal/
 
 cmd/
 └── client-admin/
-    └── main.go                   # Binary entrypoint: config → DB → repos → services → server
+    └── main.go                   # Binary entrypoint: cobra root cmd → config → DB → repos → services → server
 
 deploy/
 └── kustomize/
@@ -1461,3 +1462,457 @@ approach for each concern:
   counter (H3) — operators can detect persistent cache saturation. Test logger swap
   serialized via mutex (H4) — `t.Parallel()` safe. Meter failure tests match on name
   not ordinal (H5) — resilient to constructor order changes.
+  Phase 14 additions: Compile blockers fixed (range-over-int replaced). Deployment
+  manifests gain writable audit volume. CLI migrated to cobra (constitution compliance).
+  Config moved to /deploy. Unified Dockerfile builds all binaries. Race condition in
+  active-client guard eliminated via atomic DB operations. PostgreSQL upgraded to 18.
+  Pool config semantics corrected. Migration doc and gen_random_uuid documented.
+
+### Phase 14: PR #8 Review Comment Fixes — Compile, Deploy, Architecture, Correctness
+
+**Source**: GitHub PR #8 review comments (16 findings). PR was merged by mistake with
+all comments unresolved. Merge reverted on main. This phase is a targeted fix of the
+existing implementation — NOT a re-plan from scratch.
+
+**Rationale**: These are the original PR review comments that were never addressed.
+They span compile blockers, deployment failures, architecture misalignment with the
+audit service and constitution, a behavioral race condition, version mismatches, and
+config/doc inaccuracies.
+
+| # | Category | Finding | Severity | Fix Scope |
+|---|----------|---------|----------|-----------|
+| 1 | Compile | `for i := range len(id)` in `middleware.go:36` | **P0** | Replace with traditional for loop |
+| 2 | Compile | `for i := range len(s)` in `role.go:44` | **P0** | Replace with traditional for loop |
+| 3 | Deploy | `readOnlyRootFilesystem: true` with no writable audit volume | **P0** | Add emptyDir volume mount for audit dir |
+| 4 | Deploy | `audit.output_dir` in configmap points to non-writable path | **P0** | Resolved by #3 volume mount |
+| 5 | Deploy | Same writable audit storage mount missing (Codex confirmation) | **P0** | Resolved by #3 volume mount |
+| 6 | Arch | Must use cobra (not `flag`) — constitution Technical Standards | **P1** | Migrate `cmd/client-admin/main.go` to cobra |
+| 7 | Arch | `config.yaml` should be in `/deploy` folder | **P1** | Move config to `deploy/`, update config loading |
+| 8 | Arch | `Dockerfile.client-admin` — reuse generic Dockerfile | **P1** | Unify into single multi-binary Dockerfile |
+| 9 | Arch | Architecture must be identical to audit service | **P1** | Align router middleware, health handler pattern |
+| 10 | Behavior | Race: active-status guard and mutation are separate calls | **P1** | Atomic check-and-mutate in repository SQL |
+| 11 | Version | PostgreSQL 16 used — should be 18 | **P1** | Update all references and test images |
+| 12 | Version | Testcontainers use `postgres:16-alpine` | **P1** | Update to `postgres:18-alpine` |
+| 13 | Config | `max_idle_conns` mapped to `pgxpool.MinConns` — semantics mismatch | **P2** | Rename config field to `min_conns` |
+| 14 | Doc | `RunMigrations` doc says returns count but only returns error | **P2** | Fix doc comment |
+| 15 | Doc | Migration uses `gen_random_uuid()` without `pgcrypto` | **P2** | Document: PG13+ core function, no extension needed |
+| 16 | Deploy | Unified Dockerfile must also create writable audit dir | **P0** | Ensure `mkdir` and `chown` for audit path in unified Dockerfile |
+
+#### 14A — Compile Blocker Fixes (#1, #2 — P0)
+
+The `for i := range len(x)` syntax is valid Go 1.22+ (range-over-integer), but
+the PR reviewers flagged it as a compile blocker. While technically valid with Go
+1.26.2, this syntax is non-idiomatic and may confuse readers or break with older
+analysis tools. Replace with traditional for loops for maximum clarity.
+
+1. Update `internal/admin/transport/http/middleware.go:36`:
+   - From: `for i := range len(id) {`
+   - To: `for i := 0; i < len(id); i++ {`
+
+2. Update `internal/admin/domain/role.go:44`:
+   - From: `for i := range len(s) {`
+   - To: `for i := 0; i < len(s); i++ {`
+
+3. Verify: `go build ./...` succeeds. Run `make lint` to confirm no related
+   warnings.
+
+No test changes needed — existing tests exercise both functions.
+
+#### 14B — Deployment Volume Mount Fix (#3, #4, #5, #16 — P0)
+
+The deployment manifest sets `readOnlyRootFilesystem: true` (correct security
+posture) but provides no writable volume for the audit output directory
+(`/var/lib/agentkeeper/audit`). The configmap sets `audit.output_dir` to that
+path, which is unwritable. The audit emitter will fail on first write.
+
+1. Update `deploy/kustomize/client-admin/base/deployment.yaml`:
+   - Add an `emptyDir` volume named `audit-data`:
+     ```yaml
+     volumes:
+       - name: config
+         configMap:
+           name: client-admin-config
+       - name: audit-data
+         emptyDir: {}
+     ```
+   - Add volume mount to the container:
+     ```yaml
+     volumeMounts:
+       - name: config
+         mountPath: /etc/agentkeeper
+         readOnly: true
+       - name: audit-data
+         mountPath: /var/lib/agentkeeper/audit
+     ```
+
+2. **Design note**: `emptyDir` is appropriate here because audit events from
+   client-admin are best-effort (FR-016, Board Q-5). The primary audit store is
+   the client-auditor service with PVC-backed persistence. If the client-admin
+   pod restarts, losing its local best-effort audit buffer is acceptable. For
+   production environments that require persistent client-admin audit files, an
+   overlay can replace `emptyDir` with a PVC.
+
+3. Verify: `kubectl apply --dry-run=client -f deploy/kustomize/client-admin/base/`
+   should succeed with no schema errors.
+
+#### 14C — Cobra Migration (#6 — P1, Constitution Compliance)
+
+The constitution Technical Standards section mandates `cobra` for CLI and flag
+parsing. Both `cmd/client-auditor/main.go` and `cmd/client-admin/main.go`
+currently use the `flag` package. This phase migrates client-admin; the auditor
+migration is tracked separately.
+
+1. Add `github.com/spf13/cobra` to `go.mod` (already have `github.com/spf13/viper`).
+
+2. Update `cmd/client-admin/main.go`:
+   - Replace `flag.String("config", "", "path to config file")` + `flag.Parse()`
+     with a cobra root command:
+     ```go
+     var cfgFile string
+
+     func newRootCmd() *cobra.Command {
+         cmd := &cobra.Command{
+             Use:   "client-admin",
+             Short: "Agentkeeper client administration service",
+             RunE: func(cmd *cobra.Command, args []string) error {
+                 return runServer(cfgFile)
+             },
+         }
+         cmd.Flags().StringVar(&cfgFile, "config", "", "path to config file")
+         return cmd
+     }
+     ```
+   - Extract the existing `run()` body into `runServer(configPath string) error`
+     that returns an error instead of an exit code.
+   - Update `main()` to create and execute the root command:
+     ```go
+     func main() {
+         if err := newRootCmd().Execute(); err != nil {
+             os.Exit(1)
+         }
+     }
+     ```
+
+3. Update `cmd/client-admin/main_test.go` if it tests `run()` directly —
+   adjust to test `runServer()` or the cobra command.
+
+4. Verify: `go build ./cmd/client-admin` succeeds. `client-admin --help` prints
+   cobra-generated usage. `client-admin --config /path/to/config.yaml` starts
+   the server as before.
+
+**Scope boundary**: The auditor service (`cmd/client-auditor/main.go`) also uses
+`flag` but is part of the 001-client-auditor feature. Its cobra migration should
+be tracked as a separate backlog item to avoid cross-feature changes on this branch.
+
+#### 14D — Config File Location (#7 — P1)
+
+The repo-root `config.yaml` serves as the client-admin development default. The
+review requires config files to live under `/deploy`. The auditor service already
+follows this pattern with `deploy/config.yaml`.
+
+1. Move `config.yaml` (repo root) to `deploy/client-admin-config.yaml`:
+   - This avoids collision with the existing `deploy/config.yaml` (auditor config)
+   - Clear naming convention: `deploy/{service}-config.yaml`
+
+2. Update `cmd/client-admin/config.go` config search paths:
+   - From:
+     ```go
+     v.AddConfigPath(".")
+     v.AddConfigPath("/etc/agentkeeper")
+     ```
+   - To:
+     ```go
+     v.AddConfigPath("/etc/agentkeeper")
+     v.AddConfigPath("deploy")
+     v.SetConfigName("client-admin-config")
+     ```
+   - The `/etc/agentkeeper` path remains for container deployments (configmap mount).
+   - The `deploy` path supports local development (`go run ./cmd/client-admin`
+     from repo root).
+
+3. Update `Makefile` if it references `config.yaml` for local dev runs.
+
+4. Update `specs/002-client-admin/quickstart.md` to reference the new path.
+
+5. Verify: `go run ./cmd/client-admin` from repo root picks up `deploy/client-admin-config.yaml`.
+
+#### 14E — Unified Dockerfile (#8 — P1)
+
+The review requires a single generic Dockerfile that builds all service binaries,
+rather than per-service Dockerfiles. This reduces duplication and ensures consistent
+build settings.
+
+1. Update the existing `Dockerfile` to build both binaries:
+   ```dockerfile
+   FROM golang:1.26-alpine AS builder
+
+   RUN apk add --no-cache git ca-certificates
+
+   WORKDIR /src
+   COPY go.mod go.sum ./
+   RUN go mod download
+
+   COPY . .
+   RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+       go build -ldflags="-s -w" -o /bin/client-auditor ./cmd/client-auditor && \
+       go build -ldflags="-s -w" -o /bin/client-admin ./cmd/client-admin
+
+   FROM alpine:3.21
+
+   RUN apk add --no-cache ca-certificates tzdata \
+       && addgroup -S agentkeeper && adduser -S agentkeeper -G agentkeeper
+
+   COPY --from=builder /bin/client-auditor /usr/local/bin/client-auditor
+   COPY --from=builder /bin/client-admin /usr/local/bin/client-admin
+
+   RUN mkdir -p /var/lib/agentkeeper/audit \
+       && chown -R agentkeeper:agentkeeper /var/lib/agentkeeper
+
+   USER agentkeeper
+
+   EXPOSE 8080 8081
+   ```
+   - No `ENTRYPOINT` or `CMD` — each Kustomize deployment overrides the command
+     via `args` or `command` in the pod spec.
+   - Alternatively, Kustomize overlays can set the entrypoint per service.
+
+2. Delete `Dockerfile.client-admin`.
+
+3. Update Kustomize deployment manifests to specify the command:
+   - `deploy/kustomize/base/deployment.yaml` (auditor):
+     add `command: ["client-auditor"]` and `args: ["--config", "/etc/agentkeeper/config.yaml"]`
+   - `deploy/kustomize/client-admin/base/deployment.yaml`:
+     add `command: ["client-admin"]` and `args: ["--config", "/etc/agentkeeper/config.yaml"]`
+
+4. Update `Makefile` docker build targets to use the unified Dockerfile.
+
+5. Verify: `docker build .` succeeds and produces an image containing both binaries.
+
+#### 14F — Handler Architecture Alignment (#9 — P1)
+
+The review requests client-admin architecture to match the audit service. The key
+structural differences are in the router middleware stack and health handler
+integration. The handler method structure (CRUD operations vs event ingestion)
+is necessarily different due to different API surfaces, but the middleware wiring
+and handler composition patterns must align.
+
+1. **Health handler consolidation**: Merge `HealthHandler` into the main `Handler`
+   struct, matching the audit service pattern where `HandleHealth` is a method on
+   `Handler`:
+   - Move `health.go` `ServeHTTP` logic into a `Handler.HandleHealth` method
+   - Pass `*pgxpool.Pool` (or a `Pinger` interface) to `Handler` constructor
+   - Remove the separate `HealthHandler` struct
+   - Update `NewRouter` signature: remove `health *HealthHandler` parameter
+
+2. **Router middleware alignment**: The audit service router uses chi's built-in
+   `middleware.RealIP` and `middleware.RequestID`. Client-admin uses a custom
+   `RequestID` middleware with validation (added in Phase 11 M9 fix). The custom
+   middleware is superior (log injection protection) — keep it, but add
+   `middleware.RealIP` for consistency:
+   ```go
+   r.Use(middleware.RealIP)
+   r.Use(RequestID)
+   ```
+
+3. Update `cmd/client-admin/main.go` to construct `Handler` with the pool/pinger
+   and remove separate `HealthHandler` creation.
+
+4. Update handler unit tests to reflect the consolidated constructor.
+
+5. Verify: all existing unit tests pass. Health endpoint still works as before.
+
+**Scope note**: The audit service `writeJSON(w, logger, status, body)` passes the
+logger explicitly, while client-admin uses a package-level `responseLogger` (with
+thread-safe swap helper from Phase 13 H4 fix). Both patterns are valid; the
+package-level approach was chosen to avoid threading the logger through every
+response helper. No change here — the functional behavior and thread safety are
+equivalent.
+
+#### 14G — Race Condition Fix (#10 — P1)
+
+`requireActiveClient` performs a `SELECT` to check client status, then the caller
+performs a separate `INSERT`/`UPDATE`/`DELETE`. Between the two queries, a
+concurrent request could soft-delete the client, causing the mutation to operate
+on a non-active client.
+
+**Design**: The simplest fix per constitution §II is to make the status check
+part of the mutation query itself, eliminating the TOCTOU (time-of-check/time-of-use)
+window. This avoids introducing explicit transaction management at the service layer.
+
+1. **Repository-level atomic guards** — update all repository write methods that
+   currently depend on `requireActiveClient`:
+
+   - `ClientRoleRepository.Assign` (`postgres/client_role_repo.go`):
+     Change INSERT to include a subquery that verifies client status:
+     ```sql
+     INSERT INTO client_roles (client_id, role_id, assigned_at, assigned_by)
+     SELECT $1, $2, $3, $4
+     WHERE EXISTS (SELECT 1 FROM clients WHERE id = $1 AND status = 'active')
+     ON CONFLICT (client_id, role_id) DO NOTHING
+     ```
+     If the subquery returns no rows (client not active), the INSERT inserts 0 rows.
+     Check `rowsAffected == 0` and return `domain.ErrClientNotActive`.
+     Handle the ON CONFLICT case: if the assignment already exists, this is
+     idempotent (FR-007), so 0 rows is ambiguous. Resolve by querying the
+     assignment after a 0-row insert to distinguish idempotent from not-active.
+
+   - `PathRuleRepository.Grant` (`postgres/path_rule_repo.go`):
+     Change INSERT to include active-client subquery:
+     ```sql
+     INSERT INTO path_rules (id, client_id, pattern, pattern_type, effect, created_by)
+     SELECT $1, $2, $3, $4, $5, $6
+     WHERE EXISTS (SELECT 1 FROM clients WHERE id = $2 AND status = 'active')
+     ```
+     Check `rowsAffected == 0` and return `domain.ErrClientNotActive` (after
+     verifying the 0 is not from a unique constraint violation on pattern).
+
+   - `PathRuleRepository.Revoke` (`postgres/path_rule_repo.go`):
+     Add a JOIN to the DELETE query:
+     ```sql
+     DELETE FROM path_rules pr
+     USING clients c
+     WHERE pr.id = $1 AND pr.client_id = $2
+       AND c.id = pr.client_id AND c.status = 'active'
+     ```
+     Check `rowsAffected == 0`: either rule not found, wrong client, or
+     client not active. Disambiguate with a follow-up SELECT if needed.
+
+   - `ClientRoleRepository.Revoke` (`postgres/client_role_repo.go`):
+     Same pattern as PathRule revoke — JOIN with clients table in DELETE.
+
+   - `ClientRepository.Delete` (`postgres/client_repo.go`):
+     The soft-delete UPDATE already targets the specific client. Add
+     `AND status = 'active'` to the WHERE clause:
+     ```sql
+     UPDATE clients SET status = 'deleted', deleted_at = now(), updated_at = now()
+     WHERE id = $1 AND status = 'active'
+     ```
+     Check `rowsAffected == 0` and return `domain.ErrNotFound` (client not found
+     or already deleted).
+
+2. **Service-level simplification**: Once the repositories perform atomic
+   active-client checks, the `requireActiveClient` method is no longer the
+   sole guard. Keep it as a fast-fail optimization (avoids the full mutation
+   query when the client is clearly not active), but the correctness guarantee
+   now lives at the DB level.
+
+3. **Unit tests**: Write tests for each repository method verifying:
+   - Mutation succeeds when client is active
+   - Mutation returns `ErrClientNotActive` when client is deleted
+   - Mutation is atomic (no TOCTOU window) — test by soft-deleting between
+     the `requireActiveClient` call and the mutation (this requires injecting
+     a delay or using a concurrent test pattern)
+
+4. **System test**: Add a scenario to `tests/system/us2_path_rules_test.go` or
+   a new concurrent test file that:
+   - Creates a client
+   - Launches two concurrent requests: one soft-deletes, one grants a path rule
+   - Asserts no path rule exists for a deleted client (the grant either
+     succeeds before deletion or fails with ErrClientNotActive)
+
+#### 14H — PostgreSQL Version Update (#11, #12 — P1)
+
+The spec and plan reference PostgreSQL 16+, but the review requires PostgreSQL 18.
+
+1. Update `specs/002-client-admin/plan.md` (this file):
+   - Technical Context: change `PostgreSQL 16+` to `PostgreSQL 18+`
+
+2. Update `specs/002-client-admin/quickstart.md`:
+   - Change `postgres:16` to `postgres:18` in the docker run example
+
+3. Update `internal/admin/postgres/testhelper_test.go`:
+   - Change `"postgres:16-alpine"` to `"postgres:18-alpine"`
+
+4. Update `tests/system/admin_helpers_test.go`:
+   - Change `"postgres:16-alpine"` to `"postgres:18-alpine"`
+
+5. Update `specs/002-client-admin/data-model.md` if it references PG16.
+
+6. Verify: `make test-unit` and `make test-system` pass with PG18 containers.
+   PG18 is backward-compatible with the schema; no migration changes needed.
+
+#### 14I — Pool Config Semantics Fix (#13 — P2)
+
+`DatabaseConfig.MaxIdleConns` is mapped to `pgxpool.MinConns` in `connectDB`.
+These have different semantics:
+- `MaxIdleConns`: "maximum connections allowed to remain idle" (implies a ceiling)
+- `MinConns`: "minimum connections kept alive in the pool" (implies a floor)
+
+The current mapping causes confusion. An operator setting `max_idle_conns: 5`
+expects at most 5 idle connections, but `MinConns: 5` means "always keep at
+least 5 connections open".
+
+1. Rename the config field in `cmd/client-admin/config.go`:
+   - From: `MaxIdleConns int32 \`mapstructure:"max_idle_conns"\``
+   - To: `MinConns int32 \`mapstructure:"min_conns"\``
+
+2. Update `setDefaults` in `config.go`:
+   - From: `v.SetDefault("database.max_idle_conns", 5)`
+   - To: `v.SetDefault("database.min_conns", 5)`
+
+3. Update `connectDB` in `main.go`:
+   - From: `poolCfg.MinConns = cfg.Database.MaxIdleConns`
+   - To: `poolCfg.MinConns = cfg.Database.MinConns`
+
+4. Update `deploy/kustomize/client-admin/base/configmap.yaml` if it references
+   this field.
+
+5. Update `deploy/client-admin-config.yaml` (after 14D move).
+
+6. Verify: config loading works with the renamed field. Existing env var
+   `AGENTKEEPER_DATABASE_MIN_CONNS` overrides correctly.
+
+#### 14J — RunMigrations Doc Fix (#14 — P2)
+
+The `RunMigrations` doc comment says "It returns the number of applied migrations
+or an error" but the function signature is `func RunMigrations(databaseURL string) error`.
+
+1. Update `internal/admin/postgres/migrate.go:17-19`:
+   - From: `// RunMigrations applies all pending database migrations to the PostgreSQL
+     // instance at the given DSN. It returns the number of applied migrations or
+     // an error.`
+   - To: `// RunMigrations applies all pending database migrations to the PostgreSQL
+     // instance at the given DSN. It returns an error if migration fails;
+     // nil when all migrations are applied successfully or no changes are needed.`
+
+No test changes needed — this is a doc-only fix.
+
+#### 14K — gen_random_uuid() Documentation (#15 — P2)
+
+The review flags `gen_random_uuid()` usage without a `pgcrypto` extension.
+However, `gen_random_uuid()` has been a core PostgreSQL function since
+PostgreSQL 13 (moved from `pgcrypto` to `pg_proc`). Since the target is now
+PostgreSQL 18 (per #11), no extension is required.
+
+1. Add a documentation comment to `internal/admin/postgres/migrations/001_initial.up.sql`:
+   ```sql
+   -- gen_random_uuid() is a core PostgreSQL function since PG13.
+   -- No pgcrypto extension is required for PG18+.
+   ```
+
+2. No schema changes needed — the migration is correct as-is.
+
+#### 14L — Validation
+
+1. `go build ./...` — verify compile blockers are resolved
+2. `go mod tidy` — pick up cobra dependency
+3. `make fmt` — format all modified files
+4. `make lint` — verify zero lint issues
+5. `make test-unit` — all unit tests pass with PG18 containers and new repo tests
+6. `make test-system` — all system tests pass with PG18 containers
+7. `make vulncheck` — no new vulnerabilities
+8. `docker build .` — unified Dockerfile builds successfully
+9. `kubectl apply --dry-run=client` — deployment manifests validate
+
+**Constructor/Signature Changes**:
+- `Handler` gains `Pinger` dependency (pool or interface), loses separate
+  `HealthHandler`. `NewHandler` and `NewRouter` signatures change. All callers
+  (`main.go`, test files) updated.
+- `DatabaseConfig.MaxIdleConns` renamed to `MinConns`. Config field name change
+  requires updating any existing deployment configs.
+- `run()` replaced by `runServer(configPath string) error` + cobra command.
+  `main()` simplified. Test files updated.
+- Repository `Assign`, `Grant`, `Revoke`, `Delete` methods gain atomic
+  active-client checks in SQL. No Go signature changes; behavioral change only.
+- `config.yaml` moved to `deploy/client-admin-config.yaml`. Search paths updated.
+- `Dockerfile.client-admin` deleted. `Dockerfile` builds all binaries.

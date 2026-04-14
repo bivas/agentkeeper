@@ -15,8 +15,8 @@ import (
 var migrationsFS embed.FS
 
 // RunMigrations applies all pending database migrations to the PostgreSQL
-// instance at the given DSN. It returns the number of applied migrations or
-// an error.
+// instance at the given DSN. It returns an error if migration fails; nil when
+// all migrations are applied successfully or no changes are needed.
 func RunMigrations(databaseURL string) error {
 	source, err := iofs.New(migrationsFS, "migrations")
 	if err != nil {

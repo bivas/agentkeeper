@@ -1,0 +1,28 @@
+database:
+  url: "postgres://agentkeeper:agentkeeper@localhost:5432/agentkeeper?sslmode=disable"
+  max_open_conns: 10
+  min_conns: 5
+  conn_max_lifetime: "5m"
+  migrate_on_start: true
+
+cache:
+  authorization_ttl: "30s"
+
+audit:
+  output_dir: "/tmp/agentkeeper/audit"
+  max_file_size: 1073741824  # 1 GB
+  rotate_day_boundary: true
+  fsync_per_event: true
+  batch_fsync_interval: "0s"
+  drain_timeout: "30s"
+
+server:
+  address: ":8081"
+  read_timeout: "10s"
+  write_timeout: "10s"
+  idle_timeout: "120s"
+  shutdown_timeout: "30s"
+
+log:
+  level: "info"
+  encoding: "json"

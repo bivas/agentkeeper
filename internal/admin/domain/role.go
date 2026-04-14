@@ -41,7 +41,7 @@ func (r *Role) Validate() error {
 // lowercaseASCII returns s with all ASCII uppercase letters converted to lowercase.
 func lowercaseASCII(s string) string {
 	b := make([]byte, len(s))
-	for i := range len(s) {
+	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if c >= 'A' && c <= 'Z' {
 			c += 'a' - 'A'

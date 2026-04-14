@@ -33,7 +33,7 @@ func isValidRequestID(id string) bool {
 	if len(id) > maxRequestIDLen {
 		return false
 	}
-	for i := range len(id) {
+	for i := 0; i < len(id); i++ {
 		if id[i] < 0x20 || id[i] > 0x7E {
 			return false
 		}

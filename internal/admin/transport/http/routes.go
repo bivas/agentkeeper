@@ -4,12 +4,13 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.uber.org/zap"
 )
 
 // NewRouter builds a chi.Router with all client-admin routes and middleware.
-func NewRouter(handler *Handler, health *HealthHandler, logger *zap.Logger) chi.Router {
+func NewRouter(handler *Handler, logger *zap.Logger) chi.Router {
 	SetResponseLogger(logger)
 
 	r := chi.NewRouter()
@@ -17,11 +18,12 @@ func NewRouter(handler *Handler, health *HealthHandler, logger *zap.Logger) chi.
 	r.Use(func(next http.Handler) http.Handler {
 		return otelhttp.NewHandler(next, "client-admin")
 	})
+	r.Use(middleware.RealIP)
 	r.Use(RequestID)
 	r.Use(PanicRecovery(logger))
 	r.Use(RequestLogging(logger))
 
-	r.Get("/healthz", health.ServeHTTP)
+	r.Get("/healthz", handler.HandleHealth)
 
 	r.Route("/v1", func(r chi.Router) {
 		r.Post("/clients", handler.CreateClient)

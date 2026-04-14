@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 )
 
 type mockDBPinger struct {
@@ -20,14 +21,17 @@ func (m *mockDBPinger) Ping(_ context.Context) error {
 	return m.err
 }
 
-func TestHealthHandler_Healthy(t *testing.T) {
-	h := NewHealthHandler(&mockDBPinger{err: nil})
+func newHealthTestHandler(pinger DBPinger) *Handler {
+	return NewHandler(nil, nil, nil, pinger, zap.NewNop())
+}
 
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/healthz", nil)
-	require.NoError(t, err)
+func TestHealthHandler_Healthy(t *testing.T) {
+	h := newHealthTestHandler(&mockDBPinger{err: nil})
+
+	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	rr := httptest.NewRecorder()
 
-	h.ServeHTTP(rr, req)
+	h.HandleHealth(rr, req)
 
 	assert.Equal(t, http.StatusOK, rr.Code)
 
@@ -38,13 +42,12 @@ func TestHealthHandler_Healthy(t *testing.T) {
 }
 
 func TestHealthHandler_Unhealthy(t *testing.T) {
-	h := NewHealthHandler(&mockDBPinger{err: errors.New("connection refused")})
+	h := newHealthTestHandler(&mockDBPinger{err: errors.New("connection refused")})
 
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/healthz", nil)
-	require.NoError(t, err)
+	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	rr := httptest.NewRecorder()
 
-	h.ServeHTTP(rr, req)
+	h.HandleHealth(rr, req)
 
 	assert.Equal(t, http.StatusServiceUnavailable, rr.Code)
 
@@ -64,12 +67,11 @@ func TestHealthHandler_Unhealthy_NoInternalDetails(t *testing.T) {
 	}
 
 	for _, dbErr := range detailedErrors {
-		h := NewHealthHandler(&mockDBPinger{err: dbErr})
-		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/healthz", nil)
-		require.NoError(t, err)
+		h := newHealthTestHandler(&mockDBPinger{err: dbErr})
+		req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 		rr := httptest.NewRecorder()
 
-		h.ServeHTTP(rr, req)
+		h.HandleHealth(rr, req)
 
 		body := rr.Body.String()
 		assert.NotContains(t, body, "10.0.0.5", "IP must not leak")

@@ -151,8 +151,8 @@ func TestClientRepository_IsDisplayNameUnique(t *testing.T) {
 	assert.False(t, unique)
 }
 
-// T097: Delete propagates infrastructure error from exists() call.
-func TestClientRepository_Delete_PropagatesExistsError(t *testing.T) {
+// T097 / T199: Delete with atomic active-client guard.
+func TestClientRepository_Delete_AlreadyDeleted_ReturnsNotFound(t *testing.T) {
 	pool := setupTestDB(t)
 	repo := newClientRepo(t, pool)
 	ctx := context.Background()
@@ -165,16 +165,17 @@ func TestClientRepository_Delete_PropagatesExistsError(t *testing.T) {
 	require.NoError(t, repo.Create(ctx, client))
 	require.NoError(t, repo.Delete(ctx, client.ID))
 
-	// Second delete on already-deleted client: UPDATE returns 0 rows,
-	// exists() finds the client → should return nil (not ErrNotFound).
 	err := repo.Delete(ctx, client.ID)
-	assert.NoError(t, err, "second delete of already-deleted client should succeed")
+	assert.ErrorIs(t, err, domain.ErrNotFound, "second delete should return ErrNotFound")
+}
 
-	// Cancelled context: any DB query fails with context.Canceled,
-	// verifying the error propagates rather than being silently swallowed.
-	cancelledCtx, cancel := context.WithCancel(ctx)
+func TestClientRepository_Delete_PropagatesDBError(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newClientRepo(t, pool)
+
+	cancelledCtx, cancel := context.WithCancel(context.Background())
 	cancel()
-	err = repo.Delete(cancelledCtx, uuid.New())
+	err := repo.Delete(cancelledCtx, uuid.New())
 	require.Error(t, err, "should propagate DB error")
 	assert.NotErrorIs(t, err, domain.ErrNotFound, "infra error must not be masked as ErrNotFound")
 }

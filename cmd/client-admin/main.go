@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -12,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/spf13/cobra"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 
@@ -22,24 +22,36 @@ import (
 	"github.com/bivas/agentkeeper/pkg/audit"
 )
 
-func main() {
-	os.Exit(run())
+var cfgFile string
+
+func newRootCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:          "client-admin",
+		Short:        "Agentkeeper client administration service",
+		SilenceUsage: true,
+		RunE: func(_ *cobra.Command, _ []string) error {
+			return runServer(cfgFile)
+		},
+	}
+	cmd.Flags().StringVar(&cfgFile, "config", "", "path to config file")
+	return cmd
 }
 
-func run() int {
-	configPath := flag.String("config", "", "path to config file")
-	flag.Parse()
+func main() {
+	if err := newRootCmd().Execute(); err != nil {
+		os.Exit(1)
+	}
+}
 
-	cfg, err := loadConfig(*configPath)
+func runServer(configPath string) error {
+	cfg, err := loadConfig(configPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "loading config: %v\n", err)
-		return 1
+		return fmt.Errorf("loading config: %w", err)
 	}
 
 	logger, err := buildLogger(cfg.Log)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "building logger: %v\n", err)
-		return 1
+		return fmt.Errorf("building logger: %w", err)
 	}
 	defer func() { _ = logger.Sync() }()
 
@@ -53,7 +65,7 @@ func run() int {
 	otelResult, err := setupOTel(ctx, cfg.OTel)
 	if err != nil {
 		logger.Error("setting up OTel", zap.Error(err))
-		return 1
+		return fmt.Errorf("setting up OTel: %w", err)
 	}
 	logger.Info("OTel providers initialised",
 		zap.Bool("enabled", cfg.OTel.Enabled),
@@ -67,7 +79,7 @@ func run() int {
 	pool, err := connectDB(ctx, cfg.Database)
 	if err != nil {
 		logger.Error("connecting to database", zap.Error(err))
-		return 1
+		return fmt.Errorf("connecting to database: %w", err)
 	}
 	defer pool.Close()
 
@@ -75,69 +87,63 @@ func run() int {
 		logger.Info("running database migrations")
 		if err := postgres.RunMigrations(cfg.Database.URL); err != nil {
 			logger.Error("running migrations", zap.Error(err))
-			return 1
+			return fmt.Errorf("running migrations: %w", err)
 		}
 		logger.Info("database migrations complete")
 	}
 
-	// Build repositories
 	clientRepo, err := postgres.NewClientRepository(pool, meter, tracer)
 	if err != nil {
 		logger.Error("creating client repository", zap.Error(err))
-		return 1
+		return fmt.Errorf("creating client repository: %w", err)
 	}
 	roleRepo, err := postgres.NewRoleRepository(pool, meter, tracer)
 	if err != nil {
 		logger.Error("creating role repository", zap.Error(err))
-		return 1
+		return fmt.Errorf("creating role repository: %w", err)
 	}
 	clientRoleRepo, err := postgres.NewClientRoleRepository(pool, meter, tracer)
 	if err != nil {
 		logger.Error("creating client role repository", zap.Error(err))
-		return 1
+		return fmt.Errorf("creating client role repository: %w", err)
 	}
 	pathRuleRepo, err := postgres.NewPathRuleRepository(pool, meter, tracer)
 	if err != nil {
 		logger.Error("creating path rule repository", zap.Error(err))
-		return 1
+		return fmt.Errorf("creating path rule repository: %w", err)
 	}
 
-	// Build audit emitter
 	auditor, err := audit.NewFileAuditor(cfg.Audit, logger)
 	if err != nil {
 		logger.Error("creating auditor", zap.Error(err))
-		return 1
+		return fmt.Errorf("creating auditor: %w", err)
 	}
 	auditEmitter, err := service.NewAuditEmitter(auditor, "client-admin", logger, meter, tracer)
 	if err != nil {
 		logger.Error("creating audit emitter", zap.Error(err))
-		return 1
+		return fmt.Errorf("creating audit emitter: %w", err)
 	}
 
-	// Build cache
 	authzCache, err := cache.New(cfg.Cache.AuthorizationTTL, cfg.Cache.MaxSize, meter)
 	if err != nil {
 		logger.Error("creating authorization cache", zap.Error(err))
-		return 1
+		return fmt.Errorf("creating authorization cache: %w", err)
 	}
 
-	// Build services
 	clientSvc, err := service.NewClientService(clientRepo, clientRoleRepo, pathRuleRepo, auditEmitter, authzCache, logger, meter)
 	if err != nil {
 		logger.Error("creating client service", zap.Error(err))
-		return 1
+		return fmt.Errorf("creating client service: %w", err)
 	}
 	roleSvc := service.NewRoleService(roleRepo, logger)
 	authzSvc, err := service.NewAuthorizationService(clientRepo, pathRuleRepo, authzCache, logger, meter, tracer)
 	if err != nil {
 		logger.Error("creating authorization service", zap.Error(err))
-		return 1
+		return fmt.Errorf("creating authorization service: %w", err)
 	}
 
-	// Build HTTP layer
-	handler := transporthttp.NewHandler(clientSvc, roleSvc, authzSvc, logger)
-	healthHandler := transporthttp.NewHealthHandler(pool)
-	router := transporthttp.NewRouter(handler, healthHandler, logger)
+	handler := transporthttp.NewHandler(clientSvc, roleSvc, authzSvc, pool, logger)
+	router := transporthttp.NewRouter(handler, logger)
 
 	srv := &http.Server{
 		Addr:         cfg.Server.Address,
@@ -147,7 +153,6 @@ func run() int {
 		IdleTimeout:  cfg.Server.IdleTimeout,
 	}
 
-	// Start HTTP server
 	errCh := make(chan error, 1)
 	go func() {
 		logger.Info("HTTP server listening", zap.String("addr", cfg.Server.Address))
@@ -157,7 +162,6 @@ func run() int {
 		close(errCh)
 	}()
 
-	// Wait for shutdown signal or server error
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 
@@ -167,28 +171,26 @@ func run() int {
 	case err := <-errCh:
 		if err != nil {
 			logger.Error("server error", zap.Error(err))
-			return 1
+			return fmt.Errorf("server error: %w", err)
 		}
 	}
 
-	// Graceful shutdown: stop HTTP server
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
 	defer cancel()
 
-	exitCode := 0
+	var shutdownErr error
 
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		logger.Error("HTTP server shutdown error", zap.Error(err))
-		exitCode = 1
+		shutdownErr = err
 	}
 
-	// Close audit subsystem
 	drainCtx, drainCancel := context.WithTimeout(context.Background(), cfg.Audit.DrainTimeout)
 	defer drainCancel()
 
 	if err := auditor.Close(drainCtx); err != nil {
 		logger.Error("auditor close error", zap.Error(err))
-		exitCode = 1
+		shutdownErr = err
 	}
 
 	otelShutdownCtx, otelShutdownCancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
@@ -196,12 +198,11 @@ func run() int {
 
 	if err := otelResult.Shutdown(otelShutdownCtx); err != nil {
 		logger.Error("OTel shutdown error", zap.Error(err))
-		exitCode = 1
+		shutdownErr = err
 	}
 
-	// pool.Close() is deferred above — closes DB connections last
 	logger.Info("shutdown complete")
-	return exitCode
+	return shutdownErr
 }
 
 func connectDB(ctx context.Context, cfg DatabaseConfig) (*pgxpool.Pool, error) {
@@ -211,7 +212,7 @@ func connectDB(ctx context.Context, cfg DatabaseConfig) (*pgxpool.Pool, error) {
 	}
 
 	poolCfg.MaxConns = cfg.MaxOpenConns
-	poolCfg.MinConns = cfg.MaxIdleConns
+	poolCfg.MinConns = cfg.MinConns
 	poolCfg.MaxConnLifetime = cfg.ConnMaxLifetime
 
 	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)

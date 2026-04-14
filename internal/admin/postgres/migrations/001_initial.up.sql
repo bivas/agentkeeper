@@ -1,4 +1,5 @@
 -- 001_initial.up.sql: Create client-admin service schema and seed roles.
+-- gen_random_uuid() is a core PostgreSQL function since PG13. No pgcrypto extension is required for PG18+.
 
 CREATE TABLE clients (
     id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),

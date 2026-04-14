@@ -19,20 +19,23 @@ type Handler struct {
 	clients domain.ClientService
 	roles   domain.RoleService
 	authz   domain.AuthorizationService
+	pinger  DBPinger
 	logger  *zap.Logger
 }
 
-// NewHandler creates a Handler with the given service dependencies.
+// NewHandler creates a Handler with the given service and infrastructure dependencies.
 func NewHandler(
 	clients domain.ClientService,
 	roles domain.RoleService,
 	authz domain.AuthorizationService,
+	pinger DBPinger,
 	logger *zap.Logger,
 ) *Handler {
 	return &Handler{
 		clients: clients,
 		roles:   roles,
 		authz:   authz,
+		pinger:  pinger,
 		logger:  logger,
 	}
 }

@@ -5,7 +5,7 @@
 ## Prerequisites
 
 - Go 1.26+ installed
-- PostgreSQL 16+ running (local or container)
+- PostgreSQL 18+ running (local or container)
 - `golangci-lint` installed
 - `goimports` installed
 - `govulncheck` installed
@@ -21,7 +21,7 @@ Produces `bin/client-admin`.
 
 ## Configure
 
-The service reads configuration from `config.yaml` in the working directory or
+The service reads configuration from `deploy/client-admin-config.yaml` or
 `/etc/agentkeeper/`, with environment variable overrides prefixed `AGENTKEEPER_`.
 
 Minimal config for local development:
@@ -30,7 +30,7 @@ Minimal config for local development:
 database:
   url: "postgres://agentkeeper:agentkeeper@localhost:5432/agentkeeper?sslmode=disable"
   max_open_conns: 10
-  max_idle_conns: 5
+  min_conns: 5
   conn_max_lifetime: "5m"
   migrate_on_start: true
 
@@ -65,10 +65,10 @@ docker run -d --name agentkeeper-pg \
   -e POSTGRES_PASSWORD=agentkeeper \
   -e POSTGRES_DB=agentkeeper \
   -p 5432:5432 \
-  postgres:16
+  postgres:18
 
 # Run the service (migrations run automatically on start)
-./bin/client-admin --config config.yaml
+./bin/client-admin --config deploy/client-admin-config.yaml
 ```
 
 ## Test

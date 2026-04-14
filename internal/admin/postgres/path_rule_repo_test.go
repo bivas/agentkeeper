@@ -171,6 +171,54 @@ func TestPathRuleRepository_DuplicateConstraint(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrConflict)
 }
 
+// T199: Grant returns ErrClientNotActive when client is deleted.
+func TestPathRuleRepository_Grant_DeletedClient_ReturnsNotActive(t *testing.T) {
+	pool := setupTestDB(t)
+	clientRepo := newClientRepo(t, pool)
+	prRepo := newPathRuleRepo(t, pool)
+	ctx := context.Background()
+
+	client := newTestClient(t, clientRepo)
+	require.NoError(t, clientRepo.Delete(ctx, client.ID))
+
+	rule := &domain.PathRule{
+		ID:          uuid.New(),
+		ClientID:    client.ID,
+		Pattern:     "deleted/secret",
+		PatternType: domain.PatternTypeExact,
+		Effect:      "allow",
+		CreatedBy:   "operator-1",
+	}
+
+	err := prRepo.Grant(ctx, rule)
+	assert.ErrorIs(t, err, domain.ErrClientNotActive)
+}
+
+// T199: Revoke returns ErrClientNotActive when client is deleted.
+func TestPathRuleRepository_Revoke_DeletedClient_ReturnsNotActive(t *testing.T) {
+	pool := setupTestDB(t)
+	clientRepo := newClientRepo(t, pool)
+	prRepo := newPathRuleRepo(t, pool)
+	ctx := context.Background()
+
+	client := newTestClient(t, clientRepo)
+
+	rule := &domain.PathRule{
+		ID:          uuid.New(),
+		ClientID:    client.ID,
+		Pattern:     "revoke-deleted/secret",
+		PatternType: domain.PatternTypeExact,
+		Effect:      "allow",
+		CreatedBy:   "operator-1",
+	}
+	require.NoError(t, prRepo.Grant(ctx, rule))
+
+	require.NoError(t, clientRepo.Delete(ctx, client.ID))
+
+	err := prRepo.Revoke(ctx, rule.ID)
+	assert.ErrorIs(t, err, domain.ErrClientNotActive)
+}
+
 func TestPathRuleRepository_GetByID_NotFound(t *testing.T) {
 	pool := setupTestDB(t)
 	prRepo := newPathRuleRepo(t, pool)
