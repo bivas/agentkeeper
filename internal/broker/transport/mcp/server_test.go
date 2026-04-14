@@ -78,32 +78,26 @@ func TestMCP_ValidToolCall_Success(t *testing.T) {
 	assert.NotEmpty(t, svc.lastReq.CorrelationID)
 }
 
-func TestMCP_MissingSessionToken_Error(t *testing.T) {
+func TestMCP_MissingSessionToken_JSONRPCError(t *testing.T) {
 	svc := &mockBrokerService{}
 	srv := newTestMCPServer(t, svc)
 
-	result, err := callSecretGet(t, srv, map[string]any{
+	_, err := callSecretGet(t, srv, map[string]any{
 		"path": "payments/db-password",
 	})
-	require.NoError(t, err)
-	assert.True(t, result.IsError, "expected error result for missing session_token")
-
-	text := result.Content[0].(mcp.TextContent).Text
-	assert.Contains(t, text, "session_token")
+	require.Error(t, err, "expected JSON-RPC error for missing session_token, not a tool result")
+	assert.Contains(t, err.Error(), "session_token")
 }
 
-func TestMCP_MissingPath_Error(t *testing.T) {
+func TestMCP_MissingPath_JSONRPCError(t *testing.T) {
 	svc := &mockBrokerService{}
 	srv := newTestMCPServer(t, svc)
 
-	result, err := callSecretGet(t, srv, map[string]any{
+	_, err := callSecretGet(t, srv, map[string]any{
 		"session_token": "valid-token",
 	})
-	require.NoError(t, err)
-	assert.True(t, result.IsError, "expected error result for missing path")
-
-	text := result.Content[0].(mcp.TextContent).Text
-	assert.Contains(t, text, "path")
+	require.Error(t, err, "expected JSON-RPC error for missing path, not a tool result")
+	assert.Contains(t, err.Error(), "path")
 }
 
 func TestMCP_AuthenticationError_IsError(t *testing.T) {
@@ -223,13 +217,13 @@ func TestMCP_DependencyError_IsError(t *testing.T) {
 	assert.Equal(t, "dependency_unavailable", body["error"])
 }
 
-func TestMCP_NilArguments_Error(t *testing.T) {
+func TestMCP_NilArguments_JSONRPCError(t *testing.T) {
 	svc := &mockBrokerService{}
 	srv := newTestMCPServer(t, svc)
 
-	result, err := callSecretGet(t, srv, nil)
-	require.NoError(t, err)
-	assert.True(t, result.IsError, "expected error for nil arguments")
+	_, err := callSecretGet(t, srv, nil)
+	require.Error(t, err, "expected JSON-RPC error for nil arguments, not a tool result")
+	assert.Contains(t, err.Error(), "invalid params")
 }
 
 func mustParseTime(s string) time.Time {

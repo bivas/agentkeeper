@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/metric"
 	metricNoop "go.opentelemetry.io/otel/metric/noop"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
@@ -159,4 +160,30 @@ func TestAuditEmitter_TransportMetadata(t *testing.T) {
 	events := mock.getEvents()
 	require.Len(t, events, 1)
 	assert.Equal(t, "mcp", events[0].Metadata["transport"])
+}
+
+func TestNewAuditEmitter_MeterRegistrationError_LogsWarning(t *testing.T) {
+	core, logs := observer.New(zap.WarnLevel)
+	logger := zap.New(core)
+
+	fm := &failingAuditMeter{failOnName: "broker_audit_emit_total"}
+	emitter := NewAuditEmitter(&mockAuditor{}, logger, fm)
+
+	require.NotNil(t, emitter)
+	assert.Equal(t, 1, logs.Len())
+	entry := logs.All()[0]
+	assert.Equal(t, "otel.metric.registration_failed", entry.Message)
+	assert.Equal(t, "broker_audit_emit_total", entry.ContextMap()["metric"])
+}
+
+type failingAuditMeter struct {
+	metricNoop.Meter
+	failOnName string
+}
+
+func (m *failingAuditMeter) Int64Counter(name string, opts ...metric.Int64CounterOption) (metric.Int64Counter, error) {
+	if name == m.failOnName {
+		return nil, errors.New("meter creation failed")
+	}
+	return m.Meter.Int64Counter(name, opts...)
 }

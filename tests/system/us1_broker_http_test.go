@@ -53,6 +53,27 @@ func TestUS1_BrokerHTTP_HappyPath(t *testing.T) {
 		assert.NotEqual(t, "filePath", k, "response must not expose file path")
 	}
 	assert.False(t, strings.Contains(valueStr, env.secretsDir), "response value must not contain secrets directory path")
+
+	// Verify audit event emitted (M5/T073)
+	events := readAuditEvents(t, env.auditDir)
+	var accessEvents []map[string]interface{}
+	for _, ev := range events {
+		if ev["action"] == "secret.access" {
+			accessEvents = append(accessEvents, ev)
+		}
+	}
+	require.NotEmpty(t, accessEvents, "expected at least one secret.access audit event")
+	lastAccess := accessEvents[len(accessEvents)-1]
+	assert.NotEmpty(t, lastAccess["correlationId"], "audit event must contain correlationId")
+
+	actor, _ := lastAccess["actor"].(map[string]interface{})
+	if actor != nil {
+		assert.NotEmpty(t, actor["id"], "audit event actor must have an ID (client ID)")
+	}
+	target, _ := lastAccess["target"].(map[string]interface{})
+	if target != nil {
+		assert.Equal(t, "payments/db-password", target["id"], "audit event target must match the secret path")
+	}
 }
 
 func TestUS1_BrokerHTTP_NoBackendDetailsInResponse(t *testing.T) {

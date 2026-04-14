@@ -165,6 +165,14 @@ func TestUS8_NetworkPolicyRestrictions(t *testing.T) {
 	assert.EqualValues(t, 8082, ingressPorts[0].(map[string]interface{})["port"])
 	assert.Equal(t, "TCP", ingressPorts[0].(map[string]interface{})["protocol"])
 
+	ingressFrom := ingressRule["from"].([]interface{})
+	require.NotEmpty(t, ingressFrom, "ingress must have a from selector for peer-scoped access")
+	fromEntry := ingressFrom[0].(map[string]interface{})
+	podSel, ok := fromEntry["podSelector"].(map[string]interface{})
+	require.True(t, ok, "ingress from must contain a podSelector")
+	fromLabels := podSel["matchLabels"].(map[string]interface{})
+	assert.Equal(t, "broker-client", fromLabels["role"])
+
 	egress := spec["egress"].([]interface{})
 	require.Len(t, egress, 3)
 

@@ -55,9 +55,10 @@ type brokerTestEnv struct {
 	auditDir   string
 	secretsDir string
 
-	brokerSrv  *httptest.Server
-	sessionSrv *httptest.Server
-	adminSrv   *httptest.Server
+	brokerSrv     *httptest.Server
+	sessionSrv    *httptest.Server
+	adminSrv      *httptest.Server
+	brokerAuditor audit.Auditor
 }
 
 func setupBrokerTestEnv(t *testing.T) *brokerTestEnv {
@@ -215,14 +216,15 @@ func setupBrokerTestEnvWithTTL(t *testing.T, sessionTTL time.Duration) *brokerTe
 	t.Cleanup(brokerSrv.Close)
 
 	return &brokerTestEnv{
-		brokerURL:  brokerSrv.URL,
-		sessionURL: sessionSrv.URL,
-		adminURL:   adminSrv.URL,
-		auditDir:   auditDir,
-		secretsDir: secretsDir,
-		brokerSrv:  brokerSrv,
-		sessionSrv: sessionSrv,
-		adminSrv:   adminSrv,
+		brokerURL:     brokerSrv.URL,
+		sessionURL:    sessionSrv.URL,
+		adminURL:      adminSrv.URL,
+		auditDir:      auditDir,
+		secretsDir:    secretsDir,
+		brokerSrv:     brokerSrv,
+		sessionSrv:    sessionSrv,
+		adminSrv:      adminSrv,
+		brokerAuditor: brokerAuditor,
 	}
 }
 

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"net/http"
 	"os"
@@ -11,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/spf13/cobra"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 
@@ -24,13 +24,27 @@ import (
 	"github.com/bivas/agentkeeper/pkg/secret"
 )
 
-func main() {
-	configPath := flag.String("config", "", "path to config file")
-	mode := flag.String("mode", "http", "transport mode: http or mcp")
-	flag.Parse()
+var (
+	cfgFile string
+	mode    string
+)
 
-	if err := run(*configPath, *mode); err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+func newRootCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:          "secret-broker",
+		Short:        "Agentkeeper secret brokering service",
+		SilenceUsage: true,
+		RunE: func(_ *cobra.Command, _ []string) error {
+			return run(cfgFile, mode)
+		},
+	}
+	cmd.Flags().StringVar(&cfgFile, "config", "", "path to config file")
+	cmd.Flags().StringVar(&mode, "mode", "http", "transport mode: http or mcp")
+	return cmd
+}
+
+func main() {
+	if err := newRootCmd().Execute(); err != nil {
 		os.Exit(1)
 	}
 }
