@@ -220,17 +220,17 @@ first and at least one Testcontainers-based system test.
 
 ### Tests for User Story 8 ⚠️
 
-- [ ] T048 [P] [US8] Write failing US-8 system test: render Kustomize manifests → verify Deployment, Service, ConfigMap, NetworkPolicy resources created → verify Deployment specifies non-root user (65534), read-only root filesystem, all capabilities dropped, health probes on `/healthz` → verify ConfigMap contains all required config keys (session-manager URL, client-admin URL, provider config) → verify NetworkPolicy restricts ingress to port 8082 and egress to session-manager (8083) and client-admin (8081) ports + DNS — in `tests/system/us8_broker_deploy_test.go`
+- [X] T048 [P] [US8] Write failing US-8 system test: render Kustomize manifests → verify Deployment, Service, ConfigMap, NetworkPolicy resources created → verify Deployment specifies non-root user (65534), read-only root filesystem, all capabilities dropped, health probes on `/healthz` → verify ConfigMap contains all required config keys (session-manager URL, client-admin URL, provider config) → verify NetworkPolicy restricts ingress to port 8082 and egress to session-manager (8083) and client-admin (8081) ports + DNS — in `tests/system/us8_broker_deploy_test.go`
 
 ### Implementation for User Story 8
 
-- [ ] T049 [P] [US8] Create `deploy/kustomize/secret-broker/base/kustomization.yaml` referencing deployment, service, configmap, networkpolicy resources
-- [ ] T050 [P] [US8] Create `deploy/kustomize/secret-broker/base/deployment.yaml` — non-root user (65534), read-only root filesystem, all Linux capabilities dropped, liveness/readiness probes on `/healthz`, volume mounts for config, audit dir, secrets dir (PVC), encryption key (Secret), container port 8082
-- [ ] T051 [P] [US8] Create `deploy/kustomize/secret-broker/base/service.yaml` — ClusterIP service exposing port 8082
-- [ ] T052 [P] [US8] Create `deploy/kustomize/secret-broker/base/configmap.yaml` — all configuration keys (session_manager.base_url, client_admin.base_url, provider.type, provider.base_dir, provider.encryption_key_file, audit.output_dir, server.address, log.level, otel settings)
-- [ ] T053 [P] [US8] Create `deploy/kustomize/secret-broker/base/networkpolicy.yaml` — ingress allow TCP on port 8082 only, egress allow TCP to session-manager (8083) and client-admin (8081) + DNS
-- [ ] T054 [US8] Update `Dockerfile` — add `secret-broker` build stage and runtime stage with `EXPOSE 8082`
-- [ ] T055 [US8] Update `Makefile` — add `BROKER_BINARY`, `BROKER_CMD` variables, `build-broker` and `docker-build-broker` targets, update aggregate `build` and `docker-build` targets to include broker
+- [X] T049 [P] [US8] Create `deploy/kustomize/secret-broker/base/kustomization.yaml` referencing deployment, service, configmap, networkpolicy resources
+- [X] T050 [P] [US8] Create `deploy/kustomize/secret-broker/base/deployment.yaml` — non-root user (65534), read-only root filesystem, all Linux capabilities dropped, liveness/readiness probes on `/healthz`, volume mounts for config, audit dir, secrets dir (PVC), encryption key (Secret), container port 8082
+- [X] T051 [P] [US8] Create `deploy/kustomize/secret-broker/base/service.yaml` — ClusterIP service exposing port 8082
+- [X] T052 [P] [US8] Create `deploy/kustomize/secret-broker/base/configmap.yaml` — all configuration keys (session_manager.base_url, client_admin.base_url, provider.type, provider.base_dir, provider.encryption_key_file, audit.output_dir, server.address, log.level, otel settings)
+- [X] T053 [P] [US8] Create `deploy/kustomize/secret-broker/base/networkpolicy.yaml` — ingress allow TCP on port 8082 only, egress allow TCP to session-manager (8083) and client-admin (8081) + DNS
+- [X] T054 [US8] Update `Dockerfile` — add `secret-broker` build stage and runtime stage with `EXPOSE 8082`
+- [X] T055 [US8] Update `Makefile` — add `BROKER_BINARY`, `BROKER_CMD` variables, `build-broker` and `docker-build-broker` targets, update aggregate `build` and `docker-build` targets to include broker
 
 **Checkpoint**: US-8 complete — deployment manifests render valid Kubernetes resources with security hardening. Dockerfile and Makefile updated.
 
@@ -240,14 +240,14 @@ first and at least one Testcontainers-based system test.
 
 **Purpose**: Quality validation, requirement cross-reference, developer workflow verification
 
-- [ ] T056 [P] Verify `make fmt` passes with no formatting changes
-- [ ] T057 [P] Verify `make lint` passes with no warnings for `internal/broker/...` and `cmd/secret-broker/...`
-- [ ] T058 Verify `make test-unit` passes including all broker unit tests
-- [ ] T059 Verify `make test-system` passes including all `tests/system/us*_broker_*` system tests
-- [ ] T060 [P] Verify `make vulncheck` passes
-- [ ] T061 Cross-reference implementation against all 18 functional requirements (FR-001 through FR-018 from spec.md) — verify each has corresponding code and test coverage
-- [ ] T062 Cross-reference implementation against all 8 success criteria (SC-001 through SC-008 from spec.md) — verify each is satisfied
-- [ ] T063 Run quickstart.md validation — ensure all code examples in `specs/005-secret-broker/quickstart.md` are accurate and representative
+- [X] T056 [P] Verify `make fmt` passes with no formatting changes
+- [X] T057 [P] Verify `make lint` passes with no warnings for `internal/broker/...` and `cmd/secret-broker/...`
+- [X] T058 Verify `make test-unit` passes including all broker unit tests
+- [X] T059 Verify `make test-system` passes including all `tests/system/us*_broker_*` system tests
+- [X] T060 [P] Verify `make vulncheck` passes
+- [X] T061 Cross-reference implementation against all 18 functional requirements (FR-001 through FR-018 from spec.md) — verify each has corresponding code and test coverage
+- [X] T062 Cross-reference implementation against all 8 success criteria (SC-001 through SC-008 from spec.md) — verify each is satisfied
+- [X] T063 Run quickstart.md validation — ensure all code examples in `specs/005-secret-broker/quickstart.md` are accurate and representative
 
 ---
 

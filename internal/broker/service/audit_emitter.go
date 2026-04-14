@@ -1,3 +1,4 @@
+// Package service implements the secret-broker service layer.
 package service
 
 import (
@@ -98,9 +99,7 @@ func (e *AuditEmitter) Emit(ctx context.Context, event domain.BrokerAuditEvent) 
 		if e.emitCount != nil {
 			e.emitCount.Add(ctx, 1, metric.WithAttributes(attribute.String("status", "failure")))
 		}
-	} else {
-		if e.emitCount != nil {
-			e.emitCount.Add(ctx, 1, metric.WithAttributes(attribute.String("status", "success")))
-		}
+	} else if e.emitCount != nil {
+		e.emitCount.Add(ctx, 1, metric.WithAttributes(attribute.String("status", "success")))
 	}
 }

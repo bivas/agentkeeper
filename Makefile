@@ -7,20 +7,23 @@ ADMIN_CMD       := ./cmd/client-admin
 SESSION_BINARY  := session-manager
 SESSION_CMD     := ./cmd/session-manager
 
+BROKER_BINARY   := secret-broker
+BROKER_CMD      := ./cmd/secret-broker
+
 BUILD_DIR := ./bin
 
 GO := go
 GOFLAGS := -v
 LDFLAGS := -s -w
 
-.PHONY: all build build-auditor build-admin build-session \
-        docker-build docker-build-auditor docker-build-admin docker-build-session \
+.PHONY: all build build-auditor build-admin build-session build-broker \
+        docker-build docker-build-auditor docker-build-admin docker-build-session docker-build-broker \
         test test-unit test-system test-unit-session test-system-session \
         lint fmt vulncheck clean
 
 all: fmt lint test build
 
-build: build-auditor build-admin build-session
+build: build-auditor build-admin build-session build-broker
 
 build-auditor:
 	CGO_ENABLED=0 $(GO) build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(AUDITOR_BINARY) $(AUDITOR_CMD)
@@ -31,7 +34,10 @@ build-admin:
 build-session:
 	CGO_ENABLED=0 $(GO) build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(SESSION_BINARY) $(SESSION_CMD)
 
-docker-build: docker-build-auditor docker-build-admin docker-build-session
+build-broker:
+	CGO_ENABLED=0 $(GO) build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(BROKER_BINARY) $(BROKER_CMD)
+
+docker-build: docker-build-auditor docker-build-admin docker-build-session docker-build-broker
 
 docker-build-auditor:
 	docker build -t $(AUDITOR_BINARY):latest -f Dockerfile .
@@ -41,6 +47,9 @@ docker-build-admin:
 
 docker-build-session:
 	docker build -t $(SESSION_BINARY):latest -f Dockerfile.session-manager .
+
+docker-build-broker:
+	docker build -t $(BROKER_BINARY):latest --target secret-broker -f Dockerfile .
 
 test: test-unit test-system
 

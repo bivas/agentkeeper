@@ -46,7 +46,7 @@ func TestCorrelationID_ClientProvided_Propagated(t *testing.T) {
 }
 
 func TestCorrelationID_InvalidRequestID_Replaced(t *testing.T) {
-	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	inner := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
 
@@ -64,7 +64,7 @@ func TestCorrelationID_InvalidRequestID_Replaced(t *testing.T) {
 
 func TestRequestLogger_LogsRequest(t *testing.T) {
 	logger, _ := zap.NewDevelopment()
-	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	inner := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
 
@@ -79,7 +79,7 @@ func TestRequestLogger_LogsRequest(t *testing.T) {
 
 func TestPanicRecovery_Returns500(t *testing.T) {
 	logger := zap.NewNop()
-	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	inner := http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
 		panic("something went wrong")
 	})
 

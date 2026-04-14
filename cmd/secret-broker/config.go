@@ -1,3 +1,4 @@
+// Package main implements the secret-broker service entry point.
 package main
 
 import (

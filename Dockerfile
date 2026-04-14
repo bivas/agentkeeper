@@ -10,7 +10,8 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
     go build -ldflags="-s -w" -o /bin/client-auditor ./cmd/client-auditor && \
     go build -ldflags="-s -w" -o /bin/client-admin ./cmd/client-admin && \
-    go build -ldflags="-s -w" -o /bin/session-manager ./cmd/session-manager
+    go build -ldflags="-s -w" -o /bin/session-manager ./cmd/session-manager && \
+    go build -ldflags="-s -w" -o /bin/secret-broker ./cmd/secret-broker
 
 FROM alpine:3.21 AS runtime
 
@@ -41,4 +42,13 @@ FROM runtime AS session-manager
 COPY --from=builder /bin/session-manager /usr/local/bin/session-manager
 EXPOSE 8082
 ENTRYPOINT ["session-manager"]
+CMD ["--config", "/etc/agentkeeper/config.yaml"]
+
+# secret-broker image
+FROM runtime AS secret-broker
+RUN mkdir -p /var/lib/agentkeeper/secrets \
+    && chown -R agentkeeper:agentkeeper /var/lib/agentkeeper/secrets
+COPY --from=builder /bin/secret-broker /usr/local/bin/secret-broker
+EXPOSE 8082
+ENTRYPOINT ["secret-broker"]
 CMD ["--config", "/etc/agentkeeper/config.yaml"]

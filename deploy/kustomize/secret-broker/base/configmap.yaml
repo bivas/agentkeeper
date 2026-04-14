@@ -1,0 +1,44 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: secret-broker-config
+  labels:
+    app: secret-broker
+data:
+  config.yaml: |
+    session_manager:
+      base_url: "http://session-manager:8083"
+      timeout: "5s"
+
+    client_admin:
+      base_url: "http://client-admin:8081"
+      timeout: "5s"
+
+    provider:
+      type: "file"
+      base_dir: "/var/lib/agentkeeper/secrets"
+      encryption_key_file: "/etc/agentkeeper/keys/encryption.key"
+
+    audit:
+      output_dir: "/var/lib/agentkeeper/audit"
+      max_file_size: 1073741824
+      rotate_day_boundary: true
+      fsync_per_event: true
+      drain_timeout: "30s"
+
+    server:
+      address: ":8082"
+      read_timeout: "10s"
+      write_timeout: "10s"
+      idle_timeout: "120s"
+      shutdown_timeout: "30s"
+
+    log:
+      level: "info"
+      encoding: "json"
+
+    otel:
+      enabled: true
+      service_name: "secret-broker"
+      metric_exporter: "stdout"
+      trace_exporter: "stdout"
