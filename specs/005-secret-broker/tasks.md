@@ -381,44 +381,44 @@ With multiple developers:
 
 ### C1 (Critical): Refactor CLI from `flag` to `cobra`
 
-- [ ] T064 [C1] Refactor `cmd/secret-broker/main.go` from stdlib `flag` to `cobra.Command` — replace `flag.String("config", ...)` / `flag.String("mode", ...)` / `flag.Parse()` with a `newRootCmd() *cobra.Command` pattern matching `cmd/session-manager/main.go`; add `--config` and `--mode` as cobra flags; `main()` calls `newRootCmd().Execute()`; remove `"flag"` import, add `"github.com/spf13/cobra"` import; keep `run(configPath, mode)` function unchanged
-- [ ] T065 [C1] Verify cobra migration — `go build ./cmd/secret-broker` succeeds, `secret-broker --help` shows cobra-style help with both `--config` and `--mode` flags, existing system tests pass without modification
+- [X] T064 [C1] Refactor `cmd/secret-broker/main.go` from stdlib `flag` to `cobra.Command` — replace `flag.String("config", ...)` / `flag.String("mode", ...)` / `flag.Parse()` with a `newRootCmd() *cobra.Command` pattern matching `cmd/session-manager/main.go`; add `--config` and `--mode` as cobra flags; `main()` calls `newRootCmd().Execute()`; remove `"flag"` import, add `"github.com/spf13/cobra"` import; keep `run(configPath, mode)` function unchanged
+- [X] T065 [C1] Verify cobra migration — `go build ./cmd/secret-broker` succeeds, `secret-broker --help` shows cobra-style help with both `--config` and `--mode` flags, existing system tests pass without modification
 
 ### M6: Handle OTel metric registration errors (FR-013)
 
-- [ ] T066 [P] [M6] Fix silent OTel registration errors in `internal/broker/service/broker.go` `NewBrokerService()` — when `meter.Float64Histogram()` or `meter.Int64Counter()` returns an error, log a warning via the provided `logger` with the metric name and error; metric field remains nil for graceful degradation
-- [ ] T067 [P] [M6] Fix silent OTel registration error in `internal/broker/service/audit_emitter.go` `NewAuditEmitter()` — when `meter.Int64Counter()` returns an error, log a warning via the provided `logger`; `emitCount` remains nil for graceful degradation
-- [ ] T068 [M6] Update unit tests for `NewBrokerService()` and `NewAuditEmitter()` — add test cases using a zap observer to verify that when the meter returns registration errors, warnings are logged with the metric name and error detail
+- [X] T066 [P] [M6] Fix silent OTel registration errors in `internal/broker/service/broker.go` `NewBrokerService()` — when `meter.Float64Histogram()` or `meter.Int64Counter()` returns an error, log a warning via the provided `logger` with the metric name and error; metric field remains nil for graceful degradation
+- [X] T067 [P] [M6] Fix silent OTel registration error in `internal/broker/service/audit_emitter.go` `NewAuditEmitter()` — when `meter.Int64Counter()` returns an error, log a warning via the provided `logger`; `emitCount` remains nil for graceful degradation
+- [X] T068 [M6] Update unit tests for `NewBrokerService()` and `NewAuditEmitter()` — add test cases using a zap observer to verify that when the meter returns registration errors, warnings are logged with the metric name and error detail
 
 ### M2: Return JSON-RPC -32602 for malformed MCP tool calls
 
-- [ ] T069 [M2] Fix `internal/broker/transport/mcp/server.go` — when `args` is nil, `session_token` is missing, or `path` is missing, return `nil, &mcp.McpError{Code: -32602, Message: "Invalid params: ..."}` instead of `mcp.NewToolResultError(...)` so the MCP protocol layer returns a JSON-RPC error, not a tool result
-- [ ] T070 [M2] Update unit tests in `internal/broker/transport/mcp/server_test.go` — verify that missing/nil args produce a non-nil error (JSON-RPC -32602) with nil result, not a tool result with `isError: true`
+- [X] T069 [M2] Fix `internal/broker/transport/mcp/server.go` — when `args` is nil, `session_token` is missing, or `path` is missing, return `nil, &mcp.McpError{Code: -32602, Message: "Invalid params: ..."}` instead of `mcp.NewToolResultError(...)` so the MCP protocol layer returns a JSON-RPC error, not a tool result
+- [X] T070 [M2] Update unit tests in `internal/broker/transport/mcp/server_test.go` — verify that missing/nil args produce a non-nil error (JSON-RPC -32602) with nil result, not a tool result with `isError: true`
 
 ### M4: Add peer-scoped ingress to NetworkPolicy
 
-- [ ] T071 [P] [M4] Fix `deploy/kustomize/secret-broker/base/networkpolicy.yaml` — add a `from` block with `podSelector` (e.g., `matchLabels: {role: broker-client}`) to the ingress rule so that ingress on port 8082 is scoped to known callers rather than any pod in the namespace
-- [ ] T072 [P] [M4] Update US-8 system test `tests/system/us8_broker_deploy_test.go` — add assertion that the rendered NetworkPolicy ingress rule contains a `from` selector with a `podSelector`
+- [X] T071 [P] [M4] Fix `deploy/kustomize/secret-broker/base/networkpolicy.yaml` — add a `from` block with `podSelector` (e.g., `matchLabels: {role: broker-client}`) to the ingress rule so that ingress on port 8082 is scoped to known callers rather than any pod in the namespace
+- [X] T072 [P] [M4] Update US-8 system test `tests/system/us8_broker_deploy_test.go` — add assertion that the rendered NetworkPolicy ingress rule contains a `from` selector with a `podSelector`
 
 ### M5: Assert audit event in US-1 system test
 
-- [ ] T073 [M5] Extend `tests/system/us1_broker_http_test.go` — after the successful HTTP access request, read the audit output directory using the audit event reading helper from `broker_helpers_test.go` and assert a `secret.access` audit event exists with the correct client ID, secret path, and correlation ID
+- [X] T073 [M5] Extend `tests/system/us1_broker_http_test.go` — after the successful HTTP access request, read the audit output directory using the audit event reading helper from `broker_helpers_test.go` and assert a `secret.access` audit event exists with the correct client ID, secret path, and correlation ID
 
 ### M1: Extend US-5 system test for error-path parity (SC-006)
 
-- [ ] T074 [M1] Extend `tests/system/us5_broker_mcp_test.go` with error-path parity tests — add MCP tool calls for: invalid session (expect `authentication_failed` isError), unauthorized path (expect `authorization_denied` isError), non-existent secret (expect `secret_not_found` isError), secret >1 MiB (expect `size_exceeded` isError), dependency unavailable with session-manager stopped (expect `dependency_unavailable` isError); compare each MCP error category and message against the HTTP transport response for the same scenario
+- [X] T074 [M1] Extend `tests/system/us5_broker_mcp_test.go` with error-path parity tests — add MCP tool calls for: invalid session (expect `authentication_failed` isError), unauthorized path (expect `authorization_denied` isError), non-existent secret (expect `secret_not_found` isError), secret >1 MiB (expect `size_exceeded` isError), dependency unavailable with session-manager stopped (expect `dependency_unavailable` isError); compare each MCP error category and message against the HTTP transport response for the same scenario
 
 ### M3: Add audit-unhealthy system test for US-7
 
-- [ ] T075 [M3] Extend `tests/system/us7_broker_health_test.go` — add a test case that makes the audit output directory inaccessible (e.g., `os.Chmod(dir, 0o000)`), polls `/healthz`, and verifies unhealthy response identifying the audit subsystem; restore the directory and verify recovery to healthy
+- [X] T075 [M3] Extend `tests/system/us7_broker_health_test.go` — add a test case that makes the audit output directory inaccessible (e.g., `os.Chmod(dir, 0o000)`), polls `/healthz`, and verifies unhealthy response identifying the audit subsystem; restore the directory and verify recovery to healthy
 
 ### Remediation Checkpoint
 
-- [ ] T076 Verify `make fmt` passes with no formatting changes after all remediation
-- [ ] T077 Verify `make lint` passes with no warnings after all remediation
-- [ ] T078 Verify `make test-unit` passes including updated/new unit tests
-- [ ] T079 Verify `make test-system` passes including extended system tests
-- [ ] T080 Cross-reference all 7 findings (C1 + M1–M6) against implementation — confirm each has corresponding fix and test coverage
+- [X] T076 Verify `make fmt` passes with no formatting changes after all remediation
+- [X] T077 Verify `make lint` passes with no warnings after all remediation
+- [X] T078 Verify `make test-unit` passes including updated/new unit tests
+- [X] T079 Verify `make test-system` passes including extended system tests
+- [X] T080 Cross-reference all 7 findings (C1 + M1–M6) against implementation — confirm each has corresponding fix and test coverage
 
 ---
 

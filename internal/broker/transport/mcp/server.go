@@ -47,17 +47,17 @@ func SecretGetTool(svc domain.BrokerService, logger *zap.Logger) (mcp.Tool, serv
 	handler := func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		args := req.GetArguments()
 		if args == nil {
-			return mcp.NewToolResultError("missing required parameters: session_token, path"), nil
+			return nil, fmt.Errorf("%w: missing required parameters: session_token, path", mcp.ErrInvalidParams)
 		}
 
 		sessionToken, _ := args["session_token"].(string)
 		path, _ := args["path"].(string)
 
 		if sessionToken == "" {
-			return mcp.NewToolResultError("missing required parameter: session_token"), nil
+			return nil, fmt.Errorf("%w: missing required parameter: session_token", mcp.ErrInvalidParams)
 		}
 		if path == "" {
-			return mcp.NewToolResultError("missing required parameter: path"), nil
+			return nil, fmt.Errorf("%w: missing required parameter: path", mcp.ErrInvalidParams)
 		}
 
 		correlationID := uuid.New().String()

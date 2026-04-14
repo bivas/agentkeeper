@@ -9,8 +9,11 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/metric"
+	metricNoop "go.opentelemetry.io/otel/metric/noop"
 	traceNoop "go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/bivas/agentkeeper/internal/broker/domain"
 	"github.com/bivas/agentkeeper/pkg/secret"
@@ -568,4 +571,73 @@ type slowHealthChecker struct {
 func (s *slowHealthChecker) HealthCheck(_ context.Context) domain.HealthDetail {
 	time.Sleep(s.delay)
 	return s.detail
+}
+
+// --- OTel metric registration error tests (T068) ---
+
+type failingBrokerMeter struct {
+	metricNoop.Meter
+	failOnName string
+}
+
+func (m *failingBrokerMeter) Float64Histogram(name string, opts ...metric.Float64HistogramOption) (metric.Float64Histogram, error) {
+	if name == m.failOnName {
+		return nil, errors.New("meter creation failed")
+	}
+	return m.Meter.Float64Histogram(name, opts...)
+}
+
+func (m *failingBrokerMeter) Int64Counter(name string, opts ...metric.Int64CounterOption) (metric.Int64Counter, error) {
+	if name == m.failOnName {
+		return nil, errors.New("meter creation failed")
+	}
+	return m.Meter.Int64Counter(name, opts...)
+}
+
+func TestNewBrokerService_MeterRegistrationError_AccessDuration(t *testing.T) {
+	core, logs := observer.New(zap.WarnLevel)
+	logger := zap.New(core)
+
+	fm := &failingBrokerMeter{failOnName: "broker_access_duration_seconds"}
+	svc := NewBrokerService(
+		&mockSessionValidator{result: &domain.SessionInfo{Valid: true, ClientID: "c"}},
+		&mockAuthorizationChecker{result: &domain.AuthorizationResult{Allowed: true}},
+		&healthyProvider{}, &mockAuditEmitter{}, logger, traceNoop.Tracer{}, fm,
+	)
+	require.NotNil(t, svc)
+	assert.Equal(t, 1, logs.Len())
+	assert.Equal(t, "otel.metric.registration_failed", logs.All()[0].Message)
+	assert.Equal(t, "broker_access_duration_seconds", logs.All()[0].ContextMap()["metric"])
+}
+
+func TestNewBrokerService_MeterRegistrationError_AccessTotal(t *testing.T) {
+	core, logs := observer.New(zap.WarnLevel)
+	logger := zap.New(core)
+
+	fm := &failingBrokerMeter{failOnName: "broker_access_total"}
+	svc := NewBrokerService(
+		&mockSessionValidator{result: &domain.SessionInfo{Valid: true, ClientID: "c"}},
+		&mockAuthorizationChecker{result: &domain.AuthorizationResult{Allowed: true}},
+		&healthyProvider{}, &mockAuditEmitter{}, logger, traceNoop.Tracer{}, fm,
+	)
+	require.NotNil(t, svc)
+	assert.Equal(t, 1, logs.Len())
+	assert.Equal(t, "otel.metric.registration_failed", logs.All()[0].Message)
+	assert.Equal(t, "broker_access_total", logs.All()[0].ContextMap()["metric"])
+}
+
+func TestNewBrokerService_MeterRegistrationError_HealthCheck(t *testing.T) {
+	core, logs := observer.New(zap.WarnLevel)
+	logger := zap.New(core)
+
+	fm := &failingBrokerMeter{failOnName: "broker_health_check_total"}
+	svc := NewBrokerService(
+		&mockSessionValidator{result: &domain.SessionInfo{Valid: true, ClientID: "c"}},
+		&mockAuthorizationChecker{result: &domain.AuthorizationResult{Allowed: true}},
+		&healthyProvider{}, &mockAuditEmitter{}, logger, traceNoop.Tracer{}, fm,
+	)
+	require.NotNil(t, svc)
+	assert.Equal(t, 1, logs.Len())
+	assert.Equal(t, "otel.metric.registration_failed", logs.All()[0].Message)
+	assert.Equal(t, "broker_health_check_total", logs.All()[0].ContextMap()["metric"])
 }

@@ -10,7 +10,11 @@ spec:
     - Ingress
     - Egress
   ingress:
-    - ports:
+    - from:
+        - podSelector:
+            matchLabels:
+              role: broker-client
+      ports:
         - protocol: TCP
           port: 8082
   egress:

@@ -77,17 +77,23 @@ func NewBrokerService(
 		if h, err := meter.Float64Histogram("broker_access_duration_seconds",
 			metric.WithDescription("Duration of broker access operations"),
 			metric.WithUnit("s"),
-		); err == nil {
+		); err != nil {
+			logger.Warn("otel.metric.registration_failed", zap.String("metric", "broker_access_duration_seconds"), zap.Error(err))
+		} else {
 			svc.accessDur = h
 		}
 		if c, err := meter.Int64Counter("broker_access_total",
 			metric.WithDescription("Total broker access attempts"),
-		); err == nil {
+		); err != nil {
+			logger.Warn("otel.metric.registration_failed", zap.String("metric", "broker_access_total"), zap.Error(err))
+		} else {
 			svc.accessCnt = c
 		}
 		if c, err := meter.Int64Counter("broker_health_check_total",
 			metric.WithDescription("Total broker health check invocations"),
-		); err == nil {
+		); err != nil {
+			logger.Warn("otel.metric.registration_failed", zap.String("metric", "broker_health_check_total"), zap.Error(err))
+		} else {
 			svc.healthCnt = c
 		}
 	}

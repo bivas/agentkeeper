@@ -3,6 +3,7 @@
 package system
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -120,6 +121,33 @@ func TestUS7_HealthEndpoint_RecoveryAfterRestart(t *testing.T) {
 	require.NoError(t, err)
 	defer resp3.Body.Close()
 	assert.Equal(t, http.StatusOK, resp3.StatusCode)
+}
+
+func TestUS7_HealthEndpoint_AuditUnhealthy(t *testing.T) {
+	env := setupBrokerTestEnv(t)
+
+	// Verify initially healthy
+	resp, err := http.Get(env.brokerURL + "/healthz")
+	require.NoError(t, err)
+	resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	// Close the broker auditor to simulate audit subsystem failure.
+	// After Close(), the writer is marked as closed and Health() returns unhealthy.
+	require.NoError(t, env.brokerAuditor.Close(context.Background()))
+
+	resp2, err := http.Get(env.brokerURL + "/healthz")
+	require.NoError(t, err)
+	defer resp2.Body.Close()
+	assert.Equal(t, http.StatusServiceUnavailable, resp2.StatusCode)
+
+	var body map[string]interface{}
+	require.NoError(t, json.NewDecoder(resp2.Body).Decode(&body))
+	assert.Equal(t, false, body["healthy"])
+
+	auditStatus, ok := body["audit"].(map[string]interface{})
+	require.True(t, ok, "response must contain audit status")
+	assert.Equal(t, false, auditStatus["healthy"])
 }
 
 func TestUS7_ReadyzEndpoint(t *testing.T) {

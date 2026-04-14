@@ -30,7 +30,9 @@ func NewAuditEmitter(auditor audit.Auditor, logger *zap.Logger, meter metric.Met
 		cnt, err := meter.Int64Counter("broker_audit_emit_total",
 			metric.WithDescription("Total broker audit emit attempts"),
 		)
-		if err == nil {
+		if err != nil {
+			logger.Warn("otel.metric.registration_failed", zap.String("metric", "broker_audit_emit_total"), zap.Error(err))
+		} else {
 			e.emitCount = cnt
 		}
 	}
