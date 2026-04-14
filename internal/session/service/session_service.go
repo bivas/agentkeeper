@@ -285,8 +285,30 @@ func (s *SessionServiceImpl) Refresh(ctx context.Context, sessionID uuid.UUID) (
 	return session, nil
 }
 
-func (s *SessionServiceImpl) RevokeByClient(_ context.Context, _ uuid.UUID) (int, error) {
-	return 0, nil
+func (s *SessionServiceImpl) RevokeByClient(ctx context.Context, clientID uuid.UUID) (int, error) {
+	count, err := s.sessions.RevokeByClient(ctx, clientID)
+	if err != nil {
+		return 0, err
+	}
+
+	s.cache.InvalidateByClient(clientID)
+
+	if count > 0 {
+		s.audit.Emit(ctx, domain.AuditEvent{
+			Action:     "session.revoke",
+			ActorID:    "operator",
+			ActorType:  "operator",
+			TargetID:   clientID.String(),
+			TargetType: "client",
+			Result:     "success",
+			Metadata: map[string]string{
+				"client_id":     clientID.String(),
+				"revoked_count": fmt.Sprintf("%d", count),
+			},
+		})
+	}
+
+	return count, nil
 }
 
 func (s *SessionServiceImpl) Get(_ context.Context, _ uuid.UUID) (*domain.Session, error) {

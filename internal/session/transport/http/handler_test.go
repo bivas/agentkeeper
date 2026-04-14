@@ -435,6 +435,96 @@ func TestHandler_RefreshSession_InvalidSessionID(t *testing.T) {
 	assert.Equal(t, "validation_failed", resp.Error)
 }
 
+func TestHandler_RevokeByClient_Success(t *testing.T) {
+	clientID := uuid.New()
+
+	h := newTestHandler()
+	h.sessions = &mockSessionService{
+		revokeByClientFn: func(_ context.Context, id uuid.UUID) (int, error) {
+			assert.Equal(t, clientID, id)
+			return 3, nil
+		},
+	}
+
+	router := chi.NewRouter()
+	router.Delete("/v1/sessions/by-client/{clientId}", h.RevokeByClient)
+
+	req := httptest.NewRequest(http.MethodDelete, "/v1/sessions/by-client/"+clientID.String(), nil)
+	rr := httptest.NewRecorder()
+
+	router.ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, clientID.String(), resp["clientId"])
+	assert.Equal(t, float64(3), resp["revokedCount"])
+}
+
+func TestHandler_RevokeByClient_ZeroRevoked(t *testing.T) {
+	clientID := uuid.New()
+
+	h := newTestHandler()
+	h.sessions = &mockSessionService{
+		revokeByClientFn: func(_ context.Context, _ uuid.UUID) (int, error) {
+			return 0, nil
+		},
+	}
+
+	router := chi.NewRouter()
+	router.Delete("/v1/sessions/by-client/{clientId}", h.RevokeByClient)
+
+	req := httptest.NewRequest(http.MethodDelete, "/v1/sessions/by-client/"+clientID.String(), nil)
+	rr := httptest.NewRecorder()
+
+	router.ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, clientID.String(), resp["clientId"])
+	assert.Equal(t, float64(0), resp["revokedCount"])
+}
+
+func TestHandler_RevokeByClient_InvalidClientID(t *testing.T) {
+	h := newTestHandler()
+
+	router := chi.NewRouter()
+	router.Delete("/v1/sessions/by-client/{clientId}", h.RevokeByClient)
+
+	req := httptest.NewRequest(http.MethodDelete, "/v1/sessions/by-client/not-a-uuid", nil)
+	rr := httptest.NewRecorder()
+
+	router.ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+
+	var resp errorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "validation_failed", resp.Error)
+}
+
+func TestHandler_RevokeByClient_ServiceError(t *testing.T) {
+	h := newTestHandler()
+	h.sessions = &mockSessionService{
+		revokeByClientFn: func(_ context.Context, _ uuid.UUID) (int, error) {
+			return 0, domain.ErrInfrastructure
+		},
+	}
+
+	router := chi.NewRouter()
+	router.Delete("/v1/sessions/by-client/{clientId}", h.RevokeByClient)
+
+	req := httptest.NewRequest(http.MethodDelete, "/v1/sessions/by-client/"+uuid.New().String(), nil)
+	rr := httptest.NewRecorder()
+
+	router.ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusServiceUnavailable, rr.Code)
+}
+
 func TestHandler_CreateCredential_Success(t *testing.T) {
 	clientID := uuid.New()
 

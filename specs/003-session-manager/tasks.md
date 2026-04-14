@@ -159,14 +159,14 @@ first and at least one Testcontainers-based system test.
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T044 [P] [US4] Write unit tests for `SessionService.RevokeByClient` with mock repos and cache (revoke all active → invalidate cache → emit audit per session, no active sessions → revokedCount 0) in `internal/session/service/session_service_test.go`
-- [ ] T045 [P] [US4] Write unit tests for DELETE /v1/sessions/by-client/{clientId} handler with mock service (200 with revokedCount, 200 with count 0) in `internal/session/transport/http/handler_test.go`
-- [ ] T046 [US4] Write US-4 system test: create 3 sessions for one client → DELETE /sessions/by-client/{clientId} → validate each token (all revoked) → verify revokedCount=3 → verify audit events per session; with cache: verify cache entries evicted in `tests/system/us4_session_revoke_test.go`
+- [X] T044 [P] [US4] Write unit tests for `SessionService.RevokeByClient` with mock repos and cache (revoke all active → invalidate cache → emit audit per session, no active sessions → revokedCount 0) in `internal/session/service/session_service_test.go`
+- [X] T045 [P] [US4] Write unit tests for DELETE /v1/sessions/by-client/{clientId} handler with mock service (200 with revokedCount, 200 with count 0) in `internal/session/transport/http/handler_test.go`
+- [X] T046 [US4] Write US-4 system test: create 3 sessions for one client → DELETE /sessions/by-client/{clientId} → validate each token (all revoked) → verify revokedCount=3 → verify audit events per session; with cache: verify cache entries evicted in `tests/system/us4_session_revoke_test.go`
 
 ### Implementation for User Story 4
 
-- [ ] T047 [US4] Implement `SessionService.RevokeByClient` method (call repo.RevokeByClient → invalidate cache for client → emit session.revoke audit per revoked session → return count) in `internal/session/service/session_service.go`
-- [ ] T048 [US4] Implement DELETE /v1/sessions/by-client/{clientId} handler (parse clientId from URL, call service.RevokeByClient, return 200 with clientId and revokedCount) and wire route in `internal/session/transport/http/handler.go` and `routes.go`
+- [X] T047 [US4] Implement `SessionService.RevokeByClient` method (call repo.RevokeByClient → invalidate cache for client → emit session.revoke audit per revoked session → return count) in `internal/session/service/session_service.go`
+- [X] T048 [US4] Implement DELETE /v1/sessions/by-client/{clientId} handler (parse clientId from URL, call service.RevokeByClient, return 200 with clientId and revokedCount) and wire route in `internal/session/transport/http/handler.go` and `routes.go`
 
 **Checkpoint**: US-4 complete — operators can immediately invalidate all sessions for a compromised or decommissioned client.
 

@@ -1,0 +1,109 @@
+//go:build system
+
+package system
+
+import (
+	"fmt"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestUS4_RevokeByClient_RevokesAllSessions(t *testing.T) {
+	env := setupSessionTestEnv(t)
+	clientID := uuid.New().String()
+
+	env.setMockAdminActiveClient([]string{"reader"})
+	secret := env.provisionCredential(t, clientID)
+
+	s1 := env.createSession(t, clientID, secret)
+	s2 := env.createSession(t, clientID, secret)
+	s3 := env.createSession(t, clientID, secret)
+
+	resp := env.deleteHTTP(t, fmt.Sprintf("/v1/sessions/by-client/%s", clientID))
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	body := decodeSessionBody[sessionRevokeResp](t, resp)
+	assert.Equal(t, clientID, body.ClientID)
+	assert.Equal(t, 3, body.RevokedCount)
+
+	for _, tok := range []string{s1.Token, s2.Token, s3.Token} {
+		_, vr := env.validateToken(t, tok)
+		assert.False(t, vr.Valid, "token should be invalid after revocation")
+		assert.Equal(t, "session revoked", vr.Reason)
+	}
+}
+
+func TestUS4_RevokeByClient_NoActiveSessions(t *testing.T) {
+	env := setupSessionTestEnv(t)
+	clientID := uuid.New().String()
+
+	resp := env.deleteHTTP(t, fmt.Sprintf("/v1/sessions/by-client/%s", clientID))
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	body := decodeSessionBody[sessionRevokeResp](t, resp)
+	assert.Equal(t, clientID, body.ClientID)
+	assert.Equal(t, 0, body.RevokedCount)
+}
+
+func TestUS4_RevokeByClient_AuditEvent(t *testing.T) {
+	env := setupSessionTestEnv(t)
+	clientID := uuid.New().String()
+
+	env.setMockAdminActiveClient([]string{"reader"})
+	secret := env.provisionCredential(t, clientID)
+
+	env.createSession(t, clientID, secret)
+	env.createSession(t, clientID, secret)
+
+	resp := env.deleteHTTP(t, fmt.Sprintf("/v1/sessions/by-client/%s", clientID))
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	resp.Body.Close()
+
+	time.Sleep(200 * time.Millisecond)
+
+	events := env.sessionAuditEvents(t)
+	revokeEvts := findAllSessionAuditEvents(events, "session.revoke")
+	require.NotEmpty(t, revokeEvts, "expected at least one session.revoke audit event")
+	assert.Equal(t, "success", revokeEvts[0].Result.Status)
+}
+
+func TestUS4_RevokeByClient_InvalidClientID(t *testing.T) {
+	env := setupSessionTestEnv(t)
+
+	resp := env.deleteHTTP(t, "/v1/sessions/by-client/not-a-uuid")
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	body := decodeSessionBody[sessionErrorResp](t, resp)
+	assert.Equal(t, "validation_failed", body.Error)
+}
+
+func TestUS4_RevokeByClient_CacheEvicted(t *testing.T) {
+	env := setupSessionTestEnvWithCache(t)
+	clientID := uuid.New().String()
+
+	env.setMockAdminActiveClient([]string{"reader"})
+	secret := env.provisionCredential(t, clientID)
+
+	s1 := env.createSession(t, clientID, secret)
+	s2 := env.createSession(t, clientID, secret)
+
+	_, vr1 := env.validateToken(t, s1.Token)
+	assert.True(t, vr1.Valid, "token should be valid before revocation")
+	_, vr2 := env.validateToken(t, s2.Token)
+	assert.True(t, vr2.Valid, "token should be valid before revocation")
+
+	resp := env.deleteHTTP(t, fmt.Sprintf("/v1/sessions/by-client/%s", clientID))
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	body := decodeSessionBody[sessionRevokeResp](t, resp)
+	assert.Equal(t, 2, body.RevokedCount)
+
+	_, vr1After := env.validateToken(t, s1.Token)
+	assert.False(t, vr1After.Valid, "cached token should be invalid after revocation")
+	assert.Equal(t, "session revoked", vr1After.Reason)
+
+	_, vr2After := env.validateToken(t, s2.Token)
+	assert.False(t, vr2After.Valid, "cached token should be invalid after revocation")
+	assert.Equal(t, "session revoked", vr2After.Reason)
+}

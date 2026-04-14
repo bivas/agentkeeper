@@ -528,6 +528,95 @@ func TestSessionService_Refresh_NotFound(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
+func TestSessionService_RevokeByClient_ActiveSessions(t *testing.T) {
+	clientID := uuid.New()
+
+	sessionRepo := &mockSessionRepo{
+		revokeByClientFn: func(_ context.Context, id uuid.UUID) (int, error) {
+			assert.Equal(t, clientID, id)
+			return 3, nil
+		},
+	}
+
+	var cacheInvalidated bool
+	cache := &mockCache{
+		invalidateByClientFn: func(id uuid.UUID) {
+			assert.Equal(t, clientID, id)
+			cacheInvalidated = true
+		},
+	}
+
+	emitter := &mockEmitter{}
+	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, cache, emitter, time.Hour)
+
+	count, err := svc.RevokeByClient(context.Background(), clientID)
+	require.NoError(t, err)
+	assert.Equal(t, 3, count)
+	assert.True(t, cacheInvalidated, "cache should be invalidated for client")
+
+	require.Len(t, emitter.events, 1)
+	assert.Equal(t, "session.revoke", emitter.events[0].Action)
+	assert.Equal(t, "success", emitter.events[0].Result)
+	assert.Equal(t, clientID.String(), emitter.events[0].TargetID)
+	assert.Equal(t, "client", emitter.events[0].TargetType)
+	assert.Equal(t, "3", emitter.events[0].Metadata["revoked_count"])
+}
+
+func TestSessionService_RevokeByClient_NoActiveSessions(t *testing.T) {
+	clientID := uuid.New()
+
+	sessionRepo := &mockSessionRepo{
+		revokeByClientFn: func(_ context.Context, _ uuid.UUID) (int, error) {
+			return 0, nil
+		},
+	}
+
+	emitter := &mockEmitter{}
+	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
+
+	count, err := svc.RevokeByClient(context.Background(), clientID)
+	require.NoError(t, err)
+	assert.Equal(t, 0, count)
+	assert.Empty(t, emitter.events, "no audit event when zero sessions revoked")
+}
+
+func TestSessionService_RevokeByClient_RepoError(t *testing.T) {
+	sessionRepo := &mockSessionRepo{
+		revokeByClientFn: func(_ context.Context, _ uuid.UUID) (int, error) {
+			return 0, domain.ErrInfrastructure
+		},
+	}
+
+	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, time.Hour)
+
+	_, err := svc.RevokeByClient(context.Background(), uuid.New())
+	require.Error(t, err)
+	assert.ErrorIs(t, err, domain.ErrInfrastructure)
+}
+
+func TestSessionService_RevokeByClient_CacheInvalidated(t *testing.T) {
+	clientID := uuid.New()
+
+	sessionRepo := &mockSessionRepo{
+		revokeByClientFn: func(_ context.Context, _ uuid.UUID) (int, error) {
+			return 2, nil
+		},
+	}
+
+	var invalidatedClientID uuid.UUID
+	cache := &mockCache{
+		invalidateByClientFn: func(id uuid.UUID) {
+			invalidatedClientID = id
+		},
+	}
+
+	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, cache, &mockEmitter{}, time.Hour)
+
+	_, err := svc.RevokeByClient(context.Background(), clientID)
+	require.NoError(t, err)
+	assert.Equal(t, clientID, invalidatedClientID, "cache should be invalidated for correct client")
+}
+
 func TestSessionService_Create_SessionTTLApplied(t *testing.T) {
 	ttl := 2 * time.Hour
 	var createdSession *domain.Session

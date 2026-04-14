@@ -348,6 +348,20 @@ func (e *sessionTestEnv) createSession(t *testing.T, clientID, secret string) se
 	return decodeSessionBody[sessionCreateResp](t, resp)
 }
 
+func (e *sessionTestEnv) deleteHTTP(t *testing.T, path string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodDelete, e.baseURL+path, nil)
+	require.NoError(t, err)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	return resp
+}
+
+type sessionRevokeResp struct {
+	ClientID     string `json:"clientId"`
+	RevokedCount int    `json:"revokedCount"`
+}
+
 func (e *sessionTestEnv) validateToken(t *testing.T, token string) (*http.Response, sessionValidateResp) {
 	t.Helper()
 	resp := e.postJSON(t, "/v1/sessions/validate", map[string]string{"token": token})

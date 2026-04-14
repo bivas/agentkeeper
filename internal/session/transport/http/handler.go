@@ -175,6 +175,33 @@ func (h *Handler) RefreshSession(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+type revokeByClientResponse struct {
+	ClientID     string `json:"clientId"`
+	RevokedCount int    `json:"revokedCount"`
+}
+
+func (h *Handler) RevokeByClient(w http.ResponseWriter, r *http.Request) {
+	clientIDStr := chi.URLParam(r, "clientId")
+	clientID, err := uuid.Parse(clientIDStr)
+	if err != nil {
+		writeServiceError(w, domain.NewValidationError(domain.FieldError{
+			Field: "clientId", Message: "must be a valid UUID",
+		}))
+		return
+	}
+
+	count, err := h.sessions.RevokeByClient(r.Context(), clientID)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, revokeByClientResponse{
+		ClientID:     clientID.String(),
+		RevokedCount: count,
+	})
+}
+
 type createCredentialRequest struct {
 	ClientID  string `json:"clientId"`
 	CreatedBy string `json:"createdBy,omitempty"`
