@@ -401,9 +401,9 @@ func (p *FileProvider) nameMutex(name string) *sync.Mutex {
 }
 
 // Health reports the operational status of the provider by checking that the
-// base directory is accessible and, if encryption is configured, that the key
-// file is stat-able. It deliberately uses os.Stat instead of os.ReadFile to
-// avoid re-loading the key on every health check.
+// base directory is accessible via os.Open (which requires read+execute, unlike
+// os.Stat which only needs execute on the parent) and, if encryption is
+// configured, that the key file is stat-able.
 func (p *FileProvider) Health() HealthStatus {
 	status := p.health()
 	result := "healthy"
@@ -415,12 +415,14 @@ func (p *FileProvider) Health() HealthStatus {
 }
 
 func (p *FileProvider) health() HealthStatus {
-	if _, err := os.Stat(p.baseDir); err != nil {
+	dir, err := os.Open(p.baseDir)
+	if err != nil {
 		return HealthStatus{
 			Healthy: false,
 			Reason:  fmt.Sprintf("base directory inaccessible: %v", err),
 		}
 	}
+	dir.Close()
 
 	if p.keyFilePath != "" {
 		if _, err := os.Stat(p.keyFilePath); err != nil {
