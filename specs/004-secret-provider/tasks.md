@@ -250,6 +250,38 @@ first and at least one system test in `tests/system/`.
 
 ---
 
+## Phase 12: Review Remediation Round 2
+
+**Purpose**: Address 9 remaining MEDIUM findings from Code Review Round 2 ([AGE-202](/AGE/issues/AGE-202)) and Quality Review ([AGE-203](/AGE/issues/AGE-203)). CR-M2 was verified as already fixed by [AGE-204](/AGE/issues/AGE-204). No architectural changes — all are focused, localized fixes and test additions.
+
+**Depends on**: Phase 11 (first round of code review remediation complete)
+
+### Security Fix
+
+- [ ] T062 [QR-M2] Zero encryption key material after cipher creation in `pkg/secret/file_provider.go:63-71` — after `newEncryptedCodec(keyBytes)` succeeds, zero the `keyBytes` slice with a `for` loop before continuing. The GCM cipher retains its own copy internally; the raw key bytes must not linger in memory.
+
+### Code Quality Fixes
+
+- [ ] T063 [CR-M1] Add `WithAuditor(audit.Auditor)` convenience option in `pkg/secret/options.go` — create a new option that accepts `audit.Auditor` and internally constructs an `auditAdapter` during `NewFileProvider` initialization. Update `file_provider.go:95-100` constructor logic: if `cfg.auditor` is set (the raw `audit.Auditor`), build the `auditAdapter` with the provider's logger and OTel counter; if `cfg.auditEmitter` is set, use it directly; otherwise fall back to `nopAuditEmitter`. This gives callers a convenient path from `audit.Auditor` → provider without manually constructing the unexported adapter.
+- [ ] T064 [P] [CR-M3] Add defensive map copy in `WithNameMappings` in `pkg/secret/options.go:31-34` — replace direct reference assignment with a `for`-range copy into a new map. Prevents callers from mutating the internal mapping after construction.
+- [ ] T065 [P] [CR-M6] Make `explicitMapResolver` EvalSymlinks handling consistent with `conventionResolver` in `pkg/secret/name_resolver.go:26-28` — change the silent `if err == nil` guard to return `ErrBaseDirInaccessible` on EvalSymlinks failure, matching the `conventionResolver` behavior at lines 66-69. Add a unit test in `pkg/secret/name_resolver_test.go` confirming `explicitMapResolver` fails construction when EvalSymlinks fails on a nonexistent base dir.
+- [ ] T066 [QR-M1] Add mutex map eviction for per-name locks in `pkg/secret/file_provider.go` — replace the unbounded `sync.Map` with a bounded LRU-style eviction or periodic cleanup. A pragmatic approach: after a successful `Put` or `Delete`, delete the entry from `sync.Map` once the lock is released (the next concurrent access to the same name will re-create it). Add a unit test in `pkg/secret/writer_test.go` confirming that after `Put` + `Delete`, the internal mutex count does not grow unboundedly across many unique names.
+
+### Test Fixes
+
+- [ ] T067 [CR-M4] Add `Metadata["provider"]` and `ActorID` assertions to US1–US5 audit system tests — in `tests/system/us1_secret_read_test.go` (`TestUS1_AuditEventsEmittedOnAllOperations`), add `assert.Equal(t, "file", event.Metadata["provider"])` and `assert.Equal(t, "file", event.ActorID)` for each recorded audit event. In `tests/system/us5_secret_write_test.go` (`TestUS5_WriteAndDeleteAuditEvents`), add the same assertions for write and delete events. These validate FR-010 compliance.
+- [ ] T068 [CR-M5] Add chmod-based unreadable key file test to US6 health system test in `tests/system/us6_secret_health_test.go` — add a new test `TestUS6_HealthyWithUnreadableKeyFile` that sets `os.Chmod(keyFile, 0o000)` and verifies `Health()` still reports healthy (proving stat-only intent, since `os.Stat` succeeds on unreadable files). Keep the existing `TestUS6_UnhealthyWithUnreadableKeyFile` (file deletion) as a separate missing-file scenario. Skip the chmod test on platforms/CI where root ignores permissions.
+- [ ] T069 [P] [QR-M3] Add cross-format reading system test in `tests/system/` — write a base64-encoded secret file using `writeBase64SecretFile` helper, then read it with an encryption-enabled provider. Verify the encrypted provider can decode base64-format files correctly (the `Get()` implementation dispatches on the version byte, not the provider codec). This confirms the cross-format path at `file_provider.go:194-206`.
+- [ ] T070 [P] [QR-M4] Add concurrent Delete unit test in `pkg/secret/writer_test.go` — create N goroutines that each `Put` a unique secret then `Delete` it concurrently. Verify no errors from any goroutine and all secrets are removed. Also test concurrent Delete of the same name from multiple goroutines — exactly one should succeed, the rest should get `ErrNotFound`.
+
+### Validation
+
+- [ ] T071 Verify all validation gates pass after remediation — `make fmt`, `make lint`, `make test-unit`, `make test-system`
+
+**Checkpoint**: All code review and quality review MEDIUM findings addressed. Validation gates green. Ready for ship phase.
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
@@ -265,6 +297,7 @@ first and at least one system test in `tests/system/`.
 - **Polish (Phase 9)**: Depends on all user stories being complete
 - **Binary Cleanup (Phase 10)**: Depends on Phase 9 — must run before PR submission
 - **Code Review Remediation (Phase 11)**: Depends on Phase 9 — addresses code review findings, can run in parallel with Phase 10
+- **Review Remediation Round 2 (Phase 12)**: Depends on Phase 11 — addresses remaining MEDIUM findings from code and quality reviews
 
 ### User Story Dependencies
 
@@ -277,7 +310,7 @@ first and at least one system test in `tests/system/`.
 
 ### Recommended Execution Order
 
-Sequential (single developer): Phase 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11
+Sequential (single developer): Phase 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12
 
 ### Within Each User Story
 
@@ -360,7 +393,7 @@ With multiple developers:
 
 | Metric | Count |
 |--------|-------|
-| Total tasks | 61 |
+| Total tasks | 71 |
 | Phase 1 (Setup) | 9 |
 | Phase 2 (Foundational) | 18 |
 | Phase 3 (US-1) | 4 |
@@ -372,7 +405,8 @@ With multiple developers:
 | Phase 9 (Polish) | 8 |
 | Phase 10 (Binary Cleanup) | 4 |
 | Phase 11 (Code Review Remediation) | 6 |
-| Parallel tasks ([P]) | 23 |
+| Phase 12 (Review Remediation Round 2) | 10 |
+| Parallel tasks ([P]) | 27 |
 | User stories covered | 6/6 |
 | System tests | 6 (one per user story) |
 | Functional requirements traced | 18/18 (FR-001–FR-018) |
