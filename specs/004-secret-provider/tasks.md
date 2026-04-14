@@ -47,42 +47,42 @@ first and at least one system test in `tests/system/`.
 
 ### File Format Helpers
 
-- [ ] T010 [P] Write failing unit tests for format read/write (version byte prefix, round-trip for `0x01` and `0x02`, zero-byte input, unrecognized version byte) in `pkg/secret/format_test.go`
-- [ ] T011 [P] Implement format version constants (`FormatVersionEncrypted = 0x01`, `FormatVersionBase64 = 0x02`) and `writeFormatted(version byte, payload []byte) []byte` / `readFormatted(data []byte) (byte, []byte, error)` helpers in `pkg/secret/format.go`
+- [x] T010 [P] Write failing unit tests for format read/write (version byte prefix, round-trip for `0x01` and `0x02`, zero-byte input, unrecognized version byte) in `pkg/secret/format_test.go`
+- [x] T011 [P] Implement format version constants (`FormatVersionEncrypted = 0x01`, `FormatVersionBase64 = 0x02`) and `writeFormatted(version byte, payload []byte) []byte` / `readFormatted(data []byte) (byte, []byte, error)` helpers in `pkg/secret/format.go`
 
 ### Encrypted Codec
 
-- [ ] T012 [P] Define internal `Codec` interface (`Encode(plaintext []byte) ([]byte, error)`, `Decode(data []byte) ([]byte, error)`, `FormatVersion() byte`) in `pkg/secret/codec.go`
-- [ ] T013 Write failing unit tests for AES-256-GCM codec (round-trip with known key, decrypt with wrong key → `ErrDecryptionFailed`, decrypt truncated ciphertext → `ErrCorruptedFile`, decrypt empty payload → `ErrCorruptedFile`, nonce uniqueness across multiple encryptions) in `pkg/secret/codec_test.go`
-- [ ] T014 Implement `encryptedCodec` (validate 32-byte key at init, Encode: random 12-byte nonce + AES-256-GCM Seal, Decode: extract nonce + GCM Open, FormatVersion: `0x01`) in `pkg/secret/codec.go`
+- [x] T012 [P] Define internal `Codec` interface (`Encode(plaintext []byte) ([]byte, error)`, `Decode(data []byte) ([]byte, error)`, `FormatVersion() byte`) in `pkg/secret/codec.go`
+- [x] T013 Write failing unit tests for AES-256-GCM codec (round-trip with known key, decrypt with wrong key → `ErrDecryptionFailed`, decrypt truncated ciphertext → `ErrCorruptedFile`, decrypt empty payload → `ErrCorruptedFile`, nonce uniqueness across multiple encryptions) in `pkg/secret/codec_test.go`
+- [x] T014 Implement `encryptedCodec` (validate 32-byte key at init, Encode: random 12-byte nonce + AES-256-GCM Seal, Decode: extract nonce + GCM Open, FormatVersion: `0x01`) in `pkg/secret/codec.go`
 
 ### Base64 Codec
 
-- [ ] T015 Write failing unit tests for base64 codec (round-trip, decode invalid base64 → explicit error, decode empty payload → `ErrCorruptedFile`) in `pkg/secret/codec_test.go`
-- [ ] T016 Implement `base64Codec` (Encode: standard base64, Decode: standard base64 with error wrapping, FormatVersion: `0x02`) in `pkg/secret/codec.go`
+- [x] T015 Write failing unit tests for base64 codec (round-trip, decode invalid base64 → explicit error, decode empty payload → `ErrCorruptedFile`) in `pkg/secret/codec_test.go`
+- [x] T016 Implement `base64Codec` (Encode: standard base64, Decode: standard base64 with error wrapping, FormatVersion: `0x02`) in `pkg/secret/codec.go`
 
 ### Name Resolution
 
-- [ ] T017 [P] Define internal `NameResolver` interface (`Resolve(name string) (absolutePath string, error)`) in `pkg/secret/name_resolver.go`
-- [ ] T018 Write failing unit tests for `explicitMapResolver` (mapped name → correct path, unmapped name → `ErrNotFound`, mapped path outside base dir → `ErrPathTraversal`) in `pkg/secret/name_resolver_test.go`
-- [ ] T019 Implement `explicitMapResolver` (init: validate all configured paths within base dir; Resolve: lookup in map, join with base dir, validate containment) in `pkg/secret/name_resolver.go`
-- [ ] T020 Write failing unit tests for `conventionResolver` (simple name → `baseDir/name`, nested name `a/b/c` → `baseDir/a/b/c`, symlink escape → `ErrPathTraversal`, containment check pass/fail) in `pkg/secret/name_resolver_test.go`
-- [ ] T021 Implement `conventionResolver` (Resolve: join base dir + name, `filepath.EvalSymlinks`, validate resolved path within base dir) in `pkg/secret/name_resolver.go`
+- [x] T017 [P] Define internal `NameResolver` interface (`Resolve(name string) (absolutePath string, error)`) in `pkg/secret/name_resolver.go`
+- [x] T018 Write failing unit tests for `explicitMapResolver` (mapped name → correct path, unmapped name → `ErrNotFound`, mapped path outside base dir → `ErrPathTraversal`) in `pkg/secret/name_resolver_test.go`
+- [x] T019 Implement `explicitMapResolver` (init: validate all configured paths within base dir; Resolve: lookup in map, join with base dir, validate containment) in `pkg/secret/name_resolver.go`
+- [x] T020 Write failing unit tests for `conventionResolver` (simple name → `baseDir/name`, nested name `a/b/c` → `baseDir/a/b/c`, symlink escape → `ErrPathTraversal`, containment check pass/fail) in `pkg/secret/name_resolver_test.go`
+- [x] T021 Implement `conventionResolver` (Resolve: join base dir + name, `filepath.EvalSymlinks`, validate resolved path within base dir) in `pkg/secret/name_resolver.go`
 
 ### Audit Adapter
 
-- [ ] T022 [P] Write failing unit tests for `auditAdapter` (successful emit, failed emit → warn logged + metric incremented, nil emitter passthrough) in `pkg/secret/audit_test.go`
-- [ ] T023 Implement `auditAdapter` wrapping `pkg/audit.Auditor` with best-effort delivery (Emit: construct `audit.Event`, call `Write()`, log failures at warn level, increment `secret_audit_emit_total` failure counter) in `pkg/secret/audit.go`
+- [x] T022 [P] Write failing unit tests for `auditAdapter` (successful emit, failed emit → warn logged + metric incremented, nil emitter passthrough) in `pkg/secret/audit_test.go`
+- [x] T023 Implement `auditAdapter` wrapping `pkg/audit.Auditor` with best-effort delivery (Emit: construct `audit.Event`, call `Write()`, log failures at warn level, increment `secret_audit_emit_total` failure counter) in `pkg/secret/audit.go`
 
 ### OTel Instrumentation
 
-- [ ] T024 [P] Implement OTel metrics (`secret_read_total`, `secret_write_total`, `secret_delete_total`, `secret_read_duration_seconds`, `secret_write_duration_seconds`, `secret_audit_emit_total`, `secret_health_check_total`) and trace span helpers (`secret.read`, `secret.write`, `secret.delete`, `secret.health`) in `pkg/secret/otel.go`
+- [x] T024 [P] Implement OTel metrics (`secret_read_total`, `secret_write_total`, `secret_delete_total`, `secret_read_duration_seconds`, `secret_write_duration_seconds`, `secret_audit_emit_total`, `secret_health_check_total`) and trace span helpers (`secret.read`, `secret.write`, `secret.delete`, `secret.health`) in `pkg/secret/otel.go`
 
 ### Constructor and Options
 
-- [ ] T025 Define functional options (`WithEncryptionKeyFile(path)`, `WithNameMappings(map[string]string)`, `WithAuditEmitter(AuditEmitter)`, `WithLogger(*zap.Logger)`, `WithMeterProvider(metric.MeterProvider)`, `WithTracerProvider(trace.TracerProvider)`) in `pkg/secret/options.go`
-- [ ] T026 Write failing constructor unit tests for `NewFileProvider()` (encrypted mode with valid key → encrypted codec, no key → base64 codec + warning logged, invalid key file size → `ErrKeyFileInvalid`, missing base dir → `ErrBaseDirInaccessible`, world-readable base dir → warning logged, explicit mappings → explicit resolver, no mappings → convention resolver) in `pkg/secret/provider_test.go`
-- [ ] T027 Implement `NewFileProvider(baseDir string, opts ...Option) (*FileProvider, error)` with `FileProvider` struct definition and initialization checks (validate base dir, log world-readable warning, load encryption key if configured, select codec, select resolver) in `pkg/secret/file_provider.go`
+- [x] T025 Define functional options (`WithEncryptionKeyFile(path)`, `WithNameMappings(map[string]string)`, `WithAuditEmitter(AuditEmitter)`, `WithLogger(*zap.Logger)`, `WithMeterProvider(metric.MeterProvider)`, `WithTracerProvider(trace.TracerProvider)`) in `pkg/secret/options.go`
+- [x] T026 Write failing constructor unit tests for `NewFileProvider()` (encrypted mode with valid key → encrypted codec, no key → base64 codec + warning logged, invalid key file size → `ErrKeyFileInvalid`, missing base dir → `ErrBaseDirInaccessible`, world-readable base dir → warning logged, explicit mappings → explicit resolver, no mappings → convention resolver) in `pkg/secret/provider_test.go`
+- [x] T027 Implement `NewFileProvider(baseDir string, opts ...Option) (*FileProvider, error)` with `FileProvider` struct definition and initialization checks (validate base dir, log world-readable warning, load encryption key if configured, select codec, select resolver) in `pkg/secret/file_provider.go`
 
 **Checkpoint**: Foundation ready — codecs, format helpers, name resolvers, audit adapter, OTel instrumentation, and provider constructor are implemented and tested. User story implementation can now begin.
 

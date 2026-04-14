@@ -1,6 +1,11 @@
 package secret
 
-import "context"
+import (
+	"context"
+
+	"github.com/bivas/agentkeeper/pkg/audit"
+	"go.uber.org/zap"
+)
 
 // AuditEmitter sends audit events with best-effort delivery.
 // Failures are logged and metriced but do not block the caller.
@@ -18,3 +23,55 @@ type AuditEvent struct {
 	Result     string
 	Metadata   map[string]string
 }
+
+type auditAdapter struct {
+	auditor      audit.Auditor
+	logger       *zap.Logger
+	providerName string
+}
+
+func newAuditAdapter(auditor audit.Auditor, logger *zap.Logger, providerName string) *auditAdapter {
+	return &auditAdapter{
+		auditor:      auditor,
+		logger:       logger,
+		providerName: providerName,
+	}
+}
+
+func (a *auditAdapter) Emit(ctx context.Context, event AuditEvent) {
+	e := audit.Event{
+		SchemaVersion: "1.0",
+		Action:        event.Action,
+		Actor: audit.Actor{
+			ID:   event.ActorID,
+			Type: event.ActorType,
+		},
+		Target: audit.Target{
+			ID:   event.TargetID,
+			Type: event.TargetType,
+		},
+		Result: audit.Result{
+			Status: event.Result,
+		},
+		Source: audit.Source{
+			Service: a.providerName,
+		},
+		Metadata: event.Metadata,
+	}
+
+	if _, err := a.auditor.Write(ctx, e); err != nil {
+		a.logger.Warn("secret audit emit failed",
+			zap.String("action", event.Action),
+			zap.String("target", event.TargetID),
+			zap.Error(err),
+		)
+	}
+}
+
+type nopAuditEmitter struct{}
+
+func newNopAuditAdapter() *nopAuditEmitter {
+	return &nopAuditEmitter{}
+}
+
+func (n *nopAuditEmitter) Emit(_ context.Context, _ AuditEvent) {}
