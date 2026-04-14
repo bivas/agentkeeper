@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -314,6 +315,124 @@ func TestHandler_ValidateSession_InfrastructureError(t *testing.T) {
 	h.ValidateSession(rr, req)
 
 	assert.Equal(t, http.StatusServiceUnavailable, rr.Code)
+}
+
+func TestHandler_RefreshSession_Success(t *testing.T) {
+	sessionID := uuid.New()
+	now := time.Now().UTC().Truncate(time.Second)
+	newExpiry := now.Add(time.Hour)
+
+	h := newTestHandler()
+	h.sessions = &mockSessionService{
+		refreshFn: func(_ context.Context, id uuid.UUID) (*domain.Session, error) {
+			assert.Equal(t, sessionID, id)
+			return &domain.Session{
+				ID:        sessionID,
+				ClientID:  uuid.New(),
+				Status:    domain.SessionStatusActive,
+				ExpiresAt: newExpiry,
+			}, nil
+		},
+	}
+
+	router := chi.NewRouter()
+	router.Post("/v1/sessions/{sessionId}/refresh", h.RefreshSession)
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+sessionID.String()+"/refresh", nil)
+	rr := httptest.NewRecorder()
+
+	router.ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, sessionID.String(), resp["sessionId"])
+	assert.Equal(t, "active", resp["status"])
+	assert.NotEmpty(t, resp["expiresAt"])
+}
+
+func TestHandler_RefreshSession_Gone_Expired(t *testing.T) {
+	h := newTestHandler()
+	h.sessions = &mockSessionService{
+		refreshFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
+			return nil, domain.ErrSessionExpired
+		},
+	}
+
+	router := chi.NewRouter()
+	router.Post("/v1/sessions/{sessionId}/refresh", h.RefreshSession)
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+uuid.New().String()+"/refresh", nil)
+	rr := httptest.NewRecorder()
+
+	router.ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusGone, rr.Code)
+
+	var resp errorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "session_gone", resp.Error)
+}
+
+func TestHandler_RefreshSession_Gone_Revoked(t *testing.T) {
+	h := newTestHandler()
+	h.sessions = &mockSessionService{
+		refreshFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
+			return nil, domain.ErrSessionRevoked
+		},
+	}
+
+	router := chi.NewRouter()
+	router.Post("/v1/sessions/{sessionId}/refresh", h.RefreshSession)
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+uuid.New().String()+"/refresh", nil)
+	rr := httptest.NewRecorder()
+
+	router.ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusGone, rr.Code)
+}
+
+func TestHandler_RefreshSession_NotFound(t *testing.T) {
+	h := newTestHandler()
+	h.sessions = &mockSessionService{
+		refreshFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
+			return nil, domain.ErrNotFound
+		},
+	}
+
+	router := chi.NewRouter()
+	router.Post("/v1/sessions/{sessionId}/refresh", h.RefreshSession)
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+uuid.New().String()+"/refresh", nil)
+	rr := httptest.NewRecorder()
+
+	router.ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusNotFound, rr.Code)
+
+	var resp errorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "not_found", resp.Error)
+}
+
+func TestHandler_RefreshSession_InvalidSessionID(t *testing.T) {
+	h := newTestHandler()
+
+	router := chi.NewRouter()
+	router.Post("/v1/sessions/{sessionId}/refresh", h.RefreshSession)
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/not-a-uuid/refresh", nil)
+	rr := httptest.NewRecorder()
+
+	router.ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+
+	var resp errorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "validation_failed", resp.Error)
 }
 
 func TestHandler_CreateCredential_Success(t *testing.T) {

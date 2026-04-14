@@ -409,6 +409,125 @@ func TestSessionService_Validate_CacheHit_ExpiredEntry(t *testing.T) {
 	assert.Equal(t, "session expired", result.DenialReason)
 }
 
+func TestSessionService_Refresh_ActiveSession(t *testing.T) {
+	sessionID := uuid.New()
+	clientID := uuid.New()
+	now := time.Now().UTC()
+	originalExpiry := now.Add(30 * time.Minute)
+
+	sessionRepo := &mockSessionRepo{
+		getByIDFn: func(_ context.Context, id uuid.UUID) (*domain.Session, error) {
+			assert.Equal(t, sessionID, id)
+			return &domain.Session{
+				ID:             sessionID,
+				ClientID:       clientID,
+				TokenHash:      "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+				Status:         domain.SessionStatusActive,
+				CreatedAt:      now.Add(-30 * time.Minute),
+				ExpiresAt:      originalExpiry,
+				LastActivityAt: now.Add(-10 * time.Minute),
+			}, nil
+		},
+		refreshExpiryFn: func(_ context.Context, id uuid.UUID, newExpiresAt time.Time) error {
+			assert.Equal(t, sessionID, id)
+			assert.True(t, newExpiresAt.After(originalExpiry), "new expiry should be after original")
+			return nil
+		},
+	}
+
+	var cacheInvalidated bool
+	cache := &mockCache{
+		invalidateByClientFn: func(id uuid.UUID) {
+			assert.Equal(t, clientID, id)
+			cacheInvalidated = true
+		},
+	}
+
+	emitter := &mockEmitter{}
+	ttl := time.Hour
+	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, cache, emitter, ttl)
+
+	session, err := svc.Refresh(context.Background(), sessionID)
+	require.NoError(t, err)
+	require.NotNil(t, session)
+	assert.Equal(t, sessionID, session.ID)
+	assert.Equal(t, domain.SessionStatusActive, session.Status)
+	assert.True(t, session.ExpiresAt.After(originalExpiry))
+
+	assert.True(t, cacheInvalidated, "cache should be invalidated on refresh")
+
+	require.Len(t, emitter.events, 1)
+	assert.Equal(t, "session.refresh", emitter.events[0].Action)
+	assert.Equal(t, "success", emitter.events[0].Result)
+	assert.Equal(t, sessionID.String(), emitter.events[0].TargetID)
+}
+
+func TestSessionService_Refresh_ExpiredSession(t *testing.T) {
+	sessionID := uuid.New()
+	clientID := uuid.New()
+	now := time.Now().UTC()
+
+	sessionRepo := &mockSessionRepo{
+		getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
+			return &domain.Session{
+				ID:             sessionID,
+				ClientID:       clientID,
+				Status:         domain.SessionStatusActive,
+				CreatedAt:      now.Add(-2 * time.Hour),
+				ExpiresAt:      now.Add(-1 * time.Hour),
+				LastActivityAt: now.Add(-2 * time.Hour),
+			}, nil
+		},
+	}
+
+	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, time.Hour)
+
+	_, err := svc.Refresh(context.Background(), sessionID)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, domain.ErrSessionExpired)
+}
+
+func TestSessionService_Refresh_RevokedSession(t *testing.T) {
+	sessionID := uuid.New()
+	clientID := uuid.New()
+	now := time.Now().UTC()
+	revokedAt := now.Add(-30 * time.Minute)
+
+	sessionRepo := &mockSessionRepo{
+		getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
+			return &domain.Session{
+				ID:             sessionID,
+				ClientID:       clientID,
+				Status:         domain.SessionStatusRevoked,
+				CreatedAt:      now.Add(-time.Hour),
+				ExpiresAt:      now.Add(time.Hour),
+				LastActivityAt: now.Add(-time.Hour),
+				RevokedAt:      &revokedAt,
+			}, nil
+		},
+	}
+
+	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, time.Hour)
+
+	_, err := svc.Refresh(context.Background(), sessionID)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, domain.ErrSessionRevoked)
+}
+
+func TestSessionService_Refresh_NotFound(t *testing.T) {
+	sessionRepo := &mockSessionRepo{
+		getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
+			return nil, domain.ErrNotFound
+		},
+	}
+
+	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, time.Hour)
+
+	_, err := svc.Refresh(context.Background(), uuid.New())
+	require.Error(t, err)
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+}
+
 func TestSessionService_Create_SessionTTLApplied(t *testing.T) {
 	ttl := 2 * time.Hour
 	var createdSession *domain.Session

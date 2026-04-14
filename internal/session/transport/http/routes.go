@@ -14,6 +14,7 @@ func NewRouter(handler *Handler, logger *zap.Logger) chi.Router {
 	r.Route("/v1", func(r chi.Router) {
 		r.Post("/sessions", handler.CreateSession)
 		r.Post("/sessions/validate", handler.ValidateSession)
+		r.Post("/sessions/{sessionId}/refresh", handler.RefreshSession)
 		r.Post("/credentials", handler.CreateCredential)
 	})
 

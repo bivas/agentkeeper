@@ -136,14 +136,14 @@ first and at least one Testcontainers-based system test.
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T039 [P] [US3] Write unit tests for `SessionService.Refresh` with mock repos (active session → extend expiry → update cache → emit audit, expired session → ErrSessionExpired, revoked session → ErrSessionRevoked, not found → ErrNotFound) in `internal/session/service/session_service_test.go`
-- [ ] T040 [P] [US3] Write unit tests for POST /v1/sessions/{sessionId}/refresh handler with mock service (200 with new expiry, 410 Gone, 404 Not Found) in `internal/session/transport/http/handler_test.go`
-- [ ] T041 [US3] Write US-3 system test: create session → refresh → verify new expiresAt > original → expire session → attempt refresh → verify 410 → verify audit event in `tests/system/us3_session_refresh_test.go`
+- [X] T039 [P] [US3] Write unit tests for `SessionService.Refresh` with mock repos (active session → extend expiry → update cache → emit audit, expired session → ErrSessionExpired, revoked session → ErrSessionRevoked, not found → ErrNotFound) in `internal/session/service/session_service_test.go`
+- [X] T040 [P] [US3] Write unit tests for POST /v1/sessions/{sessionId}/refresh handler with mock service (200 with new expiry, 410 Gone, 404 Not Found) in `internal/session/transport/http/handler_test.go`
+- [X] T041 [US3] Write US-3 system test: create session → refresh → verify new expiresAt > original → expire session → attempt refresh → verify 410 → verify audit event in `tests/system/us3_session_refresh_test.go`
 
 ### Implementation for User Story 3
 
-- [ ] T042 [US3] Implement `SessionService.Refresh` method (get session by ID → check active status → extend expiresAt by configured TTL → update via repo → update cache → emit session.refresh audit) in `internal/session/service/session_service.go`
-- [ ] T043 [US3] Implement POST /v1/sessions/{sessionId}/refresh handler (parse sessionId from URL, call service.Refresh, return 200/410/404 per contract) and wire route in `internal/session/transport/http/handler.go` and `routes.go`
+- [X] T042 [US3] Implement `SessionService.Refresh` method (get session by ID → check active status → extend expiresAt by configured TTL → update via repo → update cache → emit session.refresh audit) in `internal/session/service/session_service.go`
+- [X] T043 [US3] Implement POST /v1/sessions/{sessionId}/refresh handler (parse sessionId from URL, call service.Refresh, return 200/410/404 per contract) and wire route in `internal/session/transport/http/handler.go` and `routes.go`
 
 **Checkpoint**: US-3 complete — clients can extend active sessions to maintain long-running workflows.
 

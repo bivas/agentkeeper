@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 	"golang.org/x/crypto/bcrypt"
@@ -142,6 +143,35 @@ func (h *Handler) ValidateSession(w http.ResponseWriter, r *http.Request) {
 		Status:              string(result.Status),
 		ExpiresAt:           result.ExpiresAt.Format(time.RFC3339),
 		RemainingTTLSeconds: int64(result.RemainingTTL.Seconds()),
+	})
+}
+
+type refreshSessionResponse struct {
+	SessionID string `json:"sessionId"`
+	ExpiresAt string `json:"expiresAt"`
+	Status    string `json:"status"`
+}
+
+func (h *Handler) RefreshSession(w http.ResponseWriter, r *http.Request) {
+	sessionIDStr := chi.URLParam(r, "sessionId")
+	sessionID, err := uuid.Parse(sessionIDStr)
+	if err != nil {
+		writeServiceError(w, domain.NewValidationError(domain.FieldError{
+			Field: "sessionId", Message: "must be a valid UUID",
+		}))
+		return
+	}
+
+	session, err := h.sessions.Refresh(r.Context(), sessionID)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, refreshSessionResponse{
+		SessionID: session.ID.String(),
+		ExpiresAt: session.ExpiresAt.Format(time.RFC3339),
+		Status:    string(session.Status),
 	})
 }
 

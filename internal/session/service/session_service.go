@@ -250,8 +250,39 @@ func (s *SessionServiceImpl) evaluateSession(ctx context.Context, session *domai
 	}, nil
 }
 
-func (s *SessionServiceImpl) Refresh(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
-	return nil, domain.ErrNotFound
+func (s *SessionServiceImpl) Refresh(ctx context.Context, sessionID uuid.UUID) (*domain.Session, error) {
+	session, err := s.sessions.GetByID(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+
+	if session.Status == domain.SessionStatusRevoked {
+		return nil, domain.ErrSessionRevoked
+	}
+
+	now := time.Now().UTC()
+	if now.After(session.ExpiresAt) {
+		return nil, domain.ErrSessionExpired
+	}
+
+	newExpiresAt := now.Add(s.ttl)
+	if err := s.sessions.RefreshExpiry(ctx, sessionID, newExpiresAt); err != nil {
+		return nil, err
+	}
+
+	session.ExpiresAt = newExpiresAt
+	s.cache.InvalidateByClient(session.ClientID)
+
+	s.audit.Emit(ctx, domain.AuditEvent{
+		Action:     "session.refresh",
+		ActorID:    session.ClientID.String(),
+		ActorType:  "client",
+		TargetID:   sessionID.String(),
+		TargetType: "session",
+		Result:     "success",
+	})
+
+	return session, nil
 }
 
 func (s *SessionServiceImpl) RevokeByClient(_ context.Context, _ uuid.UUID) (int, error) {
