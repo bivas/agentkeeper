@@ -1,6 +1,7 @@
 package http_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -30,7 +31,8 @@ func TestHandleHealth_Healthy_Returns200(t *testing.T) {
 	}
 
 	handler := transporthttp.NewHandler(mock, zap.NewNop())
-	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/healthz", nil)
+	require.NoError(t, err)
 	rec := httptest.NewRecorder()
 
 	handler.HandleHealth(rec, req)
@@ -58,7 +60,8 @@ func TestHandleHealth_Unhealthy_Returns503(t *testing.T) {
 	}
 
 	handler := transporthttp.NewHandler(mock, zap.NewNop())
-	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/healthz", nil)
+	require.NoError(t, err)
 	rec := httptest.NewRecorder()
 
 	handler.HandleHealth(rec, req)

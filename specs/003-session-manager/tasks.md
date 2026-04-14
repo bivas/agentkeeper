@@ -234,12 +234,12 @@ first and at least one Testcontainers-based system test.
 
 **Purpose**: Quality validation, cross-reference verification, developer workflow
 
-- [ ] T064 Verify all make targets pass: `make fmt`, `make lint`, `make test-unit`, `make test-system`, `make vulncheck`
-- [ ] T065 Cross-reference implementation against all 20 functional requirements (FR-001 through FR-020) from spec.md — verify each has corresponding code
-- [ ] T066 Cross-reference implementation against all 8 success criteria (SC-001 through SC-008) from spec.md — verify each is satisfied
-- [ ] T067 Validate quickstart.md instructions: build, configure, run, and test commands execute successfully
-- [ ] T068 [P] Verify structured logging covers all log events from plan observability design (10 log events)
-- [ ] T069 [P] Verify OTel metrics and traces cover all items from plan observability design (12 metrics, 8 trace spans)
+- [X] T064 Verify all make targets pass: `make fmt`, `make lint`, `make test-unit`, `make test-system`, `make vulncheck`
+- [X] T065 Cross-reference implementation against all 20 functional requirements (FR-001 through FR-020) from spec.md — verify each has corresponding code
+- [X] T066 Cross-reference implementation against all 8 success criteria (SC-001 through SC-008) from spec.md — verify each is satisfied
+- [X] T067 Validate quickstart.md instructions: build, configure, run, and test commands execute successfully
+- [X] T068 [P] Verify structured logging covers all log events from plan observability design (10 log events)
+- [X] T069 [P] Verify OTel metrics and traces cover all items from plan observability design (12 metrics, 8 trace spans)
 
 ---
 

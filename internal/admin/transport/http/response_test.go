@@ -162,11 +162,12 @@ func TestWriteServiceError_Fallback500_LogsAtError(t *testing.T) {
 func TestDecodeJSON_BodyOverLimit_ReturnsError(t *testing.T) {
 	oversizedBody := strings.Repeat("x", 1<<20+1)
 	body := `{"name":"` + oversizedBody + `"}`
-	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/", strings.NewReader(body))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	var v map[string]string
-	err := decodeJSON(rr, req, &v)
+	err = decodeJSON(rr, req, &v)
 	require.Error(t, err, "body >1MB should return an error")
 
 	var maxBytesErr *http.MaxBytesError
@@ -175,11 +176,12 @@ func TestDecodeJSON_BodyOverLimit_ReturnsError(t *testing.T) {
 
 func TestDecodeJSON_BodyUnderLimit_Succeeds(t *testing.T) {
 	body := `{"name":"ok"}`
-	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/", strings.NewReader(body))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	var v map[string]string
-	err := decodeJSON(rr, req, &v)
+	err = decodeJSON(rr, req, &v)
 	require.NoError(t, err)
 	assert.Equal(t, "ok", v["name"])
 }

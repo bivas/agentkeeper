@@ -23,7 +23,8 @@ func (m *mockDBPinger) Ping(_ context.Context) error {
 func TestHealthHandler_Healthy(t *testing.T) {
 	h := NewHealthHandler(&mockDBPinger{err: nil}, false)
 
-	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/healthz", nil)
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.ServeHTTP(rr, req)
@@ -39,7 +40,8 @@ func TestHealthHandler_Healthy(t *testing.T) {
 func TestHealthHandler_Healthy_WithCache(t *testing.T) {
 	h := NewHealthHandler(&mockDBPinger{err: nil}, true)
 
-	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/healthz", nil)
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.ServeHTTP(rr, req)
@@ -56,7 +58,8 @@ func TestHealthHandler_Healthy_WithCache(t *testing.T) {
 func TestHealthHandler_Unhealthy(t *testing.T) {
 	h := NewHealthHandler(&mockDBPinger{err: errors.New("connection refused")}, false)
 
-	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/healthz", nil)
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.ServeHTTP(rr, req)
@@ -79,7 +82,8 @@ func TestHealthHandler_Unhealthy_NoInternalDetails(t *testing.T) {
 
 	for _, dbErr := range detailedErrors {
 		h := NewHealthHandler(&mockDBPinger{err: dbErr}, false)
-		req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/healthz", nil)
+		require.NoError(t, err)
 		rr := httptest.NewRecorder()
 
 		h.ServeHTTP(rr, req)

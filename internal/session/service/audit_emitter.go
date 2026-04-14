@@ -22,6 +22,7 @@ type auditEmitter struct {
 	tracer      trace.Tracer
 }
 
+// NewAuditEmitter builds a domain.AuditEmitter that writes to auditor with OTel metrics and tracing.
 func NewAuditEmitter(auditor audit.Auditor, serviceName string, logger *zap.Logger, meter metric.Meter, tracer trace.Tracer) (domain.AuditEmitter, error) {
 	counter, err := meter.Int64Counter("session_audit_emit_total",
 		metric.WithDescription("Total audit events emitted"),

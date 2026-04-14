@@ -12,6 +12,7 @@ import (
 // SessionStatus represents the lifecycle state of a session.
 type SessionStatus string
 
+// Session status values.
 const (
 	SessionStatusActive  SessionStatus = "active"
 	SessionStatusExpired SessionStatus = "expired"

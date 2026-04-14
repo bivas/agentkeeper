@@ -9,6 +9,7 @@ import (
 // CredentialStatus represents the lifecycle state of a client credential.
 type CredentialStatus string
 
+// Credential status values.
 const (
 	CredentialStatusActive  CredentialStatus = "active"
 	CredentialStatusRevoked CredentialStatus = "revoked"

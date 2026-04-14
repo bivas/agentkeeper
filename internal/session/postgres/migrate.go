@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/golang-migrate/migrate/v4"
+	// Register pgx driver for golang-migrate.
 	_ "github.com/golang-migrate/migrate/v4/database/pgx/v5"
 
 	"github.com/golang-migrate/migrate/v4/source/iofs"

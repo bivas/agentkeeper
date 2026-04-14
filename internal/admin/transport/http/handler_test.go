@@ -59,7 +59,8 @@ func TestHandler_CreateClient_Success(t *testing.T) {
 	}
 
 	body := `{"displayName":"test-agent","metadata":{"team":"platform"}}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/clients", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/clients", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.CreateClient(rr, req)
@@ -82,7 +83,8 @@ func TestHandler_CreateClient_ValidationError(t *testing.T) {
 	}
 
 	body := `{"displayName":""}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/clients", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/clients", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.CreateClient(rr, req)
@@ -105,7 +107,8 @@ func TestHandler_CreateClient_Conflict(t *testing.T) {
 	}
 
 	body := `{"displayName":"dup-agent"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/clients", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/clients", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.CreateClient(rr, req)
@@ -116,7 +119,8 @@ func TestHandler_CreateClient_Conflict(t *testing.T) {
 func TestHandler_CreateClient_InvalidJSON(t *testing.T) {
 	h := newTestHandler()
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/clients", bytes.NewBufferString(`{bad`))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/clients", bytes.NewBufferString(`{bad`))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.CreateClient(rr, req)
@@ -152,7 +156,8 @@ func TestHandler_GetClient_Success(t *testing.T) {
 		},
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/v1/clients/"+clientID.String(), nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/clients/"+clientID.String(), nil)
+	require.NoError(t, err)
 	req = withChiURLParam(req, "clientId", clientID.String())
 	rr := httptest.NewRecorder()
 
@@ -179,7 +184,8 @@ func TestHandler_GetClient_NotFound(t *testing.T) {
 	}
 
 	id := uuid.New()
-	req := httptest.NewRequest(http.MethodGet, "/v1/clients/"+id.String(), nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/clients/"+id.String(), nil)
+	require.NoError(t, err)
 	req = withChiURLParam(req, "clientId", id.String())
 	rr := httptest.NewRecorder()
 
@@ -191,7 +197,8 @@ func TestHandler_GetClient_NotFound(t *testing.T) {
 func TestHandler_GetClient_InvalidUUID(t *testing.T) {
 	h := newTestHandler()
 
-	req := httptest.NewRequest(http.MethodGet, "/v1/clients/not-a-uuid", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/clients/not-a-uuid", nil)
+	require.NoError(t, err)
 	req = withChiURLParam(req, "clientId", "not-a-uuid")
 	rr := httptest.NewRecorder()
 
@@ -209,7 +216,8 @@ func TestHandler_DeleteClient_Success(t *testing.T) {
 	}
 
 	id := uuid.New()
-	req := httptest.NewRequest(http.MethodDelete, "/v1/clients/"+id.String(), nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodDelete, "/v1/clients/"+id.String(), nil)
+	require.NoError(t, err)
 	req = withChiURLParam(req, "clientId", id.String())
 	rr := httptest.NewRecorder()
 
@@ -227,7 +235,8 @@ func TestHandler_DeleteClient_NotFound(t *testing.T) {
 	}
 
 	id := uuid.New()
-	req := httptest.NewRequest(http.MethodDelete, "/v1/clients/"+id.String(), nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodDelete, "/v1/clients/"+id.String(), nil)
+	require.NoError(t, err)
 	req = withChiURLParam(req, "clientId", id.String())
 	rr := httptest.NewRecorder()
 
@@ -245,7 +254,8 @@ func TestHandler_DeleteClient_NotActive(t *testing.T) {
 	}
 
 	id := uuid.New()
-	req := httptest.NewRequest(http.MethodDelete, "/v1/clients/"+id.String(), nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodDelete, "/v1/clients/"+id.String(), nil)
+	require.NoError(t, err)
 	req = withChiURLParam(req, "clientId", id.String())
 	rr := httptest.NewRecorder()
 
@@ -268,7 +278,8 @@ func TestHandler_CreateRole_Success(t *testing.T) {
 	}
 
 	body := `{"name":"deployer"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/roles", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/roles", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.CreateRole(rr, req)
@@ -290,7 +301,8 @@ func TestHandler_CreateRole_Conflict(t *testing.T) {
 	}
 
 	body := `{"name":"reader"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/roles", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/roles", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.CreateRole(rr, req)
@@ -301,7 +313,8 @@ func TestHandler_CreateRole_Conflict(t *testing.T) {
 func TestHandler_CreateRole_InvalidJSON(t *testing.T) {
 	h := newTestHandler()
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/roles", bytes.NewBufferString(`{bad`))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/roles", bytes.NewBufferString(`{bad`))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.CreateRole(rr, req)
@@ -322,7 +335,8 @@ func TestHandler_ListRoles_Success(t *testing.T) {
 		},
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/v1/roles", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/roles", nil)
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.ListRoles(rr, req)
@@ -343,7 +357,8 @@ func TestHandler_ListRoles_Empty(t *testing.T) {
 		},
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/v1/roles", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/roles", nil)
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.ListRoles(rr, req)
@@ -363,7 +378,8 @@ func TestHandler_DeleteRole_Success(t *testing.T) {
 	}
 
 	id := uuid.New()
-	req := httptest.NewRequest(http.MethodDelete, "/v1/roles/"+id.String(), nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodDelete, "/v1/roles/"+id.String(), nil)
+	require.NoError(t, err)
 	req = withChiURLParam(req, "roleId", id.String())
 	rr := httptest.NewRecorder()
 
@@ -379,7 +395,8 @@ func TestHandler_DeleteRole_NotFound(t *testing.T) {
 	}
 
 	id := uuid.New()
-	req := httptest.NewRequest(http.MethodDelete, "/v1/roles/"+id.String(), nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodDelete, "/v1/roles/"+id.String(), nil)
+	require.NoError(t, err)
 	req = withChiURLParam(req, "roleId", id.String())
 	rr := httptest.NewRecorder()
 
@@ -397,7 +414,8 @@ func TestHandler_DeleteRole_Conflict(t *testing.T) {
 	}
 
 	id := uuid.New()
-	req := httptest.NewRequest(http.MethodDelete, "/v1/roles/"+id.String(), nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodDelete, "/v1/roles/"+id.String(), nil)
+	require.NoError(t, err)
 	req = withChiURLParam(req, "roleId", id.String())
 	rr := httptest.NewRecorder()
 
@@ -417,7 +435,8 @@ func TestHandler_AssignRole_Success(t *testing.T) {
 	clientID := uuid.New()
 	roleID := uuid.New()
 	body := fmt.Sprintf(`{"roleId":"%s","assignedBy":"operator-001"}`, roleID)
-	req := httptest.NewRequest(http.MethodPost, "/v1/clients/"+clientID.String()+"/roles", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/clients/"+clientID.String()+"/roles", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	req = withChiURLParam(req, "clientId", clientID.String())
 	rr := httptest.NewRecorder()
 
@@ -437,7 +456,8 @@ func TestHandler_AssignRole_ClientNotActive(t *testing.T) {
 	clientID := uuid.New()
 	roleID := uuid.New()
 	body := fmt.Sprintf(`{"roleId":"%s","assignedBy":"op"}`, roleID)
-	req := httptest.NewRequest(http.MethodPost, "/v1/clients/"+clientID.String()+"/roles", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/clients/"+clientID.String()+"/roles", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	req = withChiURLParam(req, "clientId", clientID.String())
 	rr := httptest.NewRecorder()
 
@@ -457,7 +477,8 @@ func TestHandler_AssignRole_NotFound(t *testing.T) {
 	clientID := uuid.New()
 	roleID := uuid.New()
 	body := fmt.Sprintf(`{"roleId":"%s","assignedBy":"op"}`, roleID)
-	req := httptest.NewRequest(http.MethodPost, "/v1/clients/"+clientID.String()+"/roles", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/clients/"+clientID.String()+"/roles", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	req = withChiURLParam(req, "clientId", clientID.String())
 	rr := httptest.NewRecorder()
 
@@ -470,7 +491,8 @@ func TestHandler_AssignRole_InvalidJSON(t *testing.T) {
 	h := newTestHandler()
 
 	clientID := uuid.New()
-	req := httptest.NewRequest(http.MethodPost, "/v1/clients/"+clientID.String()+"/roles", bytes.NewBufferString(`{bad`))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/clients/"+clientID.String()+"/roles", bytes.NewBufferString(`{bad`))
+	require.NoError(t, err)
 	req = withChiURLParam(req, "clientId", clientID.String())
 	rr := httptest.NewRecorder()
 
@@ -487,7 +509,8 @@ func TestHandler_RevokeRole_Success(t *testing.T) {
 
 	clientID := uuid.New()
 	roleID := uuid.New()
-	req := httptest.NewRequest(http.MethodDelete, "/v1/clients/"+clientID.String()+"/roles/"+roleID.String(), nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodDelete, "/v1/clients/"+clientID.String()+"/roles/"+roleID.String(), nil)
+	require.NoError(t, err)
 	req = withChiURLParam(req, "clientId", clientID.String())
 	req = withChiURLParam(req, "roleId", roleID.String())
 	rr := httptest.NewRecorder()
@@ -505,7 +528,8 @@ func TestHandler_RevokeRole_NotFound(t *testing.T) {
 
 	clientID := uuid.New()
 	roleID := uuid.New()
-	req := httptest.NewRequest(http.MethodDelete, "/v1/clients/"+clientID.String()+"/roles/"+roleID.String(), nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodDelete, "/v1/clients/"+clientID.String()+"/roles/"+roleID.String(), nil)
+	require.NoError(t, err)
 	req = withChiURLParam(req, "clientId", clientID.String())
 	req = withChiURLParam(req, "roleId", roleID.String())
 	rr := httptest.NewRecorder()
@@ -537,7 +561,8 @@ func TestHandler_GrantPathRule_Success(t *testing.T) {
 	}
 
 	body := `{"pattern":"payments/db-password","createdBy":"operator-001"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/clients/"+clientID.String()+"/path-rules", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/clients/"+clientID.String()+"/path-rules", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	req = withChiURLParam(req, "clientId", clientID.String())
 	rr := httptest.NewRecorder()
 
@@ -563,7 +588,8 @@ func TestHandler_GrantPathRule_ClientNotActive(t *testing.T) {
 
 	clientID := uuid.New()
 	body := `{"pattern":"payments/*","createdBy":"op"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/clients/"+clientID.String()+"/path-rules", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/clients/"+clientID.String()+"/path-rules", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	req = withChiURLParam(req, "clientId", clientID.String())
 	rr := httptest.NewRecorder()
 
@@ -582,7 +608,8 @@ func TestHandler_GrantPathRule_Conflict(t *testing.T) {
 
 	clientID := uuid.New()
 	body := `{"pattern":"payments/*","createdBy":"op"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/clients/"+clientID.String()+"/path-rules", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/clients/"+clientID.String()+"/path-rules", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	req = withChiURLParam(req, "clientId", clientID.String())
 	rr := httptest.NewRecorder()
 
@@ -604,7 +631,8 @@ func TestHandler_RevokePathRule_Success(t *testing.T) {
 		},
 	}
 
-	req := httptest.NewRequest(http.MethodDelete, "/v1/clients/"+clientID.String()+"/path-rules/"+ruleID.String(), nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodDelete, "/v1/clients/"+clientID.String()+"/path-rules/"+ruleID.String(), nil)
+	require.NoError(t, err)
 	req = withChiURLParam(req, "clientId", clientID.String())
 	req = withChiURLParam(req, "ruleId", ruleID.String())
 	rr := httptest.NewRecorder()
@@ -622,7 +650,8 @@ func TestHandler_RevokePathRule_NotFound(t *testing.T) {
 
 	clientID := uuid.New()
 	ruleID := uuid.New()
-	req := httptest.NewRequest(http.MethodDelete, "/v1/clients/"+clientID.String()+"/path-rules/"+ruleID.String(), nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodDelete, "/v1/clients/"+clientID.String()+"/path-rules/"+ruleID.String(), nil)
+	require.NoError(t, err)
 	req = withChiURLParam(req, "clientId", clientID.String())
 	req = withChiURLParam(req, "ruleId", ruleID.String())
 	rr := httptest.NewRecorder()
@@ -644,7 +673,8 @@ func TestHandler_RevokePathRule_CrossClient_Returns404(t *testing.T) {
 
 	clientID := uuid.New()
 	ruleID := uuid.New()
-	req := httptest.NewRequest(http.MethodDelete, "/v1/clients/"+clientID.String()+"/path-rules/"+ruleID.String(), nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodDelete, "/v1/clients/"+clientID.String()+"/path-rules/"+ruleID.String(), nil)
+	require.NoError(t, err)
 	req = withChiURLParam(req, "clientId", clientID.String())
 	req = withChiURLParam(req, "ruleId", ruleID.String())
 	rr := httptest.NewRecorder()
@@ -665,7 +695,8 @@ func TestHandler_AssignRole_EmptyAssignedBy_Returns400(t *testing.T) {
 	clientID := uuid.New()
 	roleID := uuid.New()
 	body := fmt.Sprintf(`{"roleId":"%s","assignedBy":""}`, roleID)
-	req := httptest.NewRequest(http.MethodPost, "/v1/clients/"+clientID.String()+"/roles", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/clients/"+clientID.String()+"/roles", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	req = withChiURLParam(req, "clientId", clientID.String())
 	rr := httptest.NewRecorder()
 
@@ -690,7 +721,8 @@ func TestHandler_GrantPathRule_EmptyCreatedBy_Returns400(t *testing.T) {
 
 	clientID := uuid.New()
 	body := `{"pattern":"payments/db-password","createdBy":""}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/clients/"+clientID.String()+"/path-rules", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/clients/"+clientID.String()+"/path-rules", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	req = withChiURLParam(req, "clientId", clientID.String())
 	rr := httptest.NewRecorder()
 
@@ -713,7 +745,8 @@ func TestHandler_AssignRole_LongAssignedBy_Returns400(t *testing.T) {
 	roleID := uuid.New()
 	longAssignedBy := strings.Repeat("a", 257)
 	body := fmt.Sprintf(`{"roleId":"%s","assignedBy":"%s"}`, roleID, longAssignedBy)
-	req := httptest.NewRequest(http.MethodPost, "/v1/clients/"+clientID.String()+"/roles", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/clients/"+clientID.String()+"/roles", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	req = withChiURLParam(req, "clientId", clientID.String())
 	rr := httptest.NewRecorder()
 
@@ -732,7 +765,8 @@ func TestHandler_AssignRole_ControlCharsAssignedBy_Returns400(t *testing.T) {
 	clientID := uuid.New()
 	roleID := uuid.New()
 	body := fmt.Sprintf(`{"roleId":"%s","assignedBy":"op\ninjected"}`, roleID)
-	req := httptest.NewRequest(http.MethodPost, "/v1/clients/"+clientID.String()+"/roles", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/clients/"+clientID.String()+"/roles", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	req = withChiURLParam(req, "clientId", clientID.String())
 	rr := httptest.NewRecorder()
 
@@ -749,7 +783,8 @@ func TestHandler_GrantPathRule_LongCreatedBy_Returns400(t *testing.T) {
 	clientID := uuid.New()
 	longCreatedBy := strings.Repeat("a", 257)
 	body := fmt.Sprintf(`{"pattern":"payments/*","createdBy":"%s"}`, longCreatedBy)
-	req := httptest.NewRequest(http.MethodPost, "/v1/clients/"+clientID.String()+"/path-rules", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/clients/"+clientID.String()+"/path-rules", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	req = withChiURLParam(req, "clientId", clientID.String())
 	rr := httptest.NewRecorder()
 
@@ -767,7 +802,8 @@ func TestHandler_GrantPathRule_ControlCharsCreatedBy_Returns400(t *testing.T) {
 	h := newTestHandler()
 	clientID := uuid.New()
 	body := `{"pattern":"payments/*","createdBy":"op\x00evil"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/clients/"+clientID.String()+"/path-rules", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/clients/"+clientID.String()+"/path-rules", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	req = withChiURLParam(req, "clientId", clientID.String())
 	rr := httptest.NewRecorder()
 
@@ -785,7 +821,8 @@ func TestHandler_AssignRole_ValidAssignedBy_Accepted(t *testing.T) {
 	clientID := uuid.New()
 	roleID := uuid.New()
 	body := fmt.Sprintf(`{"roleId":"%s","assignedBy":"valid-operator-256chars"}`, roleID)
-	req := httptest.NewRequest(http.MethodPost, "/v1/clients/"+clientID.String()+"/roles", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/clients/"+clientID.String()+"/roles", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	req = withChiURLParam(req, "clientId", clientID.String())
 	rr := httptest.NewRecorder()
 
@@ -816,7 +853,8 @@ func TestHandler_CheckAuthorization_Allowed(t *testing.T) {
 	}
 
 	body := fmt.Sprintf(`{"clientId":"%s","path":"payments/db-password"}`, clientID)
-	req := httptest.NewRequest(http.MethodPost, "/v1/authorize", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/authorize", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.CheckAuthorization(rr, req)
@@ -845,7 +883,8 @@ func TestHandler_CheckAuthorization_Denied_NoRule(t *testing.T) {
 	}
 
 	body := fmt.Sprintf(`{"clientId":"%s","path":"secret/unknown"}`, clientID)
-	req := httptest.NewRequest(http.MethodPost, "/v1/authorize", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/authorize", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.CheckAuthorization(rr, req)
@@ -872,7 +911,8 @@ func TestHandler_CheckAuthorization_Denied_ClientNotActive(t *testing.T) {
 	}
 
 	body := fmt.Sprintf(`{"clientId":"%s","path":"payments/db-password"}`, clientID)
-	req := httptest.NewRequest(http.MethodPost, "/v1/authorize", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/authorize", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.CheckAuthorization(rr, req)
@@ -899,7 +939,8 @@ func TestHandler_CheckAuthorization_Denied_ClientNotFound(t *testing.T) {
 	}
 
 	body := fmt.Sprintf(`{"clientId":"%s","path":"payments/db-password"}`, clientID)
-	req := httptest.NewRequest(http.MethodPost, "/v1/authorize", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/authorize", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.CheckAuthorization(rr, req)
@@ -915,7 +956,8 @@ func TestHandler_CheckAuthorization_Denied_ClientNotFound(t *testing.T) {
 func TestHandler_CheckAuthorization_InvalidJSON(t *testing.T) {
 	h := newTestHandler()
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/authorize", bytes.NewBufferString(`{bad`))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/authorize", bytes.NewBufferString(`{bad`))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.CheckAuthorization(rr, req)
@@ -932,7 +974,8 @@ func TestHandler_CheckAuthorization_ServiceError(t *testing.T) {
 	}
 
 	body := fmt.Sprintf(`{"clientId":"%s","path":"payments/db-password"}`, uuid.New())
-	req := httptest.NewRequest(http.MethodPost, "/v1/authorize", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/authorize", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.CheckAuthorization(rr, req)

@@ -10,6 +10,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
+	"go.uber.org/zap"
 
 	sessioncache "github.com/bivas/agentkeeper/internal/session/cache"
 	"github.com/bivas/agentkeeper/internal/session/domain"
@@ -24,6 +29,16 @@ type SessionServiceImpl struct {
 	cache    domain.SessionCache
 	audit    domain.AuditEmitter
 	ttl      time.Duration
+
+	logger           *zap.Logger
+	meter            metric.Meter
+	tracer           trace.Tracer
+	createCounter    metric.Int64Counter
+	validateCounter  metric.Int64Counter
+	validateDuration metric.Float64Histogram
+	refreshCounter   metric.Int64Counter
+	revokeCounter    metric.Int64Counter
+	sweepCounter     metric.Int64Counter
 }
 
 // NewSessionService creates a SessionService with all dependencies.
@@ -34,23 +49,77 @@ func NewSessionService(
 	registry domain.ClientRegistryClient,
 	cache domain.SessionCache,
 	audit domain.AuditEmitter,
+	logger *zap.Logger,
+	meter metric.Meter,
+	tracer trace.Tracer,
 	ttl time.Duration,
-) domain.SessionService {
+) (domain.SessionService, error) {
 	if cache == nil {
 		cache = sessioncache.Noop()
 	}
-	return &SessionServiceImpl{
-		sessions: sessions,
-		creds:    creds,
-		auth:     auth,
-		registry: registry,
-		cache:    cache,
-		audit:    audit,
-		ttl:      ttl,
+
+	createCounter, err := meter.Int64Counter("session_create_total",
+		metric.WithDescription("Total session create attempts"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create session_create_total counter: %w", err)
 	}
+	validateCounter, err := meter.Int64Counter("session_validate_total",
+		metric.WithDescription("Total session validate outcomes"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create session_validate_total counter: %w", err)
+	}
+	validateDuration, err := meter.Float64Histogram("session_validate_duration_seconds",
+		metric.WithDescription("Session validate duration in seconds"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create session_validate_duration_seconds histogram: %w", err)
+	}
+	refreshCounter, err := meter.Int64Counter("session_refresh_total",
+		metric.WithDescription("Total session refresh outcomes"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create session_refresh_total counter: %w", err)
+	}
+	revokeCounter, err := meter.Int64Counter("session_revoke_total",
+		metric.WithDescription("Total session revoke operations"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create session_revoke_total counter: %w", err)
+	}
+	sweepCounter, err := meter.Int64Counter("session_sweep_expired_total",
+		metric.WithDescription("Total sessions marked expired by sweep"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create session_sweep_expired_total counter: %w", err)
+	}
+
+	return &SessionServiceImpl{
+		sessions:         sessions,
+		creds:            creds,
+		auth:             auth,
+		registry:         registry,
+		cache:            cache,
+		audit:            audit,
+		ttl:              ttl,
+		logger:           logger,
+		meter:            meter,
+		tracer:           tracer,
+		createCounter:    createCounter,
+		validateCounter:  validateCounter,
+		validateDuration: validateDuration,
+		refreshCounter:   refreshCounter,
+		revokeCounter:    revokeCounter,
+		sweepCounter:     sweepCounter,
+	}, nil
 }
 
+// Create authenticates the client, issues a new session, persists it, and returns the raw bearer token.
 func (s *SessionServiceImpl) Create(ctx context.Context, clientID uuid.UUID, secret string) (*domain.Session, string, error) {
+	ctx, span := s.tracer.Start(ctx, "session.create", trace.WithAttributes(attribute.String("client_id", clientID.String())))
+	defer span.End()
+
 	if err := s.auth.Authenticate(ctx, clientID, secret); err != nil {
 		s.audit.Emit(ctx, domain.AuditEvent{
 			Action:     "session.create-denied",
@@ -61,6 +130,12 @@ func (s *SessionServiceImpl) Create(ctx context.Context, clientID uuid.UUID, sec
 			Result:     "denied",
 			Metadata:   map[string]string{"reason": "authentication_failed"},
 		})
+		s.createCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("status", "denied")))
+		s.logger.Warn("session.create.denied",
+			zap.String("client_id", clientID.String()),
+			zap.String("reason", "authentication_failed"),
+			zap.Error(err),
+		)
 		return nil, "", err
 	}
 
@@ -76,12 +151,23 @@ func (s *SessionServiceImpl) Create(ctx context.Context, clientID uuid.UUID, sec
 				Result:     "denied",
 				Metadata:   map[string]string{"reason": "client_not_active"},
 			})
+			s.createCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("status", "denied")))
+			s.logger.Warn("session.create.denied",
+				zap.String("client_id", clientID.String()),
+				zap.String("reason", "client_not_active"),
+				zap.Error(err),
+			)
+		} else {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, "registry lookup failed")
 		}
 		return nil, "", err
 	}
 
 	tokenBytes := make([]byte, 32)
 	if _, err := rand.Read(tokenBytes); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "token generation failed")
 		return nil, "", fmt.Errorf("%w: generate token: %w", domain.ErrInfrastructure, err)
 	}
 	rawToken := hex.EncodeToString(tokenBytes)
@@ -101,6 +187,8 @@ func (s *SessionServiceImpl) Create(ctx context.Context, clientID uuid.UUID, sec
 	}
 
 	if err := s.sessions.Create(ctx, session); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "session persist failed")
 		return nil, "", err
 	}
 
@@ -117,20 +205,80 @@ func (s *SessionServiceImpl) Create(ctx context.Context, clientID uuid.UUID, sec
 		},
 	})
 
+	s.logger.Info("session.create.success",
+		zap.String("client_id", clientID.String()),
+		zap.String("session_id", session.ID.String()),
+	)
+	s.createCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("status", "success")))
+
 	return session, rawToken, nil
 }
 
+func validateMetricResult(denialReason string) string {
+	switch denialReason {
+	case "session not found":
+		return "not_found"
+	case "session revoked":
+		return "revoked"
+	case "session expired":
+		return "expired"
+	default:
+		return "unknown"
+	}
+}
+
+func (s *SessionServiceImpl) recordValidateOutcome(ctx context.Context, res *domain.ValidationResult) {
+	if res.Valid {
+		s.validateCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("result", "valid")))
+		s.logger.Debug("session.validate.success",
+			zap.String("session_id", res.SessionID.String()),
+			zap.String("client_id", res.ClientID.String()),
+		)
+		return
+	}
+	result := validateMetricResult(res.DenialReason)
+	s.validateCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("result", result)))
+	s.logger.Info("session.validate.denied",
+		zap.String("result", result),
+		zap.String("denial_reason", res.DenialReason),
+	)
+}
+
+// Validate checks the bearer token against cache or storage and returns a validation outcome.
 func (s *SessionServiceImpl) Validate(ctx context.Context, token string) (*domain.ValidationResult, error) {
+	ctx, span := s.tracer.Start(ctx, "session.validate")
+	defer span.End()
+
+	start := time.Now()
 	hash := sha256.Sum256([]byte(token))
 	tokenHash := hex.EncodeToString(hash[:])
 
-	if entry, ok := s.cache.Get(tokenHash); ok {
-		return s.evaluateCacheEntry(ctx, entry)
+	recordDuration := func(source string) {
+		s.validateDuration.Record(ctx, time.Since(start).Seconds(),
+			metric.WithAttributes(attribute.String("source", source)))
 	}
 
+	if entry, ok := s.cache.Get(tokenHash); ok {
+		span.SetAttributes(attribute.String("source", "cache"))
+		res, err := s.evaluateCacheEntry(ctx, entry)
+		recordDuration("cache")
+		if err != nil {
+			return nil, err
+		}
+		s.recordValidateOutcome(ctx, res)
+		return res, nil
+	}
+
+	span.SetAttributes(attribute.String("source", "db"))
 	session, err := s.sessions.GetByTokenHash(ctx, tokenHash)
 	if err != nil {
+		recordDuration("db")
 		if err == domain.ErrNotFound {
+			s.validateCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("result", "not_found")))
+			s.logger.Info("session.validate.denied",
+				zap.String("result", "not_found"),
+				zap.String("denial_reason", "session not found"),
+			)
 			s.audit.Emit(ctx, domain.AuditEvent{
 				Action:     "session.validate-denied",
 				ActorID:    "unknown",
@@ -142,10 +290,20 @@ func (s *SessionServiceImpl) Validate(ctx context.Context, token string) (*domai
 			})
 			return &domain.ValidationResult{Valid: false, DenialReason: "session not found"}, nil
 		}
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "token lookup failed")
 		return nil, err
 	}
 
-	return s.evaluateSession(ctx, session, tokenHash)
+	res, err := s.evaluateSession(ctx, session, tokenHash)
+	recordDuration("db")
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "session evaluation failed")
+		return nil, err
+	}
+	s.recordValidateOutcome(ctx, res)
+	return res, nil
 }
 
 func (s *SessionServiceImpl) evaluateCacheEntry(ctx context.Context, entry *domain.CacheEntry) (*domain.ValidationResult, error) {
@@ -250,18 +408,24 @@ func (s *SessionServiceImpl) evaluateSession(ctx context.Context, session *domai
 	}, nil
 }
 
+// Refresh extends expiry for an active, non-expired session and invalidates that client's cache entries.
 func (s *SessionServiceImpl) Refresh(ctx context.Context, sessionID uuid.UUID) (*domain.Session, error) {
+	ctx, span := s.tracer.Start(ctx, "session.refresh", trace.WithAttributes(attribute.String("session_id", sessionID.String())))
+	defer span.End()
+
 	session, err := s.sessions.GetByID(ctx, sessionID)
 	if err != nil {
 		return nil, err
 	}
 
 	if session.Status == domain.SessionStatusRevoked {
+		s.refreshCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("status", "rejected")))
 		return nil, domain.ErrSessionRevoked
 	}
 
 	now := time.Now().UTC()
 	if now.After(session.ExpiresAt) {
+		s.refreshCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("status", "rejected")))
 		return nil, domain.ErrSessionExpired
 	}
 
@@ -282,10 +446,20 @@ func (s *SessionServiceImpl) Refresh(ctx context.Context, sessionID uuid.UUID) (
 		Result:     "success",
 	})
 
+	s.logger.Info("session.refresh.success",
+		zap.String("session_id", sessionID.String()),
+		zap.String("client_id", session.ClientID.String()),
+	)
+	s.refreshCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("status", "success")))
+
 	return session, nil
 }
 
+// RevokeByClient revokes all sessions for the client and clears their cache entries.
 func (s *SessionServiceImpl) RevokeByClient(ctx context.Context, clientID uuid.UUID) (int, error) {
+	ctx, span := s.tracer.Start(ctx, "session.revoke", trace.WithAttributes(attribute.String("client_id", clientID.String())))
+	defer span.End()
+
 	count, err := s.sessions.RevokeByClient(ctx, clientID)
 	if err != nil {
 		return 0, err
@@ -308,14 +482,26 @@ func (s *SessionServiceImpl) RevokeByClient(ctx context.Context, clientID uuid.U
 		})
 	}
 
+	span.SetAttributes(attribute.Int("revoked_count", count))
+	s.logger.Info("session.revoke.success",
+		zap.String("client_id", clientID.String()),
+		zap.Int("revoked_count", count),
+	)
+	s.revokeCounter.Add(ctx, 1)
+
 	return count, nil
 }
 
+// Get loads a session by ID from persistent storage.
 func (s *SessionServiceImpl) Get(ctx context.Context, sessionID uuid.UUID) (*domain.Session, error) {
 	return s.sessions.GetByID(ctx, sessionID)
 }
 
+// SweepExpired marks expired sessions and emits audit events for each affected session.
 func (s *SessionServiceImpl) SweepExpired(ctx context.Context) (int, error) {
+	ctx, span := s.tracer.Start(ctx, "session.sweep")
+	defer span.End()
+
 	ids, err := s.sessions.SweepExpired(ctx)
 	if err != nil {
 		return 0, err
@@ -332,5 +518,9 @@ func (s *SessionServiceImpl) SweepExpired(ctx context.Context) (int, error) {
 		})
 	}
 
-	return len(ids), nil
+	n := len(ids)
+	span.SetAttributes(attribute.Int("expired_count", n))
+	s.sweepCounter.Add(ctx, int64(n))
+
+	return n, nil
 }

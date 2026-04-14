@@ -106,7 +106,7 @@ func run() int {
 
 	var cache *sessioncache.SessionCache
 	if cfg.Cache.Enabled {
-		cache = sessioncache.New(cfg.Cache.TTL, false)
+		cache = sessioncache.New(cfg.Cache.TTL, false, meter)
 		logger.Info("validation cache enabled", zap.Duration("ttl", cfg.Cache.TTL))
 	}
 
@@ -117,17 +117,25 @@ func run() int {
 		cfg.ClientRegistry.Timeout,
 		logger,
 		tracer,
+		meter,
 	)
 
-	sessionSvc := service.NewSessionService(
+	sessionSvc, err := service.NewSessionService(
 		sessionRepo,
 		credRepo,
 		auth,
 		registryClient,
 		cache,
 		auditEmitter,
+		logger,
+		meter,
+		tracer,
 		cfg.Session.TTL,
 	)
+	if err != nil {
+		logger.Error("creating session service", zap.Error(err))
+		return 1
+	}
 
 	handler := transporthttp.NewHandler(sessionSvc, credRepo, logger)
 	healthHandler := transporthttp.NewHealthHandler(pool, cfg.Cache.Enabled)
@@ -189,6 +197,8 @@ func run() int {
 	case err := <-errCh:
 		if err != nil {
 			logger.Error("server error", zap.Error(err))
+			sweepCancel()
+			<-sweepDone
 			return 1
 		}
 	}

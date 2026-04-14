@@ -110,17 +110,22 @@ func setupSessionTestEnv(t *testing.T) *sessionTestEnv {
 	require.NoError(t, err)
 
 	authenticator := service.NewAuthenticator(credRepo)
-	registryClient := registry.NewClient(env.mockAdminSrv.URL, 5*time.Second, logger, tracer)
+	registryClient := registry.NewClient(env.mockAdminSrv.URL, 5*time.Second, logger, tracer, meter)
 
-	sessionSvc := service.NewSessionService(
+	sessionSvc, err := service.NewSessionService(
 		sessionRepo, credRepo, authenticator, registryClient,
 		nil,
 		auditEmitter,
+		logger,
+		meter,
+		tracer,
 		time.Hour,
 	)
+	require.NoError(t, err)
 
 	handler := transporthttp.NewHandler(sessionSvc, credRepo, logger)
-	router := transporthttp.NewRouter(handler, logger)
+	healthHandler := transporthttp.NewHealthHandler(pool, false)
+	router := transporthttp.NewRouter(handler, healthHandler, logger)
 
 	srv := httptest.NewServer(router)
 	t.Cleanup(srv.Close)
@@ -198,17 +203,22 @@ func setupSessionTestEnvWithShortTTL(t *testing.T, ttl time.Duration) *sessionTe
 	require.NoError(t, err)
 
 	authenticator := service.NewAuthenticator(credRepo)
-	registryClient := registry.NewClient(env.mockAdminSrv.URL, 5*time.Second, logger, tracer)
+	registryClient := registry.NewClient(env.mockAdminSrv.URL, 5*time.Second, logger, tracer, meter)
 
-	sessionSvc := service.NewSessionService(
+	sessionSvc, err := service.NewSessionService(
 		sessionRepo, credRepo, authenticator, registryClient,
 		nil,
 		auditEmitter,
+		logger,
+		meter,
+		tracer,
 		ttl,
 	)
+	require.NoError(t, err)
 
 	handler := transporthttp.NewHandler(sessionSvc, credRepo, logger)
-	router := transporthttp.NewRouter(handler, logger)
+	healthHandler := transporthttp.NewHealthHandler(pool, false)
+	router := transporthttp.NewRouter(handler, healthHandler, logger)
 
 	srv := httptest.NewServer(router)
 	t.Cleanup(srv.Close)
@@ -286,19 +296,24 @@ func setupSessionTestEnvWithCache(t *testing.T) *sessionTestEnv {
 	require.NoError(t, err)
 
 	authenticator := service.NewAuthenticator(credRepo)
-	registryClient := registry.NewClient(env.mockAdminSrv.URL, 5*time.Second, logger, tracer)
+	registryClient := registry.NewClient(env.mockAdminSrv.URL, 5*time.Second, logger, tracer, meter)
 
-	sessionCache := sessioncache.New(5*time.Minute, false)
+	sessionCache := sessioncache.New(5*time.Minute, false, meter)
 
-	sessionSvc := service.NewSessionService(
+	sessionSvc, err := service.NewSessionService(
 		sessionRepo, credRepo, authenticator, registryClient,
 		sessionCache,
 		auditEmitter,
+		logger,
+		meter,
+		tracer,
 		time.Hour,
 	)
+	require.NoError(t, err)
 
 	handler := transporthttp.NewHandler(sessionSvc, credRepo, logger)
-	router := transporthttp.NewRouter(handler, logger)
+	healthHandler := transporthttp.NewHealthHandler(pool, true)
+	router := transporthttp.NewRouter(handler, healthHandler, logger)
 
 	srv := httptest.NewServer(router)
 	t.Cleanup(srv.Close)

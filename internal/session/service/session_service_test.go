@@ -8,6 +8,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/metric/noop"
+	traceNoop "go.opentelemetry.io/otel/trace/noop"
+	"go.uber.org/zap"
 
 	"github.com/bivas/agentkeeper/internal/session/domain"
 )
@@ -126,6 +129,13 @@ func (m *mockEmitter) Emit(_ context.Context, event domain.AuditEvent) {
 	m.events = append(m.events, event)
 }
 
+func mustNewSessionService(t *testing.T, sessions domain.SessionRepository, creds domain.CredentialRepository, auth domain.Authenticator, registry domain.ClientRegistryClient, cache domain.SessionCache, emitter domain.AuditEmitter, ttl time.Duration) domain.SessionService {
+	t.Helper()
+	svc, err := NewSessionService(sessions, creds, auth, registry, cache, emitter, zap.NewNop(), noop.Meter{}, traceNoop.Tracer{}, ttl)
+	require.NoError(t, err)
+	return svc
+}
+
 func TestSessionService_Create_Success(t *testing.T) {
 	clientID := uuid.New()
 	var createdSession *domain.Session
@@ -143,7 +153,7 @@ func TestSessionService_Create_Success(t *testing.T) {
 	}
 	emitter := &mockEmitter{}
 
-	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, registry, &mockCache{}, emitter, time.Hour)
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, registry, &mockCache{}, emitter, time.Hour)
 
 	session, token, err := svc.Create(context.Background(), clientID, "my-secret")
 	require.NoError(t, err)
@@ -167,7 +177,7 @@ func TestSessionService_Create_Success(t *testing.T) {
 
 func TestSessionService_Create_AuthenticationFails(t *testing.T) {
 	emitter := &mockEmitter{}
-	svc := NewSessionService(
+	svc := mustNewSessionService(t,
 		&mockSessionRepo{}, &mockCredentialRepo{},
 		&mockAuthenticator{
 			authenticateFn: func(_ context.Context, _ uuid.UUID, _ string) error {
@@ -188,7 +198,7 @@ func TestSessionService_Create_AuthenticationFails(t *testing.T) {
 
 func TestSessionService_Create_ClientNotActive(t *testing.T) {
 	emitter := &mockEmitter{}
-	svc := NewSessionService(
+	svc := mustNewSessionService(t,
 		&mockSessionRepo{}, &mockCredentialRepo{}, &mockAuthenticator{},
 		&mockRegistryClient{
 			getClientFn: func(_ context.Context, _ uuid.UUID) (*domain.RegistryClient, error) {
@@ -207,7 +217,7 @@ func TestSessionService_Create_ClientNotActive(t *testing.T) {
 }
 
 func TestSessionService_Create_RegistryInfraFailure(t *testing.T) {
-	svc := NewSessionService(
+	svc := mustNewSessionService(t,
 		&mockSessionRepo{}, &mockCredentialRepo{}, &mockAuthenticator{},
 		&mockRegistryClient{
 			getClientFn: func(_ context.Context, _ uuid.UUID) (*domain.RegistryClient, error) {
@@ -249,7 +259,7 @@ func TestSessionService_Validate_CacheHit(t *testing.T) {
 		},
 	}
 
-	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, cache, &mockEmitter{}, time.Hour)
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, cache, &mockEmitter{}, time.Hour)
 
 	result, err := svc.Validate(context.Background(), "a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8")
 	require.NoError(t, err)
@@ -295,7 +305,7 @@ func TestSessionService_Validate_CacheMiss_DBHit(t *testing.T) {
 		},
 	}
 
-	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, registry, cache, &mockEmitter{}, time.Hour)
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, registry, cache, &mockEmitter{}, time.Hour)
 
 	result, err := svc.Validate(context.Background(), "a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8")
 	require.NoError(t, err)
@@ -328,7 +338,7 @@ func TestSessionService_Validate_ExpiredToken(t *testing.T) {
 	}
 
 	emitter := &mockEmitter{}
-	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
 
 	result, err := svc.Validate(context.Background(), "a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8")
 	require.NoError(t, err)
@@ -359,7 +369,7 @@ func TestSessionService_Validate_RevokedToken(t *testing.T) {
 	}
 
 	emitter := &mockEmitter{}
-	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
 
 	result, err := svc.Validate(context.Background(), "a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8")
 	require.NoError(t, err)
@@ -376,7 +386,7 @@ func TestSessionService_Validate_UnknownToken(t *testing.T) {
 	}
 
 	emitter := &mockEmitter{}
-	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
 
 	result, err := svc.Validate(context.Background(), "a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8")
 	require.NoError(t, err)
@@ -401,7 +411,7 @@ func TestSessionService_Validate_CacheHit_ExpiredEntry(t *testing.T) {
 		},
 	}
 
-	svc := NewSessionService(&mockSessionRepo{}, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, cache, &mockEmitter{}, time.Hour)
+	svc := mustNewSessionService(t, &mockSessionRepo{}, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, cache, &mockEmitter{}, time.Hour)
 
 	result, err := svc.Validate(context.Background(), "tok123")
 	require.NoError(t, err)
@@ -445,7 +455,7 @@ func TestSessionService_Refresh_ActiveSession(t *testing.T) {
 
 	emitter := &mockEmitter{}
 	ttl := time.Hour
-	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, cache, emitter, ttl)
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, cache, emitter, ttl)
 
 	session, err := svc.Refresh(context.Background(), sessionID)
 	require.NoError(t, err)
@@ -480,7 +490,7 @@ func TestSessionService_Refresh_ExpiredSession(t *testing.T) {
 		},
 	}
 
-	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, time.Hour)
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, time.Hour)
 
 	_, err := svc.Refresh(context.Background(), sessionID)
 	require.Error(t, err)
@@ -507,7 +517,7 @@ func TestSessionService_Refresh_RevokedSession(t *testing.T) {
 		},
 	}
 
-	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, time.Hour)
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, time.Hour)
 
 	_, err := svc.Refresh(context.Background(), sessionID)
 	require.Error(t, err)
@@ -521,7 +531,7 @@ func TestSessionService_Refresh_NotFound(t *testing.T) {
 		},
 	}
 
-	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, time.Hour)
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, time.Hour)
 
 	_, err := svc.Refresh(context.Background(), uuid.New())
 	require.Error(t, err)
@@ -547,7 +557,7 @@ func TestSessionService_RevokeByClient_ActiveSessions(t *testing.T) {
 	}
 
 	emitter := &mockEmitter{}
-	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, cache, emitter, time.Hour)
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, cache, emitter, time.Hour)
 
 	count, err := svc.RevokeByClient(context.Background(), clientID)
 	require.NoError(t, err)
@@ -572,7 +582,7 @@ func TestSessionService_RevokeByClient_NoActiveSessions(t *testing.T) {
 	}
 
 	emitter := &mockEmitter{}
-	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
 
 	count, err := svc.RevokeByClient(context.Background(), clientID)
 	require.NoError(t, err)
@@ -587,7 +597,7 @@ func TestSessionService_RevokeByClient_RepoError(t *testing.T) {
 		},
 	}
 
-	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, time.Hour)
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, time.Hour)
 
 	_, err := svc.RevokeByClient(context.Background(), uuid.New())
 	require.Error(t, err)
@@ -610,7 +620,7 @@ func TestSessionService_RevokeByClient_CacheInvalidated(t *testing.T) {
 		},
 	}
 
-	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, cache, &mockEmitter{}, time.Hour)
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, cache, &mockEmitter{}, time.Hour)
 
 	_, err := svc.RevokeByClient(context.Background(), clientID)
 	require.NoError(t, err)
@@ -627,7 +637,7 @@ func TestSessionService_SweepExpired_MarksAndAudits(t *testing.T) {
 	}
 
 	emitter := &mockEmitter{}
-	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
 
 	count, err := svc.SweepExpired(context.Background())
 	require.NoError(t, err)
@@ -651,7 +661,7 @@ func TestSessionService_SweepExpired_NoExpiredSessions(t *testing.T) {
 	}
 
 	emitter := &mockEmitter{}
-	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
 
 	count, err := svc.SweepExpired(context.Background())
 	require.NoError(t, err)
@@ -666,7 +676,7 @@ func TestSessionService_SweepExpired_RepoError(t *testing.T) {
 		},
 	}
 
-	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, time.Hour)
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, time.Hour)
 
 	_, err := svc.SweepExpired(context.Background())
 	require.Error(t, err)
@@ -693,7 +703,7 @@ func TestSessionService_Get_ActiveSession(t *testing.T) {
 		},
 	}
 
-	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, time.Hour)
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, time.Hour)
 
 	session, err := svc.Get(context.Background(), sessionID)
 	require.NoError(t, err)
@@ -726,7 +736,7 @@ func TestSessionService_Get_RevokedSession(t *testing.T) {
 		},
 	}
 
-	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, time.Hour)
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, time.Hour)
 
 	session, err := svc.Get(context.Background(), sessionID)
 	require.NoError(t, err)
@@ -745,7 +755,7 @@ func TestSessionService_Get_NotFound(t *testing.T) {
 		},
 	}
 
-	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, time.Hour)
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, time.Hour)
 
 	_, err := svc.Get(context.Background(), uuid.New())
 	require.Error(t, err)
@@ -763,7 +773,7 @@ func TestSessionService_Create_SessionTTLApplied(t *testing.T) {
 		},
 	}
 
-	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, ttl)
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, ttl)
 
 	session, _, err := svc.Create(context.Background(), uuid.New(), "secret")
 	require.NoError(t, err)

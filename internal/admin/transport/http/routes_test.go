@@ -1,11 +1,13 @@
 package http
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 )
 
@@ -14,7 +16,8 @@ func TestNewRouter_OTelHTTPMiddleware(t *testing.T) {
 	hh := NewHealthHandler(&mockDBPinger{})
 	router := NewRouter(h, hh, zap.NewNop())
 
-	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/healthz", nil)
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 	router.ServeHTTP(rr, req)
 

@@ -2,6 +2,7 @@ package http
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -20,7 +21,8 @@ func TestRequestIDMiddleware_GeneratesID(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil)
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
 
@@ -36,7 +38,8 @@ func TestRequestIDMiddleware_PropagatesExisting(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil)
+	require.NoError(t, err)
 	req.Header.Set("X-Request-Id", existing)
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
@@ -53,7 +56,8 @@ func TestRequestLogging_LogsRequestAndResponse(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
-	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/abc", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/sessions/abc", nil)
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
 
@@ -79,7 +83,8 @@ func TestPanicRecovery_CatchesPanic(t *testing.T) {
 		panic("something went wrong")
 	}))
 
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil)
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	assert.NotPanics(t, func() {
@@ -100,7 +105,8 @@ func TestPanicRecovery_IncludesStackTrace(t *testing.T) {
 		panic("stack trace test")
 	}))
 
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil)
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	assert.NotPanics(t, func() {
@@ -127,7 +133,8 @@ func TestPanicRecovery_NoEffect_WhenNoPanic(t *testing.T) {
 		_, _ = w.Write([]byte("ok"))
 	}))
 
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil)
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
 
@@ -173,7 +180,8 @@ func TestRequestIDMiddleware_RejectsControlChars(t *testing.T) {
 				w.WriteHeader(http.StatusOK)
 			}))
 
-			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil)
+			require.NoError(t, err)
 			req.Header.Set("X-Request-Id", tc.value)
 			rr := httptest.NewRecorder()
 			handler.ServeHTTP(rr, req)
@@ -194,7 +202,8 @@ func TestRequestIDMiddleware_RejectsOverlongID(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil)
+	require.NoError(t, err)
 	req.Header.Set("X-Request-Id", longID)
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
@@ -212,7 +221,8 @@ func TestRequestIDMiddleware_AcceptsValidAlphanumeric(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil)
+	require.NoError(t, err)
 	req.Header.Set("X-Request-Id", validID)
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
@@ -230,7 +240,8 @@ func TestRequestLogging_IncludesRequestID(t *testing.T) {
 	}))
 	handler := RequestID(inner)
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", bytes.NewBufferString(`{}`))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/sessions", bytes.NewBufferString(`{}`))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
 

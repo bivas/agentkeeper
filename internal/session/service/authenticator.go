@@ -14,6 +14,7 @@ type authenticator struct {
 	creds domain.CredentialRepository
 }
 
+// NewAuthenticator returns an Authenticator that verifies secrets against active credentials.
 func NewAuthenticator(creds domain.CredentialRepository) domain.Authenticator {
 	return &authenticator{creds: creds}
 }

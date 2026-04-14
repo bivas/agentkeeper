@@ -47,6 +47,7 @@ type createSessionResponse struct {
 	ClientID  string `json:"clientId"`
 }
 
+// CreateSession handles POST session creation: authenticate client and return a new bearer token.
 func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 	var req createSessionRequest
 	if err := decodeJSON(w, r, &req); err != nil {
@@ -107,6 +108,7 @@ type validateSessionInvalidResponse struct {
 	Reason string `json:"reason"`
 }
 
+// ValidateSession handles token validation and returns roles and TTL when valid.
 func (h *Handler) ValidateSession(w http.ResponseWriter, r *http.Request) {
 	var req validateSessionRequest
 	if err := decodeJSON(w, r, &req); err != nil {
@@ -152,6 +154,7 @@ type refreshSessionResponse struct {
 	Status    string `json:"status"`
 }
 
+// RefreshSession extends session expiry for the sessionId in the URL path.
 func (h *Handler) RefreshSession(w http.ResponseWriter, r *http.Request) {
 	sessionIDStr := chi.URLParam(r, "sessionId")
 	sessionID, err := uuid.Parse(sessionIDStr)
@@ -180,6 +183,7 @@ type revokeByClientResponse struct {
 	RevokedCount int    `json:"revokedCount"`
 }
 
+// RevokeByClient revokes all sessions for the clientId in the URL path.
 func (h *Handler) RevokeByClient(w http.ResponseWriter, r *http.Request) {
 	clientIDStr := chi.URLParam(r, "clientId")
 	clientID, err := uuid.Parse(clientIDStr)
@@ -212,6 +216,7 @@ type getSessionResponse struct {
 	RevokedAt      *string `json:"revokedAt"`
 }
 
+// GetSession returns session metadata for the sessionId in the URL path.
 func (h *Handler) GetSession(w http.ResponseWriter, r *http.Request) {
 	sessionIDStr := chi.URLParam(r, "sessionId")
 	sessionID, err := uuid.Parse(sessionIDStr)
@@ -257,6 +262,7 @@ type createCredentialResponse struct {
 	CreatedAt    string `json:"createdAt"`
 }
 
+// CreateCredential issues a new active credential for the client and returns the one-time plaintext secret.
 func (h *Handler) CreateCredential(w http.ResponseWriter, r *http.Request) {
 	var req createCredentialRequest
 	if err := decodeJSON(w, r, &req); err != nil {

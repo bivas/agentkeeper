@@ -24,7 +24,7 @@ func newEntry(tokenHash string, clientID uuid.UUID, status domain.SessionStatus,
 }
 
 func TestSessionCache_StoreAndRetrieve(t *testing.T) {
-	c := New(5*time.Minute, false)
+	c := New(5*time.Minute, false, nil)
 	clientID := uuid.New()
 	entry := newEntry("abc123", clientID, domain.SessionStatusActive, time.Now().Add(time.Hour))
 
@@ -38,7 +38,7 @@ func TestSessionCache_StoreAndRetrieve(t *testing.T) {
 }
 
 func TestSessionCache_GetMiss(t *testing.T) {
-	c := New(5*time.Minute, false)
+	c := New(5*time.Minute, false, nil)
 
 	got, ok := c.Get("nonexistent")
 	assert.False(t, ok)
@@ -46,7 +46,7 @@ func TestSessionCache_GetMiss(t *testing.T) {
 }
 
 func TestSessionCache_TTLExpiry_LazyEviction(t *testing.T) {
-	c := New(50*time.Millisecond, false)
+	c := New(50*time.Millisecond, false, nil)
 	clientID := uuid.New()
 	entry := newEntry("expire-me", clientID, domain.SessionStatusActive, time.Now().Add(time.Hour))
 
@@ -64,7 +64,7 @@ func TestSessionCache_TTLExpiry_LazyEviction(t *testing.T) {
 }
 
 func TestSessionCache_InvalidateByClient(t *testing.T) {
-	c := New(5*time.Minute, false)
+	c := New(5*time.Minute, false, nil)
 	clientID := uuid.New()
 	otherClientID := uuid.New()
 
@@ -87,7 +87,7 @@ func TestSessionCache_InvalidateByClient(t *testing.T) {
 }
 
 func TestSessionCache_DisabledMode_Passthrough(t *testing.T) {
-	c := New(5*time.Minute, true)
+	c := New(5*time.Minute, true, nil)
 	clientID := uuid.New()
 	entry := newEntry("disabled-tok", clientID, domain.SessionStatusActive, time.Now().Add(time.Hour))
 
@@ -98,13 +98,13 @@ func TestSessionCache_DisabledMode_Passthrough(t *testing.T) {
 	assert.Nil(t, got)
 }
 
-func TestSessionCache_DisabledMode_InvalidateIsNoop(t *testing.T) {
-	c := New(5*time.Minute, true)
+func TestSessionCache_DisabledMode_InvalidateIsNoop(_ *testing.T) {
+	c := New(5*time.Minute, true, nil)
 	c.InvalidateByClient(uuid.New())
 }
 
 func TestSessionCache_OverwriteExistingEntry(t *testing.T) {
-	c := New(5*time.Minute, false)
+	c := New(5*time.Minute, false, nil)
 	clientID := uuid.New()
 
 	entry1 := newEntry("overwrite-tok", clientID, domain.SessionStatusActive, time.Now().Add(time.Hour))

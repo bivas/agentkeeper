@@ -48,7 +48,8 @@ func TestHandler_CreateSession_Success(t *testing.T) {
 	}
 
 	body := `{"clientId":"` + clientID.String() + `","secret":"my-secret"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/sessions", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.CreateSession(rr, req)
@@ -65,7 +66,8 @@ func TestHandler_CreateSession_Success(t *testing.T) {
 
 func TestHandler_CreateSession_InvalidJSON(t *testing.T) {
 	h := newTestHandler()
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", bytes.NewBufferString("{invalid"))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/sessions", bytes.NewBufferString("{invalid"))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.CreateSession(rr, req)
@@ -76,7 +78,8 @@ func TestHandler_CreateSession_InvalidJSON(t *testing.T) {
 func TestHandler_CreateSession_MissingClientID(t *testing.T) {
 	h := newTestHandler()
 	body := `{"secret":"my-secret"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/sessions", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.CreateSession(rr, req)
@@ -91,7 +94,8 @@ func TestHandler_CreateSession_MissingClientID(t *testing.T) {
 func TestHandler_CreateSession_MissingSecret(t *testing.T) {
 	h := newTestHandler()
 	body := `{"clientId":"` + uuid.New().String() + `"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/sessions", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.CreateSession(rr, req)
@@ -112,7 +116,8 @@ func TestHandler_CreateSession_Unauthorized(t *testing.T) {
 	}
 
 	body := `{"clientId":"` + uuid.New().String() + `","secret":"bad"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/sessions", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.CreateSession(rr, req)
@@ -133,7 +138,8 @@ func TestHandler_CreateSession_ClientNotActive(t *testing.T) {
 	}
 
 	body := `{"clientId":"` + uuid.New().String() + `","secret":"secret"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/sessions", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.CreateSession(rr, req)
@@ -148,7 +154,8 @@ func TestHandler_CreateSession_ClientNotActive(t *testing.T) {
 func TestHandler_CreateSession_InvalidClientIDFormat(t *testing.T) {
 	h := newTestHandler()
 	body := `{"clientId":"not-a-uuid","secret":"secret"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/sessions", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.CreateSession(rr, req)
@@ -182,7 +189,8 @@ func TestHandler_ValidateSession_ValidToken(t *testing.T) {
 	}
 
 	body := `{"token":"abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/validate", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/sessions/validate", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.ValidateSession(rr, req)
@@ -212,7 +220,8 @@ func TestHandler_ValidateSession_ExpiredToken(t *testing.T) {
 	}
 
 	body := `{"token":"abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/validate", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/sessions/validate", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.ValidateSession(rr, req)
@@ -237,7 +246,8 @@ func TestHandler_ValidateSession_RevokedToken(t *testing.T) {
 	}
 
 	body := `{"token":"abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/validate", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/sessions/validate", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.ValidateSession(rr, req)
@@ -262,7 +272,8 @@ func TestHandler_ValidateSession_UnknownToken(t *testing.T) {
 	}
 
 	body := `{"token":"abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/validate", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/sessions/validate", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.ValidateSession(rr, req)
@@ -277,7 +288,8 @@ func TestHandler_ValidateSession_UnknownToken(t *testing.T) {
 
 func TestHandler_ValidateSession_InvalidJSON(t *testing.T) {
 	h := newTestHandler()
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/validate", bytes.NewBufferString("{broken"))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/sessions/validate", bytes.NewBufferString("{broken"))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.ValidateSession(rr, req)
@@ -288,7 +300,8 @@ func TestHandler_ValidateSession_InvalidJSON(t *testing.T) {
 func TestHandler_ValidateSession_MissingToken(t *testing.T) {
 	h := newTestHandler()
 	body := `{}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/validate", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/sessions/validate", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.ValidateSession(rr, req)
@@ -309,7 +322,8 @@ func TestHandler_ValidateSession_InfrastructureError(t *testing.T) {
 	}
 
 	body := `{"token":"abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/validate", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/sessions/validate", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.ValidateSession(rr, req)
@@ -338,7 +352,8 @@ func TestHandler_RefreshSession_Success(t *testing.T) {
 	router := chi.NewRouter()
 	router.Post("/v1/sessions/{sessionId}/refresh", h.RefreshSession)
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+sessionID.String()+"/refresh", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/sessions/"+sessionID.String()+"/refresh", nil)
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	router.ServeHTTP(rr, req)
@@ -363,7 +378,8 @@ func TestHandler_RefreshSession_Gone_Expired(t *testing.T) {
 	router := chi.NewRouter()
 	router.Post("/v1/sessions/{sessionId}/refresh", h.RefreshSession)
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+uuid.New().String()+"/refresh", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/sessions/"+uuid.New().String()+"/refresh", nil)
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	router.ServeHTTP(rr, req)
@@ -386,7 +402,8 @@ func TestHandler_RefreshSession_Gone_Revoked(t *testing.T) {
 	router := chi.NewRouter()
 	router.Post("/v1/sessions/{sessionId}/refresh", h.RefreshSession)
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+uuid.New().String()+"/refresh", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/sessions/"+uuid.New().String()+"/refresh", nil)
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	router.ServeHTTP(rr, req)
@@ -405,7 +422,8 @@ func TestHandler_RefreshSession_NotFound(t *testing.T) {
 	router := chi.NewRouter()
 	router.Post("/v1/sessions/{sessionId}/refresh", h.RefreshSession)
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/"+uuid.New().String()+"/refresh", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/sessions/"+uuid.New().String()+"/refresh", nil)
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	router.ServeHTTP(rr, req)
@@ -423,7 +441,8 @@ func TestHandler_RefreshSession_InvalidSessionID(t *testing.T) {
 	router := chi.NewRouter()
 	router.Post("/v1/sessions/{sessionId}/refresh", h.RefreshSession)
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/not-a-uuid/refresh", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/sessions/not-a-uuid/refresh", nil)
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	router.ServeHTTP(rr, req)
@@ -449,7 +468,8 @@ func TestHandler_RevokeByClient_Success(t *testing.T) {
 	router := chi.NewRouter()
 	router.Delete("/v1/sessions/by-client/{clientId}", h.RevokeByClient)
 
-	req := httptest.NewRequest(http.MethodDelete, "/v1/sessions/by-client/"+clientID.String(), nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodDelete, "/v1/sessions/by-client/"+clientID.String(), nil)
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	router.ServeHTTP(rr, req)
@@ -475,7 +495,8 @@ func TestHandler_RevokeByClient_ZeroRevoked(t *testing.T) {
 	router := chi.NewRouter()
 	router.Delete("/v1/sessions/by-client/{clientId}", h.RevokeByClient)
 
-	req := httptest.NewRequest(http.MethodDelete, "/v1/sessions/by-client/"+clientID.String(), nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodDelete, "/v1/sessions/by-client/"+clientID.String(), nil)
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	router.ServeHTTP(rr, req)
@@ -494,7 +515,8 @@ func TestHandler_RevokeByClient_InvalidClientID(t *testing.T) {
 	router := chi.NewRouter()
 	router.Delete("/v1/sessions/by-client/{clientId}", h.RevokeByClient)
 
-	req := httptest.NewRequest(http.MethodDelete, "/v1/sessions/by-client/not-a-uuid", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodDelete, "/v1/sessions/by-client/not-a-uuid", nil)
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	router.ServeHTTP(rr, req)
@@ -517,7 +539,8 @@ func TestHandler_RevokeByClient_ServiceError(t *testing.T) {
 	router := chi.NewRouter()
 	router.Delete("/v1/sessions/by-client/{clientId}", h.RevokeByClient)
 
-	req := httptest.NewRequest(http.MethodDelete, "/v1/sessions/by-client/"+uuid.New().String(), nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodDelete, "/v1/sessions/by-client/"+uuid.New().String(), nil)
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	router.ServeHTTP(rr, req)
@@ -538,7 +561,8 @@ func TestHandler_CreateCredential_Success(t *testing.T) {
 	}
 
 	body := `{"clientId":"` + clientID.String() + `"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/credentials", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/credentials", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.CreateCredential(rr, req)
@@ -555,7 +579,8 @@ func TestHandler_CreateCredential_Success(t *testing.T) {
 
 func TestHandler_CreateCredential_InvalidJSON(t *testing.T) {
 	h := newTestHandler()
-	req := httptest.NewRequest(http.MethodPost, "/v1/credentials", bytes.NewBufferString("not-json"))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/credentials", bytes.NewBufferString("not-json"))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.CreateCredential(rr, req)
@@ -565,7 +590,8 @@ func TestHandler_CreateCredential_InvalidJSON(t *testing.T) {
 func TestHandler_CreateCredential_MissingClientID(t *testing.T) {
 	h := newTestHandler()
 	body := `{}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/credentials", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/credentials", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.CreateCredential(rr, req)
@@ -579,7 +605,8 @@ func TestHandler_CreateCredential_MissingClientID(t *testing.T) {
 func TestHandler_CreateCredential_InvalidClientIDFormat(t *testing.T) {
 	h := newTestHandler()
 	body := `{"clientId":"not-uuid"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/credentials", bytes.NewBufferString(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/credentials", bytes.NewBufferString(body))
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	h.CreateCredential(rr, req)
@@ -612,7 +639,8 @@ func TestHandler_GetSession_Active(t *testing.T) {
 	router := chi.NewRouter()
 	router.Get("/v1/sessions/{sessionId}", h.GetSession)
 
-	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sessionID.String(), nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/sessions/"+sessionID.String(), nil)
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	router.ServeHTTP(rr, req)
@@ -638,7 +666,7 @@ func TestHandler_GetSession_Revoked(t *testing.T) {
 
 	h := newTestHandler()
 	h.sessions = &mockSessionService{
-		getFn: func(_ context.Context, id uuid.UUID) (*domain.Session, error) {
+		getFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
 			return &domain.Session{
 				ID:             sessionID,
 				ClientID:       clientID,
@@ -654,7 +682,8 @@ func TestHandler_GetSession_Revoked(t *testing.T) {
 	router := chi.NewRouter()
 	router.Get("/v1/sessions/{sessionId}", h.GetSession)
 
-	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sessionID.String(), nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/sessions/"+sessionID.String(), nil)
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	router.ServeHTTP(rr, req)
@@ -680,7 +709,8 @@ func TestHandler_GetSession_NotFound(t *testing.T) {
 	router := chi.NewRouter()
 	router.Get("/v1/sessions/{sessionId}", h.GetSession)
 
-	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+uuid.New().String(), nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/sessions/"+uuid.New().String(), nil)
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	router.ServeHTTP(rr, req)
@@ -698,7 +728,8 @@ func TestHandler_GetSession_InvalidSessionID(t *testing.T) {
 	router := chi.NewRouter()
 	router.Get("/v1/sessions/{sessionId}", h.GetSession)
 
-	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/not-a-uuid", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/sessions/not-a-uuid", nil)
+	require.NoError(t, err)
 	rr := httptest.NewRecorder()
 
 	router.ServeHTTP(rr, req)

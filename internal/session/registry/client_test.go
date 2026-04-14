@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	metricNoop "go.opentelemetry.io/otel/metric/noop"
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 
@@ -23,7 +24,7 @@ func TestClientRegistryClient_ActiveClient(t *testing.T) {
 		assert.Equal(t, "/v1/clients/"+clientID.String(), r.URL.Path)
 		assert.Equal(t, http.MethodGet, r.Method)
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{
+		if err := json.NewEncoder(w).Encode(map[string]any{
 			"id":          clientID.String(),
 			"status":      "active",
 			"displayName": "test-client",
@@ -31,11 +32,14 @@ func TestClientRegistryClient_ActiveClient(t *testing.T) {
 				{"id": uuid.New().String(), "name": "reader"},
 				{"id": uuid.New().String(), "name": "writer"},
 			},
-		})
+		}); err != nil {
+			t.Errorf("failed to encode response: %v", err)
+			return
+		}
 	}))
 	defer srv.Close()
 
-	client := NewClient(srv.URL, 5*time.Second, zap.NewNop(), noop.Tracer{})
+	client := NewClient(srv.URL, 5*time.Second, zap.NewNop(), noop.Tracer{}, metricNoop.Meter{})
 	rc, err := client.GetClient(context.Background(), clientID)
 
 	require.NoError(t, err)
@@ -48,14 +52,17 @@ func TestClientRegistryClient_SuspendedClient(t *testing.T) {
 	clientID := uuid.New()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{
+		if err := json.NewEncoder(w).Encode(map[string]any{
 			"id":     clientID.String(),
 			"status": "suspended",
-		})
+		}); err != nil {
+			t.Errorf("failed to encode response: %v", err)
+			return
+		}
 	}))
 	defer srv.Close()
 
-	client := NewClient(srv.URL, 5*time.Second, zap.NewNop(), noop.Tracer{})
+	client := NewClient(srv.URL, 5*time.Second, zap.NewNop(), noop.Tracer{}, metricNoop.Meter{})
 	_, err := client.GetClient(context.Background(), clientID)
 
 	require.Error(t, err)
@@ -66,14 +73,17 @@ func TestClientRegistryClient_DeletedClient(t *testing.T) {
 	clientID := uuid.New()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{
+		if err := json.NewEncoder(w).Encode(map[string]any{
 			"id":     clientID.String(),
 			"status": "deleted",
-		})
+		}); err != nil {
+			t.Errorf("failed to encode response: %v", err)
+			return
+		}
 	}))
 	defer srv.Close()
 
-	client := NewClient(srv.URL, 5*time.Second, zap.NewNop(), noop.Tracer{})
+	client := NewClient(srv.URL, 5*time.Second, zap.NewNop(), noop.Tracer{}, metricNoop.Meter{})
 	_, err := client.GetClient(context.Background(), clientID)
 
 	require.Error(t, err)
@@ -81,7 +91,7 @@ func TestClientRegistryClient_DeletedClient(t *testing.T) {
 }
 
 func TestClientRegistryClient_NetworkFailure(t *testing.T) {
-	client := NewClient("http://127.0.0.1:1", 1*time.Second, zap.NewNop(), noop.Tracer{})
+	client := NewClient("http://127.0.0.1:1", 1*time.Second, zap.NewNop(), noop.Tracer{}, metricNoop.Meter{})
 	_, err := client.GetClient(context.Background(), uuid.New())
 
 	require.Error(t, err)
@@ -94,7 +104,7 @@ func TestClientRegistryClient_ServerError(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	client := NewClient(srv.URL, 5*time.Second, zap.NewNop(), noop.Tracer{})
+	client := NewClient(srv.URL, 5*time.Second, zap.NewNop(), noop.Tracer{}, metricNoop.Meter{})
 	_, err := client.GetClient(context.Background(), uuid.New())
 
 	require.Error(t, err)
@@ -104,14 +114,17 @@ func TestClientRegistryClient_ServerError(t *testing.T) {
 func TestClientRegistryClient_NotFound(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
-		json.NewEncoder(w).Encode(map[string]any{
+		if err := json.NewEncoder(w).Encode(map[string]any{
 			"error":   "not_found",
 			"message": "Client not found",
-		})
+		}); err != nil {
+			t.Errorf("failed to encode response: %v", err)
+			return
+		}
 	}))
 	defer srv.Close()
 
-	client := NewClient(srv.URL, 5*time.Second, zap.NewNop(), noop.Tracer{})
+	client := NewClient(srv.URL, 5*time.Second, zap.NewNop(), noop.Tracer{}, metricNoop.Meter{})
 	_, err := client.GetClient(context.Background(), uuid.New())
 
 	require.Error(t, err)

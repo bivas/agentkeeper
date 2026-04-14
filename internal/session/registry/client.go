@@ -10,6 +10,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 
@@ -28,24 +29,44 @@ type clientResponse struct {
 
 // Client implements domain.ClientRegistryClient via HTTP calls to client-admin.
 type Client struct {
-	baseURL    string
-	httpClient *http.Client
-	logger     *zap.Logger
-	tracer     trace.Tracer
+	baseURL      string
+	httpClient   *http.Client
+	logger       *zap.Logger
+	tracer       trace.Tracer
+	callDuration metric.Float64Histogram
 }
 
-// NewClient creates a ClientRegistryClient backed by HTTP.
-func NewClient(baseURL string, timeout time.Duration, logger *zap.Logger, tracer trace.Tracer) *Client {
-	return &Client{
+// NewClient creates a ClientRegistryClient backed by HTTP. Metrics are optional:
+// a nil meter or failed instrument creation leaves callDuration nil.
+func NewClient(baseURL string, timeout time.Duration, logger *zap.Logger, tracer trace.Tracer, meter metric.Meter) *Client {
+	c := &Client{
 		baseURL:    baseURL,
 		httpClient: &http.Client{Timeout: timeout},
 		logger:     logger,
 		tracer:     tracer,
 	}
+	if meter != nil {
+		hist, err := meter.Float64Histogram("session_registry_call_duration_seconds",
+			metric.WithDescription("Duration of client-registry HTTP calls in seconds"),
+			metric.WithUnit("s"),
+		)
+		if err == nil {
+			c.callDuration = hist
+		}
+	}
+	return c
 }
 
 // GetClient resolves a client's status and roles from the client-admin service.
 func (c *Client) GetClient(ctx context.Context, clientID uuid.UUID) (*domain.RegistryClient, error) {
+	start := time.Now()
+	defer func() {
+		if c.callDuration != nil {
+			c.callDuration.Record(ctx, time.Since(start).Seconds(),
+				metric.WithAttributes(attribute.String("operation", "get_client")))
+		}
+	}()
+
 	ctx, span := c.tracer.Start(ctx, "registry.get_client",
 		trace.WithAttributes(attribute.String("client_id", clientID.String())),
 	)
