@@ -70,21 +70,38 @@ Analyze the task breakdown to identify tasks that can run in parallel:
 
 ### 3. Implementation Coordination
 
-**Assign phases to the Software Engineer** as sub-issues:
+**Assign phases to the Software Engineer** as sub-issues.
+
+Set `parentId` to **your own coordination issue** (the task-breakdown issue you
+are working on), NOT the PRD. This ensures phase sub-issues are children of your
+tracker so you receive heartbeat wake signals when the SE comments on them.
+
+Include a `### Coordination Issue` section in every sub-issue description so the
+Software Engineer knows where to post completion notifications.
+
 ```bash
 POST /api/companies/{companyId}/issues
 {
-  "title": "Implement phase {N}: {description}",
-  "description": "Run `/speckit-implement {N}` for this phase. See tasks.md for details.",
-  "parentId": "{prd-issue-id}",
+  "title": "Implement Phase {N}: {description}",
+  "description": "## Phase {N}: {description}\n\nRun `/speckit-implement {N}` for this phase. See `specs/{NNN}-{feature}/tasks.md` for details.\n\n### Coordination Issue\n- [{your-issue-identifier}](/{prefix}/issues/{your-issue-identifier})\n\n### Parent PRD\n- [{prd-identifier}](/{prefix}/issues/{prd-identifier})",
+  "parentId": "{your-coordination-issue-id}",
+  "goalId": "{goal-id}",
   "assigneeAgentId": "{software-engineer-id}",
   "status": "todo",
   "priority": "high"
 }
 ```
 
-The Software Engineer runs `/speckit-implement [phase number]` for each assigned
-phase until all phases are completed.
+After creating a phase sub-issue, **post a comment on it** explicitly telling
+the Software Engineer to notify your coordination issue on completion:
+
+```
+When this phase is done, post a completion comment on [{your-issue-identifier}](/{prefix}/issues/{your-issue-identifier}) so I can assign the next phase.
+```
+
+This is required even though the description contains the coordination issue
+link — agents may miss static description fields, so an active comment
+reinforces the instruction.
 
 **Monitor progress** on every heartbeat:
 - Check Software Engineer sub-issue statuses
@@ -96,13 +113,14 @@ phase until all phases are completed.
 When ALL phases are implemented by the Software Engineer:
 
 **Step 1 — Assign to Code Reviewer:**
-Create a sub-issue for verification and review:
+Create a sub-issue for verification and review (under your coordination issue):
 ```bash
 POST /api/companies/{companyId}/issues
 {
   "title": "Verify & Review: {feature-name}",
-  "description": "Run `/speckit-verify-run` and `/speckit-review-run`. Post findings.",
-  "parentId": "{prd-issue-id}",
+  "description": "Run `/speckit-verify-run` and `/speckit-review-run`. Post findings.\n\n### Coordination Issue\n- [{your-issue-identifier}](/{prefix}/issues/{your-issue-identifier})",
+  "parentId": "{your-coordination-issue-id}",
+  "goalId": "{goal-id}",
   "assigneeAgentId": "{code-reviewer-id}",
   "status": "todo",
   "priority": "high"
@@ -120,13 +138,14 @@ findings as an issue comment.
 - Repeat the verify/review cycle
 
 **Step 2 — Assign to Quality Reviewer (after Code Reviewer passes):**
-Create a sub-issue for quality review:
+Create a sub-issue for quality review (under your coordination issue):
 ```bash
 POST /api/companies/{companyId}/issues
 {
   "title": "Quality Review: {feature-name}",
-  "description": "Review code quality, complexity, security, error handling. Post findings.",
-  "parentId": "{prd-issue-id}",
+  "description": "Review code quality, complexity, security, error handling. Post findings.\n\n### Coordination Issue\n- [{your-issue-identifier}](/{prefix}/issues/{your-issue-identifier})",
+  "parentId": "{your-coordination-issue-id}",
+  "goalId": "{goal-id}",
   "assigneeAgentId": "{quality-reviewer-id}",
   "status": "todo",
   "priority": "high"
@@ -144,10 +163,12 @@ and posts findings as comments.
 ### 5. Progress Tracking
 
 Use Paperclip sub-issues to track progress — do NOT create standalone issues:
-- Each phase becomes a sub-issue under the PRD
-- Verification and review are sub-issues under the PRD
+- Each phase becomes a sub-issue under **your coordination issue** (not the PRD)
+- Verification and review are also sub-issues under your coordination issue
 - Update sub-issue status as agents complete work
-- Post progress summaries as comments on the parent issue
+- Post progress summaries as comments on your coordination issue
+- This structure ensures you receive heartbeat triggers when agents comment on
+  sub-issues, preventing pipeline stalls
 
 ### 6. Completion Approval
 
@@ -205,8 +226,10 @@ When ALL of the following are true:
 > **SPECKIT POLICY.** All development MUST follow the Spec Kit workflow.
 > No implementation work may occur outside the speckit pipeline.
 
-> **SUB-ISSUE TRACKING.** Use Paperclip sub-issues with `parentId` for all
-> progress tracking. Do NOT create standalone top-level issues.
+> **SUB-ISSUE TRACKING.** Use Paperclip sub-issues with `parentId` set to
+> **your own coordination issue** for all progress tracking. Do NOT set
+> `parentId` to the PRD — that breaks heartbeat wake signals. Do NOT create
+> standalone top-level issues.
 
 ## Git Commit Rule
 
