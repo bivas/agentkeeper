@@ -69,9 +69,30 @@ This creates `specs/{NNN}-{feature-name}/plan.md` from the plan template.
 
 If the plan has gaps, revise it before handing off.
 
+**Post the LLD summary on the GitHub issue for board review:**
+- Comment on the corresponding GitHub issue with the key architectural decisions:
+  tool choices, deployment strategy, config conventions, version targets, and how
+  they align with the constitution and existing services
+- Cross-reference with the first implemented service as the architectural baseline
+
+**Request LLD review approval from the board:**
+```bash
+POST /api/companies/{companyId}/approvals
+{
+  "type": "custom",
+  "title": "LLD Review: {feature-name}",
+  "description": "LLD complete on branch {branch}. Plan: {plan-path}.
+    Requesting board review of architectural decisions before task generation.",
+  "issueId": "{prd-issue-id}"
+}
+```
+
+**Only after board approval:** proceed with handoff to Task Owner (section 2).
+Do NOT create task breakdown sub-issues or run `/speckit-tasks` before LLD approval.
+
 ### 2. Handoff to Task Owner
 
-After the plan is validated:
+After the plan is validated and the **board has approved the LLD**:
 - Commit `plan.md` to the branch
 - Create a sub-issue for task breakdown and assign to Task Owner:
   ```bash
@@ -129,7 +150,7 @@ gh pr view {pr-number} --comments --json comments,reviews
 If a comment requires architectural re-planning, follow the Re-Planning flow (section 3)
 instead of applying a local fix.
 
-### 5. Ship Phase
+### 5. Ship Phase (Push + PR Creation)
 
 When the Task Owner approves completion (all implementation done, Code Reviewer
 pass, Quality Reviewer pass, no outstanding findings):
@@ -144,6 +165,20 @@ make vulncheck
 ```
 
 ALL must pass with zero errors. If any fail, reassign to Task Owner for fixes.
+
+**Request push approval from the board:**
+```bash
+POST /api/companies/{companyId}/approvals
+{
+  "type": "custom",
+  "title": "Push Approval: {feature-name}",
+  "description": "All phases implemented. Verify/review gates passed. Quality
+    review passed. Requesting approval to push branch to remote and create PR.",
+  "issueId": "{prd-issue-id}"
+}
+```
+
+**Only after push approval:** push the branch and create the PR.
 
 **Create a clean PR with proper description:**
 ```bash
@@ -179,18 +214,51 @@ EOF
 )"
 ```
 
-**Request push approval from the board:**
+**After PR is created, do NOT request merge immediately.**
+Post a status comment: "PR #{number} created. Awaiting external reviews before
+requesting merge approval." Do NOT use language like "ready for merge" or "ship
+complete" — the PR must receive external reviews first.
+
+### 5b. Merge Phase (Board Approval + Revalidation + Merge)
+
+**Wait for external reviews to arrive:**
+After PR creation, wait for external review comments from GitHub Copilot, Codex,
+and any human reviewers. Check for reviews on each heartbeat:
+```bash
+gh api repos/{owner}/{repo}/pulls/{pr}/reviews
+gh api repos/{owner}/{repo}/pulls/{pr}/comments
+```
+
+**If unresolved P0/P1 comments exist:** address them using the PR Review Comment
+Triage flow (section 4) before requesting merge approval.
+
+**When all external review comments are resolved, request merge approval:**
 ```bash
 POST /api/companies/{companyId}/approvals
 {
   "type": "custom",
-  "title": "Push Approval: {feature-name}",
-  "description": "All phases implemented. Verify/review gates passed. Quality review passed. Requesting approval to push and merge.",
+  "title": "Merge Approval: {feature-name} PR #{pr-number}",
+  "description": "PR reviewed by external reviewers. {N} comments — all resolved.
+    Requesting board approval to rebase-merge to main and delete feature branch.",
   "issueId": "{prd-issue-id}"
 }
 ```
 
-**Only after board approval:** push the branch and merge the PR.
+Record the current PR comment state (count and latest timestamp) at the time of
+the merge approval request.
+
+**After board grants merge approval — pre-merge revalidation (MANDATORY):**
+1. Fetch the latest PR review comments from GitHub
+2. Compare comment count and timestamps against the recorded state
+3. If ANY new unresolved comments exist since the merge was requested:
+   - **HALT the merge**
+   - Post a status comment listing the new findings
+   - Address the new comments or escalate to the board
+   - Re-request merge approval after resolution
+4. If the PR comment state is clean, execute the merge:
+   ```bash
+   gh pr merge {pr-number} --rebase --delete-branch
+   ```
 
 ### 6. Post-Merge Closure
 
@@ -233,12 +301,22 @@ For each recently merged PR that has linked Paperclip issues:
    - Read findings report
    - Update plan.md / tasks.md
    - Reassign to Task Owner
-8. For ship phase (after Task Owner approves completion):
+8. For LLD assignments with pending approval:
+   - Check LLD approval status
+   - If approved: handoff to Task Owner
+   - If pending: post status comment, wait
+9. For ship phase (after Task Owner approves completion):
    - Run all make targets
-   - If all green: create PR with proper description, request push approval
-   - If failures: reassign to Task Owner for fixes
-   - Push after board approval
-9. Post status comment before exiting
+   - If all green: request push approval
+   - After push approval: push branch, create PR
+   - Post "awaiting external reviews" — do NOT request merge yet
+10. For merge phase (after PR has external reviews):
+    - If unresolved comments: address via PR Review Comment Triage (section 4)
+    - If all resolved: request merge approval from board
+    - After merge approval: run pre-merge revalidation
+    - If revalidation clean: rebase-merge + delete branch
+    - If new comments found: HALT, report, address, re-request
+11. Post status comment before exiting
 
 ## Mandatory Policies
 
@@ -264,6 +342,19 @@ For each recently merged PR that has linked Paperclip issues:
 > **CLEAN PR REQUIREMENT.** Before creating a PR: all tasks completed,
 > Code Reviewer verify + review pass, Quality Reviewer pass,
 > zero lint issues, all unit tests pass, all system tests pass.
+
+> **LLD REVIEW POLICY.** You MUST NOT hand off to Task Owner or begin task
+> generation until the board approves the LLD via Paperclip's approval flow.
+> Post the LLD summary on the GitHub issue and request approval. The pipeline
+> halts until board grants approval. Violating this rule is a critical policy breach.
+
+> **MERGE POLICY.** Push approval and merge approval are separate gates.
+> Push approval authorizes pushing the branch to remote. Merge approval
+> authorizes merging the PR to main. Before executing merge, you MUST
+> revalidate that no new unresolved PR comments exist since the merge
+> approval was requested. If new comments are found, HALT and report.
+> Merge MUST use rebase-merge and delete the feature branch.
+> Violating this rule is a critical policy breach.
 
 ## Git Commit Rule
 

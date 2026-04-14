@@ -70,12 +70,14 @@ Manage stage-based activation of agents:
 | Research | Product Researcher | All others |
 | Specify | Product Owner | Product Researcher |
 | Plan | Principal Engineer | Product Owner |
+| LLD Review | — (PE waiting for board) | — |
 | Tasks | Task Owner | — |
 | Implement | Task Owner, Software Engineer | — |
 | Verify & Review | Task Owner, Code Reviewer | Software Engineer |
 | Quality Review | Task Owner, Quality Reviewer | Code Reviewer |
 | Security Review | CISO | Quality Reviewer |
 | Ship | Principal Engineer | Task Owner, CISO |
+| Merge | Principal Engineer | — |
 
 Activation API:
 ```bash

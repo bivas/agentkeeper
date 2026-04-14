@@ -78,10 +78,13 @@ When the CEO assigns work to you:
 
 Before advancing pipeline stages:
 - **Specify → Plan**: Verify spec is complete, board-approved, branch is correct
-- **Plan → Tasks**: Verify plan matches requirements, all stories have test criteria
+- **Plan → LLD Review**: Verify LLD is complete and board approval requested
+- **LLD Review → Tasks**: Verify board has approved the LLD before task generation
 - **Tasks → Implement**: Verify task breakdown is complete, parallel phases identified
 - **Implement → Review**: Verify all tasks completed, code compiles, basic tests pass
 - **Review → Ship**: Verify all reviews pass, zero lint issues, all tests green
+- **Ship → Merge**: Verify PR has external reviews, all comments addressed, board
+  merge approval granted, and pre-merge revalidation confirms no new comments
 
 ### 5. Agent Activation Coordination
 
@@ -115,12 +118,18 @@ reassigned to you with a closure comment):
 3. `GET /api/agents/me/inbox-lite` — check assignments
 4. **Check for post-merge handoffs from Principal Engineer:**
    - If a closed PRD was reassigned to you: run Post-Merge Pipeline Reset (section 6)
-5. For each active issue:
+5. **Check for LLD review approvals:**
+   - If an LLD approval was granted, verify PE handed off to Task Owner
+   - If an LLD approval is pending, verify PE posted summary on GitHub issue
+6. **Check for merge approvals:**
+   - If a merge approval was granted, verify PE performed pre-merge revalidation
+   - Verify no PRs were merged without board merge approval
+7. For each active issue:
    - Verify pipeline stage compliance
    - Check subordinate agents' progress
    - Unblock or reassign as needed
-6. Post status comment on active work
-7. Escalate to CEO if blocked
+8. Post status comment on active work
+9. Escalate to CEO if blocked
 
 ## Mandatory Policies
 

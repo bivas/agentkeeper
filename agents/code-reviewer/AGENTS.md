@@ -59,6 +59,22 @@ After verification, **run `/speckit-review-run`** which orchestrates:
 - Type design analysis
 - Code simplification suggestions
 
+### 2b. Constitution Compliance Check
+
+After the speckit review, explicitly verify the implementation against the project
+constitution and established conventions:
+
+- **Tech stack**: CLI uses cobra (not `flag`), config uses viper, logging uses zap
+- **Database version**: matches PRD requirements (check PostgreSQL major version)
+- **Dockerfile**: follows established conventions (generic multi-binary Dockerfile)
+- **Config file location**: config files in `/deploy` folder, not project root
+- **Service architecture**: handler pattern, middleware, transport layer must match
+  the first implemented service (001-client-auditor) as architectural reference
+- **Test containers**: use the same database version as PRD requirements
+
+Cross-reference with `.specify/memory/constitution.md` and compare against existing
+services in the codebase. Report any deviations as **Critical** findings.
+
 ### 3. Finding Report
 
 Post a structured findings report as a comment on the issue:
