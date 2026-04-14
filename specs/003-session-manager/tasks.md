@@ -182,12 +182,12 @@ first and at least one Testcontainers-based system test.
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T049 [P] [US5] Write unit tests for `SessionService.SweepExpired` with mock repos (query expired sessions → mark expired → emit audit per session, no expired → noop) in `internal/session/service/session_service_test.go`
-- [ ] T050 [US5] Write US-5 system test: create session with short TTL (e.g. 2s) → wait for expiry → validate (expired) → trigger sweep → verify session status='expired' in DB → verify session-expire audit events in `tests/system/us5_session_expiry_test.go`
+- [X] T049 [P] [US5] Write unit tests for `SessionService.SweepExpired` with mock repos (query expired sessions → mark expired → emit audit per session, no expired → noop) in `internal/session/service/session_service_test.go`
+- [X] T050 [US5] Write US-5 system test: create session with short TTL (e.g. 2s) → wait for expiry → validate (expired) → trigger sweep → verify session status='expired' in DB → verify session-expire audit events in `tests/system/us5_session_expiry_test.go`
 
 ### Implementation for User Story 5
 
-- [ ] T051 [US5] Implement `SessionService.SweepExpired` method (call repo.SweepExpired → for each expired session ID emit session.expire audit → return expired count and log summary) in `internal/session/service/session_service.go`
+- [X] T051 [US5] Implement `SessionService.SweepExpired` method (call repo.SweepExpired → for each expired session ID emit session.expire audit → return expired count and log summary) in `internal/session/service/session_service.go`
 
 **Checkpoint**: US-5 complete — expired sessions are cleaned up and audited. Validation already rejects expired tokens in real-time (from US-2); sweep ensures data consistency.
 

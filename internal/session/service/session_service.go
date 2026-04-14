@@ -315,6 +315,22 @@ func (s *SessionServiceImpl) Get(_ context.Context, _ uuid.UUID) (*domain.Sessio
 	return nil, domain.ErrNotFound
 }
 
-func (s *SessionServiceImpl) SweepExpired(_ context.Context) (int, error) {
-	return 0, nil
+func (s *SessionServiceImpl) SweepExpired(ctx context.Context) (int, error) {
+	ids, err := s.sessions.SweepExpired(ctx)
+	if err != nil {
+		return 0, err
+	}
+
+	for _, id := range ids {
+		s.audit.Emit(ctx, domain.AuditEvent{
+			Action:     "session.expire",
+			ActorID:    "system",
+			ActorType:  "system",
+			TargetID:   id.String(),
+			TargetType: "session",
+			Result:     "success",
+		})
+	}
+
+	return len(ids), nil
 }

@@ -25,6 +25,7 @@ import (
 	"go.uber.org/zap"
 
 	sessioncache "github.com/bivas/agentkeeper/internal/session/cache"
+	"github.com/bivas/agentkeeper/internal/session/domain"
 	sessionpg "github.com/bivas/agentkeeper/internal/session/postgres"
 	"github.com/bivas/agentkeeper/internal/session/registry"
 	"github.com/bivas/agentkeeper/internal/session/service"
@@ -38,6 +39,7 @@ type sessionTestEnv struct {
 	pool         *pgxpool.Pool
 	mockAdminSrv *httptest.Server
 	adminHandler http.HandlerFunc
+	sessionSvc   domain.SessionService
 }
 
 func setupSessionTestEnv(t *testing.T) *sessionTestEnv {
@@ -124,6 +126,95 @@ func setupSessionTestEnv(t *testing.T) *sessionTestEnv {
 	t.Cleanup(srv.Close)
 
 	env.baseURL = srv.URL
+	env.sessionSvc = sessionSvc
+	return env
+}
+
+func setupSessionTestEnvWithShortTTL(t *testing.T, ttl time.Duration) *sessionTestEnv {
+	t.Helper()
+	ctx := context.Background()
+
+	pgContainer, err := tcpostgres.Run(ctx,
+		"postgres:16-alpine",
+		tcpostgres.WithDatabase("agentkeeper_session_test"),
+		tcpostgres.WithUsername("testuser"),
+		tcpostgres.WithPassword("testpass"),
+		testcontainers.WithWaitStrategy(
+			wait.ForLog("database system is ready to accept connections").
+				WithOccurrence(2).
+				WithStartupTimeout(30*time.Second),
+		),
+	)
+	require.NoError(t, err, "start postgres container")
+	t.Cleanup(func() {
+		if err := pgContainer.Terminate(ctx); err != nil {
+			t.Logf("terminate postgres container: %v", err)
+		}
+	})
+
+	connStr, err := pgContainer.ConnectionString(ctx, "sslmode=disable")
+	require.NoError(t, err)
+
+	require.NoError(t, sessionpg.RunMigrations(connStr))
+
+	pool, err := pgxpool.New(ctx, connStr)
+	require.NoError(t, err)
+	t.Cleanup(func() { pool.Close() })
+
+	auditDir := t.TempDir()
+	logger := zap.NewNop()
+
+	fileAuditor, err := audit.NewFileAuditor(audit.Config{
+		OutputDir:     auditDir,
+		MaxFileSize:   1 << 30,
+		FsyncPerEvent: true,
+		DrainTimeout:  5 * time.Second,
+	}, logger)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = fileAuditor.Close(ctx) })
+
+	meter := metricNoop.Meter{}
+	tracer := traceNoop.Tracer{}
+
+	env := &sessionTestEnv{
+		auditDir: auditDir,
+		pool:     pool,
+	}
+
+	env.adminHandler = func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}
+	env.mockAdminSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		env.adminHandler(w, r)
+	}))
+	t.Cleanup(env.mockAdminSrv.Close)
+
+	sessionRepo, err := sessionpg.NewSessionRepository(pool, meter, tracer)
+	require.NoError(t, err)
+	credRepo, err := sessionpg.NewCredentialRepository(pool, meter, tracer)
+	require.NoError(t, err)
+
+	auditEmitter, err := service.NewAuditEmitter(fileAuditor, "session-manager", logger, meter, tracer)
+	require.NoError(t, err)
+
+	authenticator := service.NewAuthenticator(credRepo)
+	registryClient := registry.NewClient(env.mockAdminSrv.URL, 5*time.Second, logger, tracer)
+
+	sessionSvc := service.NewSessionService(
+		sessionRepo, credRepo, authenticator, registryClient,
+		nil,
+		auditEmitter,
+		ttl,
+	)
+
+	handler := transporthttp.NewHandler(sessionSvc, credRepo, logger)
+	router := transporthttp.NewRouter(handler, logger)
+
+	srv := httptest.NewServer(router)
+	t.Cleanup(srv.Close)
+
+	env.baseURL = srv.URL
+	env.sessionSvc = sessionSvc
 	return env
 }
 
@@ -213,6 +304,7 @@ func setupSessionTestEnvWithCache(t *testing.T) *sessionTestEnv {
 	t.Cleanup(srv.Close)
 
 	env.baseURL = srv.URL
+	env.sessionSvc = sessionSvc
 	return env
 }
 
@@ -367,4 +459,20 @@ func (e *sessionTestEnv) validateToken(t *testing.T, token string) (*http.Respon
 	resp := e.postJSON(t, "/v1/sessions/validate", map[string]string{"token": token})
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	return resp, decodeSessionBody[sessionValidateResp](t, resp)
+}
+
+func (e *sessionTestEnv) triggerSweep(t *testing.T) int {
+	t.Helper()
+	count, err := e.sessionSvc.SweepExpired(context.Background())
+	require.NoError(t, err)
+	return count
+}
+
+func (e *sessionTestEnv) querySessionStatus(t *testing.T, sessionID string) string {
+	t.Helper()
+	var status string
+	err := e.pool.QueryRow(context.Background(),
+		"SELECT status FROM sessions WHERE id = $1", sessionID).Scan(&status)
+	require.NoError(t, err, "query session status")
+	return status
 }

@@ -617,6 +617,62 @@ func TestSessionService_RevokeByClient_CacheInvalidated(t *testing.T) {
 	assert.Equal(t, clientID, invalidatedClientID, "cache should be invalidated for correct client")
 }
 
+func TestSessionService_SweepExpired_MarksAndAudits(t *testing.T) {
+	id1, id2 := uuid.New(), uuid.New()
+
+	sessionRepo := &mockSessionRepo{
+		sweepExpiredFn: func(_ context.Context) ([]uuid.UUID, error) {
+			return []uuid.UUID{id1, id2}, nil
+		},
+	}
+
+	emitter := &mockEmitter{}
+	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
+
+	count, err := svc.SweepExpired(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 2, count)
+
+	require.Len(t, emitter.events, 2)
+	for i, id := range []uuid.UUID{id1, id2} {
+		assert.Equal(t, "session.expire", emitter.events[i].Action)
+		assert.Equal(t, "system", emitter.events[i].ActorType)
+		assert.Equal(t, id.String(), emitter.events[i].TargetID)
+		assert.Equal(t, "session", emitter.events[i].TargetType)
+		assert.Equal(t, "success", emitter.events[i].Result)
+	}
+}
+
+func TestSessionService_SweepExpired_NoExpiredSessions(t *testing.T) {
+	sessionRepo := &mockSessionRepo{
+		sweepExpiredFn: func(_ context.Context) ([]uuid.UUID, error) {
+			return nil, nil
+		},
+	}
+
+	emitter := &mockEmitter{}
+	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
+
+	count, err := svc.SweepExpired(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 0, count)
+	assert.Empty(t, emitter.events, "no audit events when nothing expired")
+}
+
+func TestSessionService_SweepExpired_RepoError(t *testing.T) {
+	sessionRepo := &mockSessionRepo{
+		sweepExpiredFn: func(_ context.Context) ([]uuid.UUID, error) {
+			return nil, domain.ErrInfrastructure
+		},
+	}
+
+	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, time.Hour)
+
+	_, err := svc.SweepExpired(context.Background())
+	require.Error(t, err)
+	assert.ErrorIs(t, err, domain.ErrInfrastructure)
+}
+
 func TestSessionService_Create_SessionTTLApplied(t *testing.T) {
 	ttl := 2 * time.Hour
 	var createdSession *domain.Session
