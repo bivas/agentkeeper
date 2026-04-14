@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -18,6 +19,7 @@ import (
 	"github.com/bivas/agentkeeper/internal/broker/domain"
 	"github.com/bivas/agentkeeper/internal/broker/service"
 	transporthttp "github.com/bivas/agentkeeper/internal/broker/transport/http"
+	transportmcp "github.com/bivas/agentkeeper/internal/broker/transport/mcp"
 	"github.com/bivas/agentkeeper/pkg/audit"
 	"github.com/bivas/agentkeeper/pkg/secret"
 )
@@ -106,6 +108,8 @@ func run(configPath, mode string) error {
 	switch mode {
 	case "http":
 		return runHTTP(cfg, brokerSvc, auditor, otelResult, logger)
+	case "mcp":
+		return runMCP(brokerSvc, auditor, otelResult, logger)
 	default:
 		return fmt.Errorf("unsupported mode: %q (supported: http, mcp)", mode)
 	}
@@ -167,6 +171,48 @@ func runHTTP(cfg *AppConfig, svc domain.BrokerService, auditor audit.Auditor, ot
 	}
 
 	logger.Info("shutdown complete")
+	return shutdownErr
+}
+
+func runMCP(svc domain.BrokerService, auditor audit.Auditor, otelResult *OTelResult, logger *zap.Logger) error {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- transportmcp.RunStdio(ctx, svc, logger)
+	}()
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+
+	select {
+	case sig := <-sigCh:
+		logger.Info("received signal, shutting down MCP server", zap.String("signal", sig.String()))
+		cancel()
+	case err := <-errCh:
+		if err != nil {
+			return fmt.Errorf("MCP server error: %w", err)
+		}
+	}
+
+	var shutdownErr error
+
+	drainCtx, drainCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer drainCancel()
+	if err := auditor.Close(drainCtx); err != nil {
+		logger.Error("auditor close error", zap.Error(err))
+		shutdownErr = err
+	}
+
+	otelShutdownCtx, otelShutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer otelShutdownCancel()
+	if err := otelResult.Shutdown(otelShutdownCtx); err != nil {
+		logger.Error("OTel shutdown error", zap.Error(err))
+		shutdownErr = err
+	}
+
+	logger.Info("MCP shutdown complete")
 	return shutdownErr
 }
 
