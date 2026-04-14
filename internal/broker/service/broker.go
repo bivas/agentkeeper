@@ -192,10 +192,14 @@ func (s *brokerService) Health(_ context.Context) domain.HealthReport {
 }
 
 func (s *brokerService) emitEvent(ctx context.Context, eventType, correlationID, clientID, secretPath, providerType, result, reason string) {
+	actorID := clientID
+	if actorID == "" {
+		actorID = "unknown"
+	}
 	s.emitter.Emit(ctx, domain.BrokerAuditEvent{
 		EventType:     eventType,
 		CorrelationID: correlationID,
-		ClientID:      clientID,
+		ClientID:      actorID,
 		SecretPath:    secretPath,
 		ProviderType:  providerType,
 		Result:        result,
