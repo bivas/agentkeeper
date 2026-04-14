@@ -225,6 +225,31 @@ first and at least one system test in `tests/system/`.
 
 ---
 
+## Phase 11: Code Review Remediation
+
+**Purpose**: Address code review findings from [AGE-198] — 3 HIGH + 2 MEDIUM issues. Binary cleanup (A1) is already covered by Phase 10. No architectural changes — all are focused, localized fixes.
+
+**Depends on**: Phase 9 (all user stories complete and validated)
+
+### HIGH Fixes (must fix)
+
+- [ ] T056 [E3] Fix fragile `isNotExist()` in `pkg/secret/name_resolver.go:88-90` — replace `strings.Contains(err.Error(), "no such file or directory")` with `errors.Is(err, os.ErrNotExist)`. The current implementation is platform-dependent and breaks on non-English locales.
+- [ ] T057 [E1] Wire `secret_audit_emit_total` counter into `auditAdapter.Emit()` in `pkg/secret/audit.go` — the counter is defined in `pkg/secret/otel.go:48` but never recorded. Add success/failure recording with `status` attribute after `a.auditor.Write()` call: increment with `status=success` on nil error, `status=failure` on error. Pass `otelInstrumentation` reference into `auditAdapter` constructor.
+- [ ] T058 [E2] Fix health check `result` label in `pkg/secret/file_provider.go:395-420` — move `secret_health_check_total` increment from before health logic to after, and add `result` attribute (`healthy`/`unhealthy`) per plan.md observability design table.
+
+### MEDIUM Fixes (should fix)
+
+- [ ] T059 [G1] Fix log levels in `pkg/secret/file_provider.go` — change `secret.write.success` (line 311) and `secret.delete.success` (line 378) from `p.logger.Debug` to `p.logger.Info` per plan.md observability design table.
+- [ ] T060 Add unit tests for coverage gaps in `pkg/secret/audit_test.go` and `pkg/secret/provider_test.go` — cover `nopAuditEmitter.Emit()` (verify no-op behavior), `WithMeterProvider()` (verify option applies to config), `WithTracerProvider()` (verify option applies to config). These functions are currently at 0% coverage.
+
+### Validation
+
+- [ ] T061 Verify all validation gates pass after remediation — `make fmt`, `make lint`, `make test-unit`, `make test-system`
+
+**Checkpoint**: All code review findings addressed. Validation gates green. Ready for re-review.
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
@@ -239,6 +264,7 @@ first and at least one system test in `tests/system/`.
 - **US-6 (Phase 8)**: Depends on Foundational (Phase 2) — `Health()` and `Name()` are independent of data operations
 - **Polish (Phase 9)**: Depends on all user stories being complete
 - **Binary Cleanup (Phase 10)**: Depends on Phase 9 — must run before PR submission
+- **Code Review Remediation (Phase 11)**: Depends on Phase 9 — addresses code review findings, can run in parallel with Phase 10
 
 ### User Story Dependencies
 
@@ -251,7 +277,7 @@ first and at least one system test in `tests/system/`.
 
 ### Recommended Execution Order
 
-Sequential (single developer): Phase 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10
+Sequential (single developer): Phase 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11
 
 ### Within Each User Story
 
@@ -334,7 +360,7 @@ With multiple developers:
 
 | Metric | Count |
 |--------|-------|
-| Total tasks | 55 |
+| Total tasks | 61 |
 | Phase 1 (Setup) | 9 |
 | Phase 2 (Foundational) | 18 |
 | Phase 3 (US-1) | 4 |
@@ -345,6 +371,7 @@ With multiple developers:
 | Phase 8 (US-6) | 4 |
 | Phase 9 (Polish) | 8 |
 | Phase 10 (Binary Cleanup) | 4 |
+| Phase 11 (Code Review Remediation) | 6 |
 | Parallel tasks ([P]) | 23 |
 | User stories covered | 6/6 |
 | System tests | 6 (one per user story) |
