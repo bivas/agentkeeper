@@ -60,14 +60,17 @@ func TestUS4_RevokeByClient_AuditEvent(t *testing.T) {
 
 	resp := env.deleteHTTP(t, fmt.Sprintf("/v1/sessions/by-client/%s", clientID))
 	require.Equal(t, http.StatusOK, resp.StatusCode)
-	resp.Body.Close()
+	body := decodeSessionBody[sessionRevokeResp](t, resp)
 
 	time.Sleep(200 * time.Millisecond)
 
 	events := env.sessionAuditEvents(t)
 	revokeEvts := findAllSessionAuditEvents(events, "session.revoke")
-	require.NotEmpty(t, revokeEvts, "expected at least one session.revoke audit event")
-	assert.Equal(t, "success", revokeEvts[0].Result.Status)
+	require.Len(t, revokeEvts, body.RevokedCount, "one audit event per revoked session")
+	for _, evt := range revokeEvts {
+		assert.Equal(t, "success", evt.Result.Status)
+		assert.Equal(t, "session", evt.Target.Type)
+	}
 }
 
 func TestUS4_RevokeByClient_InvalidClientID(t *testing.T) {

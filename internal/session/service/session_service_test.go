@@ -21,7 +21,7 @@ type mockSessionRepo struct {
 	getByTokenHashFn     func(ctx context.Context, tokenHash string) (*domain.Session, error)
 	updateLastActivityFn func(ctx context.Context, id uuid.UUID, at time.Time) error
 	refreshExpiryFn      func(ctx context.Context, id uuid.UUID, newExpiresAt time.Time) error
-	revokeByClientFn     func(ctx context.Context, clientID uuid.UUID) (int, error)
+	revokeByClientFn     func(ctx context.Context, clientID uuid.UUID) ([]uuid.UUID, error)
 	sweepExpiredFn       func(ctx context.Context) ([]uuid.UUID, error)
 }
 
@@ -60,11 +60,11 @@ func (m *mockSessionRepo) RefreshExpiry(ctx context.Context, id uuid.UUID, newEx
 	return nil
 }
 
-func (m *mockSessionRepo) RevokeByClient(ctx context.Context, clientID uuid.UUID) (int, error) {
+func (m *mockSessionRepo) RevokeByClient(ctx context.Context, clientID uuid.UUID) ([]uuid.UUID, error) {
 	if m.revokeByClientFn != nil {
 		return m.revokeByClientFn(ctx, clientID)
 	}
-	return 0, nil
+	return nil, nil
 }
 
 func (m *mockSessionRepo) SweepExpired(ctx context.Context) ([]uuid.UUID, error) {
@@ -540,11 +540,12 @@ func TestSessionService_Refresh_NotFound(t *testing.T) {
 
 func TestSessionService_RevokeByClient_ActiveSessions(t *testing.T) {
 	clientID := uuid.New()
+	id1, id2, id3 := uuid.New(), uuid.New(), uuid.New()
 
 	sessionRepo := &mockSessionRepo{
-		revokeByClientFn: func(_ context.Context, id uuid.UUID) (int, error) {
+		revokeByClientFn: func(_ context.Context, id uuid.UUID) ([]uuid.UUID, error) {
 			assert.Equal(t, clientID, id)
-			return 3, nil
+			return []uuid.UUID{id1, id2, id3}, nil
 		},
 	}
 
@@ -564,20 +565,22 @@ func TestSessionService_RevokeByClient_ActiveSessions(t *testing.T) {
 	assert.Equal(t, 3, count)
 	assert.True(t, cacheInvalidated, "cache should be invalidated for client")
 
-	require.Len(t, emitter.events, 1)
-	assert.Equal(t, "session.revoke", emitter.events[0].Action)
-	assert.Equal(t, "success", emitter.events[0].Result)
-	assert.Equal(t, clientID.String(), emitter.events[0].TargetID)
-	assert.Equal(t, "client", emitter.events[0].TargetType)
-	assert.Equal(t, "3", emitter.events[0].Metadata["revoked_count"])
+	require.Len(t, emitter.events, 3)
+	for i, id := range []uuid.UUID{id1, id2, id3} {
+		assert.Equal(t, "session.revoke", emitter.events[i].Action)
+		assert.Equal(t, "success", emitter.events[i].Result)
+		assert.Equal(t, id.String(), emitter.events[i].TargetID)
+		assert.Equal(t, "session", emitter.events[i].TargetType)
+		assert.Equal(t, clientID.String(), emitter.events[i].Metadata["client_id"])
+	}
 }
 
 func TestSessionService_RevokeByClient_NoActiveSessions(t *testing.T) {
 	clientID := uuid.New()
 
 	sessionRepo := &mockSessionRepo{
-		revokeByClientFn: func(_ context.Context, _ uuid.UUID) (int, error) {
-			return 0, nil
+		revokeByClientFn: func(_ context.Context, _ uuid.UUID) ([]uuid.UUID, error) {
+			return nil, nil
 		},
 	}
 
@@ -592,8 +595,8 @@ func TestSessionService_RevokeByClient_NoActiveSessions(t *testing.T) {
 
 func TestSessionService_RevokeByClient_RepoError(t *testing.T) {
 	sessionRepo := &mockSessionRepo{
-		revokeByClientFn: func(_ context.Context, _ uuid.UUID) (int, error) {
-			return 0, domain.ErrInfrastructure
+		revokeByClientFn: func(_ context.Context, _ uuid.UUID) ([]uuid.UUID, error) {
+			return nil, domain.ErrInfrastructure
 		},
 	}
 
@@ -608,8 +611,8 @@ func TestSessionService_RevokeByClient_CacheInvalidated(t *testing.T) {
 	clientID := uuid.New()
 
 	sessionRepo := &mockSessionRepo{
-		revokeByClientFn: func(_ context.Context, _ uuid.UUID) (int, error) {
-			return 2, nil
+		revokeByClientFn: func(_ context.Context, _ uuid.UUID) ([]uuid.UUID, error) {
+			return []uuid.UUID{uuid.New(), uuid.New()}, nil
 		},
 	}
 
@@ -780,4 +783,73 @@ func TestSessionService_Create_SessionTTLApplied(t *testing.T) {
 
 	expectedExpiry := session.CreatedAt.Add(ttl)
 	assert.WithinDuration(t, expectedExpiry, createdSession.ExpiresAt, time.Second)
+}
+
+func TestSessionService_Validate_SuccessfulValidationAudit_Disabled(t *testing.T) {
+	clientID := uuid.New()
+	sessionID := uuid.New()
+	now := time.Now().UTC()
+
+	sessionRepo := &mockSessionRepo{
+		getByTokenHashFn: func(_ context.Context, _ string) (*domain.Session, error) {
+			return &domain.Session{
+				ID:        sessionID,
+				ClientID:  clientID,
+				TokenHash: "somehash",
+				Status:    domain.SessionStatusActive,
+				CreatedAt: now,
+				ExpiresAt: now.Add(time.Hour),
+			}, nil
+		},
+	}
+
+	emitter := &mockEmitter{}
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
+
+	result, err := svc.Validate(context.Background(), "a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8")
+	require.NoError(t, err)
+	assert.True(t, result.Valid)
+
+	for _, evt := range emitter.events {
+		assert.NotEqual(t, "session.validate", evt.Action, "no session.validate audit when disabled")
+	}
+}
+
+func TestSessionService_Validate_SuccessfulValidationAudit_Enabled(t *testing.T) {
+	clientID := uuid.New()
+	sessionID := uuid.New()
+	now := time.Now().UTC()
+
+	sessionRepo := &mockSessionRepo{
+		getByTokenHashFn: func(_ context.Context, _ string) (*domain.Session, error) {
+			return &domain.Session{
+				ID:        sessionID,
+				ClientID:  clientID,
+				TokenHash: "somehash",
+				Status:    domain.SessionStatusActive,
+				CreatedAt: now,
+				ExpiresAt: now.Add(time.Hour),
+			}, nil
+		},
+	}
+
+	emitter := &mockEmitter{}
+	svc, err := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, zap.NewNop(), noop.Meter{}, traceNoop.Tracer{}, time.Hour, WithLogSuccessfulValidations(true))
+	require.NoError(t, err)
+
+	result, err := svc.Validate(context.Background(), "a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8")
+	require.NoError(t, err)
+	assert.True(t, result.Valid)
+
+	var found bool
+	for _, evt := range emitter.events {
+		if evt.Action == "session.validate" {
+			found = true
+			assert.Equal(t, "success", evt.Result)
+			assert.Equal(t, sessionID.String(), evt.TargetID)
+			assert.Equal(t, "session", evt.TargetType)
+			assert.Equal(t, clientID.String(), evt.ActorID)
+		}
+	}
+	assert.True(t, found, "expected session.validate audit event when enabled")
 }

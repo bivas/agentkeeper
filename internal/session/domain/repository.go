@@ -14,7 +14,7 @@ type SessionRepository interface {
 	GetByTokenHash(ctx context.Context, tokenHash string) (*Session, error)
 	UpdateLastActivity(ctx context.Context, id uuid.UUID, at time.Time) error
 	RefreshExpiry(ctx context.Context, id uuid.UUID, newExpiresAt time.Time) error
-	RevokeByClient(ctx context.Context, clientID uuid.UUID) (int, error)
+	RevokeByClient(ctx context.Context, clientID uuid.UUID) ([]uuid.UUID, error)
 	SweepExpired(ctx context.Context) ([]uuid.UUID, error)
 }
 

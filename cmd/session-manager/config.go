@@ -60,13 +60,19 @@ type OTelConfig struct {
 	TraceExporter  string `mapstructure:"trace_exporter"`
 }
 
+// AuditConfig extends the shared audit.Config with session-manager-specific options.
+type AuditConfig struct {
+	audit.Config             `mapstructure:",squash"`
+	LogSuccessfulValidations bool `mapstructure:"log_successful_validations"`
+}
+
 // AppConfig is the top-level configuration loaded from YAML + env overrides.
 type AppConfig struct {
 	Database       DatabaseConfig       `mapstructure:"database"`
 	Session        SessionConfig        `mapstructure:"session"`
 	Cache          CacheConfig          `mapstructure:"cache"`
 	ClientRegistry ClientRegistryConfig `mapstructure:"client_registry"`
-	Audit          audit.Config         `mapstructure:"audit"`
+	Audit          AuditConfig          `mapstructure:"audit"`
 	Server         ServerConfig         `mapstructure:"server"`
 	Log            LogConfig            `mapstructure:"log"`
 	OTel           OTelConfig           `mapstructure:"otel"`
@@ -103,6 +109,10 @@ func loadConfig(configPath string) (*AppConfig, error) {
 		return nil, fmt.Errorf("unmarshalling config: %w", err)
 	}
 
+	if cfg.Session.TTL > 24*time.Hour {
+		return nil, fmt.Errorf("session.ttl %v exceeds maximum allowed value of 24h", cfg.Session.TTL)
+	}
+
 	return &cfg, nil
 }
 
@@ -128,6 +138,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("audit.fsync_per_event", true)
 	v.SetDefault("audit.batch_fsync_interval", "0s")
 	v.SetDefault("audit.drain_timeout", "30s")
+	v.SetDefault("audit.log_successful_validations", false)
 
 	v.SetDefault("server.address", ":8082")
 	v.SetDefault("server.read_timeout", "10s")

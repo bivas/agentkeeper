@@ -109,22 +109,31 @@ func (r *SessionRepository) RefreshExpiry(ctx context.Context, id uuid.UUID, new
 }
 
 // RevokeByClient revokes all active sessions for the given client, returning
-// the number of sessions revoked.
-func (r *SessionRepository) RevokeByClient(ctx context.Context, clientID uuid.UUID) (int, error) {
-	var count int
+// the IDs of revoked sessions.
+func (r *SessionRepository) RevokeByClient(ctx context.Context, clientID uuid.UUID) ([]uuid.UUID, error) {
+	var ids []uuid.UUID
 	err := r.inst.observe(ctx, "UPDATE", "sessions", func(ctx context.Context) error {
-		tag, err := r.pool.Exec(ctx,
+		rows, err := r.pool.Query(ctx,
 			`UPDATE sessions SET status = 'revoked', revoked_at = now()
-			 WHERE client_id = $1 AND status = 'active'`,
+			 WHERE client_id = $1 AND status = 'active'
+			 RETURNING id`,
 			clientID,
 		)
 		if err != nil {
 			return fmt.Errorf("revoke sessions by client: %w", err)
 		}
-		count = int(tag.RowsAffected())
-		return nil
+		defer rows.Close()
+
+		for rows.Next() {
+			var id uuid.UUID
+			if err := rows.Scan(&id); err != nil {
+				return fmt.Errorf("scan revoked session id: %w", err)
+			}
+			ids = append(ids, id)
+		}
+		return rows.Err()
 	})
-	return count, err
+	return ids, err
 }
 
 // SweepExpired marks active sessions past their expiry as expired, returning

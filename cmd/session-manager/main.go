@@ -93,7 +93,7 @@ func run() int {
 		return 1
 	}
 
-	auditor, err := audit.NewFileAuditor(cfg.Audit, logger)
+	auditor, err := audit.NewFileAuditor(cfg.Audit.Config, logger)
 	if err != nil {
 		logger.Error("creating auditor", zap.Error(err))
 		return 1
@@ -131,6 +131,7 @@ func run() int {
 		meter,
 		tracer,
 		cfg.Session.TTL,
+		service.WithLogSuccessfulValidations(cfg.Audit.LogSuccessfulValidations),
 	)
 	if err != nil {
 		logger.Error("creating session service", zap.Error(err))

@@ -113,6 +113,44 @@ func TestUS2_ValidateSession_GracefulDegradation_NilCache(t *testing.T) {
 	assert.Equal(t, created.SessionID, result.SessionID)
 }
 
+func TestUS2_ValidateSession_AuditEvent_SuccessfulValidation_WhenEnabled(t *testing.T) {
+	env := setupSessionTestEnvWithValidationAudit(t)
+	clientID := uuid.New().String()
+
+	env.setMockAdminActiveClient([]string{"reader"})
+	secret := env.provisionCredential(t, clientID)
+	created := env.createSession(t, clientID, secret)
+
+	_, result := env.validateToken(t, created.Token)
+	require.True(t, result.Valid)
+
+	time.Sleep(200 * time.Millisecond)
+
+	events := env.sessionAuditEvents(t)
+	validateEvts := findAllSessionAuditEvents(events, "session.validate")
+	require.NotEmpty(t, validateEvts, "expected session.validate audit event when enabled")
+	assert.Equal(t, "success", validateEvts[0].Result.Status)
+	assert.Equal(t, "session", validateEvts[0].Target.Type)
+}
+
+func TestUS2_ValidateSession_AuditEvent_SuccessfulValidation_WhenDisabled(t *testing.T) {
+	env := setupSessionTestEnv(t)
+	clientID := uuid.New().String()
+
+	env.setMockAdminActiveClient([]string{"reader"})
+	secret := env.provisionCredential(t, clientID)
+	created := env.createSession(t, clientID, secret)
+
+	_, result := env.validateToken(t, created.Token)
+	require.True(t, result.Valid)
+
+	time.Sleep(200 * time.Millisecond)
+
+	events := env.sessionAuditEvents(t)
+	validateEvts := findAllSessionAuditEvents(events, "session.validate")
+	assert.Empty(t, validateEvts, "no session.validate audit event when disabled")
+}
+
 func TestUS2_ValidateSession_AuditEvent_DeniedValidation(t *testing.T) {
 	env := setupSessionTestEnv(t)
 

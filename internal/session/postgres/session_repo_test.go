@@ -152,9 +152,9 @@ func TestSessionRepository_RevokeByClient(t *testing.T) {
 	otherSession.TokenHash = strings.Repeat("ff", 32)
 	require.NoError(t, repo.Create(ctx, otherSession))
 
-	count, err := repo.RevokeByClient(ctx, clientID)
+	ids, err := repo.RevokeByClient(ctx, clientID)
 	require.NoError(t, err)
-	assert.Equal(t, 3, count)
+	assert.Len(t, ids, 3)
 
 	otherGot, err := repo.GetByID(ctx, otherSession.ID)
 	require.NoError(t, err)
@@ -166,9 +166,9 @@ func TestSessionRepository_RevokeByClient_NoActiveSessions(t *testing.T) {
 	repo := newSessionRepo(t, pool)
 	ctx := context.Background()
 
-	count, err := repo.RevokeByClient(ctx, uuid.New())
+	ids, err := repo.RevokeByClient(ctx, uuid.New())
 	require.NoError(t, err)
-	assert.Equal(t, 0, count)
+	assert.Empty(t, ids)
 }
 
 func TestSessionRepository_SweepExpired(t *testing.T) {

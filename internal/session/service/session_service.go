@@ -30,6 +30,8 @@ type SessionServiceImpl struct {
 	audit    domain.AuditEmitter
 	ttl      time.Duration
 
+	logSuccessfulValidations bool
+
 	logger           *zap.Logger
 	meter            metric.Meter
 	tracer           trace.Tracer
@@ -53,6 +55,7 @@ func NewSessionService(
 	meter metric.Meter,
 	tracer trace.Tracer,
 	ttl time.Duration,
+	opts ...Option,
 ) (domain.SessionService, error) {
 	if cache == nil {
 		cache = sessioncache.Noop()
@@ -95,7 +98,7 @@ func NewSessionService(
 		return nil, fmt.Errorf("create session_sweep_expired_total counter: %w", err)
 	}
 
-	return &SessionServiceImpl{
+	svc := &SessionServiceImpl{
 		sessions:         sessions,
 		creds:            creds,
 		auth:             auth,
@@ -112,7 +115,21 @@ func NewSessionService(
 		refreshCounter:   refreshCounter,
 		revokeCounter:    revokeCounter,
 		sweepCounter:     sweepCounter,
-	}, nil
+	}
+	for _, o := range opts {
+		o(svc)
+	}
+	return svc, nil
+}
+
+// Option configures optional SessionService behaviour.
+type Option func(*SessionServiceImpl)
+
+// WithLogSuccessfulValidations enables audit emission for successful validations.
+func WithLogSuccessfulValidations(enabled bool) Option {
+	return func(s *SessionServiceImpl) {
+		s.logSuccessfulValidations = enabled
+	}
 }
 
 // Create authenticates the client, issues a new session, persists it, and returns the raw bearer token.
@@ -234,6 +251,16 @@ func (s *SessionServiceImpl) recordValidateOutcome(ctx context.Context, res *dom
 			zap.String("session_id", res.SessionID.String()),
 			zap.String("client_id", res.ClientID.String()),
 		)
+		if s.logSuccessfulValidations {
+			s.audit.Emit(ctx, domain.AuditEvent{
+				Action:     "session.validate",
+				ActorID:    res.ClientID.String(),
+				ActorType:  "client",
+				TargetID:   res.SessionID.String(),
+				TargetType: "session",
+				Result:     "success",
+			})
+		}
 		return
 	}
 	result := validateMetricResult(res.DenialReason)
@@ -460,28 +487,28 @@ func (s *SessionServiceImpl) RevokeByClient(ctx context.Context, clientID uuid.U
 	ctx, span := s.tracer.Start(ctx, "session.revoke", trace.WithAttributes(attribute.String("client_id", clientID.String())))
 	defer span.End()
 
-	count, err := s.sessions.RevokeByClient(ctx, clientID)
+	ids, err := s.sessions.RevokeByClient(ctx, clientID)
 	if err != nil {
 		return 0, err
 	}
 
 	s.cache.InvalidateByClient(clientID)
 
-	if count > 0 {
+	for _, id := range ids {
 		s.audit.Emit(ctx, domain.AuditEvent{
 			Action:     "session.revoke",
 			ActorID:    "operator",
 			ActorType:  "operator",
-			TargetID:   clientID.String(),
-			TargetType: "client",
+			TargetID:   id.String(),
+			TargetType: "session",
 			Result:     "success",
 			Metadata: map[string]string{
-				"client_id":     clientID.String(),
-				"revoked_count": fmt.Sprintf("%d", count),
+				"client_id": clientID.String(),
 			},
 		})
 	}
 
+	count := len(ids)
 	span.SetAttributes(attribute.Int("revoked_count", count))
 	s.logger.Info("session.revoke.success",
 		zap.String("client_id", clientID.String()),
