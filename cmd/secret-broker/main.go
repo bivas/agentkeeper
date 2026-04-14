@@ -66,6 +66,9 @@ func run(configPath, mode string) error {
 		return fmt.Errorf("creating auditor: %w", err)
 	}
 
+	if cfg.Provider.Type != "file" {
+		return fmt.Errorf("unsupported provider type: %q (supported: file)", cfg.Provider.Type)
+	}
 	providerOpts := []secret.Option{
 		secret.WithLogger(logger),
 	}

@@ -9,6 +9,7 @@ import (
 // ErrorCategory classifies broker errors for fixed client-facing messages.
 type ErrorCategory string
 
+// Broker error categories for client-facing error classification.
 const (
 	ErrCategoryAuthentication    ErrorCategory = "authentication_failed"
 	ErrCategoryAuthorization     ErrorCategory = "authorization_denied"

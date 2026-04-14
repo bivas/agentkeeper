@@ -1,3 +1,4 @@
+// Package mcp implements the secret-broker MCP stdio transport.
 package mcp
 
 import (

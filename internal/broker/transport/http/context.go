@@ -1,3 +1,4 @@
+// Package http implements the secret-broker HTTP transport layer.
 package http
 
 import "context"
