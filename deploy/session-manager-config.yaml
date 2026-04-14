@@ -5,19 +5,28 @@ database:
   conn_max_lifetime: "5m"
   migrate_on_start: true
 
+session:
+  ttl: "1h"
+  sweep_interval: "5m"
+
 cache:
-  authorization_ttl: "30s"
+  enabled: false
+  ttl: "30s"
+
+client_registry:
+  base_url: "http://localhost:8081"
+  timeout: "5s"
 
 audit:
   output_dir: "/tmp/agentkeeper/audit"
-  max_file_size: 1073741824  # 1 GB
+  max_file_size: 1073741824
   rotate_day_boundary: true
   fsync_per_event: true
   batch_fsync_interval: "0s"
   drain_timeout: "30s"
 
 server:
-  address: ":8081"
+  address: ":8082"
   read_timeout: "10s"
   write_timeout: "10s"
   idle_timeout: "120s"

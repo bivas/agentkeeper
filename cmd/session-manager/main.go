@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/spf13/cobra"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 
@@ -24,24 +24,36 @@ import (
 	"github.com/bivas/agentkeeper/pkg/audit"
 )
 
-func main() {
-	os.Exit(run())
+var cfgFile string
+
+func newRootCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:          "session-manager",
+		Short:        "Agentkeeper session lifecycle management service",
+		SilenceUsage: true,
+		RunE: func(_ *cobra.Command, _ []string) error {
+			return runServer(cfgFile)
+		},
+	}
+	cmd.Flags().StringVar(&cfgFile, "config", "", "path to config file")
+	return cmd
 }
 
-func run() int {
-	configPath := flag.String("config", "", "path to config file")
-	flag.Parse()
+func main() {
+	if err := newRootCmd().Execute(); err != nil {
+		os.Exit(1)
+	}
+}
 
-	cfg, err := loadConfig(*configPath)
+func runServer(configPath string) error {
+	cfg, err := loadConfig(configPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "loading config: %v\n", err)
-		return 1
+		return fmt.Errorf("loading config: %w", err)
 	}
 
 	logger, err := buildLogger(cfg.Log)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "building logger: %v\n", err)
-		return 1
+		return fmt.Errorf("building logger: %w", err)
 	}
 	defer func() { _ = logger.Sync() }()
 
@@ -54,8 +66,7 @@ func run() int {
 
 	otelResult, err := setupOTel(ctx, cfg.OTel)
 	if err != nil {
-		logger.Error("setting up OTel", zap.Error(err))
-		return 1
+		return fmt.Errorf("setting up OTel: %w", err)
 	}
 	logger.Info("OTel providers initialised",
 		zap.Bool("enabled", cfg.OTel.Enabled),
@@ -68,40 +79,34 @@ func run() int {
 
 	pool, err := connectDB(ctx, cfg.Database)
 	if err != nil {
-		logger.Error("connecting to database", zap.Error(err))
-		return 1
+		return fmt.Errorf("connecting to database: %w", err)
 	}
 	defer pool.Close()
 
 	if cfg.Database.MigrateOnStart {
 		logger.Info("running database migrations")
 		if err := postgres.RunMigrations(cfg.Database.URL); err != nil {
-			logger.Error("running migrations", zap.Error(err))
-			return 1
+			return fmt.Errorf("running migrations: %w", err)
 		}
 		logger.Info("database migrations complete")
 	}
 
 	sessionRepo, err := postgres.NewSessionRepository(pool, meter, tracer)
 	if err != nil {
-		logger.Error("creating session repository", zap.Error(err))
-		return 1
+		return fmt.Errorf("creating session repository: %w", err)
 	}
 	credRepo, err := postgres.NewCredentialRepository(pool, meter, tracer)
 	if err != nil {
-		logger.Error("creating credential repository", zap.Error(err))
-		return 1
+		return fmt.Errorf("creating credential repository: %w", err)
 	}
 
 	auditor, err := audit.NewFileAuditor(cfg.Audit.Config, logger)
 	if err != nil {
-		logger.Error("creating auditor", zap.Error(err))
-		return 1
+		return fmt.Errorf("creating auditor: %w", err)
 	}
 	auditEmitter, err := service.NewAuditEmitter(auditor, "session-manager", logger, meter, tracer)
 	if err != nil {
-		logger.Error("creating audit emitter", zap.Error(err))
-		return 1
+		return fmt.Errorf("creating audit emitter: %w", err)
 	}
 
 	var cache *sessioncache.SessionCache
@@ -134,8 +139,7 @@ func run() int {
 		service.WithLogSuccessfulValidations(cfg.Audit.LogSuccessfulValidations),
 	)
 	if err != nil {
-		logger.Error("creating session service", zap.Error(err))
-		return 1
+		return fmt.Errorf("creating session service: %w", err)
 	}
 
 	credSvc := service.NewCredentialService(credRepo)
@@ -199,14 +203,13 @@ func run() int {
 		logger.Info("received signal, shutting down", zap.String("signal", sig.String()))
 	case err := <-errCh:
 		if err != nil {
-			logger.Error("server error", zap.Error(err))
 			sweepCancel()
 			<-sweepDone
-			return 1
+			return fmt.Errorf("server error: %w", err)
 		}
 	}
 
-	exitCode := 0
+	var shutdownErr error
 
 	// Graceful shutdown: stop sweep first
 	sweepCancel()
@@ -218,7 +221,7 @@ func run() int {
 
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		logger.Error("HTTP server shutdown error", zap.Error(err))
-		exitCode = 1
+		shutdownErr = err
 	}
 
 	// Close audit subsystem
@@ -227,7 +230,7 @@ func run() int {
 
 	if err := auditor.Close(drainCtx); err != nil {
 		logger.Error("auditor close error", zap.Error(err))
-		exitCode = 1
+		shutdownErr = err
 	}
 
 	// Close OTel providers
@@ -236,11 +239,11 @@ func run() int {
 
 	if err := otelResult.Shutdown(otelShutdownCtx); err != nil {
 		logger.Error("OTel shutdown error", zap.Error(err))
-		exitCode = 1
+		shutdownErr = err
 	}
 
 	logger.Info("shutdown complete")
-	return exitCode
+	return shutdownErr
 }
 
 func connectDB(ctx context.Context, cfg DatabaseConfig) (*pgxpool.Pool, error) {
