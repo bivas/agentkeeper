@@ -21,7 +21,7 @@ import (
 func newTestHandler() *Handler {
 	return &Handler{
 		sessions: &mockSessionService{},
-		creds:    &mockCredentialRepo{},
+		creds:    &mockCredentialService{},
 		logger:   zap.NewNop(),
 	}
 }
@@ -550,13 +550,19 @@ func TestHandler_RevokeByClient_ServiceError(t *testing.T) {
 
 func TestHandler_CreateCredential_Success(t *testing.T) {
 	clientID := uuid.New()
+	credID := uuid.New()
+	now := time.Now().UTC().Truncate(time.Second)
 
 	h := newTestHandler()
-	h.creds = &mockCredentialRepo{
-		createFn: func(_ context.Context, cred *domain.ClientCredential) error {
-			assert.Equal(t, clientID, cred.ClientID)
-			assert.NotEmpty(t, cred.SecretHash)
-			return nil
+	h.creds = &mockCredentialService{
+		createFn: func(_ context.Context, cID uuid.UUID) (*domain.ClientCredential, string, error) {
+			assert.Equal(t, clientID, cID)
+			return &domain.ClientCredential{
+				ID:        credID,
+				ClientID:  cID,
+				Status:    domain.CredentialStatusActive,
+				CreatedAt: now,
+			}, "plaintext-secret", nil
 		},
 	}
 

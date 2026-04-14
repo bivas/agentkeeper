@@ -34,6 +34,11 @@ type Authenticator interface {
 	Authenticate(ctx context.Context, clientID uuid.UUID, secret string) error
 }
 
+// CredentialService encapsulates credential provisioning business logic.
+type CredentialService interface {
+	CreateCredential(ctx context.Context, clientID uuid.UUID) (*ClientCredential, string, error)
+}
+
 // RegistryClient represents the resolved client info from the client registry.
 type RegistryClient struct {
 	ID     uuid.UUID

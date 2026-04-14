@@ -2,15 +2,12 @@
 package http
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"net/http"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
-	"golang.org/x/crypto/bcrypt"
 
 	"github.com/bivas/agentkeeper/internal/session/domain"
 )
@@ -18,14 +15,14 @@ import (
 // Handler groups HTTP request handlers for the session-manager API.
 type Handler struct {
 	sessions domain.SessionService
-	creds    domain.CredentialRepository
+	creds    domain.CredentialService
 	logger   *zap.Logger
 }
 
 // NewHandler creates a Handler with the given service dependencies.
 func NewHandler(
 	sessions domain.SessionService,
-	creds domain.CredentialRepository,
+	creds domain.CredentialService,
 	logger *zap.Logger,
 ) *Handler {
 	return &Handler{
@@ -285,31 +282,8 @@ func (h *Handler) CreateCredential(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	secretBytes := make([]byte, 32)
-	if _, err := rand.Read(secretBytes); err != nil {
-		h.logger.Error("failed to generate credential secret", zap.Error(err))
-		writeError(w, http.StatusInternalServerError, "internal_error", "Internal server error")
-		return
-	}
-	plainSecret := hex.EncodeToString(secretBytes)
-
-	hash, err := bcrypt.GenerateFromPassword([]byte(plainSecret), bcrypt.DefaultCost)
+	cred, plainSecret, err := h.creds.CreateCredential(r.Context(), clientID)
 	if err != nil {
-		h.logger.Error("failed to hash credential secret", zap.Error(err))
-		writeError(w, http.StatusInternalServerError, "internal_error", "Internal server error")
-		return
-	}
-
-	now := time.Now().UTC()
-	cred := &domain.ClientCredential{
-		ID:         uuid.New(),
-		ClientID:   clientID,
-		SecretHash: string(hash),
-		Status:     domain.CredentialStatusActive,
-		CreatedAt:  now,
-	}
-
-	if err := h.creds.Create(r.Context(), cred); err != nil {
 		writeServiceError(w, err)
 		return
 	}

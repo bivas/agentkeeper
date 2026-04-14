@@ -8,17 +8,24 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/bivas/agentkeeper/internal/session/domain"
 )
 
 type mockCredentialRepo struct {
+	createFn              func(ctx context.Context, cred *domain.ClientCredential) error
 	getActiveByClientIDFn func(ctx context.Context, clientID uuid.UUID) ([]domain.ClientCredential, error)
 	updateLastUsedFn      func(ctx context.Context, id uuid.UUID, at time.Time) error
 }
 
-func (m *mockCredentialRepo) Create(_ context.Context, _ *domain.ClientCredential) error { return nil }
+func (m *mockCredentialRepo) Create(ctx context.Context, cred *domain.ClientCredential) error {
+	if m.createFn != nil {
+		return m.createFn(ctx, cred)
+	}
+	return nil
+}
 
 func (m *mockCredentialRepo) GetActiveByClientID(ctx context.Context, clientID uuid.UUID) ([]domain.ClientCredential, error) {
 	if m.getActiveByClientIDFn != nil {
@@ -56,7 +63,7 @@ func TestAuthenticator_ValidSecret(t *testing.T) {
 		},
 	}
 
-	auth := NewAuthenticator(repo)
+	auth := NewAuthenticator(repo, zap.NewNop())
 	err = auth.Authenticate(context.Background(), clientID, secret)
 
 	require.NoError(t, err)
@@ -75,7 +82,7 @@ func TestAuthenticator_InvalidSecret(t *testing.T) {
 		},
 	}
 
-	auth := NewAuthenticator(repo)
+	auth := NewAuthenticator(repo, zap.NewNop())
 	err = auth.Authenticate(context.Background(), uuid.New(), "wrong-secret")
 
 	require.Error(t, err)
@@ -89,7 +96,7 @@ func TestAuthenticator_NoActiveCredentials(t *testing.T) {
 		},
 	}
 
-	auth := NewAuthenticator(repo)
+	auth := NewAuthenticator(repo, zap.NewNop())
 	err := auth.Authenticate(context.Background(), uuid.New(), "any-secret")
 
 	require.Error(t, err)
@@ -117,7 +124,7 @@ func TestAuthenticator_MultipleCredentials_SecondMatches(t *testing.T) {
 		},
 	}
 
-	auth := NewAuthenticator(repo)
+	auth := NewAuthenticator(repo, zap.NewNop())
 	err := auth.Authenticate(context.Background(), uuid.New(), secret)
 
 	require.NoError(t, err)

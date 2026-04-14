@@ -86,6 +86,12 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		return
 	}
 
+	if errors.Is(err, context.DeadlineExceeded) {
+		responseLogger.Warn("request deadline exceeded", zap.Error(err))
+		writeError(w, http.StatusGatewayTimeout, "gateway_timeout", "Request deadline exceeded")
+		return
+	}
+
 	if errors.Is(err, context.Canceled) {
 		responseLogger.Warn("client closed request", zap.Error(err))
 		writeError(w, 499, "client_closed_request", "Client closed request")

@@ -109,7 +109,7 @@ func setupSessionTestEnv(t *testing.T) *sessionTestEnv {
 	auditEmitter, err := service.NewAuditEmitter(fileAuditor, "session-manager", logger, meter, tracer)
 	require.NoError(t, err)
 
-	authenticator := service.NewAuthenticator(credRepo)
+	authenticator := service.NewAuthenticator(credRepo, logger)
 	registryClient := registry.NewClient(env.mockAdminSrv.URL, 5*time.Second, logger, tracer, meter)
 
 	sessionSvc, err := service.NewSessionService(
@@ -123,7 +123,8 @@ func setupSessionTestEnv(t *testing.T) *sessionTestEnv {
 	)
 	require.NoError(t, err)
 
-	handler := transporthttp.NewHandler(sessionSvc, credRepo, logger)
+	credSvc := service.NewCredentialService(credRepo)
+	handler := transporthttp.NewHandler(sessionSvc, credSvc, logger)
 	healthHandler := transporthttp.NewHealthHandler(pool, false)
 	router := transporthttp.NewRouter(handler, healthHandler, logger)
 
@@ -202,7 +203,7 @@ func setupSessionTestEnvWithShortTTL(t *testing.T, ttl time.Duration) *sessionTe
 	auditEmitter, err := service.NewAuditEmitter(fileAuditor, "session-manager", logger, meter, tracer)
 	require.NoError(t, err)
 
-	authenticator := service.NewAuthenticator(credRepo)
+	authenticator := service.NewAuthenticator(credRepo, logger)
 	registryClient := registry.NewClient(env.mockAdminSrv.URL, 5*time.Second, logger, tracer, meter)
 
 	sessionSvc, err := service.NewSessionService(
@@ -216,7 +217,8 @@ func setupSessionTestEnvWithShortTTL(t *testing.T, ttl time.Duration) *sessionTe
 	)
 	require.NoError(t, err)
 
-	handler := transporthttp.NewHandler(sessionSvc, credRepo, logger)
+	credSvc := service.NewCredentialService(credRepo)
+	handler := transporthttp.NewHandler(sessionSvc, credSvc, logger)
 	healthHandler := transporthttp.NewHealthHandler(pool, false)
 	router := transporthttp.NewRouter(handler, healthHandler, logger)
 
@@ -295,7 +297,7 @@ func setupSessionTestEnvWithCache(t *testing.T) *sessionTestEnv {
 	auditEmitter, err := service.NewAuditEmitter(fileAuditor, "session-manager", logger, meter, tracer)
 	require.NoError(t, err)
 
-	authenticator := service.NewAuthenticator(credRepo)
+	authenticator := service.NewAuthenticator(credRepo, logger)
 	registryClient := registry.NewClient(env.mockAdminSrv.URL, 5*time.Second, logger, tracer, meter)
 
 	sessionCache := sessioncache.New(5*time.Minute, false, meter)
@@ -311,7 +313,8 @@ func setupSessionTestEnvWithCache(t *testing.T) *sessionTestEnv {
 	)
 	require.NoError(t, err)
 
-	handler := transporthttp.NewHandler(sessionSvc, credRepo, logger)
+	credSvc := service.NewCredentialService(credRepo)
+	handler := transporthttp.NewHandler(sessionSvc, credSvc, logger)
 	healthHandler := transporthttp.NewHealthHandler(pool, true)
 	router := transporthttp.NewRouter(handler, healthHandler, logger)
 
@@ -543,7 +546,7 @@ func setupSessionTestEnvWithValidationAudit(t *testing.T) *sessionTestEnv {
 	auditEmitter, err := service.NewAuditEmitter(fileAuditor, "session-manager", logger, meter, tracer)
 	require.NoError(t, err)
 
-	authenticator := service.NewAuthenticator(credRepo)
+	authenticator := service.NewAuthenticator(credRepo, logger)
 	registryClient := registry.NewClient(env.mockAdminSrv.URL, 5*time.Second, logger, tracer, meter)
 
 	sessionSvc, err := service.NewSessionService(
@@ -558,7 +561,8 @@ func setupSessionTestEnvWithValidationAudit(t *testing.T) *sessionTestEnv {
 	)
 	require.NoError(t, err)
 
-	handler := transporthttp.NewHandler(sessionSvc, credRepo, logger)
+	credSvc := service.NewCredentialService(credRepo)
+	handler := transporthttp.NewHandler(sessionSvc, credSvc, logger)
 	healthHandler := transporthttp.NewHealthHandler(pool, false)
 	router := transporthttp.NewRouter(handler, healthHandler, logger)
 

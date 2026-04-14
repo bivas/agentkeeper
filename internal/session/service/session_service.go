@@ -369,7 +369,12 @@ func (s *SessionServiceImpl) evaluateCacheEntry(ctx context.Context, entry *doma
 		return &domain.ValidationResult{Valid: false, DenialReason: "session expired"}, nil
 	}
 
-	_ = s.sessions.UpdateLastActivity(ctx, entry.SessionID, now)
+	if err := s.sessions.UpdateLastActivity(ctx, entry.SessionID, now); err != nil {
+		s.logger.Warn("session.update_last_activity.failed",
+			zap.String("session_id", entry.SessionID.String()),
+			zap.Error(err),
+		)
+	}
 
 	return &domain.ValidationResult{
 		Valid:        true,
@@ -419,7 +424,12 @@ func (s *SessionServiceImpl) evaluateSession(ctx context.Context, session *domai
 		rc = &domain.RegistryClient{ID: session.ClientID, Roles: nil}
 	}
 
-	_ = s.sessions.UpdateLastActivity(ctx, session.ID, now)
+	if err := s.sessions.UpdateLastActivity(ctx, session.ID, now); err != nil {
+		s.logger.Warn("session.update_last_activity.failed",
+			zap.String("session_id", session.ID.String()),
+			zap.Error(err),
+		)
+	}
 
 	s.cache.Store(&domain.CacheEntry{
 		TokenHash: tokenHash,

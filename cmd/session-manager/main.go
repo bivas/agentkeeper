@@ -110,7 +110,7 @@ func run() int {
 		logger.Info("validation cache enabled", zap.Duration("ttl", cfg.Cache.TTL))
 	}
 
-	auth := service.NewAuthenticator(credRepo)
+	auth := service.NewAuthenticator(credRepo, logger)
 
 	registryClient := registry.NewClient(
 		cfg.ClientRegistry.BaseURL,
@@ -138,7 +138,9 @@ func run() int {
 		return 1
 	}
 
-	handler := transporthttp.NewHandler(sessionSvc, credRepo, logger)
+	credSvc := service.NewCredentialService(credRepo)
+
+	handler := transporthttp.NewHandler(sessionSvc, credSvc, logger)
 	healthHandler := transporthttp.NewHealthHandler(pool, cfg.Cache.Enabled)
 	router := transporthttp.NewRouter(handler, healthHandler, logger)
 
@@ -166,7 +168,7 @@ func run() int {
 			case <-ticker.C:
 				count, err := sessionSvc.SweepExpired(sweepCtx)
 				if err != nil {
-					logger.Error("session.sweep.completed",
+					logger.Error("session.sweep.failed",
 						zap.Error(err),
 					)
 				} else {

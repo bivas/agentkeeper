@@ -2,7 +2,6 @@ package http
 
 import (
 	"context"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -60,21 +59,13 @@ func (m *mockSessionService) SweepExpired(ctx context.Context) (int, error) {
 	return 0, nil
 }
 
-type mockCredentialRepo struct {
-	createFn func(ctx context.Context, cred *domain.ClientCredential) error
+type mockCredentialService struct {
+	createFn func(ctx context.Context, clientID uuid.UUID) (*domain.ClientCredential, string, error)
 }
 
-func (m *mockCredentialRepo) Create(ctx context.Context, cred *domain.ClientCredential) error {
+func (m *mockCredentialService) CreateCredential(ctx context.Context, clientID uuid.UUID) (*domain.ClientCredential, string, error) {
 	if m.createFn != nil {
-		return m.createFn(ctx, cred)
+		return m.createFn(ctx, clientID)
 	}
-	return nil
-}
-
-func (m *mockCredentialRepo) GetActiveByClientID(_ context.Context, _ uuid.UUID) ([]domain.ClientCredential, error) {
-	return nil, nil
-}
-
-func (m *mockCredentialRepo) UpdateLastUsed(_ context.Context, _ uuid.UUID, _ time.Time) error {
-	return nil
+	return nil, "", nil
 }

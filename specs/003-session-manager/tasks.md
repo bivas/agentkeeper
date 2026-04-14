@@ -276,28 +276,28 @@ first and at least one Testcontainers-based system test.
 
 ### Silent Error Suppression Fix (R-003)
 
-- [ ] T078 [P] Fix R-003a: Replace `_ = s.sessions.UpdateLastActivity(...)` with warn-level logging at `session_service.go:365` (`evaluateCacheEntry`) and `session_service.go:415` (`evaluateSession`); log error with `zap.String("session_id", ...)` context in `internal/session/service/session_service.go`
-- [ ] T079 [P] Fix R-003b: Replace `_ = a.creds.UpdateLastUsed(...)` with warn-level logging at `authenticator.go:34`; add `*zap.Logger` dependency to authenticator struct and update `NewAuthenticator` constructor in `internal/session/service/authenticator.go`; update all `NewAuthenticator` call sites (`cmd/session-manager/main.go`, test files)
+- [X] T078 [P] Fix R-003a: Replace `_ = s.sessions.UpdateLastActivity(...)` with warn-level logging at `session_service.go:365` (`evaluateCacheEntry`) and `session_service.go:415` (`evaluateSession`); log error with `zap.String("session_id", ...)` context in `internal/session/service/session_service.go`
+- [X] T079 [P] Fix R-003b: Replace `_ = a.creds.UpdateLastUsed(...)` with warn-level logging at `authenticator.go:34`; add `*zap.Logger` dependency to authenticator struct and update `NewAuthenticator` constructor in `internal/session/service/authenticator.go`; update all `NewAuthenticator` call sites (`cmd/session-manager/main.go`, test files)
 
 ### Business Logic Extraction (R-004)
 
-- [ ] T080 Add `CredentialService` interface with `CreateCredential(ctx context.Context, clientID uuid.UUID) (*ClientCredential, string, error)` method to `internal/session/domain/service.go`
-- [ ] T081 Write unit tests for `CredentialService.CreateCredential` covering: valid creation returns credential + plaintext secret, bcrypt hash is stored, invalid clientID returns validation error in `internal/session/service/credential_service_test.go`
-- [ ] T082 Implement `CredentialServiceImpl` in `internal/session/service/credential_service.go`: crypto/rand secret generation → bcrypt hash → domain entity construction → repo persist → return credential + plaintext secret
-- [ ] T083 Refactor `handler.go CreateCredential` to delegate to `CredentialService.CreateCredential`; update `Handler` struct to accept `CredentialService` instead of `CredentialRepository`; update `NewHandler` constructor and all call sites (main.go, handler tests)
+- [X] T080 Add `CredentialService` interface with `CreateCredential(ctx context.Context, clientID uuid.UUID) (*ClientCredential, string, error)` method to `internal/session/domain/service.go`
+- [X] T081 Write unit tests for `CredentialService.CreateCredential` covering: valid creation returns credential + plaintext secret, bcrypt hash is stored, invalid clientID returns validation error in `internal/session/service/credential_service_test.go`
+- [X] T082 Implement `CredentialServiceImpl` in `internal/session/service/credential_service.go`: crypto/rand secret generation → bcrypt hash → domain entity construction → repo persist → return credential + plaintext secret
+- [X] T083 Refactor `handler.go CreateCredential` to delegate to `CredentialService.CreateCredential`; update `Handler` struct to accept `CredentialService` instead of `CredentialRepository`; update `NewHandler` constructor and all call sites (main.go, handler tests)
 
 ### Missing Error Mapping (R-007)
 
-- [ ] T084 [P] Write unit test in `internal/session/transport/http/response_test.go` verifying `writeServiceError` maps `context.DeadlineExceeded` to HTTP 504 and maps wrapped `context.DeadlineExceeded` to HTTP 504
-- [ ] T085 [P] Fix R-007: Add `errors.Is(err, context.DeadlineExceeded)` check in `writeServiceError` mapping to HTTP 504 Gateway Timeout, placed before the `context.Canceled` check in `internal/session/transport/http/response.go`
+- [X] T084 [P] Write unit test in `internal/session/transport/http/response_test.go` verifying `writeServiceError` maps `context.DeadlineExceeded` to HTTP 504 and maps wrapped `context.DeadlineExceeded` to HTTP 504
+- [X] T085 [P] Fix R-007: Add `errors.Is(err, context.DeadlineExceeded)` check in `writeServiceError` mapping to HTTP 504 Gateway Timeout, placed before the `context.Canceled` check in `internal/session/transport/http/response.go`
 
 ### Misleading Log Key Fix (R-009)
 
-- [ ] T086 [P] Fix R-009: Change `"session.sweep.completed"` to `"session.sweep.failed"` in the error branch at `cmd/session-manager/main.go:169`
+- [X] T086 [P] Fix R-009: Change `"session.sweep.completed"` to `"session.sweep.failed"` in the error branch at `cmd/session-manager/main.go:169`
 
 ### Quality Gate
 
-- [ ] T087 Verify all make targets pass after remediation: `make fmt`, `make lint`, `make test-unit`, `make test-system`, `make vulncheck`
+- [X] T087 Verify all make targets pass after remediation: `make fmt`, `make lint`, `make test-unit`, `make test-system`, `make vulncheck`
 
 **Checkpoint**: All 9 code review findings (R-001 through R-009) remediated. Constitution §III and §V compliance restored. All tests pass.
 
