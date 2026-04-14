@@ -586,3 +586,126 @@ func TestHandler_CreateCredential_InvalidClientIDFormat(t *testing.T) {
 
 	assert.Equal(t, http.StatusBadRequest, rr.Code)
 }
+
+func TestHandler_GetSession_Active(t *testing.T) {
+	sessionID := uuid.New()
+	clientID := uuid.New()
+	now := time.Now().UTC().Truncate(time.Second)
+	expiresAt := now.Add(time.Hour)
+	lastActivity := now.Add(-10 * time.Minute)
+
+	h := newTestHandler()
+	h.sessions = &mockSessionService{
+		getFn: func(_ context.Context, id uuid.UUID) (*domain.Session, error) {
+			assert.Equal(t, sessionID, id)
+			return &domain.Session{
+				ID:             sessionID,
+				ClientID:       clientID,
+				Status:         domain.SessionStatusActive,
+				CreatedAt:      now,
+				ExpiresAt:      expiresAt,
+				LastActivityAt: lastActivity,
+			}, nil
+		},
+	}
+
+	router := chi.NewRouter()
+	router.Get("/v1/sessions/{sessionId}", h.GetSession)
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sessionID.String(), nil)
+	rr := httptest.NewRecorder()
+
+	router.ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, sessionID.String(), resp["sessionId"])
+	assert.Equal(t, clientID.String(), resp["clientId"])
+	assert.Equal(t, "active", resp["status"])
+	assert.NotEmpty(t, resp["createdAt"])
+	assert.NotEmpty(t, resp["expiresAt"])
+	assert.NotEmpty(t, resp["lastActivityAt"])
+	assert.Nil(t, resp["revokedAt"])
+}
+
+func TestHandler_GetSession_Revoked(t *testing.T) {
+	sessionID := uuid.New()
+	clientID := uuid.New()
+	now := time.Now().UTC().Truncate(time.Second)
+	revokedAt := now.Add(-15 * time.Minute)
+
+	h := newTestHandler()
+	h.sessions = &mockSessionService{
+		getFn: func(_ context.Context, id uuid.UUID) (*domain.Session, error) {
+			return &domain.Session{
+				ID:             sessionID,
+				ClientID:       clientID,
+				Status:         domain.SessionStatusRevoked,
+				CreatedAt:      now.Add(-time.Hour),
+				ExpiresAt:      now.Add(time.Hour),
+				LastActivityAt: now.Add(-30 * time.Minute),
+				RevokedAt:      &revokedAt,
+			}, nil
+		},
+	}
+
+	router := chi.NewRouter()
+	router.Get("/v1/sessions/{sessionId}", h.GetSession)
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sessionID.String(), nil)
+	rr := httptest.NewRecorder()
+
+	router.ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, sessionID.String(), resp["sessionId"])
+	assert.Equal(t, clientID.String(), resp["clientId"])
+	assert.Equal(t, "revoked", resp["status"])
+	assert.NotNil(t, resp["revokedAt"])
+}
+
+func TestHandler_GetSession_NotFound(t *testing.T) {
+	h := newTestHandler()
+	h.sessions = &mockSessionService{
+		getFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
+			return nil, domain.ErrNotFound
+		},
+	}
+
+	router := chi.NewRouter()
+	router.Get("/v1/sessions/{sessionId}", h.GetSession)
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+uuid.New().String(), nil)
+	rr := httptest.NewRecorder()
+
+	router.ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusNotFound, rr.Code)
+
+	var resp errorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "not_found", resp.Error)
+}
+
+func TestHandler_GetSession_InvalidSessionID(t *testing.T) {
+	h := newTestHandler()
+
+	router := chi.NewRouter()
+	router.Get("/v1/sessions/{sessionId}", h.GetSession)
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/sessions/not-a-uuid", nil)
+	rr := httptest.NewRecorder()
+
+	router.ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+
+	var resp errorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "validation_failed", resp.Error)
+}

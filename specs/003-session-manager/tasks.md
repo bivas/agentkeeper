@@ -203,14 +203,14 @@ first and at least one Testcontainers-based system test.
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T052 [P] [US6] Write unit tests for `SessionService.Get` with mock repos (active session → return metadata, revoked session → return with revokedAt, not found → ErrNotFound) in `internal/session/service/session_service_test.go`
-- [ ] T053 [P] [US6] Write unit tests for GET /v1/sessions/{sessionId} handler with mock service (200 active, 200 revoked, 404 not found) in `internal/session/transport/http/handler_test.go`
-- [ ] T054 [US6] Write US-6 system test: create session → GET /sessions/{id} (active, verify all fields) → revoke → GET again (revoked, verify revokedAt) → GET nonexistent → verify 404 in `tests/system/us6_session_status_test.go`
+- [X] T052 [P] [US6] Write unit tests for `SessionService.Get` with mock repos (active session → return metadata, revoked session → return with revokedAt, not found → ErrNotFound) in `internal/session/service/session_service_test.go`
+- [X] T053 [P] [US6] Write unit tests for GET /v1/sessions/{sessionId} handler with mock service (200 active, 200 revoked, 404 not found) in `internal/session/transport/http/handler_test.go`
+- [X] T054 [US6] Write US-6 system test: create session → GET /sessions/{id} (active, verify all fields) → revoke → GET again (revoked, verify revokedAt) → GET nonexistent → verify 404 in `tests/system/us6_session_status_test.go`
 
 ### Implementation for User Story 6
 
-- [ ] T055 [US6] Implement `SessionService.Get` method (call repo.GetByID → return session metadata or ErrNotFound) in `internal/session/service/session_service.go`
-- [ ] T056 [US6] Implement GET /v1/sessions/{sessionId} handler (parse sessionId, call service.Get, return 200 with full session metadata or 404) and wire route in `internal/session/transport/http/handler.go` and `routes.go`
+- [X] T055 [US6] Implement `SessionService.Get` method (call repo.GetByID → return session metadata or ErrNotFound) in `internal/session/service/session_service.go`
+- [X] T056 [US6] Implement GET /v1/sessions/{sessionId} handler (parse sessionId, call service.Get, return 200 with full session metadata or 404) and wire route in `internal/session/transport/http/handler.go` and `routes.go`
 
 **Checkpoint**: All 6 user stories independently functional and testable.
 

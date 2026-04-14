@@ -311,8 +311,8 @@ func (s *SessionServiceImpl) RevokeByClient(ctx context.Context, clientID uuid.U
 	return count, nil
 }
 
-func (s *SessionServiceImpl) Get(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
-	return nil, domain.ErrNotFound
+func (s *SessionServiceImpl) Get(ctx context.Context, sessionID uuid.UUID) (*domain.Session, error) {
+	return s.sessions.GetByID(ctx, sessionID)
 }
 
 func (s *SessionServiceImpl) SweepExpired(ctx context.Context) (int, error) {

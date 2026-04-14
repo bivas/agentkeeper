@@ -202,6 +202,49 @@ func (h *Handler) RevokeByClient(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+type getSessionResponse struct {
+	SessionID      string  `json:"sessionId"`
+	ClientID       string  `json:"clientId"`
+	Status         string  `json:"status"`
+	CreatedAt      string  `json:"createdAt"`
+	ExpiresAt      string  `json:"expiresAt"`
+	LastActivityAt string  `json:"lastActivityAt"`
+	RevokedAt      *string `json:"revokedAt"`
+}
+
+func (h *Handler) GetSession(w http.ResponseWriter, r *http.Request) {
+	sessionIDStr := chi.URLParam(r, "sessionId")
+	sessionID, err := uuid.Parse(sessionIDStr)
+	if err != nil {
+		writeServiceError(w, domain.NewValidationError(domain.FieldError{
+			Field: "sessionId", Message: "must be a valid UUID",
+		}))
+		return
+	}
+
+	session, err := h.sessions.Get(r.Context(), sessionID)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+
+	resp := getSessionResponse{
+		SessionID:      session.ID.String(),
+		ClientID:       session.ClientID.String(),
+		Status:         string(session.Status),
+		CreatedAt:      session.CreatedAt.Format(time.RFC3339),
+		ExpiresAt:      session.ExpiresAt.Format(time.RFC3339),
+		LastActivityAt: session.LastActivityAt.Format(time.RFC3339),
+	}
+
+	if session.RevokedAt != nil {
+		formatted := session.RevokedAt.Format(time.RFC3339)
+		resp.RevokedAt = &formatted
+	}
+
+	writeJSON(w, http.StatusOK, resp)
+}
+
 type createCredentialRequest struct {
 	ClientID  string `json:"clientId"`
 	CreatedBy string `json:"createdBy,omitempty"`

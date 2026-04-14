@@ -673,6 +673,85 @@ func TestSessionService_SweepExpired_RepoError(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrInfrastructure)
 }
 
+func TestSessionService_Get_ActiveSession(t *testing.T) {
+	sessionID := uuid.New()
+	clientID := uuid.New()
+	now := time.Now().UTC()
+
+	sessionRepo := &mockSessionRepo{
+		getByIDFn: func(_ context.Context, id uuid.UUID) (*domain.Session, error) {
+			assert.Equal(t, sessionID, id)
+			return &domain.Session{
+				ID:             sessionID,
+				ClientID:       clientID,
+				TokenHash:      "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+				Status:         domain.SessionStatusActive,
+				CreatedAt:      now.Add(-30 * time.Minute),
+				ExpiresAt:      now.Add(30 * time.Minute),
+				LastActivityAt: now.Add(-10 * time.Minute),
+			}, nil
+		},
+	}
+
+	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, time.Hour)
+
+	session, err := svc.Get(context.Background(), sessionID)
+	require.NoError(t, err)
+	require.NotNil(t, session)
+	assert.Equal(t, sessionID, session.ID)
+	assert.Equal(t, clientID, session.ClientID)
+	assert.Equal(t, domain.SessionStatusActive, session.Status)
+	assert.Nil(t, session.RevokedAt)
+}
+
+func TestSessionService_Get_RevokedSession(t *testing.T) {
+	sessionID := uuid.New()
+	clientID := uuid.New()
+	now := time.Now().UTC()
+	revokedAt := now.Add(-15 * time.Minute)
+
+	sessionRepo := &mockSessionRepo{
+		getByIDFn: func(_ context.Context, id uuid.UUID) (*domain.Session, error) {
+			assert.Equal(t, sessionID, id)
+			return &domain.Session{
+				ID:             sessionID,
+				ClientID:       clientID,
+				TokenHash:      "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+				Status:         domain.SessionStatusRevoked,
+				CreatedAt:      now.Add(-time.Hour),
+				ExpiresAt:      now.Add(time.Hour),
+				LastActivityAt: now.Add(-30 * time.Minute),
+				RevokedAt:      &revokedAt,
+			}, nil
+		},
+	}
+
+	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, time.Hour)
+
+	session, err := svc.Get(context.Background(), sessionID)
+	require.NoError(t, err)
+	require.NotNil(t, session)
+	assert.Equal(t, sessionID, session.ID)
+	assert.Equal(t, clientID, session.ClientID)
+	assert.Equal(t, domain.SessionStatusRevoked, session.Status)
+	require.NotNil(t, session.RevokedAt)
+	assert.Equal(t, revokedAt, *session.RevokedAt)
+}
+
+func TestSessionService_Get_NotFound(t *testing.T) {
+	sessionRepo := &mockSessionRepo{
+		getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
+			return nil, domain.ErrNotFound
+		},
+	}
+
+	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, time.Hour)
+
+	_, err := svc.Get(context.Background(), uuid.New())
+	require.Error(t, err)
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+}
+
 func TestSessionService_Create_SessionTTLApplied(t *testing.T) {
 	ttl := 2 * time.Hour
 	var createdSession *domain.Session
