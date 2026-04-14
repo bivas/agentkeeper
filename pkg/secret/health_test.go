@@ -97,3 +97,29 @@ func TestFileProvider_Health_KeyFileRemovedThenRestored(t *testing.T) {
 	status = p.Health()
 	assert.True(t, status.Healthy)
 }
+
+func TestFileProvider_Health_BaseDirPermissionDeniedAndRecovery(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("test requires non-root user (root bypasses permission checks)")
+	}
+
+	baseDir := t.TempDir()
+
+	p, err := NewFileProvider(baseDir)
+	require.NoError(t, err)
+
+	status := p.Health()
+	require.True(t, status.Healthy, "provider should be healthy initially")
+
+	require.NoError(t, os.Chmod(baseDir, 0o000))
+	t.Cleanup(func() { _ = os.Chmod(baseDir, 0o755) })
+
+	status = p.Health()
+	assert.False(t, status.Healthy, "provider should be unhealthy when base dir has 0o000 permissions")
+	assert.Contains(t, status.Reason, "base directory")
+
+	require.NoError(t, os.Chmod(baseDir, 0o755))
+	status = p.Health()
+	assert.True(t, status.Healthy, "provider should recover when permissions are restored")
+	assert.Empty(t, status.Reason)
+}
