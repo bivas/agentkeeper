@@ -47,10 +47,12 @@ func (r *ClientRoleRepository) Assign(ctx context.Context, assignment *domain.Cl
 		}
 		if tag.RowsAffected() == 0 {
 			var exists bool
-			_ = r.pool.QueryRow(ctx,
+			if err := r.pool.QueryRow(ctx,
 				`SELECT EXISTS(SELECT 1 FROM client_roles WHERE client_id = $1 AND role_id = $2)`,
 				assignment.ClientID, assignment.RoleID,
-			).Scan(&exists)
+			).Scan(&exists); err != nil {
+				return fmt.Errorf("assign role disambiguation: %w", err)
+			}
 			if exists {
 				return nil // idempotent — assignment already exists
 			}
@@ -77,10 +79,12 @@ func (r *ClientRoleRepository) Revoke(ctx context.Context, clientID, roleID uuid
 		}
 		if tag.RowsAffected() == 0 {
 			var exists bool
-			_ = r.pool.QueryRow(ctx,
+			if err := r.pool.QueryRow(ctx,
 				`SELECT EXISTS(SELECT 1 FROM client_roles WHERE client_id = $1 AND role_id = $2)`,
 				clientID, roleID,
-			).Scan(&exists)
+			).Scan(&exists); err != nil {
+				return fmt.Errorf("revoke role disambiguation: %w", err)
+			}
 			if exists {
 				return domain.ErrClientNotActive
 			}

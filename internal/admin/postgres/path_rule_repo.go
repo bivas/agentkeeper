@@ -75,10 +75,12 @@ func (r *PathRuleRepository) Revoke(ctx context.Context, id uuid.UUID) error {
 		}
 		if tag.RowsAffected() == 0 {
 			var exists bool
-			_ = r.pool.QueryRow(ctx,
+			if err := r.pool.QueryRow(ctx,
 				`SELECT EXISTS(SELECT 1 FROM path_rules WHERE id = $1)`,
 				id,
-			).Scan(&exists)
+			).Scan(&exists); err != nil {
+				return fmt.Errorf("revoke path rule disambiguation: %w", err)
+			}
 			if exists {
 				return domain.ErrClientNotActive
 			}
