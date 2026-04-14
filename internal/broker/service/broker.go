@@ -1,0 +1,210 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
+	"go.uber.org/zap"
+
+	"github.com/bivas/agentkeeper/internal/broker/domain"
+	"github.com/bivas/agentkeeper/pkg/secret"
+)
+
+const maxSecretSize = 1 << 20 // 1 MiB
+
+type brokerService struct {
+	validator domain.SessionValidator
+	checker   domain.AuthorizationChecker
+	provider  secret.SecretProvider
+	emitter   domain.AuditEmitter
+	logger    *zap.Logger
+	tracer    trace.Tracer
+	accessDur metric.Float64Histogram
+	accessCnt metric.Int64Counter
+}
+
+// NewBrokerService creates a BrokerService that orchestrates the access flow:
+// validate → authorize → retrieve → audit.
+func NewBrokerService(
+	validator domain.SessionValidator,
+	checker domain.AuthorizationChecker,
+	provider secret.SecretProvider,
+	emitter domain.AuditEmitter,
+	logger *zap.Logger,
+	tracer trace.Tracer,
+	meter metric.Meter,
+) domain.BrokerService {
+	svc := &brokerService{
+		validator: validator,
+		checker:   checker,
+		provider:  provider,
+		emitter:   emitter,
+		logger:    logger,
+		tracer:    tracer,
+	}
+	if meter != nil {
+		if h, err := meter.Float64Histogram("broker_access_duration_seconds",
+			metric.WithDescription("Duration of broker access operations"),
+			metric.WithUnit("s"),
+		); err == nil {
+			svc.accessDur = h
+		}
+		if c, err := meter.Int64Counter("broker_access_total",
+			metric.WithDescription("Total broker access attempts"),
+		); err == nil {
+			svc.accessCnt = c
+		}
+	}
+	return svc
+}
+
+func (s *brokerService) Access(ctx context.Context, req domain.AccessRequest) (*domain.AccessResponse, error) {
+	start := time.Now()
+	ctx, span := s.tracer.Start(ctx, "broker.access",
+		trace.WithAttributes(
+			attribute.String("correlation_id", req.CorrelationID),
+			attribute.String("secret_path", req.SecretPath),
+		),
+	)
+	defer span.End()
+	defer func() {
+		if s.accessDur != nil {
+			s.accessDur.Record(ctx, time.Since(start).Seconds())
+		}
+	}()
+
+	if err := req.Validate(); err != nil {
+		s.emitEvent(ctx, "secret.access.unauthenticated", req.CorrelationID, "", req.SecretPath, "", "unauthenticated", err.Error())
+		s.recordResult(ctx, "unauthenticated")
+		span.SetStatus(codes.Error, "validation failed")
+		return nil, domain.NewBrokerError(domain.ErrCategoryAuthentication, err)
+	}
+
+	sessionInfo, err := s.validator.Validate(ctx, req.SessionToken)
+	if err != nil {
+		if errors.Is(err, domain.ErrSessionManagerUnavailable) {
+			s.logger.Error("broker.session.unavailable", zap.Error(err), zap.String("correlation_id", req.CorrelationID))
+			s.emitEvent(ctx, "secret.access.unauthenticated", req.CorrelationID, "", req.SecretPath, "", "unauthenticated", "session-manager unavailable")
+			s.recordResult(ctx, "unauthenticated")
+			span.SetStatus(codes.Error, "session-manager unavailable")
+			return nil, domain.NewBrokerError(domain.ErrCategoryDependencyUnavail, err)
+		}
+		s.emitEvent(ctx, "secret.access.unauthenticated", req.CorrelationID, "", req.SecretPath, "", "unauthenticated", err.Error())
+		s.recordResult(ctx, "unauthenticated")
+		span.SetStatus(codes.Error, "session validation error")
+		return nil, domain.NewBrokerError(domain.ErrCategoryAuthentication, err)
+	}
+	if !sessionInfo.Valid {
+		s.logger.Info("broker.access.unauthenticated",
+			zap.String("correlation_id", req.CorrelationID),
+			zap.String("reason", sessionInfo.Reason),
+		)
+		s.emitEvent(ctx, "secret.access.unauthenticated", req.CorrelationID, "", req.SecretPath, "", "unauthenticated", sessionInfo.Reason)
+		s.recordResult(ctx, "unauthenticated")
+		span.SetStatus(codes.Error, "invalid session")
+		return nil, domain.NewBrokerError(domain.ErrCategoryAuthentication, errors.New(sessionInfo.Reason))
+	}
+
+	clientID := sessionInfo.ClientID
+
+	authzResult, err := s.checker.CheckAuthorization(ctx, clientID, req.SecretPath)
+	if err != nil {
+		if errors.Is(err, domain.ErrClientAdminUnavailable) {
+			s.logger.Error("broker.authz.unavailable", zap.Error(err), zap.String("correlation_id", req.CorrelationID))
+			s.emitEvent(ctx, "secret.access.denied", req.CorrelationID, clientID, req.SecretPath, "", "denied", "client-admin unavailable")
+			s.recordResult(ctx, "denied")
+			span.SetStatus(codes.Error, "client-admin unavailable")
+			return nil, domain.NewBrokerError(domain.ErrCategoryDependencyUnavail, err)
+		}
+		s.emitEvent(ctx, "secret.access.denied", req.CorrelationID, clientID, req.SecretPath, "", "denied", err.Error())
+		s.recordResult(ctx, "denied")
+		span.SetStatus(codes.Error, "authorization error")
+		return nil, domain.NewBrokerError(domain.ErrCategoryAuthorization, err)
+	}
+	if !authzResult.Allowed {
+		s.logger.Info("broker.access.denied",
+			zap.String("correlation_id", req.CorrelationID),
+			zap.String("client_id", clientID),
+			zap.String("path", req.SecretPath),
+			zap.String("reason", authzResult.Reason),
+		)
+		s.emitEvent(ctx, "secret.access.denied", req.CorrelationID, clientID, req.SecretPath, "", "denied", authzResult.Reason)
+		s.recordResult(ctx, "denied")
+		span.SetStatus(codes.Error, "access denied")
+		return nil, domain.NewBrokerError(domain.ErrCategoryAuthorization, errors.New(authzResult.Reason))
+	}
+
+	providerName := s.provider.Name()
+	sv, err := s.provider.Get(ctx, req.SecretPath)
+	if err != nil {
+		if errors.Is(err, secret.ErrNotFound) {
+			s.emitEvent(ctx, "secret.access.error", req.CorrelationID, clientID, req.SecretPath, providerName, "error", "secret not found")
+			s.recordResult(ctx, "error")
+			span.SetStatus(codes.Error, "secret not found")
+			return nil, domain.NewBrokerError(domain.ErrCategoryNotFound, err)
+		}
+		s.logger.Error("broker.access.error",
+			zap.String("correlation_id", req.CorrelationID),
+			zap.Error(err),
+		)
+		s.emitEvent(ctx, "secret.access.error", req.CorrelationID, clientID, req.SecretPath, providerName, "error", "internal error")
+		s.recordResult(ctx, "error")
+		span.SetStatus(codes.Error, "provider error")
+		return nil, domain.NewBrokerError(domain.ErrCategoryInternal, err)
+	}
+
+	if len(sv.Data) > maxSecretSize {
+		s.logger.Warn("broker.access.size_exceeded",
+			zap.String("correlation_id", req.CorrelationID),
+			zap.Int("size_bytes", len(sv.Data)),
+		)
+		s.emitEvent(ctx, "secret.access.error", req.CorrelationID, clientID, req.SecretPath, providerName, "error", "secret exceeds maximum size")
+		s.recordResult(ctx, "size_exceeded")
+		span.SetStatus(codes.Error, "size exceeded")
+		return nil, domain.NewBrokerError(domain.ErrCategorySizeExceeded, errors.New("secret size exceeds 1 MiB"))
+	}
+
+	accessedAt := time.Now().UTC()
+	s.emitEvent(ctx, "secret.access", req.CorrelationID, clientID, req.SecretPath, providerName, "success", "")
+	s.recordResult(ctx, "success")
+	s.logger.Info("broker.access.success",
+		zap.String("correlation_id", req.CorrelationID),
+		zap.String("client_id", clientID),
+		zap.String("path", req.SecretPath),
+	)
+	span.SetAttributes(attribute.String("result", "success"))
+
+	return &domain.AccessResponse{
+		Value:         sv.Data,
+		CorrelationID: req.CorrelationID,
+		AccessedAt:    accessedAt,
+	}, nil
+}
+
+// Health is a stub for US-7 (Phase 9). Returns healthy for now.
+func (s *brokerService) Health(_ context.Context) domain.HealthReport {
+	return domain.HealthReport{Healthy: true}
+}
+
+func (s *brokerService) emitEvent(ctx context.Context, eventType, correlationID, clientID, secretPath, providerType, result, reason string) {
+	s.emitter.Emit(ctx, domain.BrokerAuditEvent{
+		EventType:     eventType,
+		CorrelationID: correlationID,
+		ClientID:      clientID,
+		SecretPath:    secretPath,
+		ProviderType:  providerType,
+		Result:        result,
+		Reason:        reason,
+	})
+}
+
+func (s *brokerService) recordResult(ctx context.Context, result string) {
+	if s.accessCnt != nil {
+		s.accessCnt.Add(ctx, 1, metric.WithAttributes(attribute.String("result", result)))
+	}
+}

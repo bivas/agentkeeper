@@ -1,0 +1,319 @@
+//go:build system
+
+package system
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/require"
+	"github.com/testcontainers/testcontainers-go"
+	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
+	"github.com/testcontainers/testcontainers-go/wait"
+	metricNoop "go.opentelemetry.io/otel/metric/noop"
+	traceNoop "go.opentelemetry.io/otel/trace/noop"
+	"go.uber.org/zap"
+
+	admincache "github.com/bivas/agentkeeper/internal/admin/cache"
+	adminpg "github.com/bivas/agentkeeper/internal/admin/postgres"
+	adminsvc "github.com/bivas/agentkeeper/internal/admin/service"
+	admintransport "github.com/bivas/agentkeeper/internal/admin/transport/http"
+
+	adminclient "github.com/bivas/agentkeeper/internal/broker/client/admin"
+	sessionclient "github.com/bivas/agentkeeper/internal/broker/client/session"
+	brokersvc "github.com/bivas/agentkeeper/internal/broker/service"
+	brokertransport "github.com/bivas/agentkeeper/internal/broker/transport/http"
+
+	sessionpg "github.com/bivas/agentkeeper/internal/session/postgres"
+	"github.com/bivas/agentkeeper/internal/session/registry"
+	sessionsvc "github.com/bivas/agentkeeper/internal/session/service"
+	sessiontransport "github.com/bivas/agentkeeper/internal/session/transport/http"
+
+	"github.com/bivas/agentkeeper/pkg/audit"
+	"github.com/bivas/agentkeeper/pkg/secret"
+)
+
+type brokerTestEnv struct {
+	brokerURL  string
+	sessionURL string
+	adminURL   string
+	auditDir   string
+	secretsDir string
+}
+
+func setupBrokerTestEnv(t *testing.T) *brokerTestEnv {
+	t.Helper()
+	ctx := context.Background()
+	logger := zap.NewNop()
+	meter := metricNoop.Meter{}
+	tracer := traceNoop.Tracer{}
+
+	// --- Client-admin PostgreSQL ---
+	adminPG, err := tcpostgres.Run(ctx,
+		"postgres:16-alpine",
+		tcpostgres.WithDatabase("agentkeeper_admin_broker_test"),
+		tcpostgres.WithUsername("testuser"),
+		tcpostgres.WithPassword("testpass"),
+		testcontainers.WithWaitStrategy(
+			wait.ForLog("database system is ready to accept connections").
+				WithOccurrence(2).
+				WithStartupTimeout(30*time.Second),
+		),
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = adminPG.Terminate(ctx) })
+
+	adminConnStr, err := adminPG.ConnectionString(ctx, "sslmode=disable")
+	require.NoError(t, err)
+
+	adminMigrateURL := "pgx5" + adminConnStr[len("postgres"):]
+	require.NoError(t, adminpg.RunMigrations(adminMigrateURL))
+
+	adminPool, err := pgxpool.New(ctx, adminConnStr)
+	require.NoError(t, err)
+	t.Cleanup(func() { adminPool.Close() })
+
+	// --- Session-manager PostgreSQL ---
+	sessionPG, err := tcpostgres.Run(ctx,
+		"postgres:16-alpine",
+		tcpostgres.WithDatabase("agentkeeper_session_broker_test"),
+		tcpostgres.WithUsername("testuser"),
+		tcpostgres.WithPassword("testpass"),
+		testcontainers.WithWaitStrategy(
+			wait.ForLog("database system is ready to accept connections").
+				WithOccurrence(2).
+				WithStartupTimeout(30*time.Second),
+		),
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sessionPG.Terminate(ctx) })
+
+	sessionConnStr, err := sessionPG.ConnectionString(ctx, "sslmode=disable")
+	require.NoError(t, err)
+	require.NoError(t, sessionpg.RunMigrations(sessionConnStr))
+
+	sessionPool, err := pgxpool.New(ctx, sessionConnStr)
+	require.NoError(t, err)
+	t.Cleanup(func() { sessionPool.Close() })
+
+	// --- Shared directories ---
+	auditDir := t.TempDir()
+	secretsDir := t.TempDir()
+
+	// --- Client-admin service ---
+	clientRepo, err := adminpg.NewClientRepository(adminPool, meter, tracer)
+	require.NoError(t, err)
+	roleRepo, err := adminpg.NewRoleRepository(adminPool, meter, tracer)
+	require.NoError(t, err)
+	clientRoleRepo, err := adminpg.NewClientRoleRepository(adminPool, meter, tracer)
+	require.NoError(t, err)
+	pathRuleRepo, err := adminpg.NewPathRuleRepository(adminPool, meter, tracer)
+	require.NoError(t, err)
+
+	adminAuditor, err := audit.NewFileAuditor(audit.Config{
+		OutputDir: auditDir, MaxFileSize: 1 << 30, FsyncPerEvent: false,
+	}, logger)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = adminAuditor.Close(ctx) })
+
+	adminAuditEmitter, err := adminsvc.NewAuditEmitter(adminAuditor, "client-admin", logger, meter, tracer)
+	require.NoError(t, err)
+	authzCache, err := admincache.New(30*time.Second, 0, meter)
+	require.NoError(t, err)
+
+	clientSvc, err := adminsvc.NewClientService(clientRepo, clientRoleRepo, pathRuleRepo, adminAuditEmitter, authzCache, logger, meter)
+	require.NoError(t, err)
+	roleSvc := adminsvc.NewRoleService(roleRepo, logger)
+	authzSvc, err := adminsvc.NewAuthorizationService(clientRepo, pathRuleRepo, authzCache, logger, meter, tracer)
+	require.NoError(t, err)
+
+	adminHandler := admintransport.NewHandler(clientSvc, roleSvc, authzSvc, adminPool, logger)
+	adminRouter := admintransport.NewRouter(adminHandler, logger)
+	adminSrv := httptest.NewServer(adminRouter)
+	t.Cleanup(adminSrv.Close)
+
+	// --- Session-manager service ---
+	sessionRepo, err := sessionpg.NewSessionRepository(sessionPool, meter, tracer)
+	require.NoError(t, err)
+	credRepo, err := sessionpg.NewCredentialRepository(sessionPool, meter, tracer)
+	require.NoError(t, err)
+
+	sessionAuditor, err := audit.NewFileAuditor(audit.Config{
+		OutputDir: auditDir, MaxFileSize: 1 << 30, FsyncPerEvent: false,
+	}, logger)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sessionAuditor.Close(ctx) })
+
+	sessionAuditEmitter, err := sessionsvc.NewAuditEmitter(sessionAuditor, "session-manager", logger, meter, tracer)
+	require.NoError(t, err)
+
+	auth := sessionsvc.NewAuthenticator(credRepo, logger)
+	registryClient := registry.NewClient(adminSrv.URL, 5*time.Second, logger, tracer, meter)
+
+	sessionSvc, err := sessionsvc.NewSessionService(
+		sessionRepo, credRepo, auth, registryClient, nil,
+		sessionAuditEmitter, logger, meter, tracer, time.Hour,
+	)
+	require.NoError(t, err)
+
+	credSvc := sessionsvc.NewCredentialService(credRepo)
+	sessionHandler := sessiontransport.NewHandler(sessionSvc, credSvc, logger)
+	sessionHealthHandler := sessiontransport.NewHealthHandler(sessionPool, false)
+	sessionRouter := sessiontransport.NewRouter(sessionHandler, sessionHealthHandler, logger)
+	sessionSrv := httptest.NewServer(sessionRouter)
+	t.Cleanup(sessionSrv.Close)
+
+	// --- Broker service ---
+	brokerAuditor, err := audit.NewFileAuditor(audit.Config{
+		OutputDir: auditDir, MaxFileSize: 1 << 30, FsyncPerEvent: false,
+	}, logger)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = brokerAuditor.Close(ctx) })
+
+	brokerAuditEmitter := brokersvc.NewAuditEmitter(brokerAuditor, logger, meter)
+	sessionValidator := sessionclient.NewClient(sessionSrv.URL, 5*time.Second, logger, tracer, meter)
+	authzChecker := adminclient.NewClient(adminSrv.URL, 5*time.Second, logger, tracer, meter)
+
+	provider, err := secret.NewFileProvider(secretsDir, secret.WithLogger(logger))
+	require.NoError(t, err)
+
+	brokerService := brokersvc.NewBrokerService(
+		sessionValidator, authzChecker, provider, brokerAuditEmitter,
+		logger, tracer, meter,
+	)
+
+	brokerRouter := brokertransport.NewRouter(brokerService, logger)
+	brokerSrv := httptest.NewServer(brokerRouter)
+	t.Cleanup(brokerSrv.Close)
+
+	return &brokerTestEnv{
+		brokerURL:  brokerSrv.URL,
+		sessionURL: sessionSrv.URL,
+		adminURL:   adminSrv.URL,
+		auditDir:   auditDir,
+		secretsDir: secretsDir,
+	}
+}
+
+// --- HTTP helper functions ---
+
+func brokerAccessSecret(t *testing.T, brokerURL, token, path string) *http.Response {
+	t.Helper()
+	body, _ := json.Marshal(map[string]string{"path": path})
+	req, err := http.NewRequest(http.MethodPost, brokerURL+"/v1/secrets/access", bytes.NewReader(body))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	return resp
+}
+
+func adminCreateClient(t *testing.T, adminURL, clientName string) string {
+	t.Helper()
+	body, _ := json.Marshal(map[string]string{"name": clientName})
+	resp, err := http.Post(adminURL+"/v1/clients", "application/json", bytes.NewReader(body))
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusCreated, resp.StatusCode, "POST /v1/clients failed: %d", resp.StatusCode)
+
+	var result map[string]interface{}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&result))
+	return result["id"].(string)
+}
+
+func adminGrantPathRule(t *testing.T, adminURL, clientID, pathPattern string) {
+	t.Helper()
+	body, _ := json.Marshal(map[string]string{"pathPattern": pathPattern, "permission": "read"})
+	resp, err := http.Post(
+		fmt.Sprintf("%s/v1/clients/%s/path-rules", adminURL, clientID),
+		"application/json",
+		bytes.NewReader(body),
+	)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusCreated, resp.StatusCode, "POST path-rules failed: %d", resp.StatusCode)
+}
+
+func sessionProvisionCredentials(t *testing.T, sessionURL, clientID string) (string, string) {
+	t.Helper()
+	body, _ := json.Marshal(map[string]string{"clientId": clientID})
+	resp, err := http.Post(sessionURL+"/v1/credentials", "application/json", bytes.NewReader(body))
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusCreated, resp.StatusCode, "POST /v1/credentials failed: %d", resp.StatusCode)
+
+	var result map[string]interface{}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&result))
+	return result["clientId"].(string), result["clientSecret"].(string)
+}
+
+func sessionCreateSession(t *testing.T, sessionURL, clientID, clientSecret string) string {
+	t.Helper()
+	body, _ := json.Marshal(map[string]string{"clientId": clientID, "clientSecret": clientSecret})
+	resp, err := http.Post(sessionURL+"/v1/sessions", "application/json", bytes.NewReader(body))
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusCreated, resp.StatusCode, "POST /v1/sessions failed: %d", resp.StatusCode)
+
+	var result map[string]interface{}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&result))
+	return result["token"].(string)
+}
+
+func writeSecretFile(t *testing.T, secretsDir, name string, data []byte) {
+	t.Helper()
+	dir := filepath.Dir(filepath.Join(secretsDir, name))
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	// Version 1 plaintext format: 0x01 byte + raw data
+	content := make([]byte, 0, 1+len(data))
+	content = append(content, 0x01)
+	content = append(content, data...)
+	require.NoError(t, os.WriteFile(filepath.Join(secretsDir, name), content, 0o644))
+}
+
+func readResponseBody(t *testing.T, resp *http.Response) map[string]interface{} {
+	t.Helper()
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	var result map[string]interface{}
+	require.NoError(t, json.Unmarshal(data, &result))
+	return result
+}
+
+func readAuditEvents(t *testing.T, auditDir string) []map[string]interface{} {
+	t.Helper()
+	var events []map[string]interface{}
+	entries, err := os.ReadDir(auditDir)
+	require.NoError(t, err)
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(auditDir, entry.Name()))
+		require.NoError(t, err)
+		for _, line := range bytes.Split(data, []byte("\n")) {
+			line = bytes.TrimSpace(line)
+			if len(line) == 0 {
+				continue
+			}
+			var event map[string]interface{}
+			if err := json.Unmarshal(line, &event); err == nil {
+				events = append(events, event)
+			}
+		}
+	}
+	return events
+}

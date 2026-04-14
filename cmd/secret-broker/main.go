@@ -1,0 +1,193 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+
+	adminclient "github.com/bivas/agentkeeper/internal/broker/client/admin"
+	sessionclient "github.com/bivas/agentkeeper/internal/broker/client/session"
+	"github.com/bivas/agentkeeper/internal/broker/domain"
+	"github.com/bivas/agentkeeper/internal/broker/service"
+	transporthttp "github.com/bivas/agentkeeper/internal/broker/transport/http"
+	"github.com/bivas/agentkeeper/pkg/audit"
+	"github.com/bivas/agentkeeper/pkg/secret"
+)
+
+func main() {
+	configPath := flag.String("config", "", "path to config file")
+	mode := flag.String("mode", "http", "transport mode: http or mcp")
+	flag.Parse()
+
+	if err := run(*configPath, *mode); err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run(configPath, mode string) error {
+	cfg, err := loadConfig(configPath)
+	if err != nil {
+		return fmt.Errorf("loading config: %w", err)
+	}
+
+	logger, err := buildLogger(cfg.Log)
+	if err != nil {
+		return fmt.Errorf("building logger: %w", err)
+	}
+	defer func() { _ = logger.Sync() }()
+
+	logger.Info("starting secret-broker",
+		zap.String("address", cfg.Server.Address),
+		zap.String("mode", mode),
+	)
+
+	ctx := context.Background()
+	otelResult, err := setupOTel(ctx, cfg.OTel)
+	if err != nil {
+		return fmt.Errorf("setting up OTel: %w", err)
+	}
+
+	meter := otelResult.Meter
+	tracer := otelResult.Tracer
+
+	auditor, err := audit.NewFileAuditor(cfg.Audit.Config, logger)
+	if err != nil {
+		return fmt.Errorf("creating auditor: %w", err)
+	}
+
+	providerOpts := []secret.Option{
+		secret.WithLogger(logger),
+	}
+	if cfg.Provider.EncryptionKeyFile != "" {
+		providerOpts = append(providerOpts, secret.WithEncryptionKeyFile(cfg.Provider.EncryptionKeyFile))
+	}
+	provider, err := secret.NewFileProvider(cfg.Provider.BaseDir, providerOpts...)
+	if err != nil {
+		return fmt.Errorf("creating secret provider: %w", err)
+	}
+
+	sessionValidator := sessionclient.NewClient(
+		cfg.SessionManager.BaseURL,
+		cfg.SessionManager.Timeout,
+		logger,
+		tracer,
+		meter,
+	)
+
+	authzChecker := adminclient.NewClient(
+		cfg.ClientAdmin.BaseURL,
+		cfg.ClientAdmin.Timeout,
+		logger,
+		tracer,
+		meter,
+	)
+
+	auditEmitter := service.NewAuditEmitter(auditor, logger, meter)
+
+	brokerSvc := service.NewBrokerService(
+		sessionValidator,
+		authzChecker,
+		provider,
+		auditEmitter,
+		logger,
+		tracer,
+		meter,
+	)
+
+	switch mode {
+	case "http":
+		return runHTTP(cfg, brokerSvc, auditor, otelResult, logger)
+	default:
+		return fmt.Errorf("unsupported mode: %q (supported: http, mcp)", mode)
+	}
+}
+
+func runHTTP(cfg *AppConfig, svc domain.BrokerService, auditor audit.Auditor, otelResult *OTelResult, logger *zap.Logger) error {
+	router := transporthttp.NewRouter(svc, logger)
+
+	srv := &http.Server{
+		Addr:         cfg.Server.Address,
+		Handler:      router,
+		ReadTimeout:  cfg.Server.ReadTimeout,
+		WriteTimeout: cfg.Server.WriteTimeout,
+		IdleTimeout:  cfg.Server.IdleTimeout,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		logger.Info("HTTP server listening", zap.String("addr", cfg.Server.Address))
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+
+	select {
+	case sig := <-sigCh:
+		logger.Info("received signal, shutting down", zap.String("signal", sig.String()))
+	case err := <-errCh:
+		if err != nil {
+			return fmt.Errorf("server error: %w", err)
+		}
+	}
+
+	var shutdownErr error
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		logger.Error("HTTP server shutdown error", zap.Error(err))
+		shutdownErr = err
+	}
+
+	drainCtx, drainCancel := context.WithTimeout(context.Background(), cfg.Audit.DrainTimeout)
+	defer drainCancel()
+	if err := auditor.Close(drainCtx); err != nil {
+		logger.Error("auditor close error", zap.Error(err))
+		shutdownErr = err
+	}
+
+	otelShutdownCtx, otelShutdownCancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
+	defer otelShutdownCancel()
+	if err := otelResult.Shutdown(otelShutdownCtx); err != nil {
+		logger.Error("OTel shutdown error", zap.Error(err))
+		shutdownErr = err
+	}
+
+	logger.Info("shutdown complete")
+	return shutdownErr
+}
+
+func buildLogger(cfg LogConfig) (*zap.Logger, error) {
+	level, err := zapcore.ParseLevel(cfg.Level)
+	if err != nil {
+		level = zapcore.InfoLevel
+	}
+
+	encoding := cfg.Encoding
+	if encoding == "" {
+		encoding = "json"
+	}
+
+	zapCfg := zap.Config{
+		Level:            zap.NewAtomicLevelAt(level),
+		Encoding:         encoding,
+		OutputPaths:      []string{"stdout"},
+		ErrorOutputPaths: []string{"stderr"},
+		EncoderConfig:    zap.NewProductionEncoderConfig(),
+	}
+
+	return zapCfg.Build()
+}
