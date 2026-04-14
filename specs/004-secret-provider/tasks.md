@@ -212,6 +212,19 @@ first and at least one system test in `tests/system/`.
 
 ---
 
+## Phase 10: Binary Cleanup (Pre-PR Housekeeping)
+
+**Purpose**: Remove accidentally committed Go binaries from the repository and update `.gitignore` so they are never re-committed. Must run after all implementation phases are complete and before PR submission.
+
+- [ ] T052 Update `.gitignore` — add `/client-admin` and `/session-manager` entries alongside existing `/client-auditor` entry
+- [ ] T053 Remove tracked binaries from git index — `git rm --cached client-admin session-manager` (they are currently tracked despite being build artifacts)
+- [ ] T054 Delete binary files from disk — remove `client-admin`, `client-auditor`, `session-manager` from project root (build artifacts, not source code)
+- [ ] T055 Commit cleanup — single commit with updated `.gitignore` and removed binaries
+
+**Checkpoint**: No binary files in project root or git index. `.gitignore` blocks future re-commits.
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
@@ -225,6 +238,7 @@ first and at least one system test in `tests/system/`.
 - **US-4 (Phase 7)**: Depends on US-5 (Phase 6) — needs `Put()` to test full write→read flow in base64 mode
 - **US-6 (Phase 8)**: Depends on Foundational (Phase 2) — `Health()` and `Name()` are independent of data operations
 - **Polish (Phase 9)**: Depends on all user stories being complete
+- **Binary Cleanup (Phase 10)**: Depends on Phase 9 — must run before PR submission
 
 ### User Story Dependencies
 
@@ -237,7 +251,7 @@ first and at least one system test in `tests/system/`.
 
 ### Recommended Execution Order
 
-Sequential (single developer): Phase 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9
+Sequential (single developer): Phase 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10
 
 ### Within Each User Story
 
@@ -320,7 +334,7 @@ With multiple developers:
 
 | Metric | Count |
 |--------|-------|
-| Total tasks | 51 |
+| Total tasks | 55 |
 | Phase 1 (Setup) | 9 |
 | Phase 2 (Foundational) | 18 |
 | Phase 3 (US-1) | 4 |
@@ -330,6 +344,7 @@ With multiple developers:
 | Phase 7 (US-4) | 1 |
 | Phase 8 (US-6) | 4 |
 | Phase 9 (Polish) | 8 |
+| Phase 10 (Binary Cleanup) | 4 |
 | Parallel tasks ([P]) | 23 |
 | User stories covered | 6/6 |
 | System tests | 6 (one per user story) |
