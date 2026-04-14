@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -101,6 +102,62 @@ func TestSessionCache_DisabledMode_Passthrough(t *testing.T) {
 func TestSessionCache_DisabledMode_InvalidateIsNoop(_ *testing.T) {
 	c := New(5*time.Minute, true, nil)
 	c.InvalidateByClient(uuid.New())
+}
+
+// T074: Concurrent regression test for Store-during-eviction TOCTOU race.
+// Goroutine A calls Get with an expired entry (triggers eviction path).
+// Goroutine B calls Store with a fresh entry for the same tokenHash between
+// RUnlock and Lock. The fresh entry must NOT be deleted.
+func TestSessionCache_StoreDuringEviction_RaceCondition(t *testing.T) {
+	const tokenHash = "race-tok"
+	clientID := uuid.New()
+
+	for i := 0; i < 100; i++ {
+		c := New(50*time.Millisecond, false, nil)
+
+		staleEntry := &domain.CacheEntry{
+			TokenHash: tokenHash,
+			SessionID: uuid.New(),
+			ClientID:  clientID,
+			Roles:     []string{"reader"},
+			Status:    domain.SessionStatusActive,
+			ExpiresAt: time.Now().Add(time.Hour),
+			LoadedAt:  time.Now().Add(-time.Second),
+		}
+		c.Store(staleEntry)
+
+		time.Sleep(60 * time.Millisecond)
+
+		freshEntry := &domain.CacheEntry{
+			TokenHash: tokenHash,
+			SessionID: uuid.New(),
+			ClientID:  clientID,
+			Roles:     []string{"writer"},
+			Status:    domain.SessionStatusActive,
+			ExpiresAt: time.Now().Add(time.Hour),
+			LoadedAt:  time.Now(),
+		}
+
+		var wg sync.WaitGroup
+		wg.Add(2)
+
+		go func() {
+			defer wg.Done()
+			c.Get(tokenHash)
+		}()
+		go func() {
+			defer wg.Done()
+			c.Store(freshEntry)
+		}()
+
+		wg.Wait()
+
+		got, ok := c.Get(tokenHash)
+		if ok {
+			assert.Equal(t, freshEntry.SessionID, got.SessionID,
+				"iteration %d: fresh entry must survive eviction of stale entry", i)
+		}
+	}
 }
 
 func TestSessionCache_OverwriteExistingEntry(t *testing.T) {

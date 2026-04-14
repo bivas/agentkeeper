@@ -251,20 +251,20 @@ first and at least one Testcontainers-based system test.
 
 ### Sentinel Error Comparison Fixes (R-001, R-002, R-005)
 
-- [ ] T070 [P] Write regression tests for wrapped sentinel error handling: (1) mock `registry.GetClient` returning `fmt.Errorf("lookup: %w", domain.ErrInfrastructure)` in `Create` → verify error propagates without false `session.create-denied` audit; (2) mock `sessions.GetByTokenHash` returning `fmt.Errorf("pg: %w", domain.ErrNotFound)` in `Validate` → verify not-found handling; (3) mock `registry.GetClient` returning wrapped `ErrInfrastructure` in `evaluateSession` → verify error propagates (not nil-role fallthrough) in `internal/session/service/session_service_test.go`
-- [ ] T071 [P] Fix R-001: Replace `err != domain.ErrInfrastructure` with `!errors.Is(err, domain.ErrInfrastructure)` at `session_service.go:161` in `Create` method; add `"errors"` import if needed
-- [ ] T072 [P] Fix R-005: Replace `err == domain.ErrNotFound` with `errors.Is(err, domain.ErrNotFound)` at `session_service.go:302` in `Validate` method
-- [ ] T073 [P] Fix R-002: Replace `err == domain.ErrInfrastructure` with `errors.Is(err, domain.ErrInfrastructure)` at `session_service.go:409` in `evaluateSession` method
+- [X] T070 [P] Write regression tests for wrapped sentinel error handling: (1) mock `registry.GetClient` returning `fmt.Errorf("lookup: %w", domain.ErrInfrastructure)` in `Create` → verify error propagates without false `session.create-denied` audit; (2) mock `sessions.GetByTokenHash` returning `fmt.Errorf("pg: %w", domain.ErrNotFound)` in `Validate` → verify not-found handling; (3) mock `registry.GetClient` returning wrapped `ErrInfrastructure` in `evaluateSession` → verify error propagates (not nil-role fallthrough) in `internal/session/service/session_service_test.go`
+- [X] T071 [P] Fix R-001: Replace `err != domain.ErrInfrastructure` with `!errors.Is(err, domain.ErrInfrastructure)` at `session_service.go:161` in `Create` method; add `"errors"` import if needed
+- [X] T072 [P] Fix R-005: Replace `err == domain.ErrNotFound` with `errors.Is(err, domain.ErrNotFound)` at `session_service.go:302` in `Validate` method
+- [X] T073 [P] Fix R-002: Replace `err == domain.ErrInfrastructure` with `errors.Is(err, domain.ErrInfrastructure)` at `session_service.go:409` in `evaluateSession` method
 
 ### Cache TOCTOU Race Fix (R-006)
 
-- [ ] T074 Write concurrent regression test exercising Store-during-eviction race: goroutine A calls `Get` with an expired entry, goroutine B calls `Store` with a fresh entry for same tokenHash between RUnlock and Lock, verify fresh entry is NOT deleted in `internal/session/cache/session_cache_test.go`
-- [ ] T075 Fix R-006: Refactor `SessionCache.Get` to re-read the entry after acquiring the write lock for TTL eviction and only delete if the entry's `LoadedAt` matches the stale value in `internal/session/cache/session_cache.go`
+- [X] T074 Write concurrent regression test exercising Store-during-eviction race: goroutine A calls `Get` with an expired entry, goroutine B calls `Store` with a fresh entry for same tokenHash between RUnlock and Lock, verify fresh entry is NOT deleted in `internal/session/cache/session_cache_test.go`
+- [X] T075 Fix R-006: Refactor `SessionCache.Get` to re-read the entry after acquiring the write lock for TTL eviction and only delete if the entry's `LoadedAt` matches the stale value in `internal/session/cache/session_cache.go`
 
 ### Missing Domain Validation (R-008)
 
-- [ ] T076 Write unit test verifying `SessionService.Create` rejects a session that would fail domain validation (e.g., mock token generation to produce invalid hash format) in `internal/session/service/session_service_test.go`
-- [ ] T077 Fix R-008: Add `session.Validate()` call before `s.sessions.Create(ctx, session)` in `SessionService.Create`; return validation error on failure in `internal/session/service/session_service.go`
+- [X] T076 Write unit test verifying `SessionService.Create` rejects a session that would fail domain validation (e.g., mock token generation to produce invalid hash format) in `internal/session/service/session_service_test.go`
+- [X] T077 Fix R-008: Add `session.Validate()` call before `s.sessions.Create(ctx, session)` in `SessionService.Create`; return validation error on failure in `internal/session/service/session_service.go`
 
 **Checkpoint**: All critical security and correctness bugs (R-001, R-002, R-005, R-006, R-008) fixed. All existing + new tests pass.
 

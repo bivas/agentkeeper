@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -783,6 +784,102 @@ func TestSessionService_Create_SessionTTLApplied(t *testing.T) {
 
 	expectedExpiry := session.CreatedAt.Add(ttl)
 	assert.WithinDuration(t, expectedExpiry, createdSession.ExpiresAt, time.Second)
+}
+
+// --- T070: Regression tests for wrapped sentinel error handling ---
+
+func TestSessionService_Create_WrappedInfraError_NoFalseDeniedAudit(t *testing.T) {
+	emitter := &mockEmitter{}
+	svc := mustNewSessionService(t,
+		&mockSessionRepo{}, &mockCredentialRepo{}, &mockAuthenticator{},
+		&mockRegistryClient{
+			getClientFn: func(_ context.Context, _ uuid.UUID) (*domain.RegistryClient, error) {
+				return nil, fmt.Errorf("lookup: %w", domain.ErrInfrastructure)
+			},
+		},
+		&mockCache{}, emitter, time.Hour,
+	)
+
+	_, _, err := svc.Create(context.Background(), uuid.New(), "secret")
+	require.Error(t, err)
+	assert.ErrorIs(t, err, domain.ErrInfrastructure)
+
+	for _, evt := range emitter.events {
+		assert.NotEqual(t, "session.create-denied", evt.Action,
+			"wrapped ErrInfrastructure must NOT emit session.create-denied audit")
+	}
+}
+
+func TestSessionService_Validate_WrappedNotFoundError_HandledAsNotFound(t *testing.T) {
+	sessionRepo := &mockSessionRepo{
+		getByTokenHashFn: func(_ context.Context, _ string) (*domain.Session, error) {
+			return nil, fmt.Errorf("pg: %w", domain.ErrNotFound)
+		},
+	}
+
+	emitter := &mockEmitter{}
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
+
+	result, err := svc.Validate(context.Background(), "a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8")
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	assert.False(t, result.Valid)
+	assert.Equal(t, "session not found", result.DenialReason)
+}
+
+func TestSessionService_Validate_WrappedInfraError_InEvaluateSession_Propagates(t *testing.T) {
+	clientID := uuid.New()
+	sessionID := uuid.New()
+	now := time.Now().UTC()
+
+	sessionRepo := &mockSessionRepo{
+		getByTokenHashFn: func(_ context.Context, _ string) (*domain.Session, error) {
+			return &domain.Session{
+				ID:             sessionID,
+				ClientID:       clientID,
+				TokenHash:      "somehash",
+				Status:         domain.SessionStatusActive,
+				CreatedAt:      now,
+				ExpiresAt:      now.Add(time.Hour),
+				LastActivityAt: now,
+			}, nil
+		},
+	}
+
+	registry := &mockRegistryClient{
+		getClientFn: func(_ context.Context, _ uuid.UUID) (*domain.RegistryClient, error) {
+			return nil, fmt.Errorf("registry down: %w", domain.ErrInfrastructure)
+		},
+	}
+
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, registry, &mockCache{}, &mockEmitter{}, time.Hour)
+
+	_, err := svc.Validate(context.Background(), "a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8")
+	require.Error(t, err)
+	assert.ErrorIs(t, err, domain.ErrInfrastructure,
+		"wrapped ErrInfrastructure in evaluateSession must propagate as error, not fallthrough to nil roles")
+}
+
+// --- T076: Regression test for missing domain validation in Create ---
+
+func TestSessionService_Create_RejectsInvalidSession(t *testing.T) {
+	sessionRepo := &mockSessionRepo{
+		createFn: func(_ context.Context, _ *domain.Session) error {
+			t.Fatal("repo.Create should not be called when session validation fails")
+			return nil
+		},
+	}
+
+	svc := mustNewSessionService(t,
+		sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{},
+		&mockRegistryClient{},
+		&mockCache{}, &mockEmitter{}, -time.Hour,
+	)
+
+	_, _, err := svc.Create(context.Background(), uuid.New(), "secret")
+	require.Error(t, err)
+	assert.True(t, domain.IsValidationError(err),
+		"expected ValidationError when session fails domain validation, got: %v", err)
 }
 
 func TestSessionService_Validate_SuccessfulValidationAudit_Disabled(t *testing.T) {

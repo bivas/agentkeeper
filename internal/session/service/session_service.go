@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"time"
 
@@ -158,7 +159,7 @@ func (s *SessionServiceImpl) Create(ctx context.Context, clientID uuid.UUID, sec
 
 	rc, err := s.registry.GetClient(ctx, clientID)
 	if err != nil {
-		if err != domain.ErrInfrastructure {
+		if !errors.Is(err, domain.ErrInfrastructure) {
 			s.audit.Emit(ctx, domain.AuditEvent{
 				Action:     "session.create-denied",
 				ActorID:    clientID.String(),
@@ -201,6 +202,12 @@ func (s *SessionServiceImpl) Create(ctx context.Context, clientID uuid.UUID, sec
 		CreatedAt:      now,
 		ExpiresAt:      now.Add(s.ttl),
 		LastActivityAt: now,
+	}
+
+	if err := session.Validate(); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "session validation failed")
+		return nil, "", err
 	}
 
 	if err := s.sessions.Create(ctx, session); err != nil {
@@ -300,7 +307,7 @@ func (s *SessionServiceImpl) Validate(ctx context.Context, token string) (*domai
 	session, err := s.sessions.GetByTokenHash(ctx, tokenHash)
 	if err != nil {
 		recordDuration("db")
-		if err == domain.ErrNotFound {
+		if errors.Is(err, domain.ErrNotFound) {
 			s.validateCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("result", "not_found")))
 			s.logger.Info("session.validate.denied",
 				zap.String("result", "not_found"),
@@ -406,7 +413,7 @@ func (s *SessionServiceImpl) evaluateSession(ctx context.Context, session *domai
 
 	rc, err := s.registry.GetClient(ctx, session.ClientID)
 	if err != nil {
-		if err == domain.ErrInfrastructure {
+		if errors.Is(err, domain.ErrInfrastructure) {
 			return nil, err
 		}
 		rc = &domain.RegistryClient{ID: session.ClientID, Roles: nil}

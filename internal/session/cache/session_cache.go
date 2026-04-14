@@ -74,7 +74,10 @@ func (c *SessionCache) Get(tokenHash string) (*domain.CacheEntry, bool) {
 
 	if time.Since(entry.LoadedAt) > c.ttl {
 		c.mu.Lock()
-		delete(c.entries, tokenHash)
+		current, exists := c.entries[tokenHash]
+		if exists && current.LoadedAt.Equal(entry.LoadedAt) {
+			delete(c.entries, tokenHash)
+		}
 		c.mu.Unlock()
 		if c.cacheMisses != nil {
 			c.cacheMisses.Add(ctx, 1)
