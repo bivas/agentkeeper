@@ -21,7 +21,9 @@ spec:
         fsGroup: 65534
       containers:
         - name: client-admin
-          image: client-admin:latest
+          image: agentkeeper:latest
+          command: ["client-admin"]
+          args: ["--config", "/etc/agentkeeper/config.yaml"]
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -61,7 +63,11 @@ spec:
             - name: config
               mountPath: /etc/agentkeeper
               readOnly: true
+            - name: audit-data
+              mountPath: /var/lib/agentkeeper/audit
       volumes:
         - name: config
           configMap:
             name: client-admin-config
+        - name: audit-data
+          emptyDir: {}

@@ -18,19 +18,9 @@ type healthResponse struct {
 	Reason   string `json:"reason,omitempty"`
 }
 
-// HealthHandler serves the /healthz endpoint with a DB ping check.
-type HealthHandler struct {
-	db DBPinger
-}
-
-// NewHealthHandler creates a HealthHandler with the given DB pinger.
-func NewHealthHandler(db DBPinger) *HealthHandler {
-	return &HealthHandler{db: db}
-}
-
-// ServeHTTP responds with 200/healthy or 503/unhealthy based on a DB ping.
-func (h *HealthHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if err := h.db.Ping(r.Context()); err != nil {
+// HandleHealth responds with 200/healthy or 503/unhealthy based on a DB ping.
+func (h *Handler) HandleHealth(w http.ResponseWriter, r *http.Request) {
+	if err := h.pinger.Ping(r.Context()); err != nil {
 		responseLogger.Warn("health check failed", zap.Error(err))
 		writeJSON(w, http.StatusServiceUnavailable, healthResponse{
 			Status:   "unhealthy",

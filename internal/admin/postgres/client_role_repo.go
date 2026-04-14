@@ -28,11 +28,14 @@ func NewClientRoleRepository(pool *pgxpool.Pool, meter metric.Meter, tracer trac
 }
 
 // Assign creates a client–role association, idempotently ignoring duplicates.
+// The INSERT uses a subquery to atomically verify the client is active,
+// eliminating the TOCTOU race between status check and mutation.
 func (r *ClientRoleRepository) Assign(ctx context.Context, assignment *domain.ClientRoleAssignment) error {
 	return r.inst.observe(ctx, "INSERT", "client_roles", func(ctx context.Context) error {
-		_, err := r.pool.Exec(ctx,
+		tag, err := r.pool.Exec(ctx,
 			`INSERT INTO client_roles (client_id, role_id, assigned_by)
-			 VALUES ($1, $2, $3)
+			 SELECT $1, $2, $3
+			 WHERE EXISTS (SELECT 1 FROM clients WHERE id = $1 AND status = 'active')
 			 ON CONFLICT (client_id, role_id) DO NOTHING`,
 			assignment.ClientID, assignment.RoleID, assignment.AssignedBy,
 		)
@@ -42,21 +45,45 @@ func (r *ClientRoleRepository) Assign(ctx context.Context, assignment *domain.Cl
 			}
 			return fmt.Errorf("assign role: %w", err)
 		}
+		if tag.RowsAffected() == 0 {
+			var exists bool
+			_ = r.pool.QueryRow(ctx,
+				`SELECT EXISTS(SELECT 1 FROM client_roles WHERE client_id = $1 AND role_id = $2)`,
+				assignment.ClientID, assignment.RoleID,
+			).Scan(&exists)
+			if exists {
+				return nil // idempotent — assignment already exists
+			}
+			return domain.ErrClientNotActive
+		}
 		return nil
 	})
 }
 
-// Revoke removes a client–role association, returning ErrNotFound when absent.
+// Revoke removes a client–role association. The DELETE uses a USING JOIN
+// to atomically verify the client is active, preventing revocations on
+// deleted clients.
 func (r *ClientRoleRepository) Revoke(ctx context.Context, clientID, roleID uuid.UUID) error {
 	return r.inst.observe(ctx, "DELETE", "client_roles", func(ctx context.Context) error {
 		tag, err := r.pool.Exec(ctx,
-			`DELETE FROM client_roles WHERE client_id = $1 AND role_id = $2`,
+			`DELETE FROM client_roles cr
+			 USING clients c
+			 WHERE cr.client_id = $1 AND cr.role_id = $2
+			   AND c.id = cr.client_id AND c.status = 'active'`,
 			clientID, roleID,
 		)
 		if err != nil {
 			return fmt.Errorf("revoke role: %w", err)
 		}
 		if tag.RowsAffected() == 0 {
+			var exists bool
+			_ = r.pool.QueryRow(ctx,
+				`SELECT EXISTS(SELECT 1 FROM client_roles WHERE client_id = $1 AND role_id = $2)`,
+				clientID, roleID,
+			).Scan(&exists)
+			if exists {
+				return domain.ErrClientNotActive
+			}
 			return domain.ErrNotFound
 		}
 		return nil

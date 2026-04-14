@@ -124,6 +124,65 @@ func TestClientRoleRepository_Revoke_NotFound(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
+// T199: Assign returns ErrClientNotActive when client is deleted.
+func TestClientRoleRepository_Assign_DeletedClient_ReturnsNotActive(t *testing.T) {
+	pool := setupTestDB(t)
+	clientRepo := newClientRepo(t, pool)
+	roleRepo := newRoleRepo(t, pool)
+	crRepo := newClientRoleRepo(t, pool)
+	ctx := context.Background()
+
+	client := &domain.Client{
+		ID:          uuid.New(),
+		DisplayName: "deleted-assign-client",
+		Status:      domain.ClientStatusActive,
+	}
+	require.NoError(t, clientRepo.Create(ctx, client))
+	require.NoError(t, clientRepo.Delete(ctx, client.ID))
+
+	roles, err := roleRepo.List(ctx)
+	require.NoError(t, err)
+	role := roles[0]
+
+	err = crRepo.Assign(ctx, &domain.ClientRoleAssignment{
+		ClientID:   client.ID,
+		RoleID:     role.ID,
+		AssignedBy: "tester",
+	})
+	assert.ErrorIs(t, err, domain.ErrClientNotActive)
+}
+
+// T199: Revoke returns ErrClientNotActive when client is deleted.
+func TestClientRoleRepository_Revoke_DeletedClient_ReturnsNotActive(t *testing.T) {
+	pool := setupTestDB(t)
+	clientRepo := newClientRepo(t, pool)
+	roleRepo := newRoleRepo(t, pool)
+	crRepo := newClientRoleRepo(t, pool)
+	ctx := context.Background()
+
+	client := &domain.Client{
+		ID:          uuid.New(),
+		DisplayName: "deleted-revoke-client",
+		Status:      domain.ClientStatusActive,
+	}
+	require.NoError(t, clientRepo.Create(ctx, client))
+
+	roles, err := roleRepo.List(ctx)
+	require.NoError(t, err)
+	role := roles[0]
+
+	require.NoError(t, crRepo.Assign(ctx, &domain.ClientRoleAssignment{
+		ClientID:   client.ID,
+		RoleID:     role.ID,
+		AssignedBy: "tester",
+	}))
+
+	require.NoError(t, clientRepo.Delete(ctx, client.ID))
+
+	err = crRepo.Revoke(ctx, client.ID, role.ID)
+	assert.ErrorIs(t, err, domain.ErrClientNotActive)
+}
+
 func TestClientRoleRepository_ListByClient_Empty(t *testing.T) {
 	pool := setupTestDB(t)
 	clientRepo := newClientRepo(t, pool)

@@ -508,77 +508,77 @@ first and at least one Testcontainers-based system test (Constitution §I TDD).
 
 ### Sub-phase 14A — Compile Blocker Fixes (#1, #2 — P0)
 
-- [ ] T183 [P] Replace `for i := range len(id)` with `for i := 0; i < len(id); i++` in internal/admin/transport/http/middleware.go:36
-- [ ] T184 [P] Replace `for i := range len(s)` with `for i := 0; i < len(s); i++` in internal/admin/domain/role.go:44
-- [ ] T185 Verify `go build ./...` succeeds and `make lint` shows no related warnings after compile blocker fixes
+- [X] T183 [P] Replace `for i := range len(id)` with `for i := 0; i < len(id); i++` in internal/admin/transport/http/middleware.go:36
+- [X] T184 [P] Replace `for i := range len(s)` with `for i := 0; i < len(s); i++` in internal/admin/domain/role.go:44
+- [X] T185 Verify `go build ./...` succeeds and `make lint` shows no related warnings after compile blocker fixes
 
 ### Sub-phase 14B — Deployment Volume Mount Fix (#3, #4, #5, #16 — P0)
 
-- [ ] T186 Add `emptyDir` volume named `audit-data` and corresponding volumeMount at `/var/lib/agentkeeper/audit` to the container spec in deploy/kustomize/client-admin/base/deployment.yaml
-- [ ] T187 Verify `kubectl apply --dry-run=client -f deploy/kustomize/client-admin/base/` succeeds with no schema errors
+- [X] T186 Add `emptyDir` volume named `audit-data` and corresponding volumeMount at `/var/lib/agentkeeper/audit` to the container spec in deploy/kustomize/client-admin/base/deployment.yaml
+- [X] T187 Verify `kubectl apply --dry-run=client -f deploy/kustomize/client-admin/base/` succeeds with no schema errors
 
 ### Sub-phase 14C — Cobra Migration (#6 — P1, Constitution Compliance)
 
-- [ ] T188 Add `github.com/spf13/cobra` dependency to go.mod via `go get github.com/spf13/cobra`
-- [ ] T189 Rewrite cmd/client-admin/main.go: replace `flag.String("config", ...)` + `flag.Parse()` with cobra root command (`newRootCmd()`) with `--config` persistent flag; extract server logic into `runServer(cfgFile string) error`; keep `main()` as thin cobra `Execute()` wrapper
-- [ ] T190 Verify `go build ./cmd/client-admin` compiles and `./client-admin --help` shows cobra usage output
+- [X] T188 Add `github.com/spf13/cobra` dependency to go.mod via `go get github.com/spf13/cobra`
+- [X] T189 Rewrite cmd/client-admin/main.go: replace `flag.String("config", ...)` + `flag.Parse()` with cobra root command (`newRootCmd()`) with `--config` persistent flag; extract server logic into `runServer(cfgFile string) error`; keep `main()` as thin cobra `Execute()` wrapper
+- [X] T190 Verify `go build ./cmd/client-admin` compiles and `./client-admin --help` shows cobra usage output
 
 ### Sub-phase 14D — Config File Relocation (#7 — P1)
 
-- [ ] T191 Move config.yaml from repository root to deploy/client-admin-config.yaml
-- [ ] T192 Update viper config search paths in cmd/client-admin/main.go (or config.go): add `deploy/` directory and `/etc/agentkeeper` to search paths; ensure `--config` flag still overrides
+- [X] T191 Move config.yaml from repository root to deploy/client-admin-config.yaml
+- [X] T192 Update viper config search paths in cmd/client-admin/main.go (or config.go): add `deploy/` directory and `/etc/agentkeeper` to search paths; ensure `--config` flag still overrides
 
 ### Sub-phase 14E — Unified Multi-Binary Dockerfile (#8, #16 — P1)
 
-- [ ] T193 Create unified Dockerfile at repository root that builds all binaries (client-auditor + client-admin) using multi-stage build; ensure `mkdir -p /var/lib/agentkeeper/audit && chown` for writable audit directory
-- [ ] T194 Remove Dockerfile.client-admin (single-binary Dockerfile) if it exists; update any CI/Makefile references to use unified Dockerfile
+- [X] T193 Create unified Dockerfile at repository root that builds all binaries (client-auditor + client-admin) using multi-stage build; ensure `mkdir -p /var/lib/agentkeeper/audit && chown` for writable audit directory
+- [X] T194 Remove Dockerfile.client-admin (single-binary Dockerfile) if it exists; update any CI/Makefile references to use unified Dockerfile
 
 ### Sub-phase 14F — Handler Architecture Alignment (#9 — P1)
 
-- [ ] T195 Write updated handler unit tests reflecting consolidated Handler constructor (Handler gains Pinger/pool dependency, HealthHandler removed as separate type) in internal/admin/transport/http/handler_test.go
-- [ ] T196 Consolidate HealthHandler into Handler in internal/admin/transport/http/handler.go: add pool/Pinger field to Handler struct; move health check logic into Handler method; remove separate HealthHandler type
-- [ ] T197 Update NewRouter in internal/admin/transport/http/routes.go: remove `health *HealthHandler` parameter; add `middleware.RealIP` before `RequestID` middleware for consistency with audit service router
-- [ ] T198 Update cmd/client-admin/main.go to construct Handler with pool/Pinger and remove separate HealthHandler creation
+- [X] T195 Write updated handler unit tests reflecting consolidated Handler constructor (Handler gains Pinger/pool dependency, HealthHandler removed as separate type) in internal/admin/transport/http/handler_test.go
+- [X] T196 Consolidate HealthHandler into Handler in internal/admin/transport/http/handler.go: add pool/Pinger field to Handler struct; move health check logic into Handler method; remove separate HealthHandler type
+- [X] T197 Update NewRouter in internal/admin/transport/http/routes.go: remove `health *HealthHandler` parameter; add `middleware.RealIP` before `RequestID` middleware for consistency with audit service router
+- [X] T198 Update cmd/client-admin/main.go to construct Handler with pool/Pinger and remove separate HealthHandler creation
 
 ### Sub-phase 14G — Race Condition Fix (#10 — P1)
 
-- [ ] T199 Write unit tests for atomic active-client guards in internal/admin/postgres/ test files: verify Assign/Grant succeed when client is active; verify Assign/Grant/Revoke/Delete return ErrClientNotActive when client is deleted
-- [ ] T200 Update ClientRoleRepository.Assign in internal/admin/postgres/client_role_repo.go: change INSERT to use subquery `WHERE EXISTS (SELECT 1 FROM clients WHERE id = $1 AND status = 'active')` with ON CONFLICT DO NOTHING; disambiguate 0-row result between idempotent and not-active
-- [ ] T201 Update PathRuleRepository.Grant in internal/admin/postgres/path_rule_repo.go: change INSERT to use active-client subquery; check rowsAffected == 0 and return ErrClientNotActive after ruling out unique constraint violation
-- [ ] T202 Update PathRuleRepository.Revoke in internal/admin/postgres/path_rule_repo.go: add `USING clients c WHERE c.id = pr.client_id AND c.status = 'active'` JOIN to DELETE query; check rowsAffected == 0 for not-found/not-active disambiguation
-- [ ] T203 Update ClientRoleRepository.Revoke in internal/admin/postgres/client_role_repo.go: same USING-JOIN pattern as PathRule revoke for atomic active-client check
-- [ ] T204 Update ClientRepository.Delete in internal/admin/postgres/client_repo.go: add `AND status = 'active'` to UPDATE WHERE clause; check rowsAffected == 0 and return ErrNotFound
-- [ ] T205 Add concurrent system test to tests/system/ verifying no TOCTOU race: create client, launch concurrent soft-delete + path-rule-grant, assert no path rule exists for deleted client
+- [X] T199 Write unit tests for atomic active-client guards in internal/admin/postgres/ test files: verify Assign/Grant succeed when client is active; verify Assign/Grant/Revoke/Delete return ErrClientNotActive when client is deleted
+- [X] T200 Update ClientRoleRepository.Assign in internal/admin/postgres/client_role_repo.go: change INSERT to use subquery `WHERE EXISTS (SELECT 1 FROM clients WHERE id = $1 AND status = 'active')` with ON CONFLICT DO NOTHING; disambiguate 0-row result between idempotent and not-active
+- [X] T201 Update PathRuleRepository.Grant in internal/admin/postgres/path_rule_repo.go: change INSERT to use active-client subquery; check rowsAffected == 0 and return ErrClientNotActive after ruling out unique constraint violation
+- [X] T202 Update PathRuleRepository.Revoke in internal/admin/postgres/path_rule_repo.go: add `USING clients c WHERE c.id = pr.client_id AND c.status = 'active'` JOIN to DELETE query; check rowsAffected == 0 for not-found/not-active disambiguation
+- [X] T203 Update ClientRoleRepository.Revoke in internal/admin/postgres/client_role_repo.go: same USING-JOIN pattern as PathRule revoke for atomic active-client check
+- [X] T204 Update ClientRepository.Delete in internal/admin/postgres/client_repo.go: add `AND status = 'active'` to UPDATE WHERE clause; check rowsAffected == 0 and return ErrNotFound
+- [X] T205 Add concurrent system test to tests/system/ verifying no TOCTOU race: create client, launch concurrent soft-delete + path-rule-grant, assert no path rule exists for deleted client
 
 ### Sub-phase 14H — PostgreSQL Version Update (#11, #12 — P1)
 
-- [ ] T206 [P] Update `postgres:16-alpine` to `postgres:18-alpine` in internal/admin/postgres/testhelper_test.go
-- [ ] T207 [P] Update `postgres:16-alpine` to `postgres:18-alpine` in tests/system/admin_helpers_test.go
-- [ ] T208 [P] Update PostgreSQL version references from 16 to 18 in specs/002-client-admin/quickstart.md and specs/002-client-admin/data-model.md if present
+- [X] T206 [P] Update `postgres:16-alpine` to `postgres:18-alpine` in internal/admin/postgres/testhelper_test.go
+- [X] T207 [P] Update `postgres:16-alpine` to `postgres:18-alpine` in tests/system/admin_helpers_test.go
+- [X] T208 [P] Update PostgreSQL version references from 16 to 18 in specs/002-client-admin/quickstart.md and specs/002-client-admin/data-model.md if present
 
 ### Sub-phase 14I — Pool Config Semantics Fix (#13 — P2)
 
-- [ ] T209 Rename `MaxIdleConns int32 \`mapstructure:"max_idle_conns"\`` to `MinConns int32 \`mapstructure:"min_conns"\`` in cmd/client-admin/config.go; update setDefaults from `database.max_idle_conns` to `database.min_conns`; update connectDB to use `cfg.Database.MinConns`
-- [ ] T210 Update deploy/kustomize/client-admin/base/configmap.yaml and deploy/client-admin-config.yaml (after 14D move) with renamed `min_conns` field
+- [X] T209 Rename `MaxIdleConns int32 \`mapstructure:"max_idle_conns"\`` to `MinConns int32 \`mapstructure:"min_conns"\`` in cmd/client-admin/config.go; update setDefaults from `database.max_idle_conns` to `database.min_conns`; update connectDB to use `cfg.Database.MinConns`
+- [X] T210 Update deploy/kustomize/client-admin/base/configmap.yaml and deploy/client-admin-config.yaml (after 14D move) with renamed `min_conns` field
 
 ### Sub-phase 14J — RunMigrations Doc Fix (#14 — P2)
 
-- [ ] T211 [P] Fix RunMigrations doc comment in internal/admin/postgres/migrate.go: change "It returns the number of applied migrations or an error" to "It returns an error if migration fails; nil when all migrations are applied successfully or no changes are needed"
+- [X] T211 [P] Fix RunMigrations doc comment in internal/admin/postgres/migrate.go: change "It returns the number of applied migrations or an error" to "It returns an error if migration fails; nil when all migrations are applied successfully or no changes are needed"
 
 ### Sub-phase 14K — gen_random_uuid() Documentation (#15 — P2)
 
-- [ ] T212 [P] Add doc comment to internal/admin/postgres/migrations/001_initial.up.sql: `-- gen_random_uuid() is a core PostgreSQL function since PG13. No pgcrypto extension is required for PG18+.`
+- [X] T212 [P] Add doc comment to internal/admin/postgres/migrations/001_initial.up.sql: `-- gen_random_uuid() is a core PostgreSQL function since PG13. No pgcrypto extension is required for PG18+.`
 
 ### Sub-phase 14L — Validation
 
-- [ ] T213 Run `go build ./...` to verify compile blockers are resolved
-- [ ] T214 Run `go mod tidy` to pick up cobra dependency
-- [ ] T215 Run `make fmt` and `make lint` — verify zero issues
-- [ ] T216 Run `make test-unit` — all unit tests pass with PG18 containers and new repo tests
-- [ ] T217 Run `make test-system` — all system tests pass with PG18 containers
-- [ ] T218 Run `make vulncheck` — no new vulnerabilities
-- [ ] T219 Run `docker build .` — unified Dockerfile builds successfully
-- [ ] T220 Run `kubectl apply --dry-run=client` — deployment manifests validate
+- [X] T213 Run `go build ./...` to verify compile blockers are resolved
+- [X] T214 Run `go mod tidy` to pick up cobra dependency
+- [X] T215 Run `make fmt` and `make lint` — verify zero issues
+- [X] T216 Run `make test-unit` — all unit tests pass with PG18 containers and new repo tests
+- [X] T217 Run `make test-system` — all system tests pass with PG18 containers
+- [X] T218 Run `make vulncheck` — no new vulnerabilities
+- [X] T219 Run `docker build .` — unified Dockerfile builds successfully
+- [X] T220 Run `kubectl apply --dry-run=client` — deployment manifests validate
 
 **Checkpoint**: All 16 PR #8 review comments addressed. Compile blockers resolved (14A), deployment volume mount added (14B), cobra CLI migration complete (14C), config relocated to /deploy (14D), unified Dockerfile builds all binaries (14E), handler architecture aligned with audit service (14F), race condition eliminated via atomic SQL (14G), PostgreSQL upgraded to 18 (14H), pool config semantics corrected (14I), docs fixed (14J, 14K). Full validation suite passes (14L).
 

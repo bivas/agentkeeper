@@ -97,27 +97,21 @@ func (r *ClientRepository) GetProfile(ctx context.Context, id uuid.UUID) (*domai
 	}, nil
 }
 
-// Delete performs a soft-delete by setting status to "deleted".
+// Delete performs a soft-delete by atomically setting status to "deleted"
+// only when the client is currently active.
 func (r *ClientRepository) Delete(ctx context.Context, id uuid.UUID) error {
 	return r.inst.observe(ctx, "UPDATE", "clients", func(ctx context.Context) error {
 		now := time.Now().UTC()
 		tag, err := r.pool.Exec(ctx,
 			`UPDATE clients SET status = 'deleted', deleted_at = $1, updated_at = $1
-			 WHERE id = $2 AND status != 'deleted'`,
+			 WHERE id = $2 AND status = 'active'`,
 			now, id,
 		)
 		if err != nil {
 			return fmt.Errorf("soft-delete client: %w", err)
 		}
 		if tag.RowsAffected() == 0 {
-			exists, err := r.exists(ctx, id)
-			if err != nil {
-				return fmt.Errorf("check client existence: %w", err)
-			}
-			if !exists {
-				return domain.ErrNotFound
-			}
-			return nil
+			return domain.ErrNotFound
 		}
 		return nil
 	})
@@ -136,14 +130,6 @@ func (r *ClientRepository) IsDisplayNameUnique(ctx context.Context, displayName 
 		return false, fmt.Errorf("check display name uniqueness: %w", err)
 	}
 	return count == 0, nil
-}
-
-func (r *ClientRepository) exists(ctx context.Context, id uuid.UUID) (bool, error) {
-	var count int
-	err := r.inst.observe(ctx, "SELECT", "clients", func(ctx context.Context) error {
-		return r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM clients WHERE id = $1`, id).Scan(&count)
-	})
-	return count > 0, err
 }
 
 func (r *ClientRepository) queryClientRoles(ctx context.Context, clientID uuid.UUID) ([]domain.Role, error) {

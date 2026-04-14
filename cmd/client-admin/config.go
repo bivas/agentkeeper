@@ -14,7 +14,7 @@ import (
 type DatabaseConfig struct {
 	URL             string        `mapstructure:"url"`
 	MaxOpenConns    int32         `mapstructure:"max_open_conns"`
-	MaxIdleConns    int32         `mapstructure:"max_idle_conns"`
+	MinConns        int32         `mapstructure:"min_conns"`
 	ConnMaxLifetime time.Duration `mapstructure:"conn_max_lifetime"`
 	MigrateOnStart  bool          `mapstructure:"migrate_on_start"`
 }
@@ -69,9 +69,9 @@ func loadConfig(configPath string) (*AppConfig, error) {
 	if configPath != "" {
 		v.SetConfigFile(configPath)
 	} else {
-		v.SetConfigName("config")
-		v.AddConfigPath(".")
+		v.SetConfigName("client-admin-config")
 		v.AddConfigPath("/etc/agentkeeper")
+		v.AddConfigPath("deploy")
 	}
 
 	v.SetEnvPrefix("AGENTKEEPER")
@@ -95,7 +95,7 @@ func loadConfig(configPath string) (*AppConfig, error) {
 func setDefaults(v *viper.Viper) {
 	v.SetDefault("database.url", "postgres://agentkeeper:agentkeeper@localhost:5432/agentkeeper?sslmode=disable")
 	v.SetDefault("database.max_open_conns", 10)
-	v.SetDefault("database.max_idle_conns", 5)
+	v.SetDefault("database.min_conns", 5)
 	v.SetDefault("database.conn_max_lifetime", "5m")
 	v.SetDefault("database.migrate_on_start", true)
 

@@ -11,7 +11,7 @@ GOFLAGS := -v
 LDFLAGS := -s -w
 
 .PHONY: all build build-auditor build-admin \
-        docker-build docker-build-auditor docker-build-admin \
+        docker-build \
         test test-unit test-system lint fmt vulncheck clean
 
 all: fmt lint test build
@@ -24,13 +24,8 @@ build-auditor:
 build-admin:
 	CGO_ENABLED=0 $(GO) build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(ADMIN_BINARY) $(ADMIN_CMD)
 
-docker-build: docker-build-auditor docker-build-admin
-
-docker-build-auditor:
-	docker build -t $(AUDITOR_BINARY):latest -f Dockerfile .
-
-docker-build-admin:
-	docker build -t $(ADMIN_BINARY):latest -f Dockerfile.client-admin .
+docker-build:
+	docker build -t agentkeeper:latest -f Dockerfile .
 
 test: test-unit test-system
 

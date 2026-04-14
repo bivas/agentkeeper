@@ -25,6 +25,7 @@ func newTestHandler() *Handler {
 		clients: &mockClientService{},
 		roles:   &mockRoleService{},
 		authz:   &mockAuthorizationService{},
+		pinger:  &mockDBPinger{},
 		logger:  zap.NewNop(),
 	}
 }
