@@ -1,6 +1,7 @@
 package secret
 
 import (
+	"github.com/bivas/agentkeeper/pkg/audit"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
@@ -12,6 +13,7 @@ type Option func(*providerConfig)
 type providerConfig struct {
 	encryptionKeyFile string
 	nameMappings      map[string]string
+	auditor           audit.Auditor
 	auditEmitter      AuditEmitter
 	logger            *zap.Logger
 	meterProvider     metric.MeterProvider
@@ -28,9 +30,14 @@ func WithEncryptionKeyFile(path string) Option {
 
 // WithNameMappings configures explicit logical-name-to-relative-path mappings.
 // If omitted, convention-based name resolution is used.
+// The map is copied defensively so callers cannot mutate internal state.
 func WithNameMappings(mappings map[string]string) Option {
 	return func(c *providerConfig) {
-		c.nameMappings = mappings
+		cp := make(map[string]string, len(mappings))
+		for k, v := range mappings {
+			cp[k] = v
+		}
+		c.nameMappings = cp
 	}
 }
 
@@ -38,6 +45,15 @@ func WithNameMappings(mappings map[string]string) Option {
 func WithAuditEmitter(emitter AuditEmitter) Option {
 	return func(c *providerConfig) {
 		c.auditEmitter = emitter
+	}
+}
+
+// WithAuditor injects an audit.Auditor and internally constructs the adapter
+// during provider initialization. This is a convenience alternative to
+// WithAuditEmitter for callers that have an audit.Auditor.
+func WithAuditor(a audit.Auditor) Option {
+	return func(c *providerConfig) {
+		c.auditor = a
 	}
 }
 

@@ -111,6 +111,11 @@ func TestUS1_AuditEventsEmittedOnAllOperations(t *testing.T) {
 
 	require.Len(t, recorder.events, 3, "expected audit event for each Get() call")
 
+	for i, event := range recorder.events {
+		assert.Equal(t, "file", event.Metadata["provider"], "event %d missing provider metadata", i)
+		assert.Equal(t, "file", event.ActorID, "event %d missing ActorID", i)
+	}
+
 	assert.Equal(t, "secret.read", recorder.events[0].Action)
 	assert.Equal(t, "success", recorder.events[0].Result)
 	assert.Equal(t, "audit-test", recorder.events[0].TargetID)
