@@ -72,10 +72,11 @@ architecture established by services 001–004.
   5. MCP tool handler (unit tests with mock BrokerService)
   6. System tests per user story (Testcontainers)
 
-- **Required toolchain (constitution Technical Standards)**: ✅ PASS. All mandated tools
-  included: viper, zap, OpenTelemetry, testing + testify, golangci-lint, gofmt,
-  goimports. All required make targets planned. Mode flag replaces cobra
-  subcommands — consistent with existing services that use flag + viper.
+- **Required toolchain (constitution Technical Standards)**: ⚠️ REMEDIATED (Phase 12, C1).
+  Originally used stdlib `flag` — violated constitution mandate for `cobra`.
+  Phase 12 refactors to cobra, matching session-manager and client-admin.
+  All other mandated tools included: viper, zap, OpenTelemetry, testing +
+  testify, golangci-lint, gofmt, goimports. All required make targets planned.
 
 ## Project Structure
 
@@ -383,7 +384,8 @@ writes failing tests first, then implementation to make them pass.
 2. Implement `cmd/secret-broker/otel.go`:
    - `setupOTel(cfg)` returning meter/tracer providers (same pattern as session-manager)
 3. Implement `cmd/secret-broker/main.go`:
-   - Parse `--config` and `--mode` flags
+   - ~~Parse `--config` and `--mode` flags using stdlib `flag`~~ (SUPERSEDED by Phase 12, C1)
+   - Parse `--config` and `--mode` flags using `cobra.Command`
    - Load config → setup logging → setup OTel → create auditor → create provider → create HTTP clients → create BrokerService
    - If mode=http: create router → start HTTP server → signal handling → graceful shutdown
    - If mode=mcp: create MCP server → start stdio loop → signal handling
@@ -555,6 +557,132 @@ tool and compares:
 - Same behavior when dependencies are unavailable
 
 This paired execution ensures transport parity per SC-006.
+
+### Phase 12: Remediation — Code Review Findings
+
+**Trigger**: Code Review (AGE-223) found 1 Critical + 6 Medium findings.
+All must be resolved before PR submission.
+
+#### C1 (Critical): Refactor CLI from `flag` to `cobra`
+
+Constitution § Technical Standards mandates `cobra` for CLI and flag parsing.
+`session-manager` and `client-admin` both use cobra; secret-broker uses stdlib `flag`.
+
+**Changes**:
+1. Replace `flag.String("config", ...)` / `flag.String("mode", ...)` / `flag.Parse()`
+   in `cmd/secret-broker/main.go` with a `cobra.Command`-based entrypoint.
+2. Pattern: match `cmd/session-manager/main.go` — package-level `cfgFile` var,
+   `newRootCmd()` returning `*cobra.Command` with `RunE`, `cobra.Command.Flags()`
+   for `--config` and `--mode`.
+3. Remove `"flag"` import. Add `"github.com/spf13/cobra"` import.
+4. `run(configPath, mode)` function remains unchanged — only the entrypoint wiring
+   changes.
+
+**Verification**: `go build ./cmd/secret-broker` succeeds. `secret-broker --help`
+shows cobra-style help. `--config` and `--mode` flags work as before. All existing
+unit and system tests continue to pass.
+
+#### M1: Extend US-5 system test for error-path transport parity (SC-006)
+
+The current US-5 system test only covers the success path through MCP. SC-006
+requires identical behavior for error paths across HTTP and MCP.
+
+**Changes**:
+1. Add MCP-transport error path test cases to `tests/system/us5_broker_mcp_test.go`:
+   - Invalid session token → 401-equivalent MCP error with `isError: true`,
+     `authentication_failed` category
+   - Unauthorized path → 403-equivalent MCP error with `authorization_denied`
+   - Non-existent secret → 404-equivalent MCP error with `secret_not_found`
+   - Secret >1 MiB → 413-equivalent MCP error with `size_exceeded`
+   - Dependency unavailable (stop session-manager) → 503-equivalent MCP error
+     with `dependency_unavailable`
+2. For each error case, compare the MCP tool result error structure against
+   the HTTP response to verify parity.
+
+**Verification**: US-5 system test covers both success and error paths. Error
+categories and messages match HTTP transport for identical scenarios.
+
+#### M2: Return JSON-RPC -32602 for malformed MCP tool calls
+
+The spec (US-5, acceptance scenario 4) requires malformed MCP tool calls to
+return a distinct MCP protocol error (JSON-RPC -32602 "Invalid params"), not
+a tool-level error result.
+
+**Changes**:
+1. In `internal/broker/transport/mcp/server.go`, when `args` is nil or when
+   `session_token`/`path` is missing, return `nil, &mcp.McpError{Code: -32602, ...}`
+   instead of `mcp.NewToolResultError(...)`.
+2. Update unit tests in `server_test.go` to verify that missing params produce
+   a JSON-RPC error (not a tool result with `isError: true`).
+
+**Verification**: Malformed MCP calls return JSON-RPC -32602. Valid calls with
+broker-level errors still return tool results with `isError: true`. Unit tests
+updated and passing.
+
+#### M3: Add audit-unhealthy system test for US-7
+
+The health endpoint is spec'd to check audit subsystem availability (FR-011,
+US-7 acceptance scenario 4 is implied by the generic "provider reports unhealthy"
+pattern). No system test exists for audit-subsystem-down → unhealthy `/healthz`.
+
+**Changes**:
+1. In `tests/system/us7_broker_health_test.go`, add a test case that makes the
+   audit output directory inaccessible (e.g., `os.Chmod(dir, 0000)`) or removes
+   it, then polls `/healthz` and verifies unhealthy response identifying the
+   audit subsystem.
+2. Restore the directory and verify recovery to healthy.
+
+**Verification**: US-7 system test now covers session-manager, client-admin,
+provider, and audit subsystem health transitions.
+
+#### M4: Add peer-scoped `from` selector to NetworkPolicy ingress
+
+The current ingress rule allows TCP 8082 from any pod in the namespace. Per
+Kubernetes security best practices, ingress should be scoped to known callers.
+
+**Changes**:
+1. In `deploy/kustomize/secret-broker/base/networkpolicy.yaml`, add a `from`
+   block with a `podSelector` to the ingress rule. The selector should match
+   pods that are expected to call the broker (e.g., label `role: broker-client`
+   or a namespace-wide label for internal services).
+2. Update US-8 system test assertion to verify the ingress rule includes a
+   `from` selector.
+
+**Verification**: `kustomize build` renders the updated NetworkPolicy with
+peer-scoped ingress. US-8 system test verifies the `from` block exists.
+
+#### M5: Assert audit event emission in US-1 system test
+
+The US-1 system test verifies the access response but does not verify that a
+`secret.access` audit event was emitted for the successful retrieval, despite
+the system test requirement calling for this verification.
+
+**Changes**:
+1. In `tests/system/us1_broker_http_test.go`, after the successful HTTP access
+   request, read the audit output directory and verify a `secret.access` audit
+   event exists with the correct client ID, secret path, and correlation ID.
+2. Reuse the audit event reading helper from `broker_helpers_test.go`.
+
+**Verification**: US-1 system test now asserts both the access response AND the
+emitted audit event.
+
+#### M6: Handle OTel metric registration errors explicitly (FR-013)
+
+`NewBrokerService()` and `NewAuditEmitter()` silently ignore `meter.Float64Histogram()`
+and `meter.Int64Counter()` errors. Per FR-013 and constitution §V, all errors
+must be handled explicitly.
+
+**Changes**:
+1. In `internal/broker/service/broker.go` `NewBrokerService()`: log a warning
+   via the provided `logger` when any OTel metric registration fails. The metric
+   field remains nil (graceful degradation) but the failure is no longer silent.
+2. In `internal/broker/service/audit_emitter.go` `NewAuditEmitter()`: same
+   pattern — log a warning on counter registration failure.
+3. Update unit tests to verify that when meter returns errors, a warning is
+   logged (using a zap observer).
+
+**Verification**: OTel registration failures are logged at warn level. All unit
+tests pass. `make lint` clean.
 
 ## Complexity Tracking
 
