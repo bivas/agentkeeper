@@ -243,6 +243,66 @@ first and at least one Testcontainers-based system test.
 
 ---
 
+## Phase 11: Code Review Remediation — Critical & Security (R-001, R-002, R-005, R-006, R-008)
+
+**Purpose**: Fix critical bugs and security issues identified in code review findings AGE-166.
+
+**⚠️ CRITICAL**: These are security-sensitive fixes. Each fix must include regression tests that prove the bug existed and is now resolved.
+
+### Sentinel Error Comparison Fixes (R-001, R-002, R-005)
+
+- [ ] T070 [P] Write regression tests for wrapped sentinel error handling: (1) mock `registry.GetClient` returning `fmt.Errorf("lookup: %w", domain.ErrInfrastructure)` in `Create` → verify error propagates without false `session.create-denied` audit; (2) mock `sessions.GetByTokenHash` returning `fmt.Errorf("pg: %w", domain.ErrNotFound)` in `Validate` → verify not-found handling; (3) mock `registry.GetClient` returning wrapped `ErrInfrastructure` in `evaluateSession` → verify error propagates (not nil-role fallthrough) in `internal/session/service/session_service_test.go`
+- [ ] T071 [P] Fix R-001: Replace `err != domain.ErrInfrastructure` with `!errors.Is(err, domain.ErrInfrastructure)` at `session_service.go:161` in `Create` method; add `"errors"` import if needed
+- [ ] T072 [P] Fix R-005: Replace `err == domain.ErrNotFound` with `errors.Is(err, domain.ErrNotFound)` at `session_service.go:302` in `Validate` method
+- [ ] T073 [P] Fix R-002: Replace `err == domain.ErrInfrastructure` with `errors.Is(err, domain.ErrInfrastructure)` at `session_service.go:409` in `evaluateSession` method
+
+### Cache TOCTOU Race Fix (R-006)
+
+- [ ] T074 Write concurrent regression test exercising Store-during-eviction race: goroutine A calls `Get` with an expired entry, goroutine B calls `Store` with a fresh entry for same tokenHash between RUnlock and Lock, verify fresh entry is NOT deleted in `internal/session/cache/session_cache_test.go`
+- [ ] T075 Fix R-006: Refactor `SessionCache.Get` to re-read the entry after acquiring the write lock for TTL eviction and only delete if the entry's `LoadedAt` matches the stale value in `internal/session/cache/session_cache.go`
+
+### Missing Domain Validation (R-008)
+
+- [ ] T076 Write unit test verifying `SessionService.Create` rejects a session that would fail domain validation (e.g., mock token generation to produce invalid hash format) in `internal/session/service/session_service_test.go`
+- [ ] T077 Fix R-008: Add `session.Validate()` call before `s.sessions.Create(ctx, session)` in `SessionService.Create`; return validation error on failure in `internal/session/service/session_service.go`
+
+**Checkpoint**: All critical security and correctness bugs (R-001, R-002, R-005, R-006, R-008) fixed. All existing + new tests pass.
+
+---
+
+## Phase 12: Code Review Remediation — Constitution Compliance & Error Handling (R-003, R-004, R-007, R-009)
+
+**Purpose**: Fix constitution compliance violations and error handling gaps identified in code review findings AGE-166.
+
+### Silent Error Suppression Fix (R-003)
+
+- [ ] T078 [P] Fix R-003a: Replace `_ = s.sessions.UpdateLastActivity(...)` with warn-level logging at `session_service.go:365` (`evaluateCacheEntry`) and `session_service.go:415` (`evaluateSession`); log error with `zap.String("session_id", ...)` context in `internal/session/service/session_service.go`
+- [ ] T079 [P] Fix R-003b: Replace `_ = a.creds.UpdateLastUsed(...)` with warn-level logging at `authenticator.go:34`; add `*zap.Logger` dependency to authenticator struct and update `NewAuthenticator` constructor in `internal/session/service/authenticator.go`; update all `NewAuthenticator` call sites (`cmd/session-manager/main.go`, test files)
+
+### Business Logic Extraction (R-004)
+
+- [ ] T080 Add `CredentialService` interface with `CreateCredential(ctx context.Context, clientID uuid.UUID) (*ClientCredential, string, error)` method to `internal/session/domain/service.go`
+- [ ] T081 Write unit tests for `CredentialService.CreateCredential` covering: valid creation returns credential + plaintext secret, bcrypt hash is stored, invalid clientID returns validation error in `internal/session/service/credential_service_test.go`
+- [ ] T082 Implement `CredentialServiceImpl` in `internal/session/service/credential_service.go`: crypto/rand secret generation → bcrypt hash → domain entity construction → repo persist → return credential + plaintext secret
+- [ ] T083 Refactor `handler.go CreateCredential` to delegate to `CredentialService.CreateCredential`; update `Handler` struct to accept `CredentialService` instead of `CredentialRepository`; update `NewHandler` constructor and all call sites (main.go, handler tests)
+
+### Missing Error Mapping (R-007)
+
+- [ ] T084 [P] Write unit test in `internal/session/transport/http/response_test.go` verifying `writeServiceError` maps `context.DeadlineExceeded` to HTTP 504 and maps wrapped `context.DeadlineExceeded` to HTTP 504
+- [ ] T085 [P] Fix R-007: Add `errors.Is(err, context.DeadlineExceeded)` check in `writeServiceError` mapping to HTTP 504 Gateway Timeout, placed before the `context.Canceled` check in `internal/session/transport/http/response.go`
+
+### Misleading Log Key Fix (R-009)
+
+- [ ] T086 [P] Fix R-009: Change `"session.sweep.completed"` to `"session.sweep.failed"` in the error branch at `cmd/session-manager/main.go:169`
+
+### Quality Gate
+
+- [ ] T087 Verify all make targets pass after remediation: `make fmt`, `make lint`, `make test-unit`, `make test-system`, `make vulncheck`
+
+**Checkpoint**: All 9 code review findings (R-001 through R-009) remediated. Constitution §III and §V compliance restored. All tests pass.
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
@@ -257,6 +317,8 @@ first and at least one Testcontainers-based system test.
 - **US-6 (Phase 8)**: Depends on Foundational (Phase 2) — can start after Phase 2
 - **Wiring & Deployment (Phase 9)**: Depends on all user stories being complete (needs all handlers/services wired)
 - **Polish (Phase 10)**: Depends on Phase 9 (full application must be buildable and runnable)
+- **Critical Remediation (Phase 11)**: Depends on Phase 10 — fixes security/correctness bugs from code review
+- **Constitution Remediation (Phase 12)**: Depends on Phase 11 — Phase 11 sentinel error fixes must land first since R-003 changes touch overlapping lines in session_service.go
 
 ### User Story Dependencies
 
@@ -269,7 +331,7 @@ first and at least one Testcontainers-based system test.
 
 ### Recommended Execution Order
 
-Sequential (single developer): Phase 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10
+Sequential (single developer): Phase 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12
 
 ### Within Each User Story
 
@@ -286,6 +348,8 @@ Sequential (single developer): Phase 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8
 - **Phase 3 (US-1)**: T025–T027 (registry, authenticator, audit emitter) are parallel — different files
 - **Phase 4 (US-2)**: T032–T034 (all tests) are parallel
 - **Phase 9**: T057–T060 + T062–T063 are all parallel — independent files
+- **Phase 11**: T070 (regression tests) parallel with T074 (cache race test) — different files; T071–T073 (sentinel fixes) are all parallel — same file, different methods
+- **Phase 12**: T078+T079 (silent error fixes) parallel — different files; T084+T085+T086 parallel — different files
 
 ---
 
@@ -333,7 +397,7 @@ Task T027: "AuditEmitter in service/audit_emitter.go"
 
 | Metric | Count |
 |--------|-------|
-| Total tasks | 69 |
+| Total tasks | 87 |
 | Phase 1 (Setup) | 3 |
 | Phase 2 (Foundational) | 14 |
 | Phase 3 (US-1) | 14 |
@@ -344,10 +408,13 @@ Task T027: "AuditEmitter in service/audit_emitter.go"
 | Phase 8 (US-6) | 5 |
 | Phase 9 (Wiring) | 7 |
 | Phase 10 (Polish) | 6 |
-| Parallel tasks ([P]) | 37 |
+| Phase 11 (Critical Remediation) | 8 |
+| Phase 12 (Constitution Remediation) | 10 |
+| Parallel tasks ([P]) | 47 |
 | User stories covered | 6/6 |
 | System tests | 6 (one per US) |
 | Functional requirements traced | 20/20 |
+| Code review findings addressed | 9/9 (R-001–R-009) |
 
 ## Notes
 

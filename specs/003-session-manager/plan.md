@@ -381,6 +381,76 @@ failing tests first, then implementation to make them pass.
 | `registry.get_client`| Parent op | client_id                               |
 | `audit.emit`         | Parent op | action                                  |
 
+### Phase 10: Code Review Remediation — Critical & Security (R-001, R-002, R-005, R-006, R-008)
+
+Source: Code Reviewer findings from AGE-166 (second review cycle).
+
+1. **R-001 + R-002 + R-005 — Sentinel error comparison bugs**: Replace all `err == domain.Err*`
+   and `err != domain.Err*` comparisons with `errors.Is()`. Affected locations:
+   - `session_service.go:161` — `err != domain.ErrInfrastructure` in `Create` (registry path).
+     The `!=` check always fails for wrapped errors, causing infrastructure errors to be
+     falsely audited as `session.create-denied`. The else branch (span recording) is dead code.
+   - `session_service.go:302` — `err == domain.ErrNotFound` in `Validate` (DB lookup path).
+     Wrapped not-found errors fall through to a 500 instead of the correct not-found handling.
+   - `session_service.go:409` — `err == domain.ErrInfrastructure` in `evaluateSession`.
+     During registry outage with wrapped errors, the `==` check fails and the code falls through
+     to creating a `RegistryClient{Roles: nil}`, validating the session as **valid with nil
+     roles** — a potential privilege escalation vector.
+   - Add `"errors"` import to `session_service.go` if not already present.
+   - **Tests**: Update existing unit tests in `session_service_test.go` to verify that wrapped
+     sentinel errors are handled correctly (pass `fmt.Errorf("pg: %w", domain.ErrNotFound)`
+     style errors through mocks).
+
+2. **R-006 — TOCTOU race in cache `Get`**: The `SessionCache.Get` method releases the read lock
+   before acquiring the write lock for lazy TTL eviction. Between `RUnlock()` and `Lock()`,
+   another goroutine can `Store()` a fresh entry for the same tokenHash, which the subsequent
+   `delete()` then incorrectly removes. Fix: re-read the entry after acquiring the write lock
+   and only delete if the entry's `LoadedAt` matches the stale value observed under the read lock.
+   - **Tests**: Add a concurrent unit test that exercises Store-during-eviction to verify the
+     race is eliminated.
+
+3. **R-008 — Missing domain validation before persist**: `SessionService.Create` constructs a
+   `Session` entity and persists it without calling `session.Validate()`. This bypasses the
+   domain validation rules (clientID non-zero, tokenHash format, expiresAt after createdAt,
+   valid status). Fix: call `session.Validate()` before `s.sessions.Create(ctx, session)` and
+   return the validation error if it fails.
+   - **Tests**: Add a unit test verifying that a session with invalid fields is rejected at the
+     service layer (not just the domain layer).
+
+### Phase 11: Code Review Remediation — Constitution Compliance & Error Handling (R-003, R-004, R-007, R-009)
+
+1. **R-003 — Silent error suppression (Constitution §V)**: Three locations use `_ =` to discard
+   errors from non-critical write operations, violating the constitution's prohibition on silent
+   failure:
+   - `session_service.go:365` — `_ = s.sessions.UpdateLastActivity(...)` in `evaluateCacheEntry`
+   - `session_service.go:415` — `_ = s.sessions.UpdateLastActivity(...)` in `evaluateSession`
+   - `authenticator.go:34` — `_ = a.creds.UpdateLastUsed(...)`
+   Fix: log each error at `warn` level with contextual fields (session/client/credential IDs).
+   These are non-critical best-effort writes so the caller should not fail, but the error must
+   be observable.
+
+2. **R-004 — Business logic in transport layer (Constitution §III)**: `handler.go:266-323`
+   (`CreateCredential`) contains crypto/rand secret generation, bcrypt hashing, UUID generation,
+   domain entity construction, and direct repository calls. This violates explicit layer
+   boundaries. Fix: introduce a `CredentialService` interface in `domain/service.go` with a
+   `CreateCredential(ctx, clientID) (*ClientCredential, plainSecret, error)` method. Implement
+   in `service/credential_service.go`. Refactor the handler to delegate to this service method.
+   - **Tests**: Add unit tests for `CredentialService.CreateCredential` in
+     `service/credential_service_test.go`. Update handler tests to use mock service.
+
+3. **R-007 — Missing `context.DeadlineExceeded` mapping**: `response.go:89-99` maps
+   `context.Canceled` to HTTP 499 but does not handle `context.DeadlineExceeded`. Deadline
+   exceeded errors fall through to the generic 500 handler. Fix: add an `errors.Is(err,
+   context.DeadlineExceeded)` check mapping to HTTP 504 Gateway Timeout (the service acts as a
+   gateway to the database and client registry).
+   - **Tests**: Add a unit test in `response_test.go` verifying `context.DeadlineExceeded`
+     returns 504.
+
+4. **R-009 — Misleading sweep error log key**: `main.go:169` logs sweep failures with the key
+   `session.sweep.completed` instead of `session.sweep.failed`. This makes error detection in
+   log aggregation unreliable. Fix: change the log key in the error branch to
+   `session.sweep.failed`.
+
 ## Complexity Tracking
 
 No constitution violations. All design decisions use the simplest approach:
