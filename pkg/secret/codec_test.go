@@ -132,6 +132,7 @@ func TestBase64Codec_DecodeInvalid(t *testing.T) {
 	c := &base64Codec{}
 	_, err := c.Decode([]byte("not-valid-base64!!!"))
 	require.Error(t, err)
+	assert.True(t, errors.Is(err, ErrCorruptedFile))
 }
 
 func TestBase64Codec_DecodeEmpty(t *testing.T) {
