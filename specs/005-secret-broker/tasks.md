@@ -31,8 +31,8 @@ first and at least one Testcontainers-based system test.
 
 **Purpose**: Project structure, go.mod update, directory scaffolding
 
-- [ ] T001 Create `cmd/secret-broker/`, `internal/broker/domain/`, `internal/broker/service/`, `internal/broker/client/session/`, `internal/broker/client/admin/`, `internal/broker/transport/http/`, `internal/broker/transport/mcp/` directory structure per implementation plan
-- [ ] T002 Add `github.com/mark3labs/mcp-go` dependency to `go.mod` per research decision R-1
+- [X] T001 Create `cmd/secret-broker/`, `internal/broker/domain/`, `internal/broker/service/`, `internal/broker/client/session/`, `internal/broker/client/admin/`, `internal/broker/transport/http/`, `internal/broker/transport/mcp/` directory structure per implementation plan
+- [X] T002 Add `github.com/mark3labs/mcp-go` dependency to `go.mod` per research decision R-1
 
 ---
 
@@ -44,36 +44,36 @@ first and at least one Testcontainers-based system test.
 
 ### Domain Types and Interfaces
 
-- [ ] T003 [P] Define `AccessRequest` struct (SessionToken, SecretPath, CorrelationID) with `Validate()` method (reject empty token, empty path) in `internal/broker/domain/request.go`
-- [ ] T004 [P] Define `AccessResponse` struct (Value []byte, CorrelationID, AccessedAt time.Time) in `internal/broker/domain/request.go`
-- [ ] T005 [P] Define `ErrorCategory` constants (`authentication_failed`, `authorization_denied`, `secret_not_found`, `internal_error`, `dependency_unavailable`, `size_exceeded`) and `BrokerError` struct (Category, Message, Cause) with `Error()` method and category-to-HTTP-status mapping in `internal/broker/domain/errors.go`
-- [ ] T006 [P] Define sentinel errors `ErrSessionManagerUnavailable` and `ErrClientAdminUnavailable` in `internal/broker/domain/errors.go`
-- [ ] T007 [P] Define `SessionInfo` struct (Valid bool, ClientID, Reason) and `SessionValidator` interface with `Validate(ctx, token) (*SessionInfo, error)` in `internal/broker/domain/session.go`
-- [ ] T008 [P] Define `AuthorizationResult` struct (Allowed bool, Reason) and `AuthorizationChecker` interface with `CheckAuthorization(ctx, clientID, path) (*AuthorizationResult, error)` in `internal/broker/domain/authorization.go`
-- [ ] T009 [P] Define `BrokerAuditEvent` struct (EventType, CorrelationID, ClientID, SecretPath, ProviderType, Result, Reason, Metadata) and `AuditEmitter` interface with `Emit(ctx, BrokerAuditEvent)` in `internal/broker/domain/audit.go`
-- [ ] T010 [P] Define `HealthReport` struct (Healthy bool, SessionManager/ClientAdmin/Provider/Audit HealthDetail) and `HealthDetail` struct (Healthy bool, Reason) in `internal/broker/domain/health.go`
-- [ ] T011 [P] Define `BrokerService` interface with `Access(ctx, AccessRequest) (*AccessResponse, error)` and `Health(ctx) HealthReport` in `internal/broker/domain/service.go`
+- [X] T003 [P] Define `AccessRequest` struct (SessionToken, SecretPath, CorrelationID) with `Validate()` method (reject empty token, empty path) in `internal/broker/domain/request.go`
+- [X] T004 [P] Define `AccessResponse` struct (Value []byte, CorrelationID, AccessedAt time.Time) in `internal/broker/domain/request.go`
+- [X] T005 [P] Define `ErrorCategory` constants (`authentication_failed`, `authorization_denied`, `secret_not_found`, `internal_error`, `dependency_unavailable`, `size_exceeded`) and `BrokerError` struct (Category, Message, Cause) with `Error()` method and category-to-HTTP-status mapping in `internal/broker/domain/errors.go`
+- [X] T006 [P] Define sentinel errors `ErrSessionManagerUnavailable` and `ErrClientAdminUnavailable` in `internal/broker/domain/errors.go`
+- [X] T007 [P] Define `SessionInfo` struct (Valid bool, ClientID, Reason) and `SessionValidator` interface with `Validate(ctx, token) (*SessionInfo, error)` in `internal/broker/domain/session.go`
+- [X] T008 [P] Define `AuthorizationResult` struct (Allowed bool, Reason) and `AuthorizationChecker` interface with `CheckAuthorization(ctx, clientID, path) (*AuthorizationResult, error)` in `internal/broker/domain/authorization.go`
+- [X] T009 [P] Define `BrokerAuditEvent` struct (EventType, CorrelationID, ClientID, SecretPath, ProviderType, Result, Reason, Metadata) and `AuditEmitter` interface with `Emit(ctx, BrokerAuditEvent)` in `internal/broker/domain/audit.go`
+- [X] T010 [P] Define `HealthReport` struct (Healthy bool, SessionManager/ClientAdmin/Provider/Audit HealthDetail) and `HealthDetail` struct (Healthy bool, Reason) in `internal/broker/domain/health.go`
+- [X] T011 [P] Define `BrokerService` interface with `Access(ctx, AccessRequest) (*AccessResponse, error)` and `Health(ctx) HealthReport` in `internal/broker/domain/service.go`
 
 ### Domain Unit Tests
 
-- [ ] T012 Write failing unit tests for `BrokerError` construction, `Error()` string, and `CategoryToHTTPStatus()` mapping (authentication→401, authorization→403, not_found→404, internal→500, dependency→503, size_exceeded→413) in `internal/broker/domain/errors_test.go`
-- [ ] T013 [P] Write failing unit tests for `AccessRequest.Validate()` (empty token→error, empty path→error, valid request→nil) in `internal/broker/domain/request_test.go`
-- [ ] T014 Make domain unit tests pass — implement `CategoryToHTTPStatus()` and `AccessRequest.Validate()` in `internal/broker/domain/errors.go` and `internal/broker/domain/request.go`
+- [X] T012 Write failing unit tests for `BrokerError` construction, `Error()` string, and `CategoryToHTTPStatus()` mapping (authentication→401, authorization→403, not_found→404, internal→500, dependency→503, size_exceeded→413) in `internal/broker/domain/errors_test.go`
+- [X] T013 [P] Write failing unit tests for `AccessRequest.Validate()` (empty token→error, empty path→error, valid request→nil) in `internal/broker/domain/request_test.go`
+- [X] T014 Make domain unit tests pass — implement `CategoryToHTTPStatus()` and `AccessRequest.Validate()` in `internal/broker/domain/errors.go` and `internal/broker/domain/request.go`
 
 ### Session Validator HTTP Client
 
-- [ ] T015 Write failing unit tests for `SessionValidator` HTTP client using `httptest` — valid session → `SessionInfo{Valid: true, ClientID: "..."}`, invalid session → `SessionInfo{Valid: false, Reason: "..."}`, expired session → `SessionInfo{Valid: false, Reason: "session expired"}`, session-manager 5xx → `ErrSessionManagerUnavailable`, connection refused → `ErrSessionManagerUnavailable`, timeout → `ErrSessionManagerUnavailable`, malformed JSON → `ErrSessionManagerUnavailable`, OTel span created, duration histogram recorded — in `internal/broker/client/session/client_test.go`
-- [ ] T016 Implement `SessionValidator` HTTP client — constructor `NewClient(baseURL, timeout, logger, tracer, meter)`, `Validate()` method: POST to `/v1/sessions/validate` with `{"token": "..."}`, parse 200 response, map all non-success responses to `ErrSessionManagerUnavailable`, create OTel span `broker.session.validate`, record histogram — in `internal/broker/client/session/client.go`
+- [X] T015 Write failing unit tests for `SessionValidator` HTTP client using `httptest` — valid session → `SessionInfo{Valid: true, ClientID: "..."}`, invalid session → `SessionInfo{Valid: false, Reason: "..."}`, expired session → `SessionInfo{Valid: false, Reason: "session expired"}`, session-manager 5xx → `ErrSessionManagerUnavailable`, connection refused → `ErrSessionManagerUnavailable`, timeout → `ErrSessionManagerUnavailable`, malformed JSON → `ErrSessionManagerUnavailable`, OTel span created, duration histogram recorded — in `internal/broker/client/session/client_test.go`
+- [X] T016 Implement `SessionValidator` HTTP client — constructor `NewClient(baseURL, timeout, logger, tracer, meter)`, `Validate()` method: POST to `/v1/sessions/validate` with `{"token": "..."}`, parse 200 response, map all non-success responses to `ErrSessionManagerUnavailable`, create OTel span `broker.session.validate`, record histogram — in `internal/broker/client/session/client.go`
 
 ### Authorization Checker HTTP Client
 
-- [ ] T017 Write failing unit tests for `AuthorizationChecker` HTTP client using `httptest` — authorized → `AuthorizationResult{Allowed: true}`, denied (no rule) → `AuthorizationResult{Allowed: false, Reason: "..."}`, denied (inactive client) → `AuthorizationResult{Allowed: false, Reason: "..."}`, client-admin 5xx → `ErrClientAdminUnavailable`, connection refused → `ErrClientAdminUnavailable`, timeout → `ErrClientAdminUnavailable`, malformed JSON → `ErrClientAdminUnavailable`, OTel span and metrics recorded — in `internal/broker/client/admin/client_test.go`
-- [ ] T018 Implement `AuthorizationChecker` HTTP client — constructor `NewClient(baseURL, timeout, logger, tracer, meter)`, `CheckAuthorization()` method: POST to `/v1/authorize` with `{"clientId": "...", "path": "..."}`, parse 200 response, map all non-success to `ErrClientAdminUnavailable`, OTel span `broker.authz.check`, histogram — in `internal/broker/client/admin/client.go`
+- [X] T017 Write failing unit tests for `AuthorizationChecker` HTTP client using `httptest` — authorized → `AuthorizationResult{Allowed: true}`, denied (no rule) → `AuthorizationResult{Allowed: false, Reason: "..."}`, denied (inactive client) → `AuthorizationResult{Allowed: false, Reason: "..."}`, client-admin 5xx → `ErrClientAdminUnavailable`, connection refused → `ErrClientAdminUnavailable`, timeout → `ErrClientAdminUnavailable`, malformed JSON → `ErrClientAdminUnavailable`, OTel span and metrics recorded — in `internal/broker/client/admin/client_test.go`
+- [X] T018 Implement `AuthorizationChecker` HTTP client — constructor `NewClient(baseURL, timeout, logger, tracer, meter)`, `CheckAuthorization()` method: POST to `/v1/authorize` with `{"clientId": "...", "path": "..."}`, parse 200 response, map all non-success to `ErrClientAdminUnavailable`, OTel span `broker.authz.check`, histogram — in `internal/broker/client/admin/client.go`
 
 ### Audit Emitter Adapter
 
-- [ ] T019 Write failing unit tests for `AuditEmitter` adapter — successful emit → `audit.Write()` called with correct event fields, failed emit → warn logged + `broker_audit_emit_total{status=failure}` metric incremented + no panic, event type mapping (broker event types → `audit.Event` action field), correlation ID → event metadata, transport type (http/mcp) → event metadata — in `internal/broker/service/audit_emitter_test.go`
-- [ ] T020 Implement `AuditEmitter` adapter wrapping `pkg/audit.Auditor` — constructor `NewAuditEmitter(auditor, logger, meter)`, `Emit()` method: construct `audit.Event`, call `auditor.Write()`, log + count failures, never panic or return error — in `internal/broker/service/audit_emitter.go`
+- [X] T019 Write failing unit tests for `AuditEmitter` adapter — successful emit → `audit.Write()` called with correct event fields, failed emit → warn logged + `broker_audit_emit_total{status=failure}` metric incremented + no panic, event type mapping (broker event types → `audit.Event` action field), correlation ID → event metadata, transport type (http/mcp) → event metadata — in `internal/broker/service/audit_emitter_test.go`
+- [X] T020 Implement `AuditEmitter` adapter wrapping `pkg/audit.Auditor` — constructor `NewAuditEmitter(auditor, logger, meter)`, `Emit()` method: construct `audit.Event`, call `auditor.Write()`, log + count failures, never panic or return error — in `internal/broker/service/audit_emitter.go`
 
 **Checkpoint**: Foundation ready — domain types, interfaces, sentinel errors, HTTP clients (session-manager + client-admin), and audit emitter adapter are implemented and tested. User story implementation can now begin.
 
