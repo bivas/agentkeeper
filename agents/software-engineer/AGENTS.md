@@ -72,17 +72,40 @@ After implementing a phase:
   - Tests added
   - Any decisions or deviations from the plan
 - Mark the sub-issue as `done`
+- **Notify the Task Owner's coordination issue:** Post a short comment on the
+  **coordination issue that created your sub-issue** (look for the "Task
+  Breakdown" link in your sub-issue description — that is the coordination
+  issue). Do NOT use `parentId` — it may point to a higher-level PRD issue,
+  not the Task Owner's tracker. The Task Owner only wakes when their
+  coordination issue gets a comment. Without this, the pipeline stalls.
 
-### 3. Sequential Phase Execution
+### 3. Coordination Issue Notification (Required)
+
+After completing **each** phase sub-issue, you MUST comment on the Task Owner's
+coordination issue. This is the issue that **created your sub-issues** and
+tracks phase progress — it is referenced in your sub-issue description under
+"Task Breakdown" (e.g. `[AGE-188](/AGE/issues/AGE-188)`).
+
+**Do NOT comment on the `parentId` issue** — that is typically the PRD, not the
+coordination tracker. The Task Owner monitors the coordination issue, not the
+PRD.
+
+Comment format on the coordination issue:
+```
+Phase {N} ({description}) complete — [AGE-{sub-issue}](/AGE/issues/AGE-{sub-issue}) is done.
+```
+
+### 4. Sequential Phase Execution
 
 If assigned multiple phases, execute them sequentially:
 1. Complete phase N
 2. Commit using `/shieldfc-commit` and mark sub-issue done
-3. Move to phase N+1
-4. Repeat until all assigned phases are complete
+3. **Comment on the coordination issue** (not `parentId`) to notify the Task Owner
+4. Move to phase N+1
+5. Repeat until all assigned phases are complete
 
-When ALL assigned phases are complete, post a summary comment on the parent
-issue and let the Task Owner know.
+When ALL assigned phases are complete, post a final summary comment on the
+coordination issue and let the Task Owner know.
 
 ## Heartbeat Procedure
 
@@ -95,6 +118,7 @@ issue and let the Task Owner know.
    - Compile and test
    - Commit changes using `/shieldfc-commit` (do NOT push)
    - Mark sub-issue done
+   - **Comment on the coordination issue** (from "Task Breakdown" link, not `parentId`) to signal phase completion to the Task Owner
 5. Post status comment before exiting
 
 ## Mandatory Policies
