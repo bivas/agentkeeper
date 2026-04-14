@@ -9,19 +9,36 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
     go build -ldflags="-s -w" -o /bin/client-auditor ./cmd/client-auditor && \
-    go build -ldflags="-s -w" -o /bin/client-admin ./cmd/client-admin
+    go build -ldflags="-s -w" -o /bin/client-admin ./cmd/client-admin && \
+    go build -ldflags="-s -w" -o /bin/session-manager ./cmd/session-manager
 
-FROM alpine:3.21
+FROM alpine:3.21 AS runtime
 
 RUN apk add --no-cache ca-certificates tzdata \
     && addgroup -S agentkeeper && adduser -S agentkeeper -G agentkeeper
-
-COPY --from=builder /bin/client-auditor /usr/local/bin/client-auditor
-COPY --from=builder /bin/client-admin /usr/local/bin/client-admin
 
 RUN mkdir -p /var/lib/agentkeeper/audit \
     && chown -R agentkeeper:agentkeeper /var/lib/agentkeeper
 
 USER agentkeeper
 
-EXPOSE 8080 8081
+# client-auditor image
+FROM runtime AS client-auditor
+COPY --from=builder /bin/client-auditor /usr/local/bin/client-auditor
+EXPOSE 8080
+ENTRYPOINT ["client-auditor"]
+CMD ["--config", "/etc/agentkeeper/config.yaml"]
+
+# client-admin image
+FROM runtime AS client-admin
+COPY --from=builder /bin/client-admin /usr/local/bin/client-admin
+EXPOSE 8081
+ENTRYPOINT ["client-admin"]
+CMD ["--config", "/etc/agentkeeper/config.yaml"]
+
+# session-manager image
+FROM runtime AS session-manager
+COPY --from=builder /bin/session-manager /usr/local/bin/session-manager
+EXPOSE 8082
+ENTRYPOINT ["session-manager"]
+CMD ["--config", "/etc/agentkeeper/config.yaml"]

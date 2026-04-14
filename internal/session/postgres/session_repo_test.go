@@ -1,0 +1,218 @@
+package postgres_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/bivas/agentkeeper/internal/session/domain"
+	sessionpg "github.com/bivas/agentkeeper/internal/session/postgres"
+)
+
+func newSessionRepo(t *testing.T, pool *pgxpool.Pool) *sessionpg.SessionRepository {
+	t.Helper()
+	repo, err := sessionpg.NewSessionRepository(pool, noopMeter(), noopTracer())
+	require.NoError(t, err)
+	return repo
+}
+
+func makeSession(clientID uuid.UUID) *domain.Session {
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	return &domain.Session{
+		ID:             uuid.New(),
+		ClientID:       clientID,
+		TokenHash:      strings.Repeat("ab", 32),
+		Status:         domain.SessionStatusActive,
+		CreatedAt:      now,
+		ExpiresAt:      now.Add(time.Hour),
+		LastActivityAt: now,
+	}
+}
+
+func TestSessionRepository_Create(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newSessionRepo(t, pool)
+	ctx := context.Background()
+
+	s := makeSession(uuid.New())
+	err := repo.Create(ctx, s)
+	require.NoError(t, err)
+
+	got, err := repo.GetByID(ctx, s.ID)
+	require.NoError(t, err)
+	assert.Equal(t, s.ID, got.ID)
+	assert.Equal(t, s.ClientID, got.ClientID)
+	assert.Equal(t, s.TokenHash, got.TokenHash)
+	assert.Equal(t, domain.SessionStatusActive, got.Status)
+	assert.False(t, got.CreatedAt.IsZero())
+	assert.False(t, got.ExpiresAt.IsZero())
+	assert.Nil(t, got.RevokedAt)
+}
+
+func TestSessionRepository_Create_DuplicateTokenHash(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newSessionRepo(t, pool)
+	ctx := context.Background()
+
+	s1 := makeSession(uuid.New())
+	require.NoError(t, repo.Create(ctx, s1))
+
+	s2 := makeSession(uuid.New())
+	s2.TokenHash = s1.TokenHash
+	err := repo.Create(ctx, s2)
+	assert.ErrorIs(t, err, domain.ErrConflict)
+}
+
+func TestSessionRepository_GetByID_NotFound(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newSessionRepo(t, pool)
+	ctx := context.Background()
+
+	_, err := repo.GetByID(ctx, uuid.New())
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+}
+
+func TestSessionRepository_GetByTokenHash(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newSessionRepo(t, pool)
+	ctx := context.Background()
+
+	s := makeSession(uuid.New())
+	require.NoError(t, repo.Create(ctx, s))
+
+	got, err := repo.GetByTokenHash(ctx, s.TokenHash)
+	require.NoError(t, err)
+	assert.Equal(t, s.ID, got.ID)
+	assert.Equal(t, s.TokenHash, got.TokenHash)
+}
+
+func TestSessionRepository_GetByTokenHash_NotFound(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newSessionRepo(t, pool)
+	ctx := context.Background()
+
+	_, err := repo.GetByTokenHash(ctx, strings.Repeat("ff", 32))
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+}
+
+func TestSessionRepository_UpdateLastActivity(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newSessionRepo(t, pool)
+	ctx := context.Background()
+
+	s := makeSession(uuid.New())
+	require.NoError(t, repo.Create(ctx, s))
+
+	newTime := time.Now().UTC().Add(30 * time.Minute).Truncate(time.Microsecond)
+	err := repo.UpdateLastActivity(ctx, s.ID, newTime)
+	require.NoError(t, err)
+
+	got, err := repo.GetByID(ctx, s.ID)
+	require.NoError(t, err)
+	assert.WithinDuration(t, newTime, got.LastActivityAt, time.Second)
+}
+
+func TestSessionRepository_RefreshExpiry(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newSessionRepo(t, pool)
+	ctx := context.Background()
+
+	s := makeSession(uuid.New())
+	require.NoError(t, repo.Create(ctx, s))
+
+	newExpiry := s.ExpiresAt.Add(time.Hour).Truncate(time.Microsecond)
+	err := repo.RefreshExpiry(ctx, s.ID, newExpiry)
+	require.NoError(t, err)
+
+	got, err := repo.GetByID(ctx, s.ID)
+	require.NoError(t, err)
+	assert.WithinDuration(t, newExpiry, got.ExpiresAt, time.Second)
+}
+
+func TestSessionRepository_RevokeByClient(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newSessionRepo(t, pool)
+	ctx := context.Background()
+
+	clientID := uuid.New()
+
+	for i := 0; i < 3; i++ {
+		s := makeSession(clientID)
+		s.TokenHash = strings.Repeat("a"+string(rune('0'+i)), 32)
+		require.NoError(t, repo.Create(ctx, s))
+	}
+
+	otherSession := makeSession(uuid.New())
+	otherSession.TokenHash = strings.Repeat("ff", 32)
+	require.NoError(t, repo.Create(ctx, otherSession))
+
+	ids, err := repo.RevokeByClient(ctx, clientID)
+	require.NoError(t, err)
+	assert.Len(t, ids, 3)
+
+	otherGot, err := repo.GetByID(ctx, otherSession.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.SessionStatusActive, otherGot.Status)
+}
+
+func TestSessionRepository_RevokeByClient_NoActiveSessions(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newSessionRepo(t, pool)
+	ctx := context.Background()
+
+	ids, err := repo.RevokeByClient(ctx, uuid.New())
+	require.NoError(t, err)
+	assert.Empty(t, ids)
+}
+
+func TestSessionRepository_SweepExpired(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newSessionRepo(t, pool)
+	ctx := context.Background()
+
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	expired := &domain.Session{
+		ID:             uuid.New(),
+		ClientID:       uuid.New(),
+		TokenHash:      strings.Repeat("ee", 32),
+		Status:         domain.SessionStatusActive,
+		CreatedAt:      now.Add(-2 * time.Hour),
+		ExpiresAt:      now.Add(-1 * time.Hour),
+		LastActivityAt: now.Add(-2 * time.Hour),
+	}
+	require.NoError(t, repo.Create(ctx, expired))
+
+	active := makeSession(uuid.New())
+	active.TokenHash = strings.Repeat("aa", 32)
+	require.NoError(t, repo.Create(ctx, active))
+
+	ids, err := repo.SweepExpired(ctx)
+	require.NoError(t, err)
+	assert.Len(t, ids, 1)
+	assert.Equal(t, expired.ID, ids[0])
+
+	got, err := repo.GetByID(ctx, expired.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.SessionStatusExpired, got.Status)
+
+	activeGot, err := repo.GetByID(ctx, active.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.SessionStatusActive, activeGot.Status)
+}
+
+func TestSessionRepository_SweepExpired_NoExpired(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newSessionRepo(t, pool)
+	ctx := context.Background()
+
+	ids, err := repo.SweepExpired(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, ids)
+}
