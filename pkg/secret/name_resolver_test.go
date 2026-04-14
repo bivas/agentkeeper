@@ -68,6 +68,24 @@ func TestExplicitMapResolver_NestedMapping(t *testing.T) {
 	assert.Equal(t, filepath.Join(resolved, "payments/db-password.secret"), path)
 }
 
+func TestExplicitMapResolver_SymlinkEscape(t *testing.T) {
+	baseDir := t.TempDir()
+	outsideDir := t.TempDir()
+
+	err := os.Symlink(outsideDir, filepath.Join(baseDir, "escape-target"))
+	require.NoError(t, err)
+
+	mappings := map[string]string{
+		"sneaky": "escape-target",
+	}
+	r, err := newExplicitMapResolver(baseDir, mappings)
+	require.NoError(t, err)
+
+	_, err = r.Resolve("sneaky")
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, ErrPathTraversal))
+}
+
 func TestConventionResolver_SimpleName(t *testing.T) {
 	baseDir := t.TempDir()
 	resolved := resolveDir(t, baseDir)

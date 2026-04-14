@@ -41,10 +41,17 @@ func (r *explicitMapResolver) Resolve(name string) (string, error) {
 		return "", fmt.Errorf("%w: no mapping for %q", ErrNotFound, name)
 	}
 	absPath := filepath.Join(r.baseDir, relPath)
-	if !isContained(r.baseDir, absPath) {
+	resolved, err := filepath.EvalSymlinks(absPath)
+	if err != nil {
+		if !isNotExist(err) {
+			return "", fmt.Errorf("%w: failed to evaluate symlinks: %v", ErrPathTraversal, err)
+		}
+		resolved = absPath
+	}
+	if !isContained(r.baseDir, resolved) {
 		return "", fmt.Errorf("%w: resolved path escapes base directory", ErrPathTraversal)
 	}
-	return absPath, nil
+	return resolved, nil
 }
 
 type conventionResolver struct {

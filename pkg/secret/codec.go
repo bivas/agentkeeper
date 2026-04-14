@@ -83,7 +83,7 @@ func (c *base64Codec) Decode(data []byte) ([]byte, error) {
 	}
 	decoded, err := base64.StdEncoding.DecodeString(string(data))
 	if err != nil {
-		return nil, fmt.Errorf("invalid base64 encoding: %w", err)
+		return nil, fmt.Errorf("%w: invalid base64 encoding: %v", ErrCorruptedFile, err)
 	}
 	return decoded, nil
 }
