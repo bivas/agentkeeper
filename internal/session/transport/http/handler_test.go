@@ -159,6 +159,163 @@ func TestHandler_CreateSession_InvalidClientIDFormat(t *testing.T) {
 	assert.Equal(t, "validation_failed", resp.Error)
 }
 
+func TestHandler_ValidateSession_ValidToken(t *testing.T) {
+	sessionID := uuid.New()
+	clientID := uuid.New()
+	expiresAt := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
+
+	h := newTestHandler()
+	h.sessions = &mockSessionService{
+		validateFn: func(_ context.Context, token string) (*domain.ValidationResult, error) {
+			assert.Equal(t, "abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234", token)
+			return &domain.ValidationResult{
+				Valid:        true,
+				SessionID:    sessionID,
+				ClientID:     clientID,
+				Roles:        []string{"reader", "writer"},
+				Status:       domain.SessionStatusActive,
+				ExpiresAt:    expiresAt,
+				RemainingTTL: time.Hour,
+			}, nil
+		},
+	}
+
+	body := `{"token":"abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/validate", bytes.NewBufferString(body))
+	rr := httptest.NewRecorder()
+
+	h.ValidateSession(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, true, resp["valid"])
+	assert.Equal(t, sessionID.String(), resp["sessionId"])
+	assert.Equal(t, clientID.String(), resp["clientId"])
+	assert.NotNil(t, resp["roles"])
+	assert.Equal(t, "active", resp["status"])
+	assert.NotNil(t, resp["expiresAt"])
+	assert.NotNil(t, resp["remainingTTLSeconds"])
+}
+
+func TestHandler_ValidateSession_ExpiredToken(t *testing.T) {
+	h := newTestHandler()
+	h.sessions = &mockSessionService{
+		validateFn: func(_ context.Context, _ string) (*domain.ValidationResult, error) {
+			return &domain.ValidationResult{
+				Valid:        false,
+				DenialReason: "session expired",
+			}, nil
+		},
+	}
+
+	body := `{"token":"abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/validate", bytes.NewBufferString(body))
+	rr := httptest.NewRecorder()
+
+	h.ValidateSession(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, false, resp["valid"])
+	assert.Equal(t, "session expired", resp["reason"])
+}
+
+func TestHandler_ValidateSession_RevokedToken(t *testing.T) {
+	h := newTestHandler()
+	h.sessions = &mockSessionService{
+		validateFn: func(_ context.Context, _ string) (*domain.ValidationResult, error) {
+			return &domain.ValidationResult{
+				Valid:        false,
+				DenialReason: "session revoked",
+			}, nil
+		},
+	}
+
+	body := `{"token":"abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/validate", bytes.NewBufferString(body))
+	rr := httptest.NewRecorder()
+
+	h.ValidateSession(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, false, resp["valid"])
+	assert.Equal(t, "session revoked", resp["reason"])
+}
+
+func TestHandler_ValidateSession_UnknownToken(t *testing.T) {
+	h := newTestHandler()
+	h.sessions = &mockSessionService{
+		validateFn: func(_ context.Context, _ string) (*domain.ValidationResult, error) {
+			return &domain.ValidationResult{
+				Valid:        false,
+				DenialReason: "session not found",
+			}, nil
+		},
+	}
+
+	body := `{"token":"abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/validate", bytes.NewBufferString(body))
+	rr := httptest.NewRecorder()
+
+	h.ValidateSession(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, false, resp["valid"])
+	assert.Equal(t, "session not found", resp["reason"])
+}
+
+func TestHandler_ValidateSession_InvalidJSON(t *testing.T) {
+	h := newTestHandler()
+	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/validate", bytes.NewBufferString("{broken"))
+	rr := httptest.NewRecorder()
+
+	h.ValidateSession(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+}
+
+func TestHandler_ValidateSession_MissingToken(t *testing.T) {
+	h := newTestHandler()
+	body := `{}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/validate", bytes.NewBufferString(body))
+	rr := httptest.NewRecorder()
+
+	h.ValidateSession(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+
+	var resp errorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "validation_failed", resp.Error)
+}
+
+func TestHandler_ValidateSession_InfrastructureError(t *testing.T) {
+	h := newTestHandler()
+	h.sessions = &mockSessionService{
+		validateFn: func(_ context.Context, _ string) (*domain.ValidationResult, error) {
+			return nil, domain.ErrInfrastructure
+		},
+	}
+
+	body := `{"token":"abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/sessions/validate", bytes.NewBufferString(body))
+	rr := httptest.NewRecorder()
+
+	h.ValidateSession(rr, req)
+
+	assert.Equal(t, http.StatusServiceUnavailable, rr.Code)
+}
+
 func TestHandler_CreateCredential_Success(t *testing.T) {
 	clientID := uuid.New()
 

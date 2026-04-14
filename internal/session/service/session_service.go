@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	sessioncache "github.com/bivas/agentkeeper/internal/session/cache"
 	"github.com/bivas/agentkeeper/internal/session/domain"
 )
 
@@ -35,6 +36,9 @@ func NewSessionService(
 	audit domain.AuditEmitter,
 	ttl time.Duration,
 ) domain.SessionService {
+	if cache == nil {
+		cache = sessioncache.Noop()
+	}
 	return &SessionServiceImpl{
 		sessions: sessions,
 		creds:    creds,
@@ -116,8 +120,134 @@ func (s *SessionServiceImpl) Create(ctx context.Context, clientID uuid.UUID, sec
 	return session, rawToken, nil
 }
 
-func (s *SessionServiceImpl) Validate(_ context.Context, _ string) (*domain.ValidationResult, error) {
-	return &domain.ValidationResult{Valid: false, DenialReason: "not implemented"}, nil
+func (s *SessionServiceImpl) Validate(ctx context.Context, token string) (*domain.ValidationResult, error) {
+	hash := sha256.Sum256([]byte(token))
+	tokenHash := hex.EncodeToString(hash[:])
+
+	if entry, ok := s.cache.Get(tokenHash); ok {
+		return s.evaluateCacheEntry(ctx, entry)
+	}
+
+	session, err := s.sessions.GetByTokenHash(ctx, tokenHash)
+	if err != nil {
+		if err == domain.ErrNotFound {
+			s.audit.Emit(ctx, domain.AuditEvent{
+				Action:     "session.validate-denied",
+				ActorID:    "unknown",
+				ActorType:  "system",
+				TargetID:   "unknown",
+				TargetType: "session",
+				Result:     "denied",
+				Metadata:   map[string]string{"reason": "session not found"},
+			})
+			return &domain.ValidationResult{Valid: false, DenialReason: "session not found"}, nil
+		}
+		return nil, err
+	}
+
+	return s.evaluateSession(ctx, session, tokenHash)
+}
+
+func (s *SessionServiceImpl) evaluateCacheEntry(ctx context.Context, entry *domain.CacheEntry) (*domain.ValidationResult, error) {
+	now := time.Now().UTC()
+
+	if entry.Status == domain.SessionStatusRevoked {
+		s.audit.Emit(ctx, domain.AuditEvent{
+			Action:     "session.validate-denied",
+			ActorID:    entry.ClientID.String(),
+			ActorType:  "client",
+			TargetID:   entry.SessionID.String(),
+			TargetType: "session",
+			Result:     "denied",
+			Metadata:   map[string]string{"reason": "session revoked"},
+		})
+		return &domain.ValidationResult{Valid: false, DenialReason: "session revoked"}, nil
+	}
+
+	if now.After(entry.ExpiresAt) {
+		s.audit.Emit(ctx, domain.AuditEvent{
+			Action:     "session.validate-denied",
+			ActorID:    entry.ClientID.String(),
+			ActorType:  "client",
+			TargetID:   entry.SessionID.String(),
+			TargetType: "session",
+			Result:     "denied",
+			Metadata:   map[string]string{"reason": "session expired"},
+		})
+		return &domain.ValidationResult{Valid: false, DenialReason: "session expired"}, nil
+	}
+
+	_ = s.sessions.UpdateLastActivity(ctx, entry.SessionID, now)
+
+	return &domain.ValidationResult{
+		Valid:        true,
+		SessionID:    entry.SessionID,
+		ClientID:     entry.ClientID,
+		Roles:        entry.Roles,
+		Status:       entry.Status,
+		ExpiresAt:    entry.ExpiresAt,
+		RemainingTTL: time.Until(entry.ExpiresAt),
+	}, nil
+}
+
+func (s *SessionServiceImpl) evaluateSession(ctx context.Context, session *domain.Session, tokenHash string) (*domain.ValidationResult, error) {
+	now := time.Now().UTC()
+
+	if session.Status == domain.SessionStatusRevoked {
+		s.audit.Emit(ctx, domain.AuditEvent{
+			Action:     "session.validate-denied",
+			ActorID:    session.ClientID.String(),
+			ActorType:  "client",
+			TargetID:   session.ID.String(),
+			TargetType: "session",
+			Result:     "denied",
+			Metadata:   map[string]string{"reason": "session revoked"},
+		})
+		return &domain.ValidationResult{Valid: false, DenialReason: "session revoked"}, nil
+	}
+
+	if now.After(session.ExpiresAt) {
+		s.audit.Emit(ctx, domain.AuditEvent{
+			Action:     "session.validate-denied",
+			ActorID:    session.ClientID.String(),
+			ActorType:  "client",
+			TargetID:   session.ID.String(),
+			TargetType: "session",
+			Result:     "denied",
+			Metadata:   map[string]string{"reason": "session expired"},
+		})
+		return &domain.ValidationResult{Valid: false, DenialReason: "session expired"}, nil
+	}
+
+	rc, err := s.registry.GetClient(ctx, session.ClientID)
+	if err != nil {
+		if err == domain.ErrInfrastructure {
+			return nil, err
+		}
+		rc = &domain.RegistryClient{ID: session.ClientID, Roles: nil}
+	}
+
+	_ = s.sessions.UpdateLastActivity(ctx, session.ID, now)
+
+	s.cache.Store(&domain.CacheEntry{
+		TokenHash: tokenHash,
+		SessionID: session.ID,
+		ClientID:  session.ClientID,
+		Roles:     rc.Roles,
+		Status:    session.Status,
+		ExpiresAt: session.ExpiresAt,
+		LoadedAt:  now,
+	})
+
+	return &domain.ValidationResult{
+		Valid:        true,
+		SessionID:    session.ID,
+		ClientID:     session.ClientID,
+		Roles:        rc.Roles,
+		Status:       session.Status,
+		ExpiresAt:    session.ExpiresAt,
+		RemainingTTL: time.Until(session.ExpiresAt),
+	}, nil
 }
 
 func (s *SessionServiceImpl) Refresh(_ context.Context, _ uuid.UUID) (*domain.Session, error) {

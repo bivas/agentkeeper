@@ -222,6 +222,193 @@ func TestSessionService_Create_RegistryInfraFailure(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrInfrastructure)
 }
 
+func TestSessionService_Validate_CacheHit(t *testing.T) {
+	clientID := uuid.New()
+	sessionID := uuid.New()
+	expiresAt := time.Now().UTC().Add(time.Hour)
+
+	cache := &mockCache{
+		getFn: func(tokenHash string) (*domain.CacheEntry, bool) {
+			return &domain.CacheEntry{
+				TokenHash: tokenHash,
+				SessionID: sessionID,
+				ClientID:  clientID,
+				Roles:     []string{"reader", "writer"},
+				Status:    domain.SessionStatusActive,
+				ExpiresAt: expiresAt,
+				LoadedAt:  time.Now().UTC(),
+			}, true
+		},
+	}
+
+	var updatedActivityID uuid.UUID
+	sessionRepo := &mockSessionRepo{
+		updateLastActivityFn: func(_ context.Context, id uuid.UUID, _ time.Time) error {
+			updatedActivityID = id
+			return nil
+		},
+	}
+
+	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, cache, &mockEmitter{}, time.Hour)
+
+	result, err := svc.Validate(context.Background(), "a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8")
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	assert.True(t, result.Valid)
+	assert.Equal(t, sessionID, result.SessionID)
+	assert.Equal(t, clientID, result.ClientID)
+	assert.Equal(t, []string{"reader", "writer"}, result.Roles)
+	assert.Equal(t, domain.SessionStatusActive, result.Status)
+	assert.True(t, result.RemainingTTL > 0)
+	assert.Equal(t, sessionID, updatedActivityID)
+}
+
+func TestSessionService_Validate_CacheMiss_DBHit(t *testing.T) {
+	clientID := uuid.New()
+	sessionID := uuid.New()
+	now := time.Now().UTC()
+	expiresAt := now.Add(time.Hour)
+
+	cache := &mockCache{}
+	var storedEntry *domain.CacheEntry
+	cache.storeFn = func(entry *domain.CacheEntry) {
+		storedEntry = entry
+	}
+
+	sessionRepo := &mockSessionRepo{
+		getByTokenHashFn: func(_ context.Context, _ string) (*domain.Session, error) {
+			return &domain.Session{
+				ID:             sessionID,
+				ClientID:       clientID,
+				TokenHash:      "somehash",
+				Status:         domain.SessionStatusActive,
+				CreatedAt:      now,
+				ExpiresAt:      expiresAt,
+				LastActivityAt: now,
+			}, nil
+		},
+	}
+
+	registry := &mockRegistryClient{
+		getClientFn: func(_ context.Context, id uuid.UUID) (*domain.RegistryClient, error) {
+			return &domain.RegistryClient{ID: id, Status: "active", Roles: []string{"admin"}}, nil
+		},
+	}
+
+	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, registry, cache, &mockEmitter{}, time.Hour)
+
+	result, err := svc.Validate(context.Background(), "a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8")
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	assert.True(t, result.Valid)
+	assert.Equal(t, sessionID, result.SessionID)
+	assert.Equal(t, clientID, result.ClientID)
+	assert.Equal(t, []string{"admin"}, result.Roles)
+	assert.NotNil(t, storedEntry, "cache should be populated on miss")
+	assert.Equal(t, sessionID, storedEntry.SessionID)
+}
+
+func TestSessionService_Validate_ExpiredToken(t *testing.T) {
+	clientID := uuid.New()
+	sessionID := uuid.New()
+	now := time.Now().UTC()
+
+	sessionRepo := &mockSessionRepo{
+		getByTokenHashFn: func(_ context.Context, _ string) (*domain.Session, error) {
+			return &domain.Session{
+				ID:             sessionID,
+				ClientID:       clientID,
+				TokenHash:      "somehash",
+				Status:         domain.SessionStatusActive,
+				CreatedAt:      now.Add(-2 * time.Hour),
+				ExpiresAt:      now.Add(-1 * time.Hour),
+				LastActivityAt: now.Add(-2 * time.Hour),
+			}, nil
+		},
+	}
+
+	emitter := &mockEmitter{}
+	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
+
+	result, err := svc.Validate(context.Background(), "a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8")
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	assert.False(t, result.Valid)
+	assert.Equal(t, "session expired", result.DenialReason)
+}
+
+func TestSessionService_Validate_RevokedToken(t *testing.T) {
+	clientID := uuid.New()
+	sessionID := uuid.New()
+	now := time.Now().UTC()
+	revokedAt := now.Add(-30 * time.Minute)
+
+	sessionRepo := &mockSessionRepo{
+		getByTokenHashFn: func(_ context.Context, _ string) (*domain.Session, error) {
+			return &domain.Session{
+				ID:             sessionID,
+				ClientID:       clientID,
+				TokenHash:      "somehash",
+				Status:         domain.SessionStatusRevoked,
+				CreatedAt:      now.Add(-time.Hour),
+				ExpiresAt:      now.Add(time.Hour),
+				LastActivityAt: now.Add(-time.Hour),
+				RevokedAt:      &revokedAt,
+			}, nil
+		},
+	}
+
+	emitter := &mockEmitter{}
+	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
+
+	result, err := svc.Validate(context.Background(), "a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8")
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	assert.False(t, result.Valid)
+	assert.Equal(t, "session revoked", result.DenialReason)
+}
+
+func TestSessionService_Validate_UnknownToken(t *testing.T) {
+	sessionRepo := &mockSessionRepo{
+		getByTokenHashFn: func(_ context.Context, _ string) (*domain.Session, error) {
+			return nil, domain.ErrNotFound
+		},
+	}
+
+	emitter := &mockEmitter{}
+	svc := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
+
+	result, err := svc.Validate(context.Background(), "a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8c2e1d4b5a3f8")
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	assert.False(t, result.Valid)
+	assert.Equal(t, "session not found", result.DenialReason)
+}
+
+func TestSessionService_Validate_CacheHit_ExpiredEntry(t *testing.T) {
+	sessionID := uuid.New()
+	clientID := uuid.New()
+
+	cache := &mockCache{
+		getFn: func(_ string) (*domain.CacheEntry, bool) {
+			return &domain.CacheEntry{
+				SessionID: sessionID,
+				ClientID:  clientID,
+				Status:    domain.SessionStatusActive,
+				ExpiresAt: time.Now().UTC().Add(-time.Hour),
+				LoadedAt:  time.Now().UTC(),
+			}, true
+		},
+	}
+
+	svc := NewSessionService(&mockSessionRepo{}, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, cache, &mockEmitter{}, time.Hour)
+
+	result, err := svc.Validate(context.Background(), "tok123")
+	require.NoError(t, err)
+	assert.False(t, result.Valid)
+	assert.Equal(t, "session expired", result.DenialReason)
+}
+
 func TestSessionService_Create_SessionTTLApplied(t *testing.T) {
 	ttl := 2 * time.Hour
 	var createdSession *domain.Session

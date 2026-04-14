@@ -111,16 +111,16 @@ first and at least one Testcontainers-based system test.
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T032 [P] [US2] Write unit tests for `SessionCache` (store entry, retrieve active entry, TTL expiry eviction, per-client invalidation, disabled-mode passthrough) in `internal/session/cache/session_cache_test.go`
-- [ ] T033 [P] [US2] Write unit tests for `SessionService.Validate` with mock repos and cache (hash token → cache hit returns result, cache miss → DB lookup → check status/expiry → return result, expired token, revoked token, unknown token) in `internal/session/service/session_service_test.go`
-- [ ] T034 [P] [US2] Write unit tests for POST /v1/sessions/validate handler with mock service (valid token → 200 with valid:true, expired → 200 valid:false, revoked → 200 valid:false, unknown → 200 valid:false) in `internal/session/transport/http/handler_test.go`
-- [ ] T035 [US2] Write US-2 system test: create session → validate (valid, check fields) → revoke → validate (revoked) → validate unknown token → validate expired token; with cache enabled: verify cache hit on repeated validation; with cache unavailable: verify graceful degradation in `tests/system/us2_session_validate_test.go`
+- [X] T032 [P] [US2] Write unit tests for `SessionCache` (store entry, retrieve active entry, TTL expiry eviction, per-client invalidation, disabled-mode passthrough) in `internal/session/cache/session_cache_test.go`
+- [X] T033 [P] [US2] Write unit tests for `SessionService.Validate` with mock repos and cache (hash token → cache hit returns result, cache miss → DB lookup → check status/expiry → return result, expired token, revoked token, unknown token) in `internal/session/service/session_service_test.go`
+- [X] T034 [P] [US2] Write unit tests for POST /v1/sessions/validate handler with mock service (valid token → 200 with valid:true, expired → 200 valid:false, revoked → 200 valid:false, unknown → 200 valid:false) in `internal/session/transport/http/handler_test.go`
+- [X] T035 [US2] Write US-2 system test: create session → validate (valid, check fields) → revoke → validate (revoked) → validate unknown token → validate expired token; with cache enabled: verify cache hit on repeated validation; with cache unavailable: verify graceful degradation in `tests/system/us2_session_validate_test.go`
 
 ### Implementation for User Story 2
 
-- [ ] T036 [P] [US2] Implement `SessionCache` (map + RWMutex, configurable TTL, store/retrieve/invalidate per client, lazy eviction on read, disabled mode returns miss) in `internal/session/cache/session_cache.go`
-- [ ] T037 [US2] Implement `SessionService.Validate` method (SHA-256 hash token → cache check → DB fallback via GetByTokenHash → check status and expiry → update lastActivityAt → populate cache on miss → return ValidationResult with clientID, roles, status, remainingTTL) in `internal/session/service/session_service.go`
-- [ ] T038 [US2] Implement POST /v1/sessions/validate handler (parse request, call service.Validate, return 200 with valid/invalid response per contract) and wire route in `internal/session/transport/http/handler.go` and `routes.go`
+- [X] T036 [P] [US2] Implement `SessionCache` (map + RWMutex, configurable TTL, store/retrieve/invalidate per client, lazy eviction on read, disabled mode returns miss) in `internal/session/cache/session_cache.go`
+- [X] T037 [US2] Implement `SessionService.Validate` method (SHA-256 hash token → cache check → DB fallback via GetByTokenHash → check status and expiry → update lastActivityAt → populate cache on miss → return ValidationResult with clientID, roles, status, remainingTTL) in `internal/session/service/session_service.go`
+- [X] T038 [US2] Implement POST /v1/sessions/validate handler (parse request, call service.Validate, return 200 with valid/invalid response per contract) and wire route in `internal/session/transport/http/handler.go` and `routes.go`
 
 **Checkpoint**: US-1 + US-2 complete — the core create-validate loop works. Secret-broker can authenticate clients and validate tokens.
 

@@ -87,6 +87,64 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+type validateSessionRequest struct {
+	Token string `json:"token"`
+}
+
+type validateSessionValidResponse struct {
+	Valid               bool     `json:"valid"`
+	SessionID           string   `json:"sessionId"`
+	ClientID            string   `json:"clientId"`
+	Roles               []string `json:"roles"`
+	Status              string   `json:"status"`
+	ExpiresAt           string   `json:"expiresAt"`
+	RemainingTTLSeconds int64    `json:"remainingTTLSeconds"`
+}
+
+type validateSessionInvalidResponse struct {
+	Valid  bool   `json:"valid"`
+	Reason string `json:"reason"`
+}
+
+func (h *Handler) ValidateSession(w http.ResponseWriter, r *http.Request) {
+	var req validateSessionRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "Invalid request body")
+		return
+	}
+
+	if req.Token == "" {
+		writeServiceError(w, domain.NewValidationError(domain.FieldError{
+			Field: "token", Message: "must not be empty",
+		}))
+		return
+	}
+
+	result, err := h.sessions.Validate(r.Context(), req.Token)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+
+	if !result.Valid {
+		writeJSON(w, http.StatusOK, validateSessionInvalidResponse{
+			Valid:  false,
+			Reason: result.DenialReason,
+		})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, validateSessionValidResponse{
+		Valid:               true,
+		SessionID:           result.SessionID.String(),
+		ClientID:            result.ClientID.String(),
+		Roles:               result.Roles,
+		Status:              string(result.Status),
+		ExpiresAt:           result.ExpiresAt.Format(time.RFC3339),
+		RemainingTTLSeconds: int64(result.RemainingTTL.Seconds()),
+	})
+}
+
 type createCredentialRequest struct {
 	ClientID  string `json:"clientId"`
 	CreatedBy string `json:"createdBy,omitempty"`
