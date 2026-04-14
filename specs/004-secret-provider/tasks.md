@@ -132,7 +132,7 @@ first and at least one system test in `tests/system/`.
 
 ### Tests for User Story 3 ⚠️
 
-- [ ] T033 [US3] Write US-3 system test: create provider with explicit name mappings → read mapped name → verify correct file resolved; read unmapped name → verify `ErrNotFound`; create convention-based provider → write secret file via helper at default path → read by logical name → verify resolution; attempt `../../../etc/passwd` traversal via logical name → verify rejection with `ErrPathTraversal` or `ErrInvalidName` in `tests/system/us3_secret_mapping_test.go`
+- [x] T033 [US3] Write US-3 system test: create provider with explicit name mappings → read mapped name → verify correct file resolved; read unmapped name → verify `ErrNotFound`; create convention-based provider → write secret file via helper at default path → read by logical name → verify resolution; attempt `../../../etc/passwd` traversal via logical name → verify rejection with `ErrPathTraversal` or `ErrInvalidName` in `tests/system/us3_secret_mapping_test.go`
 
 **Checkpoint**: US-3 complete — explicit and convention mappings work, path traversal rejected at validation and post-symlink resolution.
 
