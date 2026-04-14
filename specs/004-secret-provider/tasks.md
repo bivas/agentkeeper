@@ -216,10 +216,10 @@ first and at least one system test in `tests/system/`.
 
 **Purpose**: Remove accidentally committed Go binaries from the repository and update `.gitignore` so they are never re-committed. Must run after all implementation phases are complete and before PR submission.
 
-- [ ] T052 Update `.gitignore` — add `/client-admin` and `/session-manager` entries alongside existing `/client-auditor` entry
-- [ ] T053 Remove tracked binaries from git index — `git rm --cached client-admin session-manager` (they are currently tracked despite being build artifacts)
-- [ ] T054 Delete binary files from disk — remove `client-admin`, `client-auditor`, `session-manager` from project root (build artifacts, not source code)
-- [ ] T055 Commit cleanup — single commit with updated `.gitignore` and removed binaries
+- [x] T052 Update `.gitignore` — add `/client-admin` and `/session-manager` entries alongside existing `/client-auditor` entry
+- [x] T053 Remove tracked binaries from git index — `git rm --cached client-admin session-manager` (they are currently tracked despite being build artifacts)
+- [x] T054 Delete binary files from disk — remove `client-admin`, `client-auditor`, `session-manager` from project root (build artifacts, not source code)
+- [x] T055 Commit cleanup — single commit with updated `.gitignore` and removed binaries
 
 **Checkpoint**: No binary files in project root or git index. `.gitignore` blocks future re-commits.
 
@@ -233,18 +233,18 @@ first and at least one system test in `tests/system/`.
 
 ### HIGH Fixes (must fix)
 
-- [ ] T056 [E3] Fix fragile `isNotExist()` in `pkg/secret/name_resolver.go:88-90` — replace `strings.Contains(err.Error(), "no such file or directory")` with `errors.Is(err, os.ErrNotExist)`. The current implementation is platform-dependent and breaks on non-English locales.
-- [ ] T057 [E1] Wire `secret_audit_emit_total` counter into `auditAdapter.Emit()` in `pkg/secret/audit.go` — the counter is defined in `pkg/secret/otel.go:48` but never recorded. Add success/failure recording with `status` attribute after `a.auditor.Write()` call: increment with `status=success` on nil error, `status=failure` on error. Pass `otelInstrumentation` reference into `auditAdapter` constructor.
-- [ ] T058 [E2] Fix health check `result` label in `pkg/secret/file_provider.go:395-420` — move `secret_health_check_total` increment from before health logic to after, and add `result` attribute (`healthy`/`unhealthy`) per plan.md observability design table.
+- [x] T056 [E3] Fix fragile `isNotExist()` in `pkg/secret/name_resolver.go:88-90` — replace `strings.Contains(err.Error(), "no such file or directory")` with `errors.Is(err, os.ErrNotExist)`. The current implementation is platform-dependent and breaks on non-English locales.
+- [x] T057 [E1] Wire `secret_audit_emit_total` counter into `auditAdapter.Emit()` in `pkg/secret/audit.go` — the counter is defined in `pkg/secret/otel.go:48` but never recorded. Add success/failure recording with `status` attribute after `a.auditor.Write()` call: increment with `status=success` on nil error, `status=failure` on error. Pass `otelInstrumentation` reference into `auditAdapter` constructor.
+- [x] T058 [E2] Fix health check `result` label in `pkg/secret/file_provider.go:395-420` — move `secret_health_check_total` increment from before health logic to after, and add `result` attribute (`healthy`/`unhealthy`) per plan.md observability design table.
 
 ### MEDIUM Fixes (should fix)
 
-- [ ] T059 [G1] Fix log levels in `pkg/secret/file_provider.go` — change `secret.write.success` (line 311) and `secret.delete.success` (line 378) from `p.logger.Debug` to `p.logger.Info` per plan.md observability design table.
-- [ ] T060 Add unit tests for coverage gaps in `pkg/secret/audit_test.go` and `pkg/secret/provider_test.go` — cover `nopAuditEmitter.Emit()` (verify no-op behavior), `WithMeterProvider()` (verify option applies to config), `WithTracerProvider()` (verify option applies to config). These functions are currently at 0% coverage.
+- [x] T059 [G1] Fix log levels in `pkg/secret/file_provider.go` — change `secret.write.success` (line 311) and `secret.delete.success` (line 378) from `p.logger.Debug` to `p.logger.Info` per plan.md observability design table.
+- [x] T060 Add unit tests for coverage gaps in `pkg/secret/audit_test.go` and `pkg/secret/provider_test.go` — cover `nopAuditEmitter.Emit()` (verify no-op behavior), `WithMeterProvider()` (verify option applies to config), `WithTracerProvider()` (verify option applies to config). These functions are currently at 0% coverage.
 
 ### Validation
 
-- [ ] T061 Verify all validation gates pass after remediation — `make fmt`, `make lint`, `make test-unit`, `make test-system`
+- [x] T061 Verify all validation gates pass after remediation — `make fmt`, `make lint`, `make test-unit`, `make test-system`
 
 **Checkpoint**: All code review findings addressed. Validation gates green. Ready for re-review.
 

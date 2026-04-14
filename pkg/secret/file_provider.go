@@ -308,7 +308,7 @@ func (p *FileProvider) put(_ context.Context, name string, value []byte) error {
 		return fmt.Errorf("failed to rename temp file: %w", err)
 	}
 
-	p.logger.Debug("secret.write.success",
+	p.logger.Info("secret.write.success",
 		zap.String("name", name),
 		zap.Int("size", len(value)),
 	)
@@ -375,7 +375,7 @@ func (p *FileProvider) delete(_ context.Context, name string) error {
 		return fmt.Errorf("failed to remove secret file: %w", err)
 	}
 
-	p.logger.Debug("secret.delete.success",
+	p.logger.Info("secret.delete.success",
 		zap.String("name", name),
 	)
 
@@ -393,8 +393,16 @@ func (p *FileProvider) nameMutex(name string) *sync.Mutex {
 // file is stat-able. It deliberately uses os.Stat instead of os.ReadFile to
 // avoid re-loading the key on every health check.
 func (p *FileProvider) Health() HealthStatus {
-	p.otel.healthCheck.Add(context.Background(), 1)
+	status := p.health()
+	result := "healthy"
+	if !status.Healthy {
+		result = "unhealthy"
+	}
+	p.otel.healthCheck.Add(context.Background(), 1, metric.WithAttributes(resultAttr(result)))
+	return status
+}
 
+func (p *FileProvider) health() HealthStatus {
 	if _, err := os.Stat(p.baseDir); err != nil {
 		return HealthStatus{
 			Healthy: false,

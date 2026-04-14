@@ -8,9 +8,14 @@ import (
 	"github.com/bivas/agentkeeper/pkg/audit"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/metric/noop"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 )
+
+func nopCounter() noop.Int64Counter {
+	return noop.Int64Counter{}
+}
 
 type mockAuditor struct {
 	events []audit.Event
@@ -40,7 +45,7 @@ func TestAuditAdapter_SuccessfulEmit(t *testing.T) {
 	core, logs := observer.New(zap.WarnLevel)
 	logger := zap.New(core)
 
-	adapter := newAuditAdapter(mock, logger, "test-provider")
+	adapter := newAuditAdapter(mock, logger, "test-provider", nopCounter())
 	event := AuditEvent{
 		Action:     "secret.read",
 		ActorID:    "test-provider",
@@ -67,7 +72,7 @@ func TestAuditAdapter_FailedEmit(t *testing.T) {
 	core, logs := observer.New(zap.WarnLevel)
 	logger := zap.New(core)
 
-	adapter := newAuditAdapter(mock, logger, "test-provider")
+	adapter := newAuditAdapter(mock, logger, "test-provider", nopCounter())
 	event := AuditEvent{
 		Action:     "secret.read",
 		ActorID:    "test-provider",
@@ -97,5 +102,25 @@ func TestAuditAdapter_NilEmitter(t *testing.T) {
 
 	require.NotPanics(t, func() {
 		adapter.Emit(context.Background(), event)
+	})
+}
+
+func TestNopAuditEmitter_Emit(t *testing.T) {
+	emitter := &nopAuditEmitter{}
+
+	require.NotPanics(t, func() {
+		emitter.Emit(context.Background(), AuditEvent{
+			Action:     "secret.write",
+			ActorID:    "actor",
+			ActorType:  "system",
+			TargetID:   "target",
+			TargetType: "secret",
+			Result:     "success",
+			Metadata:   map[string]string{"key": "value"},
+		})
+	})
+
+	require.NotPanics(t, func() {
+		emitter.Emit(context.Background(), AuditEvent{})
 	})
 }

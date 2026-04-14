@@ -7,6 +7,7 @@ import (
 	"context"
 
 	"github.com/bivas/agentkeeper/pkg/audit"
+	"go.opentelemetry.io/otel/metric"
 	"go.uber.org/zap"
 )
 
@@ -31,13 +32,15 @@ type auditAdapter struct {
 	auditor      audit.Auditor
 	logger       *zap.Logger
 	providerName string
+	auditEmit    metric.Int64Counter
 }
 
-func newAuditAdapter(auditor audit.Auditor, logger *zap.Logger, providerName string) *auditAdapter {
+func newAuditAdapter(auditor audit.Auditor, logger *zap.Logger, providerName string, auditEmit metric.Int64Counter) *auditAdapter {
 	return &auditAdapter{
 		auditor:      auditor,
 		logger:       logger,
 		providerName: providerName,
+		auditEmit:    auditEmit,
 	}
 }
 
@@ -68,6 +71,9 @@ func (a *auditAdapter) Emit(ctx context.Context, event AuditEvent) {
 			zap.String("target", event.TargetID),
 			zap.Error(err),
 		)
+		a.auditEmit.Add(ctx, 1, metric.WithAttributes(resultAttr("failure")))
+	} else {
+		a.auditEmit.Add(ctx, 1, metric.WithAttributes(resultAttr("success")))
 	}
 }
 
