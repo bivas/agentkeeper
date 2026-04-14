@@ -118,7 +118,7 @@ first and at least one system test in `tests/system/`.
 
 ### Tests for User Story 2 ⚠️
 
-- [ ] T032 [US2] Write US-2 system test: create provider with encryption key file → write secret file via helper → read raw file bytes → verify not human-readable → read secret back via `Get()` → verify original value → create new provider with different 32-byte key → read same secret → verify `ErrDecryptionFailed` → verify file has `0x01` version byte prefix in `tests/system/us2_secret_encrypt_test.go`
+- [x] T032 [US2] Write US-2 system test: create provider with encryption key file → write secret file via helper → read raw file bytes → verify not human-readable → read secret back via `Get()` → verify original value → create new provider with different 32-byte key → read same secret → verify `ErrDecryptionFailed` → verify file has `0x01` version byte prefix in `tests/system/us2_secret_encrypt_test.go`
 
 **Checkpoint**: US-2 complete — encrypted secrets on disk are binary, not plaintext. Wrong-key read produces clear decryption error.
 
