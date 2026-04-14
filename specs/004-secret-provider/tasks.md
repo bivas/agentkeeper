@@ -98,13 +98,13 @@ first and at least one system test in `tests/system/`.
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T028 [P] [US1] Write failing unit tests for `FileProvider.Get()` (read encrypted secret → correct value, read base64 secret → correct value, nonexistent secret → `ErrNotFound`, corrupted file → `ErrCorruptedFile`, zero-byte file → `ErrCorruptedFile`, unrecognized version byte → `ErrUnsupportedFormat`, audit event emitted on success and failure, OTel span created) in `pkg/secret/provider_test.go`
-- [ ] T029 [P] [US1] Create shared system test helpers (temp dir setup, 32-byte random key generation, `writeTestSecretFile` helper that uses codec directly to write properly formatted secret files, provider construction helpers) in `tests/system/secret_helpers_test.go`
-- [ ] T030 [P] [US1] Write failing US-1 system test: create encrypted provider → write secret file via helper → read by logical name → verify correct value; read nonexistent name → verify `ErrNotFound`; write corrupted file manually → read → verify explicit error; verify `secret.read` audit events emitted for all operations in `tests/system/us1_secret_read_test.go`
+- [x] T028 [P] [US1] Write failing unit tests for `FileProvider.Get()` (read encrypted secret → correct value, read base64 secret → correct value, nonexistent secret → `ErrNotFound`, corrupted file → `ErrCorruptedFile`, zero-byte file → `ErrCorruptedFile`, unrecognized version byte → `ErrUnsupportedFormat`, audit event emitted on success and failure, OTel span created) in `pkg/secret/provider_test.go`
+- [x] T029 [P] [US1] Create shared system test helpers (temp dir setup, 32-byte random key generation, `writeTestSecretFile` helper that uses codec directly to write properly formatted secret files, provider construction helpers) in `tests/system/secret_helpers_test.go`
+- [x] T030 [P] [US1] Write failing US-1 system test: create encrypted provider → write secret file via helper → read by logical name → verify correct value; read nonexistent name → verify `ErrNotFound`; write corrupted file manually → read → verify explicit error; verify `secret.read` audit events emitted for all operations in `tests/system/us1_secret_read_test.go`
 
 ### Implementation for User Story 1
 
-- [ ] T031 [US1] Implement `FileProvider.Get()` — validate logical name → resolve name to path via NameResolver → `os.ReadFile` → `readFormatted` to parse version byte → dispatch to codec `Decode` based on version → emit `secret.read` audit event → record OTel span and metrics → return `SecretValue` in `pkg/secret/file_provider.go`
+- [x] T031 [US1] Implement `FileProvider.Get()` — validate logical name → resolve name to path via NameResolver → `os.ReadFile` → `readFormatted` to parse version byte → dispatch to codec `Decode` based on version → emit `secret.read` audit event → record OTel span and metrics → return `SecretValue` in `pkg/secret/file_provider.go`
 
 **Checkpoint**: US-1 complete — secrets can be retrieved by logical name with correct decryption/decoding. System test passes with `make test-system`.
 

@@ -1,11 +1,16 @@
 package secret
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 	"go.uber.org/zap"
 )
 
@@ -114,6 +119,106 @@ func NewFileProvider(baseDir string, opts ...Option) (*FileProvider, error) {
 	)
 
 	return p, nil
+}
+
+// Get retrieves a secret by logical name. It validates the name, resolves it
+// to a filesystem path, reads the file, parses the format version, decodes via
+// the appropriate codec, and returns the secret value.
+func (p *FileProvider) Get(ctx context.Context, name string) (SecretValue, error) {
+	start := time.Now()
+	ctx, span := p.otel.startSpan(ctx, "secret.read",
+		logicalNameAttr(name),
+		providerAttr(p.providerName),
+	)
+	defer span.End()
+
+	val, err := p.get(ctx, name)
+
+	duration := time.Since(start).Seconds()
+	p.otel.readDuration.Record(ctx, duration)
+
+	result := "success"
+	if err != nil {
+		result = "error"
+		if errors.Is(err, ErrNotFound) {
+			result = "not_found"
+		}
+	}
+	span.SetAttributes(attribute.String("result", result))
+	p.otel.readTotal.Add(ctx, 1, metric.WithAttributes(resultAttr(result)))
+
+	p.audit.Emit(ctx, AuditEvent{
+		Action:     "secret.read",
+		ActorID:    p.providerName,
+		ActorType:  "system",
+		TargetID:   name,
+		TargetType: "secret",
+		Result:     result,
+		Metadata:   map[string]string{"provider": p.providerName},
+	})
+
+	return val, err
+}
+
+func (p *FileProvider) get(ctx context.Context, name string) (SecretValue, error) {
+	if err := ValidateName(name); err != nil {
+		return SecretValue{}, err
+	}
+
+	absPath, err := p.resolver.Resolve(name)
+	if err != nil {
+		return SecretValue{}, err
+	}
+
+	data, err := os.ReadFile(absPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return SecretValue{}, fmt.Errorf("%w: %s", ErrNotFound, name)
+		}
+		return SecretValue{}, fmt.Errorf("failed to read secret file: %w", err)
+	}
+
+	version, payload, err := readFormatted(data)
+	if err != nil {
+		return SecretValue{}, err
+	}
+
+	if version != p.codec.FormatVersion() {
+		p.logger.Debug("secret.read.format_mismatch",
+			zap.String("name", name),
+			zap.Uint8("file_version", version),
+			zap.Uint8("codec_version", p.codec.FormatVersion()),
+		)
+	}
+
+	var c codec
+	switch version {
+	case FormatVersionEncrypted:
+		if ec, ok := p.codec.(*encryptedCodec); ok {
+			c = ec
+		} else {
+			return SecretValue{}, fmt.Errorf("%w: file is encrypted but provider has no encryption key", ErrDecryptionFailed)
+		}
+	case FormatVersionBase64:
+		c = &base64Codec{}
+	default:
+		return SecretValue{}, fmt.Errorf("%w: version byte 0x%02x", ErrUnsupportedFormat, version)
+	}
+
+	plaintext, err := c.Decode(payload)
+	if err != nil {
+		return SecretValue{}, err
+	}
+
+	p.logger.Debug("secret.read.success",
+		zap.String("name", name),
+		zap.Int("size", len(plaintext)),
+	)
+
+	return SecretValue{
+		Data:     plaintext,
+		Metadata: map[string]string{"provider": p.providerName},
+	}, nil
 }
 
 // Name returns the provider identifier.
