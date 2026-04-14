@@ -121,11 +121,15 @@ func TestUS5_WriteAndDeleteAuditEvents(t *testing.T) {
 	assert.Equal(t, "audit-secret", writeEvent.TargetID)
 	assert.Equal(t, "secret", writeEvent.TargetType)
 	assert.Equal(t, "success", writeEvent.Result)
+	assert.Equal(t, "file", writeEvent.Metadata["provider"])
+	assert.Equal(t, "file", writeEvent.ActorID)
 
 	require.NotNil(t, deleteEvent, "expected secret.delete audit event")
 	assert.Equal(t, "audit-secret", deleteEvent.TargetID)
 	assert.Equal(t, "secret", deleteEvent.TargetType)
 	assert.Equal(t, "success", deleteEvent.Result)
+	assert.Equal(t, "file", deleteEvent.Metadata["provider"])
+	assert.Equal(t, "file", deleteEvent.ActorID)
 }
 
 func TestUS5_PutNestedPath(t *testing.T) {

@@ -23,9 +23,11 @@ func newExplicitMapResolver(baseDir string, mappings map[string]string) (*explic
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrBaseDirInaccessible, err)
 	}
-	if resolved, err := filepath.EvalSymlinks(absBase); err == nil {
-		absBase = resolved
+	resolved, err := filepath.EvalSymlinks(absBase)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrBaseDirInaccessible, err)
 	}
+	absBase = resolved
 	for name, relPath := range mappings {
 		absPath := filepath.Join(absBase, relPath)
 		if !isContained(absBase, absPath) {

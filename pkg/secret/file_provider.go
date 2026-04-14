@@ -65,6 +65,9 @@ func NewFileProvider(baseDir string, opts ...Option) (*FileProvider, error) {
 			return nil, fmt.Errorf("%w: cannot read key file: %v", ErrKeyFileInvalid, err)
 		}
 		ec, err := newEncryptedCodec(keyBytes)
+		for i := range keyBytes {
+			keyBytes[i] = 0
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -92,14 +95,17 @@ func NewFileProvider(baseDir string, opts ...Option) (*FileProvider, error) {
 		resolver = r
 	}
 
+	otelInstr := newOTelInstrumentation(cfg.meterProvider, cfg.tracerProvider)
+
 	var auditor AuditEmitter
-	if cfg.auditEmitter != nil {
+	switch {
+	case cfg.auditEmitter != nil:
 		auditor = cfg.auditEmitter
-	} else {
+	case cfg.auditor != nil:
+		auditor = newAuditAdapter(cfg.auditor, cfg.logger, "file", otelInstr.auditEmit)
+	default:
 		auditor = newNopAuditAdapter()
 	}
-
-	otelInstr := newOTelInstrumentation(cfg.meterProvider, cfg.tracerProvider)
 
 	p := &FileProvider{
 		baseDir:      absBase,
@@ -269,7 +275,10 @@ func (p *FileProvider) put(_ context.Context, name string, value []byte) error {
 
 	mu := p.nameMutex(name)
 	mu.Lock()
-	defer mu.Unlock()
+	defer func() {
+		mu.Unlock()
+		p.locks.Delete(name)
+	}()
 
 	encoded, err := p.codec.Encode(value)
 	if err != nil {
@@ -362,7 +371,10 @@ func (p *FileProvider) delete(_ context.Context, name string) error {
 
 	mu := p.nameMutex(name)
 	mu.Lock()
-	defer mu.Unlock()
+	defer func() {
+		mu.Unlock()
+		p.locks.Delete(name)
+	}()
 
 	if _, err := os.Stat(absPath); err != nil {
 		if os.IsNotExist(err) {

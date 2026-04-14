@@ -86,6 +86,15 @@ func TestExplicitMapResolver_SymlinkEscape(t *testing.T) {
 	assert.True(t, errors.Is(err, ErrPathTraversal))
 }
 
+func TestExplicitMapResolver_EvalSymlinksFailure(t *testing.T) {
+	mappings := map[string]string{
+		"db-password": "db-password.secret",
+	}
+	_, err := newExplicitMapResolver("/nonexistent/base/dir", mappings)
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, ErrBaseDirInaccessible))
+}
+
 func TestConventionResolver_SimpleName(t *testing.T) {
 	baseDir := t.TempDir()
 	resolved := resolveDir(t, baseDir)

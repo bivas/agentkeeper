@@ -61,6 +61,26 @@ func TestUS6_UnhealthyWithUnreadableKeyFile(t *testing.T) {
 	assert.Contains(t, status.Reason, "key file")
 }
 
+func TestUS6_HealthyWithUnreadableKeyFile(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root ignores file permissions; skipping chmod test")
+	}
+
+	env := newSecretTestEnv(t)
+	provider := env.newEncryptedProvider(t)
+
+	status := provider.Health()
+	require.True(t, status.Healthy)
+
+	require.NoError(t, os.Chmod(env.keyFile, 0o000))
+	t.Cleanup(func() { _ = os.Chmod(env.keyFile, 0o600) })
+
+	status = provider.Health()
+	assert.True(t, status.Healthy,
+		"health should still report healthy because os.Stat succeeds on unreadable files")
+	assert.Empty(t, status.Reason)
+}
+
 func TestUS6_HealthCheckUsesStatNotReadFile(t *testing.T) {
 	env := newSecretTestEnv(t)
 
