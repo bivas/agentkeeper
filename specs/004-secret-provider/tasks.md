@@ -27,15 +27,15 @@ first and at least one system test in `tests/system/`.
 
 **Purpose**: Package structure, domain types, interfaces, error sentinels, and logical name validation
 
-- [ ] T001 Create `pkg/secret/` package directory structure per implementation plan
-- [ ] T002 [P] Define `SecretValue` struct (Data []byte, Version string, Metadata map[string]string) and `HealthStatus` struct (Healthy bool, Reason string) in `pkg/secret/value.go`
-- [ ] T003 [P] Define domain error sentinel variables (`ErrNotFound`, `ErrPathTraversal`, `ErrInvalidName`, `ErrDecryptionFailed`, `ErrUnsupportedFormat`, `ErrCorruptedFile`, `ErrKeyFileInvalid`, `ErrBaseDirInaccessible`) in `pkg/secret/errors.go`
-- [ ] T004 [P] Define `SecretProvider` interface (Get, Name, Health) per contracts/go-api.md in `pkg/secret/provider.go`
-- [ ] T005 [P] Define `SecretWriter` interface (Put, Delete) per contracts/go-api.md in `pkg/secret/writer.go`
-- [ ] T006 [P] Define `AuditEmitter` interface (Emit) and `AuditEvent` struct (Action, ActorID, ActorType, TargetID, TargetType, Result, Metadata) in `pkg/secret/audit.go`
-- [ ] T007 Define logical name validation function signature (`ValidateName(name string) error`) with rules from data-model.md (non-empty, max 256 chars, allowed chars `[a-zA-Z0-9/_.-]`, no `..`, no leading/trailing `/`, no `//`) in `pkg/secret/name.go`
-- [ ] T008 Write failing unit tests for logical name validation (valid names, empty, too long, traversal `..`, leading slash, trailing slash, consecutive slashes, invalid chars, boundary lengths) in `pkg/secret/name_test.go`
-- [ ] T009 Implement `ValidateName()` to pass all name validation tests in `pkg/secret/name.go`
+- [x] T001 Create `pkg/secret/` package directory structure per implementation plan
+- [x] T002 [P] Define `SecretValue` struct (Data []byte, Version string, Metadata map[string]string) and `HealthStatus` struct (Healthy bool, Reason string) in `pkg/secret/value.go`
+- [x] T003 [P] Define domain error sentinel variables (`ErrNotFound`, `ErrPathTraversal`, `ErrInvalidName`, `ErrDecryptionFailed`, `ErrUnsupportedFormat`, `ErrCorruptedFile`, `ErrKeyFileInvalid`, `ErrBaseDirInaccessible`) in `pkg/secret/errors.go`
+- [x] T004 [P] Define `SecretProvider` interface (Get, Name, Health) per contracts/go-api.md in `pkg/secret/provider.go`
+- [x] T005 [P] Define `SecretWriter` interface (Put, Delete) per contracts/go-api.md in `pkg/secret/writer.go`
+- [x] T006 [P] Define `AuditEmitter` interface (Emit) and `AuditEvent` struct (Action, ActorID, ActorType, TargetID, TargetType, Result, Metadata) in `pkg/secret/audit.go`
+- [x] T007 Define logical name validation function signature (`ValidateName(name string) error`) with rules from data-model.md (non-empty, max 256 chars, allowed chars `[a-zA-Z0-9/_.-]`, no `..`, no leading/trailing `/`, no `//`) in `pkg/secret/name.go`
+- [x] T008 Write failing unit tests for logical name validation (valid names, empty, too long, traversal `..`, leading slash, trailing slash, consecutive slashes, invalid chars, boundary lengths) in `pkg/secret/name_test.go`
+- [x] T009 Implement `ValidateName()` to pass all name validation tests in `pkg/secret/name.go`
 
 ---
 
