@@ -4,7 +4,9 @@
 *.dll
 *.so
 *.dylib
+/client-admin
 /client-auditor
+/session-manager
 
 # Test binary, built with `go test -c`
 *.test
