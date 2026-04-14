@@ -130,12 +130,13 @@ POST /api/companies/{companyId}/issues
 The Code Reviewer runs `/speckit-verify-run` and `/speckit-review-run`, then posts
 findings as an issue comment.
 
-**If Code Reviewer finds gaps:**
+**If Code Reviewer reports any finding at Medium or above:**
+- The pipeline is blocked — these must be fixed before PR submission
 - Read the findings report
 - Reassign the findings to the Principal Engineer for re-planning
 - Principal Engineer updates plan/tasks, then you re-assign phases to the
   Software Engineer for fixes
-- Repeat the verify/review cycle
+- Repeat the verify/review cycle until the Code Reviewer reports PASS
 
 **Step 2 — Assign to Quality Reviewer (after Code Reviewer passes):**
 Create a sub-issue for quality review (under your coordination issue):
@@ -155,10 +156,13 @@ POST /api/companies/{companyId}/issues
 The Quality Reviewer performs a manual code quality review (no speckit commands)
 and posts findings as comments.
 
-**If Quality Reviewer finds issues:**
+**If Quality Reviewer reports any finding at Medium or above:**
+- The pipeline is blocked — these must be fixed before PR submission
 - Read the findings
 - Assign fixes to the Software Engineer as sub-issues
+- If architectural changes are needed, escalate to Principal Engineer first
 - Once fixes are committed, re-assign to Quality Reviewer for re-check
+- Repeat until the Quality Reviewer reports PASS
 
 ### 5. Progress Tracking
 
@@ -174,9 +178,9 @@ Use Paperclip sub-issues to track progress — do NOT create standalone issues:
 
 When ALL of the following are true:
 - All implementation phases are `done`
-- Code Reviewer verify + review PASS
-- Quality Reviewer review PASS
-- No outstanding critical or high findings
+- Code Reviewer verify + review PASS (zero findings at Medium or above)
+- Quality Reviewer review PASS (zero findings at Medium or above)
+- No outstanding findings at Medium, High, or Critical severity
 
 **Approve completion:**
 - Post a completion summary on the parent issue listing all phases, verification
@@ -199,10 +203,11 @@ When ALL of the following are true:
    - Unblock agents if stuck
 6. Coordinate handoffs:
    - All phases done → assign to Code Reviewer
-   - Code Reviewer pass → assign to Quality Reviewer
-   - Code Reviewer fail → escalate findings to Principal Engineer
-   - Quality Reviewer fail → assign fixes to Software Engineer
-   - All gates pass → approve completion, handoff to Principal Engineer
+   - Code Reviewer PASS (zero medium+) → assign to Quality Reviewer
+   - Code Reviewer medium+ findings → escalate to Principal Engineer for re-plan
+   - Quality Reviewer PASS (zero medium+) → approve completion
+   - Quality Reviewer medium+ findings → assign fixes to Software Engineer (escalate to PE if architectural)
+   - All gates pass (zero medium+ across both reviews) → handoff to Principal Engineer
 7. Post status comment before exiting
 
 ## Mandatory Policies

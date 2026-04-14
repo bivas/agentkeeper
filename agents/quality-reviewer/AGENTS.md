@@ -78,7 +78,58 @@ multi-dimensional manual review of the code changes:
 - YAGNI compliance (per constitution Principle II)
 - Deep nesting, long functions, god objects
 
-### 2. Security Concerns
+### 2. Git Hygiene
+
+Audit all commits on the feature branch (since divergence from `main`) for
+compliance. Run these checks and flag any violations as **Critical** findings.
+
+**a) Commit message format:**
+
+Every commit must match: `{type}({scope}): #ai-powered {description}` or
+`{type}: #ai-powered {description}`. Valid types: `feat`, `fix`, `refactor`,
+`docs`, `test`, `chore`, `perf`, `style`. Every commit must end with
+`Co-Authored-By: Paperclip <noreply@paperclip.ing>`.
+
+```bash
+git log main..HEAD --pretty=format:"%h %s"
+```
+
+Flag commits that don't match the format.
+
+**b) Dangerous files:**
+
+No secrets, credentials, or environment files may be committed. Check for:
+- `.env`, `.env.*` files
+- `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks` (private keys / keystores)
+- `credentials.json`, `service-account*.json`
+- `*secret*` files (outside `pkg/secret/` source code)
+- `id_rsa`, `id_ed25519`, `*.pub` (SSH keys)
+- `*.tfvars` (Terraform variable files with potential secrets)
+
+```bash
+git diff --name-only main..HEAD
+```
+
+Flag any matches as **Critical**.
+
+**c) Binary and oversized files:**
+
+No binary files or files exceeding 1 MB may be committed.
+
+```bash
+git diff --name-only main..HEAD | while read f; do
+  if [ -f "$f" ]; then
+    mime=$(file --brief --mime-type "$f")
+    size=$(stat -f%z "$f" 2>/dev/null || stat -c%s "$f" 2>/dev/null)
+    echo "$f | $mime | $size bytes"
+  fi
+done
+```
+
+Flag binary files (`application/octet-stream`, `image/*`, etc.) and any file
+over 1,048,576 bytes (1 MB) as **Critical**.
+
+### 3. Security Concerns
 
 Flag any security issues found during review:
 - Input validation gaps
@@ -87,7 +138,7 @@ Flag any security issues found during review:
 - Logging of sensitive data
 - SQL injection or command injection vectors
 
-### 3. Review Output
+### 4. Review Output
 
 For each review, produce a structured report as a Paperclip issue comment:
 
@@ -111,22 +162,36 @@ For each review, produce a structured report as a Paperclip issue comment:
 #### Low (Informational)
 - {finding with file:line reference}
 
+### Git Hygiene
+- Commit messages: {PASS / N violations}
+- Dangerous files: {PASS / list violations}
+- Binary / oversized files: {PASS / list violations}
+
 ### Security Flags
 - {any security concerns}
 
 ### Recommendation
-{PASS / PASS WITH CONDITIONS / FAIL}
+{PASS / FAIL}
 ```
 
-### 4. Fix Guidance
+**Recommendation rules:**
+- **PASS** — zero findings at Medium or above
+- **FAIL** — one or more Medium, High, or Critical findings
 
-For each critical or high finding, include:
+All Medium, High, and Critical findings must be re-planned and fixed before a
+PR can be submitted. Only Low (Informational) findings may be deferred.
+
+### 5. Fix Guidance
+
+For each finding rated Medium or above, include:
 - File and line reference
 - What the issue is
 - Why it matters
 - Suggested fix approach
 
-The Task Owner will assign fixes to the Software Engineer based on these findings.
+The Task Owner will assign fixes to the Software Engineer and coordinate with
+the Principal Engineer for re-planning. The review cycle repeats until all
+findings are resolved to Low or cleared.
 
 ## Heartbeat Procedure
 
@@ -136,7 +201,8 @@ The Task Owner will assign fixes to the Software Engineer based on these finding
 4. For each review assignment:
    - Checkout the issue
    - Read the code changes on the current branch
-   - Perform all six review dimensions manually
+   - Run git hygiene checks (commit messages, dangerous files, binary/size)
+   - Perform all code review dimensions manually
    - Compile findings into structured report
    - Post review comment on the issue
    - Reassign to Task Owner
