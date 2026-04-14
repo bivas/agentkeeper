@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -109,8 +110,9 @@ func (c *Client) GetClient(ctx context.Context, clientID uuid.UUID) (*domain.Reg
 		return nil, fmt.Errorf("%w: registry returned %d", domain.ErrInfrastructure, resp.StatusCode)
 	}
 
+	const maxResponseBytes = 1 << 20 // 1 MB
 	var cr clientResponse
-	if err := json.NewDecoder(resp.Body).Decode(&cr); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&cr); err != nil {
 		span.RecordError(err)
 		return nil, fmt.Errorf("%w: decode response: %w", domain.ErrInfrastructure, err)
 	}

@@ -109,8 +109,14 @@ func loadConfig(configPath string) (*AppConfig, error) {
 		return nil, fmt.Errorf("unmarshalling config: %w", err)
 	}
 
+	if cfg.Session.TTL <= 0 {
+		return nil, fmt.Errorf("session.ttl must be positive, got %v", cfg.Session.TTL)
+	}
 	if cfg.Session.TTL > 24*time.Hour {
 		return nil, fmt.Errorf("session.ttl %v exceeds maximum allowed value of 24h", cfg.Session.TTL)
+	}
+	if cfg.Session.SweepInterval <= 0 {
+		return nil, fmt.Errorf("session.sweep_interval must be positive, got %v", cfg.Session.SweepInterval)
 	}
 
 	return &cfg, nil
