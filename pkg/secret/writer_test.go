@@ -278,11 +278,12 @@ func TestFileProvider_Delete_ConcurrentSameName(t *testing.T) {
 	successes := 0
 	notFounds := 0
 	for _, e := range errs {
-		if e == nil {
+		switch {
+		case e == nil:
 			successes++
-		} else if errors.Is(e, ErrNotFound) {
+		case errors.Is(e, ErrNotFound):
 			notFounds++
-		} else {
+		default:
 			t.Errorf("unexpected error: %v", e)
 		}
 	}
