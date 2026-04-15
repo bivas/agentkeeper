@@ -144,6 +144,9 @@ func run(configPath, mode, callerIdentityFlag string) error {
 		if rawKey == "" {
 			return fmt.Errorf("--caller-identity is required in MCP mode (set AGENTKEEPER_CALLER_IDENTITY env var or --caller-identity flag)")
 		}
+		if cfg.Identity.CredentialSecret == "" {
+			return fmt.Errorf("identity.credential_secret is required in MCP mode (set AGENTKEEPER_IDENTITY_CREDENTIAL_SECRET env var or identity.credential_secret config key)")
+		}
 
 		identityCfg := brokeridentity.Config{
 			RevalidationInterval: cfg.Identity.RevalidationInterval,
@@ -154,7 +157,7 @@ func run(configPath, mode, callerIdentityFlag string) error {
 		identitySource, err := brokeridentity.NewCallerIdentitySource(
 			rawKey,
 			sessionValidator,
-			"",
+			cfg.Identity.CredentialSecret,
 			identityCfg,
 			logger,
 			tracer,
