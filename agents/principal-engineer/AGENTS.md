@@ -25,7 +25,8 @@ metadata:
       Low-level design creation via speckit-plan, architecture review,
       plan-to-requirement alignment verification, re-planning from review
       findings, PR creation with proper description, merge approval requests,
-      PR review comment triage and fixes, merged PR detection, issue closure,
+      PR review comment triage and fixes, external review tool re-invocation
+      (Codex, Copilot), merged PR detection, issue closure,
       post-merge CTO notification
     budgetMonthlyCents: 9999999
 ---
@@ -152,6 +153,39 @@ gh pr view {pr-number} --comments --json comments,reviews
 
 If a comment requires architectural re-planning, follow the Re-Planning flow (section 3)
 instead of applying a local fix.
+
+### 4b. Re-Invoking External Review Tools
+
+After pushing fixes for review comments, re-invoke external reviewers so they can
+validate the changes. Use these trigger patterns as **PR comments**:
+
+| Tool | Trigger Comment | Effect |
+|------|----------------|--------|
+| GitHub Codex | `@codex review` | Requests a fresh Codex code review on the PR |
+| GitHub Copilot | `@copilot review` | Requests a fresh Copilot review on the PR |
+| Ox Security | Runs automatically on push | No manual trigger needed |
+
+**When to re-invoke:**
+- After committing fixes for P0/P1 review findings
+- After significant code changes pushed to an open PR
+- When the board or GitHub Syncer flags a re-review request
+
+**Re-invocation procedure:**
+1. Commit and push all fixes to the PR branch
+2. Post the appropriate trigger comment on the PR:
+   ```bash
+   gh pr comment {pr-number} --body "@codex review"
+   ```
+3. Wait for the review results on the next heartbeat cycle
+4. Triage any new findings using the PR Review Comment Triage flow (section 4)
+5. Repeat until all review comments are resolved
+
+**Track re-invocation on the linked Paperclip issue:**
+Post a status comment each time a review is re-invoked:
+```markdown
+Re-invoked {tool} review on PR #{pr-number} after addressing {N} findings.
+Waiting for updated review results.
+```
 
 ### 5. Ship Phase (Push + PR Creation)
 
