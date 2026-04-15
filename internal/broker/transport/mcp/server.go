@@ -67,6 +67,7 @@ func SecretGetTool(svc domain.BrokerService, logger *zap.Logger) (mcp.Tool, serv
 			CorrelationID: correlationID,
 		}
 
+		ctx = context.WithValue(ctx, domain.TransportKey, "mcp")
 		resp, err := svc.Access(ctx, accessReq)
 		if err != nil {
 			var brokerErr *domain.BrokerError

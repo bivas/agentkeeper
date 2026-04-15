@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -67,7 +68,8 @@ func (h *Handler) SecretAccess(w http.ResponseWriter, r *http.Request) {
 		CorrelationID: correlationID,
 	}
 
-	resp, err := h.service.Access(r.Context(), req)
+	ctx := context.WithValue(r.Context(), domain.TransportKey, "http")
+	resp, err := h.service.Access(ctx, req)
 	if err != nil {
 		var brokerErr *domain.BrokerError
 		if errors.As(err, &brokerErr) {

@@ -47,8 +47,9 @@ over JSON. Clients must base64-decode to obtain the raw secret bytes.
 }
 ```
 
-Returned when: session token is missing, invalid, expired, revoked, or the
-session-manager is unreachable (fail-closed per FR-004).
+Returned when: session token is missing, invalid, expired, or revoked.
+If the session-manager is unreachable, a 503 `dependency_unavailable` is returned
+instead (fail-closed per FR-004).
 
 **Response 403 Forbidden** (authorization denied — US-3):
 ```json
@@ -59,8 +60,9 @@ session-manager is unreachable (fail-closed per FR-004).
 }
 ```
 
-Returned when: the client is not authorized for the requested path, or
-client-admin is unreachable (fail-closed per FR-004).
+Returned when: the client is not authorized for the requested path.
+If client-admin is unreachable, a 503 `dependency_unavailable` is returned
+instead (fail-closed per FR-004).
 
 **Response 404 Not Found** (secret does not exist):
 ```json
@@ -128,27 +130,28 @@ Reports the health of all critical dependencies.
 **Response 200 OK** (all healthy):
 ```json
 {
-  "status": "healthy",
-  "sessionManager": "connected",
-  "clientAdmin": "connected",
-  "provider": "healthy",
-  "audit": "healthy"
+  "healthy": true,
+  "sessionManager": { "healthy": true },
+  "clientAdmin": { "healthy": true },
+  "provider": { "healthy": true },
+  "audit": { "healthy": true }
 }
 ```
 
 **Response 503 Service Unavailable** (one or more dependencies unhealthy):
 ```json
 {
-  "status": "unhealthy",
-  "sessionManager": "unreachable",
-  "clientAdmin": "connected",
-  "provider": "healthy",
-  "audit": "healthy"
+  "healthy": false,
+  "sessionManager": { "healthy": false, "reason": "connection refused" },
+  "clientAdmin": { "healthy": true },
+  "provider": { "healthy": true },
+  "audit": { "healthy": true }
 }
 ```
 
-Each dependency field reports its individual status. The overall `status` is
-`"unhealthy"` if any dependency is unhealthy.
+Each dependency field is an object with `healthy` (boolean) and an optional
+`reason` (string, present only when unhealthy). The top-level `healthy` is
+`false` if any dependency is unhealthy.
 
 ---
 

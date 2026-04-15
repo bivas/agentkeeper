@@ -65,6 +65,7 @@ func TestAuditEmitter_SuccessfulEmit(t *testing.T) {
 		Metadata:      map[string]string{"transport": "http"},
 	})
 
+	emitter.Stop()
 	events := mock.getEvents()
 	require.Len(t, events, 1)
 	e := events[0]
@@ -98,6 +99,7 @@ func TestAuditEmitter_FailedEmit_LogsAndDoesNotPanic(t *testing.T) {
 		})
 	})
 
+	emitter.Stop()
 	assert.Equal(t, 1, logs.Len())
 	assert.Equal(t, "broker.audit.emit_failed", logs.All()[0].Message)
 }
@@ -124,6 +126,7 @@ func TestAuditEmitter_EventTypeMapping(t *testing.T) {
 				Result:    tt.result,
 			})
 
+			emitter.Stop()
 			events := mock.getEvents()
 			require.Len(t, events, 1)
 			assert.Equal(t, tt.eventType, events[0].Action)
@@ -142,6 +145,7 @@ func TestAuditEmitter_CorrelationID(t *testing.T) {
 		Result:        "success",
 	})
 
+	emitter.Stop()
 	events := mock.getEvents()
 	require.Len(t, events, 1)
 	assert.Equal(t, "test-corr-id", events[0].CorrelationID)
@@ -157,6 +161,7 @@ func TestAuditEmitter_TransportMetadata(t *testing.T) {
 		Metadata:  map[string]string{"transport": "mcp"},
 	})
 
+	emitter.Stop()
 	events := mock.getEvents()
 	require.Len(t, events, 1)
 	assert.Equal(t, "mcp", events[0].Metadata["transport"])
@@ -168,6 +173,7 @@ func TestNewAuditEmitter_MeterRegistrationError_LogsWarning(t *testing.T) {
 
 	fm := &failingAuditMeter{failOnName: "broker_audit_emit_total"}
 	emitter := NewAuditEmitter(&mockAuditor{}, logger, fm)
+	t.Cleanup(emitter.Stop)
 
 	require.NotNil(t, emitter)
 	assert.Equal(t, 1, logs.Len())
