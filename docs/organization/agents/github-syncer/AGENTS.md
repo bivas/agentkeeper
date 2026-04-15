@@ -13,7 +13,6 @@ metadata:
   paperclip:
     adapterType: cursor
     adapterConfig:
-      cwd: /Users/eliran.bivas/projects/personal/agentkeeper
       model: claude-haiku-4-5
     runtimeConfig:
       heartbeat:

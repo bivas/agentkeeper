@@ -61,7 +61,7 @@ POST /api/companies/{companyId}/projects
   "status": "in_progress",
   "workspace": {
     "name": "agentkeeper",
-    "cwd": "/Users/eliran.bivas/projects/personal/agentkeeper",
+    "cwd": "{workspace-path}",
     "repoUrl": "https://github.com/eliran-bivas/agentkeeper",
     "repoRef": "main",
     "isPrimary": true
@@ -108,7 +108,7 @@ PATCH /api/companies/{companyId}
   "capabilities": "Company oversight, agent health monitoring, pipeline orchestration, stage-based agent activation/deactivation, board communication, escalation handling, hiring coordination",
   "adapterType": "cursor",
   "adapterConfig": {
-    "cwd": "/Users/eliran.bivas/projects/personal/agentkeeper",
+    "cwd": "{workspace-path}",
     "model": "gpt-5.4-xhigh"
   },
   "runtimeConfig": {
@@ -137,7 +137,7 @@ PATCH /api/companies/{companyId}
   "capabilities": "Product and engineering pipeline oversight, speckit flow enforcement, agent coordination, technical architecture review, PRD routing, cross-artifact consistency analysis",
   "adapterType": "cursor",
   "adapterConfig": {
-    "cwd": "/Users/eliran.bivas/projects/personal/agentkeeper",
+    "cwd": "{workspace-path}",
     "model": "claude-4.6-opus-max-thinking"
   },
   "runtimeConfig": {
@@ -166,7 +166,7 @@ PATCH /api/companies/{companyId}
   "capabilities": "Issue research, system state analysis, PRD drafting with UI mockups, requirements gathering, API reference documentation, usage examples, gap analysis against current codebase",
   "adapterType": "cursor",
   "adapterConfig": {
-    "cwd": "/Users/eliran.bivas/projects/personal/agentkeeper",
+    "cwd": "{workspace-path}",
     "model": "claude-4.6-opus-max-thinking"
   },
   "runtimeConfig": {
@@ -195,7 +195,7 @@ PATCH /api/companies/{companyId}
   "capabilities": "PRD preparation for development, speckit specification creation, branch and spec folder setup, implementation verification, comprehensive review orchestration, quality gate validation, gap analysis and re-assignment",
   "adapterType": "cursor",
   "adapterConfig": {
-    "cwd": "/Users/eliran.bivas/projects/personal/agentkeeper",
+    "cwd": "{workspace-path}",
     "model": "claude-4.6-opus-max-thinking"
   },
   "runtimeConfig": {
@@ -224,7 +224,7 @@ PATCH /api/companies/{companyId}
   "capabilities": "Low-level design creation via speckit-plan, architecture review, plan-to-requirement alignment verification, code validation oversight, ship phase coordination, PR creation and merge approval requests",
   "adapterType": "cursor",
   "adapterConfig": {
-    "cwd": "/Users/eliran.bivas/projects/personal/agentkeeper",
+    "cwd": "{workspace-path}",
     "model": "claude-4.6-opus-max-thinking"
   },
   "runtimeConfig": {
@@ -253,7 +253,7 @@ PATCH /api/companies/{companyId}
   "capabilities": "Task breakdown from plan via speckit-tasks, parallel phase identification, Software Engineer hiring and termination, execution coordination, progress tracking via sub-issues, task-to-issue conversion",
   "adapterType": "cursor",
   "adapterConfig": {
-    "cwd": "/Users/eliran.bivas/projects/personal/agentkeeper",
+    "cwd": "{workspace-path}",
     "model": "claude-4.6-opus-high-thinking"
   },
   "runtimeConfig": {
@@ -282,7 +282,7 @@ PATCH /api/companies/{companyId}
   "capabilities": "Code quality review, complexity analysis, security concern identification, error handling review, type design analysis, test coverage evaluation, code simplification suggestions, comment accuracy verification",
   "adapterType": "cursor",
   "adapterConfig": {
-    "cwd": "/Users/eliran.bivas/projects/personal/agentkeeper",
+    "cwd": "{workspace-path}",
     "model": "claude-4.6-opus-high-thinking"
   },
   "runtimeConfig": {
@@ -311,7 +311,7 @@ PATCH /api/companies/{companyId}
   "capabilities": "Security vulnerability assessment, code security review, dependency scanning, secret handling audit, OWASP compliance check, security finding summarization, GitHub issue creation for board review",
   "adapterType": "cursor",
   "adapterConfig": {
-    "cwd": "/Users/eliran.bivas/projects/personal/agentkeeper",
+    "cwd": "{workspace-path}",
     "model": "claude-4.6-opus-high-thinking"
   },
   "runtimeConfig": {
@@ -340,7 +340,7 @@ PATCH /api/companies/{companyId}
   "capabilities": "Go implementation via speckit-implement, TDD execution, unit and system test writing, phase-by-phase implementation following tasks.md",
   "adapterType": "cursor",
   "adapterConfig": {
-    "cwd": "/Users/eliran.bivas/projects/personal/agentkeeper",
+    "cwd": "{workspace-path}",
     "model": "claude-4.6-opus-high-thinking"
   },
   "runtimeConfig": {
@@ -369,7 +369,7 @@ PATCH /api/companies/{companyId}
   "capabilities": "Implementation verification against spec via speckit-verify-run, comprehensive code review via speckit-review-run, gap identification, structured finding reports for Principal Engineer re-planning",
   "adapterType": "cursor",
   "adapterConfig": {
-    "cwd": "/Users/eliran.bivas/projects/personal/agentkeeper",
+    "cwd": "{workspace-path}",
     "model": "claude-4.6-opus-high-thinking"
   },
   "runtimeConfig": {

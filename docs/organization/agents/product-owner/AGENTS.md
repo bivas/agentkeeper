@@ -15,7 +15,6 @@ metadata:
   paperclip:
     adapterType: cursor
     adapterConfig:
-      cwd: /Users/eliran.bivas/projects/personal/agentkeeper
       model: claude-4.6-opus-max-thinking
     runtimeConfig:
       heartbeat:

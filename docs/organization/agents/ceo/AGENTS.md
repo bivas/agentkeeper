@@ -14,7 +14,6 @@ metadata:
   paperclip:
     adapterType: cursor
     adapterConfig:
-      cwd: /Users/eliran.bivas/projects/personal/agentkeeper
       model: gpt-5.4-xhigh
     runtimeConfig:
       heartbeat:
