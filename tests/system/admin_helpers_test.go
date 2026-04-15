@@ -47,7 +47,7 @@ func setupAdminTestEnv(t *testing.T) *adminTestEnv {
 	ctx := context.Background()
 
 	pgContainer, err := tcpostgres.Run(ctx,
-		"postgres:18-alpine",
+		"postgres:16-alpine",
 		tcpostgres.WithDatabase("agentkeeper_test"),
 		tcpostgres.WithUsername("testuser"),
 		tcpostgres.WithPassword("testpass"),
