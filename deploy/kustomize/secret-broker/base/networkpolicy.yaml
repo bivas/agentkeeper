@@ -24,7 +24,7 @@ spec:
               app: session-manager
       ports:
         - protocol: TCP
-          port: 8083
+          port: 8082
     - to:
         - podSelector:
             matchLabels:

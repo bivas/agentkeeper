@@ -117,6 +117,14 @@ gh api repos/{owner}/{repo}/pulls/{pr-number}/comments
    for the reviewer login + comment snippet or review ID. If no matching Paperclip
    notification exists, treat the item as unreported and post it now.
 
+   **Dedup anchors (required):** Each mirrored item must appear in Paperclip with an
+   explicit substring the next run can grep for: `gh-review:{review_id}` for every
+   pull request review (including **empty-body** review markers), `gh-prc:{comment_id}`
+   for every inline review comment, and `gh-pr-conv:{node_id}` for PR conversation
+   re-invocation triggers. A comma-separated list of bare numeric IDs is **not**
+   sufficient — empty markers omitted from `gh-review:` tokens will be re-posted
+   every heartbeat.
+
    This catch-up ensures that reviews/comments created before this feature existed
    (or during a syncer outage) are never silently dropped.
 

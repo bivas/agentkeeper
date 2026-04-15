@@ -185,7 +185,7 @@ func TestUS8_NetworkPolicyRestrictions(t *testing.T) {
 			egressPorts[pm["port"].(int)] = true
 		}
 	}
-	assert.True(t, egressPorts[8083], "egress must allow session-manager port 8083")
+	assert.True(t, egressPorts[8082], "egress must allow session-manager port 8082")
 	assert.True(t, egressPorts[8081], "egress must allow client-admin port 8081")
 	assert.True(t, egressPorts[53], "egress must allow DNS port 53")
 }
