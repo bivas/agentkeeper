@@ -319,7 +319,7 @@ Five `json.Marshal` calls in `server.go` discard errors with `data, _ := json.Ma
 
 Fix 10 commits with message violations: 5 missing `Co-Authored-By` trailer (C1) and 5 with invalid format (C2). Combined into a single `git filter-branch` pass.
 
-- [ ] T093 [QR1-C1+C2] Execute `git filter-branch --msg-filter` on the full branch (`main..HEAD`) with a shell script that applies all corrections in one pass: (1) replace `plan(` → `docs(` and `spec(` → `docs(` in subject lines for commits using invalid types, (2) insert `#ai-powered` tag after `): ` in subjects where missing, (3) append `Co-Authored-By: Paperclip <noreply@paperclip.ing>` to commit bodies that lack it. Force-push the rewritten branch afterward.
+- [x] T093 [QR1-C1+C2] Execute `git filter-branch --msg-filter` on the full branch (`main..HEAD`) with a shell script that applies all corrections in one pass: (1) replace `plan(` → `docs(` and `spec(` → `docs(` in subject lines for commits using invalid types, (2) insert `#ai-powered` tag after `): ` in subjects where missing, (3) append `Co-Authored-By: Paperclip <noreply@paperclip.ing>` to commit bodies that lack it. Force-push the rewritten branch afterward.
 
 **Affected commits (C1 — missing trailer):** `ebeddbc` (phase 11), `7181742` (org refactor), `418d4de` (cto fix), `e85cf82` (review-pipeline fix), `dc5e1e7` (github-syncer fix)
 
@@ -332,19 +332,44 @@ Fix 10 commits with message violations: 5 missing `Co-Authored-By` trailer (C1) 
 
 `cmd/secret-broker/main.go:157` passes `""` as credential secret. Add proper configuration.
 
-- [ ] T094 [QR1-H1] Add `CredentialSecret string` field with mapstructure tag `credential_secret` to `IdentityConfig` struct in `cmd/secret-broker/config.go`. No viper default needed (empty string default is correct — MCP startup validates non-empty).
-- [ ] T095 [QR1-H1] In `cmd/secret-broker/main.go` MCP startup path: (1) replace the `""` literal on the `NewCallerIdentitySource` call with `cfg.Identity.CredentialSecret`, (2) add validation before the `NewCallerIdentitySource` call — if `cfg.Identity.CredentialSecret == ""` return `fmt.Errorf("identity.credential_secret is required in MCP mode (set AGENTKEEPER_IDENTITY_CREDENTIAL_SECRET env var or identity.credential_secret config key)")`.
-- [ ] T096 [P] [QR1-H1] Add unit test in `cmd/secret-broker/config_test.go`: set env var `AGENTKEEPER_IDENTITY_CREDENTIAL_SECRET=test-secret-value`, call `loadConfig`, assert `cfg.Identity.CredentialSecret == "test-secret-value"`.
-- [ ] T097 [P] [QR1-H1] Verify system tests still pass unchanged — test helpers in `tests/system/broker_helpers_test.go` already provision real credentials via the session-manager API, so no test code changes are needed.
+- [x] T094 [QR1-H1] Add `CredentialSecret string` field with mapstructure tag `credential_secret` to `IdentityConfig` struct in `cmd/secret-broker/config.go`. No viper default needed (empty string default is correct — MCP startup validates non-empty).
+- [x] T095 [QR1-H1] In `cmd/secret-broker/main.go` MCP startup path: (1) replace the `""` literal on the `NewCallerIdentitySource` call with `cfg.Identity.CredentialSecret`, (2) add validation before the `NewCallerIdentitySource` call — if `cfg.Identity.CredentialSecret == ""` return `fmt.Errorf("identity.credential_secret is required in MCP mode (set AGENTKEEPER_IDENTITY_CREDENTIAL_SECRET env var or identity.credential_secret config key)")`.
+- [x] T096 [P] [QR1-H1] Add unit test in `cmd/secret-broker/config_test.go`: set env var `AGENTKEEPER_IDENTITY_CREDENTIAL_SECRET=test-secret-value`, call `loadConfig`, assert `cfg.Identity.CredentialSecret == "test-secret-value"`.
+- [x] T097 [P] [QR1-H1] Verify system tests still pass unchanged — test helpers in `tests/system/broker_helpers_test.go` already provision real credentials via the session-manager API, so no test code changes are needed.
 
 ### Validation
 
-- [ ] T098 Run `make fmt` — verify zero formatting issues
-- [ ] T099 Run `make lint` — verify zero lint issues
-- [ ] T100 Run `make test-unit` — verify all unit tests pass (including new config test T096)
-- [ ] T101 Run `make test-system` — verify all system tests pass
+- [x] T098 Run `make fmt` — verify zero formatting issues
+- [x] T099 Run `make lint` — verify zero lint issues
+- [x] T100 Run `make test-unit` — verify all unit tests pass (including new config test T096)
+- [x] T101 Run `make test-system` — verify all system tests pass
 
-**Checkpoint**: All 3 quality review QR1 findings addressed. Zero findings at any severity. Branch ready for PR submission.
+**Checkpoint**: All 3 quality review QR1 findings addressed. Zero findings at any severity.
+
+---
+
+## Phase 13: Quality Review QR2 Remediation (C1)
+
+**Purpose**: Fix 3 commit messages missing `#ai-powered` tag in subject line
+
+**Dependencies**: Phase 12 complete
+
+### QR2-C1 — Missing #ai-powered Tag in 3 Commits (Critical)
+
+QR2 ([AGE-270](/AGE/issues/AGE-270)) found 3 commits still missing the mandatory `#ai-powered` tag after the Phase 12 filter-branch (T093): `0bed90c` (re-plan commit, never processed), `5044ea5` (LLD docs, type fixed but tag missed), `f0962ec` (spec docs, type fixed but tag missed).
+
+- [ ] T102 [QR2-C1] Execute `git filter-branch --msg-filter` on the full branch (`main..HEAD`) to insert `#ai-powered ` after `): ` in commit subjects where the tag is absent. Co-Authored-By trailers are already correct — no body changes needed. Force-push the rewritten branch afterward.
+
+### Validation
+
+- [ ] T103 Verify all commit messages on the branch match the convention: `{type}({scope}): #ai-powered {description}` — run `git log --format="%h %s" main..HEAD` and confirm zero lines without `#ai-powered`
+- [ ] T104 Verify all commits have the `Co-Authored-By: Paperclip <noreply@paperclip.ing>` trailer — run `git log --format="%h %b" main..HEAD` and confirm zero commits without the trailer
+- [ ] T105 Run `make fmt` — verify zero formatting issues
+- [ ] T106 Run `make lint` — verify zero lint issues
+- [ ] T107 Run `make test-unit` — verify all unit tests pass
+- [ ] T108 Run `make test-system` — verify all system tests pass
+
+**Checkpoint**: All QR2 findings addressed. All commit messages compliant. Branch ready for PR submission.
 
 ---
 
@@ -364,6 +389,7 @@ Fix 10 commits with message violations: 5 missing `Co-Authored-By` trailer (C1) 
 - **R1 Remediation (Phase 10)**: Depends on Phase 9 — fix code review R1 findings
 - **R2 Remediation (Phase 11)**: Depends on Phase 10 — fix code review R2 findings
 - **QR1 Remediation (Phase 12)**: Depends on Phase 11 — fix quality review QR1 findings (git history + credential secret)
+- **QR2 Remediation (Phase 13)**: Depends on Phase 12 — fix 3 remaining commit messages missing `#ai-powered` tag
 
 ### User Story Dependencies
 
@@ -469,7 +495,7 @@ Each phase is a complete increment:
 - Stop at any checkpoint to validate story independently
 - LLD phases 1–12 are fully covered by tasks T001–T066
 - Code review R1 remediation: T067–T075, R2 remediation: T076–T092
-- Quality review QR1 remediation: T093–T101
+- Quality review QR1 remediation: T093–T101, QR2 remediation: T102–T108
 - All 25 functional requirements (FR-001 through FR-025) are covered
 - All 8 success criteria (SC-001 through SC-008) are covered
 - Board requirement: Mermaid diagrams in README captured in T059

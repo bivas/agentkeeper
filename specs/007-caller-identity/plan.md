@@ -557,6 +557,45 @@ writes failing tests first, then implementation to make them pass.
 | SC-007| US-5 system test: compare error responses for non-existent vs revoked keys → identical            |
 | SC-008| All 6 US-* system test files provide end-to-end Testcontainers coverage per user story            |
 
+## Quality Review QR2 Remediation
+
+Quality Reviewer QR2 ([AGE-270](/AGE/issues/AGE-270)) confirmed QR1-H1
+(credential secret) resolved, but found 1 remaining Critical finding:
+3 commits still missing the `#ai-powered` tag in their subject line.
+
+### QR2-C1: Missing #ai-powered Tag in 3 Commits (Critical)
+
+**Problem:** 3 commits on the feature branch are missing the mandatory
+`#ai-powered` tag in their subject line after the QR1 filter-branch pass
+(Phase 12, T093):
+
+1. `0bed90c` — `fix(007-caller-identity): re-plan tasks.md + plan.md for 3
+   quality review QR1 findings` — Phase 12 re-plan commit, created after the
+   T093 filter-branch and never processed
+2. `5044ea5` — `docs(007-caller-identity): add LLD for MCP client identity via
+   opaque API key` — type was fixed `plan` → `docs` by T093 filter, but the
+   `#ai-powered` tag was not inserted
+3. `f0962ec` — `docs(007-caller-identity): add feature specification for MCP
+   client identity via opaque API key` — type was fixed `spec` → `docs` by T093
+   filter, but the `#ai-powered` tag was not inserted
+
+**Root cause:** The QR1 filter-branch script (T093) correctly fixed commit types
+(`plan(` → `docs(`, `spec(` → `docs(`) and appended missing `Co-Authored-By`
+trailers, but the `#ai-powered` tag insertion logic failed for commits whose
+type was rewritten (the rewrite changed the subject before the tag insertion
+pattern matched). Commit `0bed90c` was created after the filter-branch and was
+never processed at all.
+
+**Fix:** Single `git filter-branch --msg-filter` pass on `main..HEAD` to insert
+`#ai-powered ` after `): ` in commit subjects where the tag is absent.
+Co-Authored-By trailers are already correct — no body changes needed. This is a
+targeted rewrite affecting only the 3 commit messages; all other commits already
+have the tag and will pass through unchanged (though hashes change due to parent
+chain updates). Force-push required afterward.
+
+**Risk:** Same as QR1-C1+C2 — force push required. No other agents should have
+pending work on this branch. Coordinate with Task Owner before executing.
+
 ## Post-Design Constitution Re-Check
 
 - **§I Test-First**: ✅ TDD order explicit in each phase. Each user story has
