@@ -82,7 +82,9 @@ func TestHandler_ValidRequest_200(t *testing.T) {
 }
 
 func TestHandler_MissingAuthHeader_401(t *testing.T) {
-	svc := &mockBrokerService{}
+	svc := &mockBrokerService{
+		accessErr: domain.NewBrokerError(domain.ErrCategoryAuthentication, errors.New("session token must not be empty")),
+	}
 	handler := newTestRouter(svc)
 	w := doAccess(handler, "", `{"path":"payments/db-password"}`)
 
@@ -94,7 +96,9 @@ func TestHandler_MissingAuthHeader_401(t *testing.T) {
 }
 
 func TestHandler_MalformedAuthHeader_401(t *testing.T) {
-	svc := &mockBrokerService{}
+	svc := &mockBrokerService{
+		accessErr: domain.NewBrokerError(domain.ErrCategoryAuthentication, errors.New("session token must not be empty")),
+	}
 	handler := newTestRouter(svc)
 	w := doAccessRaw(handler, "Basic abc123", `{"path":"payments/db-password"}`)
 

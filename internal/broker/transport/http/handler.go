@@ -35,16 +35,11 @@ const maxRequestBodyBytes = 1 << 20
 func (h *Handler) SecretAccess(w http.ResponseWriter, r *http.Request) {
 	correlationID := CorrelationIDFromContext(r.Context())
 
+	var token string
 	authHeader := r.Header.Get("Authorization")
-	if authHeader == "" {
-		writeError(w, http.StatusUnauthorized, "authentication_failed", "Authentication failed", correlationID)
-		return
+	if strings.HasPrefix(authHeader, "Bearer ") {
+		token = strings.TrimPrefix(authHeader, "Bearer ")
 	}
-	if !strings.HasPrefix(authHeader, "Bearer ") {
-		writeError(w, http.StatusUnauthorized, "authentication_failed", "Authentication failed", correlationID)
-		return
-	}
-	token := strings.TrimPrefix(authHeader, "Bearer ")
 
 	var body accessRequestBody
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)).Decode(&body); err != nil {

@@ -66,7 +66,16 @@ func run(configPath, mode string) error {
 	)
 
 	ctx := context.Background()
-	otelResult, err := setupOTel(ctx, cfg.OTel)
+	otelCfg := cfg.OTel
+	if mode == "mcp" {
+		if otelCfg.MetricExporter == "stdout" || otelCfg.MetricExporter == "" {
+			otelCfg.MetricExporter = "none"
+		}
+		if otelCfg.TraceExporter == "stdout" || otelCfg.TraceExporter == "" {
+			otelCfg.TraceExporter = "none"
+		}
+	}
+	otelResult, err := setupOTel(ctx, otelCfg)
 	if err != nil {
 		return fmt.Errorf("setting up OTel: %w", err)
 	}
