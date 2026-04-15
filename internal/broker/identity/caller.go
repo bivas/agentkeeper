@@ -85,6 +85,11 @@ func NewCallerIdentitySource(
 		return nil, err
 	}
 
+	logger.Info("identity.session.created",
+		zap.String("client_id", resolved.ClientID),
+		zap.String("session_id", sess.SessionID),
+	)
+
 	now := time.Now()
 	src := &CallerIdentitySource{
 		rawKey:           rawKey,
@@ -256,6 +261,10 @@ func (s *CallerIdentitySource) revalidate(ctx context.Context) {
 			s.degradedGauge.Add(ctx, -1)
 		}
 		s.logger.Info("identity.revalidation.recovered",
+			zap.String("key_prefix", s.identity.KeyPrefix),
+		)
+	} else {
+		s.logger.Debug("identity.revalidation.success",
 			zap.String("key_prefix", s.identity.KeyPrefix),
 		)
 	}

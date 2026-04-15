@@ -805,6 +805,75 @@ func TestAccess_MCPIdentityMode_AuditContainsAllRequiredFields(t *testing.T) {
 		"session_id must be present in audit metadata")
 }
 
+// --- Phase 10 (T072): broker.access.caller_identity Log Event ---
+
+func TestAccess_MCPIdentityMode_CallerIdentityLogEmitted(t *testing.T) {
+	core, logs := observer.New(zap.InfoLevel)
+	logger := zap.New(core)
+
+	validator := &mockSessionValidator{}
+	checker := &mockAuthorizationChecker{result: &domain.AuthorizationResult{Allowed: true}}
+	provider := &mockSecretProvider{value: secret.SecretValue{Data: []byte("s3cret")}}
+	emitter := &mockAuditEmitter{}
+
+	svc := NewBrokerService(validator, checker, provider, emitter, logger, traceNoop.Tracer{}, nil)
+
+	sc := secret.SessionContext{
+		ClientID:      "identity-client",
+		SessionID:     "sess-log-test",
+		CorrelationID: "corr-log-test",
+	}
+	ctx := secret.WithSessionContext(context.Background(), sc)
+	ctx = context.WithValue(ctx, domain.TransportKey, "mcp")
+	ctx = domain.WithIdentityMetadata(ctx, domain.IdentityMetadata{
+		AuthMethod: "caller_identity",
+		KeyPrefix:  "7f3a8b9c",
+		KeyID:      "key-log",
+		SessionID:  "sess-log-test",
+	})
+
+	req := domain.AccessRequest{
+		SecretPath:    "payments/db-password",
+		CorrelationID: "corr-log-test",
+		IdentityMode:  true,
+	}
+	_, err := svc.Access(ctx, req)
+	require.NoError(t, err)
+
+	var found bool
+	for _, entry := range logs.All() {
+		if entry.Message == "broker.access.caller_identity" {
+			found = true
+			fields := entry.ContextMap()
+			assert.Equal(t, "corr-log-test", fields["correlation_id"])
+			assert.Equal(t, "identity-client", fields["client_id"])
+			assert.Equal(t, "7f3a8b9c", fields["key_prefix"])
+			assert.Equal(t, "sess-log-test", fields["session_id"])
+			break
+		}
+	}
+	assert.True(t, found, "broker.access.caller_identity log must be emitted in identity mode")
+}
+
+func TestAccess_HTTPMode_CallerIdentityLogNotEmitted(t *testing.T) {
+	core, logs := observer.New(zap.InfoLevel)
+	logger := zap.New(core)
+
+	validator := &mockSessionValidator{result: &domain.SessionInfo{Valid: true, ClientID: "client-1"}}
+	checker := &mockAuthorizationChecker{result: &domain.AuthorizationResult{Allowed: true}}
+	provider := &mockSecretProvider{value: secret.SecretValue{Data: []byte("s3cret")}}
+	emitter := &mockAuditEmitter{}
+
+	svc := NewBrokerService(validator, checker, provider, emitter, logger, traceNoop.Tracer{}, nil)
+	_, err := svc.Access(context.Background(), validRequest())
+	require.NoError(t, err)
+
+	for _, entry := range logs.All() {
+		assert.NotEqual(t, "broker.access.caller_identity", entry.Message,
+			"broker.access.caller_identity must NOT be emitted in HTTP mode")
+	}
+}
+
 type contextCapturingProvider struct {
 	value   secret.SecretValue
 	lastCtx context.Context

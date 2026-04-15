@@ -25,11 +25,12 @@ type APIKeyServiceImpl struct {
 	audit            domain.AuditEmitter
 	maxKeysPerClient int
 
-	logger  *zap.Logger
-	tracer  trace.Tracer
-	meter   metric.Meter
-	opCount metric.Int64Counter
-	resDur  metric.Float64Histogram
+	logger      *zap.Logger
+	tracer      trace.Tracer
+	meter       metric.Meter
+	opCount     metric.Int64Counter
+	resDur      metric.Float64Histogram
+	activeCount metric.Int64UpDownCounter
 }
 
 // NewAPIKeyService creates an APIKeyService with all dependencies.
@@ -55,6 +56,12 @@ func NewAPIKeyService(
 	if err != nil {
 		return nil, fmt.Errorf("create apikey resolve duration histogram: %w", err)
 	}
+	activeCount, err := meter.Int64UpDownCounter("apikey_active_count",
+		metric.WithDescription("Current number of active API keys"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create apikey active count gauge: %w", err)
+	}
 	return &APIKeyServiceImpl{
 		repo:             repo,
 		registry:         registry,
@@ -65,6 +72,7 @@ func NewAPIKeyService(
 		meter:            meter,
 		opCount:          opCount,
 		resDur:           resDur,
+		activeCount:      activeCount,
 	}, nil
 }
 
@@ -147,6 +155,7 @@ func (s *APIKeyServiceImpl) Create(ctx context.Context, clientID uuid.UUID, expi
 		},
 	})
 
+	s.activeCount.Add(ctx, 1)
 	s.opCount.Add(ctx, 1, metric.WithAttributes(
 		attribute.String("operation", "create"), attribute.String("result", "success"),
 	))
@@ -214,6 +223,7 @@ func (s *APIKeyServiceImpl) Revoke(ctx context.Context, keyID uuid.UUID) error {
 		},
 	})
 
+	s.activeCount.Add(ctx, -1)
 	s.opCount.Add(ctx, 1, metric.WithAttributes(
 		attribute.String("operation", "revoke"), attribute.String("result", "success"),
 	))

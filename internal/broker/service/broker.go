@@ -134,6 +134,18 @@ func (s *brokerService) Access(ctx context.Context, req domain.AccessRequest) (*
 		}
 		clientID = sc.ClientID
 		span.SetAttributes(attribute.String("auth_method", "caller_identity"))
+
+		logFields := []zap.Field{
+			zap.String("correlation_id", req.CorrelationID),
+			zap.String("client_id", sc.ClientID),
+		}
+		if im, ok := domain.IdentityMetadataFromContext(ctx); ok {
+			logFields = append(logFields,
+				zap.String("key_prefix", im.KeyPrefix),
+				zap.String("session_id", im.SessionID),
+			)
+		}
+		s.logger.Info("broker.access.caller_identity", logFields...)
 	} else {
 		sessionInfo, err := s.validator.Validate(ctx, req.SessionToken)
 		if err != nil {

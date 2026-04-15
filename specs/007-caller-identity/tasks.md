@@ -224,23 +224,23 @@ phase ordering follows technical dependency, not priority.
 
 Plan.md Observability Design specifies `apikey_active_count` (Gauge, updated on create/revoke) but the metric was never registered or emitted in `APIKeyServiceImpl`.
 
-- [ ] T067 [P] [G1] Add `Int64UpDownCounter` field `activeCount` to `APIKeyServiceImpl`, register as `apikey_active_count` in `NewAPIKeyService`, increment (+1) after successful `Create`, decrement (−1) after successful `Revoke` — in `internal/session/service/apikey_service.go`
-- [ ] T068 [P] [G1] Extend `APIKeyService` unit tests to verify `apikey_active_count` increments on create and decrements on revoke — in `internal/session/service/apikey_service_test.go`
+- [x] T067 [P] [G1] Add `Int64UpDownCounter` field `activeCount` to `APIKeyServiceImpl`, register as `apikey_active_count` in `NewAPIKeyService`, increment (+1) after successful `Create`, decrement (−1) after successful `Revoke` — in `internal/session/service/apikey_service.go`
+- [x] T068 [P] [G1] Extend `APIKeyService` unit tests to verify `apikey_active_count` increments on create and decrements on revoke — in `internal/session/service/apikey_service_test.go`
 
 ### G2 — Missing 3 structured log events
 
 Plan.md Observability Design specifies three structured log events that were never emitted.
 
-- [ ] T069 [P] [G2] Add `identity.revalidation.success` Debug-level log in `revalidate()` when re-validation succeeds and identity is NOT recovering from degraded state (i.e., normal healthy re-validation) — in `internal/broker/identity/caller.go`
-- [ ] T070 [P] [G2] Add `identity.session.created` Info-level log after the initial ephemeral session is created in `NewCallerIdentitySource` (separate from the existing `identity.startup.resolved` log which covers key resolution, not session creation) — in `internal/broker/identity/caller.go`
-- [ ] T071 [P] [G2] Add `broker.access.caller_identity` Info-level log in `Access()` when `req.IdentityMode` is true, including `correlation_id`, `client_id`, `key_prefix`, `session_id` fields from identity metadata context — in `internal/broker/service/broker.go`
-- [ ] T072 [P] [G2] Extend identity source and broker unit tests to verify the 3 new log events are emitted at correct levels — in `internal/broker/identity/caller_test.go` and `internal/broker/service/broker_test.go`
+- [x] T069 [P] [G2] Add `identity.revalidation.success` Debug-level log in `revalidate()` when re-validation succeeds and identity is NOT recovering from degraded state (i.e., normal healthy re-validation) — in `internal/broker/identity/caller.go`
+- [x] T070 [P] [G2] Add `identity.session.created` Info-level log after the initial ephemeral session is created in `NewCallerIdentitySource` (separate from the existing `identity.startup.resolved` log which covers key resolution, not session creation) — in `internal/broker/identity/caller.go`
+- [x] T071 [P] [G2] Add `broker.access.caller_identity` Info-level log in `Access()` when `req.IdentityMode` is true, including `correlation_id`, `client_id`, `key_prefix`, `session_id` fields from identity metadata context — in `internal/broker/service/broker.go`
+- [x] T072 [P] [G2] Extend identity source and broker unit tests to verify the 3 new log events are emitted at correct levels — in `internal/broker/identity/caller_test.go` and `internal/broker/service/broker_test.go`
 
 ### Validation
 
-- [ ] T073 Run `make fmt` — verify zero formatting issues
-- [ ] T074 Run `make lint` — verify zero lint issues
-- [ ] T075 Run `make test-unit` — verify all unit tests pass (including new assertions)
+- [x] T073 Run `make fmt` — verify zero formatting issues
+- [x] T074 Run `make lint` — verify zero lint issues
+- [x] T075 Run `make test-unit` — verify all unit tests pass (including new assertions)
 
 **Checkpoint**: All code review findings addressed. Observability design fully implemented.
 
