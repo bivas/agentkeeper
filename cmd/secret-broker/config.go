@@ -116,7 +116,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("audit.fsync_per_event", true)
 	v.SetDefault("audit.drain_timeout", "30s")
 
-	v.SetDefault("server.address", ":8082")
+	v.SetDefault("server.address", ":8080")
 	v.SetDefault("server.read_timeout", "10s")
 	v.SetDefault("server.write_timeout", "10s")
 	v.SetDefault("server.idle_timeout", "120s")

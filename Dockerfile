@@ -26,7 +26,7 @@ USER agentkeeper
 # client-auditor image
 FROM runtime AS client-auditor
 COPY --from=builder /bin/client-auditor /usr/local/bin/client-auditor
-EXPOSE 8080
+EXPOSE 8088
 ENTRYPOINT ["client-auditor"]
 CMD ["--config", "/etc/agentkeeper/config.yaml"]
 
@@ -49,6 +49,6 @@ FROM runtime AS secret-broker
 RUN mkdir -p /var/lib/agentkeeper/secrets \
     && chown -R agentkeeper:agentkeeper /var/lib/agentkeeper/secrets
 COPY --from=builder /bin/secret-broker /usr/local/bin/secret-broker
-EXPOSE 8082
+EXPOSE 8080
 ENTRYPOINT ["secret-broker"]
 CMD ["--config", "/etc/agentkeeper/config.yaml"]

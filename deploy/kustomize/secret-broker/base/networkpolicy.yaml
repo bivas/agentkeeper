@@ -16,7 +16,7 @@ spec:
               role: broker-client
       ports:
         - protocol: TCP
-          port: 8082
+          port: 8080
   egress:
     - to:
         - podSelector:

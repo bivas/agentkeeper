@@ -24,7 +24,7 @@ func TestLoad_DefaultValues(t *testing.T) {
 	assert.True(t, cfg.Audit.FsyncPerEvent)
 	assert.Equal(t, time.Duration(0), cfg.Audit.BatchFsyncInterval)
 	assert.Equal(t, 30*time.Second, cfg.Audit.DrainTimeout)
-	assert.Equal(t, ":8080", cfg.Server.Address)
+	assert.Equal(t, ":8088", cfg.Server.Address)
 	assert.Equal(t, 1000, cfg.Server.MaxBatchSize)
 	assert.Equal(t, "info", cfg.Log.Level)
 	assert.Equal(t, "json", cfg.Log.Encoding)

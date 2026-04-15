@@ -162,7 +162,7 @@ func TestUS8_NetworkPolicyRestrictions(t *testing.T) {
 	ingressRule := ingress[0].(map[string]interface{})
 	ingressPorts := ingressRule["ports"].([]interface{})
 	require.Len(t, ingressPorts, 1)
-	assert.EqualValues(t, 8082, ingressPorts[0].(map[string]interface{})["port"])
+	assert.EqualValues(t, 8080, ingressPorts[0].(map[string]interface{})["port"])
 	assert.Equal(t, "TCP", ingressPorts[0].(map[string]interface{})["protocol"])
 
 	ingressFrom := ingressRule["from"].([]interface{})
@@ -190,7 +190,7 @@ func TestUS8_NetworkPolicyRestrictions(t *testing.T) {
 	assert.True(t, egressPorts[53], "egress must allow DNS port 53")
 }
 
-func TestUS8_ServiceExposesPort8082(t *testing.T) {
+func TestUS8_ServiceExposesPort8080(t *testing.T) {
 	root := repoRoot(t)
 	kustomizeDir := filepath.Join(root, "deploy", "kustomize", "secret-broker", "base")
 	resources := kustomizeBuild(t, kustomizeDir)
@@ -203,5 +203,5 @@ func TestUS8_ServiceExposesPort8082(t *testing.T) {
 	ports := spec["ports"].([]interface{})
 	require.Len(t, ports, 1)
 	port := ports[0].(map[string]interface{})
-	assert.EqualValues(t, 8082, port["port"])
+	assert.EqualValues(t, 8080, port["port"])
 }

@@ -10,6 +10,6 @@ spec:
     app: client-auditor
   ports:
     - name: http
-      port: 8080
+      port: 8088
       targetPort: http
       protocol: TCP

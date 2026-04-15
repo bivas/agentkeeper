@@ -16,7 +16,7 @@ spec:
               agentkeeper.io/role: internal-service
       ports:
         - protocol: TCP
-          port: 8080
+          port: 8088
   egress:
     - to:
         - podSelector:

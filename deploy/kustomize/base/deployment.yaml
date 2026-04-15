@@ -32,7 +32,7 @@ spec:
                 - ALL
           ports:
             - name: http
-              containerPort: 8080
+              containerPort: 8088
               protocol: TCP
           livenessProbe:
             httpGet:

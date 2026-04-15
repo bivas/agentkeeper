@@ -6,7 +6,7 @@ audit:
   batch_fsync_interval: 0s
 
 server:
-  address: ":8080"
+  address: ":8088"
   read_timeout: 10s
   write_timeout: 10s
   idle_timeout: 120s
