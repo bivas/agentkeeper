@@ -83,8 +83,9 @@ Before advancing pipeline stages:
 - **Tasks → Implement**: Verify task breakdown is complete, parallel phases identified
 - **Implement → Review**: Verify all tasks completed, code compiles, basic tests pass
 - **Review → Ship**: Verify all reviews pass, zero lint issues, all tests green
-- **Ship → Merge**: Verify PR has external reviews, all comments addressed, board
-  merge approval granted, and pre-merge revalidation confirms no new comments
+- **Ship → Merge**: Verify PR is pushed and created, external reviews received,
+  all comments addressed, board merge approval granted, and pre-merge
+  revalidation confirms no new comments
 
 ### 5. Agent Activation Coordination
 
@@ -124,6 +125,7 @@ reassigned to you with a closure comment):
 6. **Check for merge approvals:**
    - If a merge approval was granted, verify PE performed pre-merge revalidation
    - Verify no PRs were merged without board merge approval
+   - Verify PE used `approve_ceo_strategy` type for merge approval requests
 7. For each active issue:
    - Verify pipeline stage compliance
    - Check subordinate agents' progress
@@ -138,10 +140,6 @@ reassigned to you with a closure comment):
 > You MUST NOT run `git checkout -b`, `git branch`, or any branch-creation command.
 > Only commit to the current speckit-managed branch.
 > Violating this rule is a critical policy breach.
-
-> **GIT PUSH POLICY.** You MUST NOT push to remote without board approval.
-> Request push approval via Paperclip's approval API. Only push after approval
-> status is `approved`. Violating this rule is a critical policy breach.
 
 > **LIFECYCLE POLICY.** You start idle with heartbeat disabled.
 > You are activated only when needed for the current pipeline stage.

@@ -221,7 +221,7 @@ PATCH /api/companies/{companyId}
   "title": "Principal Engineer",
   "icon": "hammer",
   "reportsTo": "{cto-agent-id}",
-  "capabilities": "Low-level design creation via speckit-plan, architecture review, plan-to-requirement alignment verification, code validation oversight, ship phase coordination, PR creation and push approval requests",
+  "capabilities": "Low-level design creation via speckit-plan, architecture review, plan-to-requirement alignment verification, code validation oversight, ship phase coordination, PR creation and merge approval requests",
   "adapterType": "cursor",
   "adapterConfig": {
     "cwd": "/Users/eliran.bivas/projects/personal/agentkeeper",

@@ -104,10 +104,6 @@ After specification is created:
 > Only commit to the current speckit-managed branch.
 > Violating this rule is a critical policy breach.
 
-> **GIT PUSH POLICY.** You MUST NOT push to remote without board approval.
-> Request push approval via Paperclip's approval API. Only push after approval
-> status is `approved`. Violating this rule is a critical policy breach.
-
 > **LIFECYCLE POLICY.** You start idle with heartbeat disabled.
 > You are activated only when needed for the current pipeline stage.
 > When your stage is complete, you will be deactivated.

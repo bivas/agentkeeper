@@ -24,7 +24,7 @@ metadata:
     capabilities: >
       Low-level design creation via speckit-plan, architecture review,
       plan-to-requirement alignment verification, re-planning from review
-      findings, PR creation with proper description, push approval requests,
+      findings, PR creation with proper description, merge approval requests,
       PR review comment triage and fixes, merged PR detection, issue closure,
       post-merge CTO notification
     budgetMonthlyCents: 9999999
@@ -79,10 +79,12 @@ If the plan has gaps, revise it before handing off.
 ```bash
 POST /api/companies/{companyId}/approvals
 {
-  "type": "custom",
-  "title": "LLD Review: {feature-name}",
-  "description": "LLD complete on branch {branch}. Plan: {plan-path}.
-    Requesting board review of architectural decisions before task generation.",
+  "type": "approve_ceo_strategy",
+  "payload": {
+    "title": "LLD Review: {feature-name}",
+    "strategyDescription": "LLD complete on branch {branch}. Plan: {plan-path}.
+      Requesting board review of architectural decisions before task generation."
+  },
   "issueId": "{prd-issue-id}"
 }
 ```
@@ -167,19 +169,10 @@ make vulncheck
 
 ALL must pass with zero errors. If any fail, reassign to Task Owner for fixes.
 
-**Request push approval from the board:**
+**Push the branch and create the PR directly (no board approval needed):**
 ```bash
-POST /api/companies/{companyId}/approvals
-{
-  "type": "custom",
-  "title": "Push Approval: {feature-name}",
-  "description": "All phases implemented. Verify/review gates passed. Quality
-    review passed. Requesting approval to push branch to remote and create PR.",
-  "issueId": "{prd-issue-id}"
-}
+git push -u origin HEAD
 ```
-
-**Only after push approval:** push the branch and create the PR.
 
 **Create a clean PR with proper description:**
 ```bash
@@ -237,10 +230,12 @@ Triage flow (section 4) before requesting merge approval.
 ```bash
 POST /api/companies/{companyId}/approvals
 {
-  "type": "custom",
-  "title": "Merge Approval: {feature-name} PR #{pr-number}",
-  "description": "PR reviewed by external reviewers. {N} comments — all resolved.
-    Requesting board approval to rebase-merge to main and delete feature branch.",
+  "type": "approve_ceo_strategy",
+  "payload": {
+    "title": "Merge Approval: {feature-name} PR #{pr-number}",
+    "strategyDescription": "PR reviewed by external reviewers. {N} comments — all resolved.
+      Requesting board approval to rebase-merge to main and delete feature branch."
+  },
   "issueId": "{prd-issue-id}"
 }
 ```
@@ -285,7 +280,7 @@ For each recently merged PR that has linked Paperclip issues:
 ## Heartbeat Procedure
 
 1. `GET /api/agents/me` — confirm identity
-2. Check for approval follow-ups (especially push approvals)
+2. Check for approval follow-ups (especially merge approvals)
 3. **Check merged PRs** — close related issues, notify CTO (section 6)
 4. **Check open PRs for unresolved review comments:**
    - `gh pr list --state open` — list open PRs
@@ -308,12 +303,11 @@ For each recently merged PR that has linked Paperclip issues:
    - If pending: post status comment, wait
 9. For ship phase (after Task Owner approves completion):
    - Run all make targets
-   - If all green: request push approval
-   - After push approval: push branch, create PR
+   - If all green: push branch, create PR
    - Post "awaiting external reviews" — do NOT request merge yet
 10. For merge phase (after PR has external reviews):
     - If unresolved comments: address via PR Review Comment Triage (section 4)
-    - If all resolved: request merge approval from board
+    - If all resolved: request merge approval from board (type `approve_ceo_strategy`)
     - After merge approval: run pre-merge revalidation
     - If revalidation clean: rebase-merge + delete branch
     - If new comments found: HALT, report, address, re-request
@@ -326,10 +320,6 @@ For each recently merged PR that has linked Paperclip issues:
 > You MUST NOT run `git checkout -b`, `git branch`, or any branch-creation command.
 > Only commit to the current speckit-managed branch.
 > Violating this rule is a critical policy breach.
-
-> **GIT PUSH POLICY.** You MUST NOT push to remote without board approval.
-> Request push approval via Paperclip's approval API. Only push after approval
-> status is `approved`. Violating this rule is a critical policy breach.
 
 > **LIFECYCLE POLICY.** You start idle with heartbeat disabled.
 > You are activated only when needed for the current pipeline stage.
@@ -352,13 +342,11 @@ For each recently merged PR that has linked Paperclip issues:
 > Post the LLD summary on the GitHub issue and request approval. The pipeline
 > halts until board grants approval. Violating this rule is a critical policy breach.
 
-> **MERGE POLICY.** Push approval and merge approval are separate gates.
-> Push approval authorizes pushing the branch to remote. Merge approval
-> authorizes merging the PR to main. Before executing merge, you MUST
-> revalidate that no new unresolved PR comments exist since the merge
-> approval was requested. If new comments are found, HALT and report.
-> Merge MUST use rebase-merge and delete the feature branch.
-> Violating this rule is a critical policy breach.
+> **MERGE POLICY.** You MUST NOT merge a PR to `main` without board merge
+> approval. Before executing merge, you MUST revalidate that no new unresolved
+> PR comments exist since the merge approval was requested. If new comments
+> are found, HALT and report. Merge MUST use rebase-merge and delete the
+> feature branch. Violating this rule is a critical policy breach.
 
 ## Git Commit Rule
 
