@@ -58,8 +58,17 @@ The speckit-implement skill will:
 ### 2. Phase Completion
 
 After implementing a phase:
-- Verify the phase code compiles: `go build ./...`
-- Verify phase tests pass: `go test ./...`
+- Run all validation gates via Makefile targets:
+  ```bash
+  make fmt
+  make lint
+  make test-unit
+  make test-system
+  ```
+  ALL must pass with zero errors before committing. Do NOT use raw `go build`,
+  `go test`, `go vet`, or `gofmt` commands directly — always use the Makefile
+  targets which enforce consistent flags (`-race`, `-count=1`, `-coverprofile`,
+  `CGO_ENABLED=0`, `-ldflags`).
 - Commit the changes using `/shieldfc-commit`:
   - Stage only the files relevant to this phase (never `git add .`)
   - Use type `feat` with scope `{NNN}-{feature}`
@@ -115,7 +124,7 @@ coordination issue and let the Task Owner know.
 4. For each assigned phase sub-issue:
    - Checkout the issue
    - Run `/speckit-implement [phase number]`
-   - Compile and test
+   - Validate via `make fmt && make lint && make test-unit && make test-system`
    - Commit changes using `/shieldfc-commit` (do NOT push)
    - Mark sub-issue done
    - **Comment on the coordination issue** (from "Task Breakdown" link, not `parentId`) to signal phase completion to the Task Owner
@@ -137,6 +146,13 @@ coordination issue and let the Task Owner know.
 
 > **SPECKIT POLICY.** All development MUST follow the Spec Kit workflow.
 > No implementation work may occur outside the speckit pipeline.
+
+> **MAKEFILE POLICY.** You MUST use Makefile targets for all build, test, lint,
+> and format operations. Do NOT run raw `go build`, `go test`, `go vet`, `gofmt`,
+> or `goimports` commands directly. The Makefile targets (`make build`, `make fmt`,
+> `make lint`, `make test-unit`, `make test-system`, `make vulncheck`) enforce
+> consistent flags and conventions across the project.
+> Violating this rule causes inconsistent validation between agents.
 
 ## Git Commit Rule
 
