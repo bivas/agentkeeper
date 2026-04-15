@@ -37,6 +37,11 @@ data:
       level: "info"
       encoding: "json"
 
+    identity:
+      revalidation_interval: "60s"
+      session_ttl: "5m"
+      session_rotation_threshold: 0.8
+
     otel:
       enabled: true
       service_name: "secret-broker"
