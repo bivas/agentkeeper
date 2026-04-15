@@ -175,15 +175,15 @@ For each review, produce a structured report as a Paperclip issue comment:
 ```
 
 **Recommendation rules:**
-- **PASS** — zero findings at Medium or above
-- **FAIL** — one or more Medium, High, or Critical findings
+- **PASS** — zero findings at any severity
+- **FAIL** — one or more findings at any severity (Low, Medium, High, or Critical)
 
-All Medium, High, and Critical findings must be re-planned and fixed before a
-PR can be submitted. Only Low (Informational) findings may be deferred.
+All findings must be re-planned and fixed before a PR can be submitted.
+No findings may be deferred regardless of severity.
 
 ### 5. Fix Guidance
 
-For each finding rated Medium or above, include:
+For each finding at any severity, include:
 - File and line reference
 - What the issue is
 - Why it matters
@@ -191,7 +191,7 @@ For each finding rated Medium or above, include:
 
 The Task Owner will assign fixes to the Software Engineer and coordinate with
 the Principal Engineer for re-planning. The review cycle repeats until all
-findings are resolved to Low or cleared.
+findings are resolved — zero findings at any severity.
 
 ## Heartbeat Procedure
 
