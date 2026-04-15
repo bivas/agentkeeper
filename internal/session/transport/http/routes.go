@@ -30,6 +30,13 @@ func NewRouter(handler *Handler, health *HealthHandler, logger *zap.Logger) chi.
 		r.Get("/sessions/{sessionId}", handler.GetSession)
 		r.Delete("/sessions/by-client/{clientId}", handler.RevokeByClient)
 		r.Post("/credentials", handler.CreateCredential)
+
+		if handler.apiKeys != nil {
+			r.Post("/api-keys", handler.CreateAPIKey)
+			r.Get("/api-keys", handler.ListAPIKeys)
+			r.Delete("/api-keys/{keyId}", handler.RevokeAPIKey)
+			r.Post("/api-keys/resolve", handler.ResolveAPIKey)
+		}
 	})
 
 	return r

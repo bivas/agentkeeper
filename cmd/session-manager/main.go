@@ -145,7 +145,20 @@ func runServer(configPath string) error {
 
 	credSvc := service.NewCredentialService(credRepo)
 
-	handler := transporthttp.NewHandler(sessionSvc, credSvc, logger)
+	apiKeyRepo, err := postgres.NewAPIKeyRepository(pool, meter, tracer)
+	if err != nil {
+		return fmt.Errorf("creating api key repository: %w", err)
+	}
+	apiKeySvc, err := service.NewAPIKeyService(
+		apiKeyRepo, registryClient, auditEmitter,
+		cfg.APIKeys.MaxPerClient,
+		logger, meter, tracer,
+	)
+	if err != nil {
+		return fmt.Errorf("creating api key service: %w", err)
+	}
+
+	handler := transporthttp.NewHandler(sessionSvc, credSvc, apiKeySvc, logger)
 	healthHandler := transporthttp.NewHealthHandler(pool, cfg.Cache.Enabled)
 	router := transporthttp.NewRouter(handler, healthHandler, logger)
 

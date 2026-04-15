@@ -80,6 +80,21 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		return
 	}
 
+	if errors.Is(err, domain.ErrKeyLimitReached) {
+		writeError(w, http.StatusConflict, "conflict", "Maximum active API keys reached for client")
+		return
+	}
+
+	if errors.Is(err, domain.ErrKeyNotFound) {
+		writeError(w, http.StatusNotFound, "key_not_found", "API key not found or inactive")
+		return
+	}
+
+	if errors.Is(err, domain.ErrKeyRevoked) {
+		writeError(w, http.StatusConflict, "conflict", "API key already revoked")
+		return
+	}
+
 	if errors.Is(err, domain.ErrConflict) {
 		responseLogger.Warn("conflict error", zap.Error(err))
 		writeError(w, http.StatusConflict, "conflict", "Resource already exists")

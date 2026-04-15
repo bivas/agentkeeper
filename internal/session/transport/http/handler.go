@@ -16,6 +16,7 @@ import (
 type Handler struct {
 	sessions domain.SessionService
 	creds    domain.CredentialService
+	apiKeys  domain.APIKeyService
 	logger   *zap.Logger
 }
 
@@ -23,11 +24,13 @@ type Handler struct {
 func NewHandler(
 	sessions domain.SessionService,
 	creds domain.CredentialService,
+	apiKeys domain.APIKeyService,
 	logger *zap.Logger,
 ) *Handler {
 	return &Handler{
 		sessions: sessions,
 		creds:    creds,
+		apiKeys:  apiKeys,
 		logger:   logger,
 	}
 }

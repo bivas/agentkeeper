@@ -182,7 +182,7 @@ func setupBrokerTestEnvWithTTL(t *testing.T, sessionTTL time.Duration) *brokerTe
 	require.NoError(t, err)
 
 	credSvc := sessionsvc.NewCredentialService(credRepo)
-	sessionHandler := sessiontransport.NewHandler(sessionSvc, credSvc, logger)
+	sessionHandler := sessiontransport.NewHandler(sessionSvc, credSvc, nil, logger)
 	sessionHealthHandler := sessiontransport.NewHealthHandler(sessionPool, false)
 	sessionRouter := sessiontransport.NewRouter(sessionHandler, sessionHealthHandler, logger)
 	sessionSrv := httptest.NewServer(sessionRouter)
@@ -506,7 +506,7 @@ func setupBrokerMCPTestEnvWithTTL(t *testing.T, sessionTTL time.Duration) *broke
 	require.NoError(t, err)
 
 	credSvc := sessionsvc.NewCredentialService(credRepo)
-	sessionHandler := sessiontransport.NewHandler(sessionSvc, credSvc, logger)
+	sessionHandler := sessiontransport.NewHandler(sessionSvc, credSvc, nil, logger)
 	sessionHealthHandler := sessiontransport.NewHealthHandler(sessionPool, false)
 	sessionRouter := sessiontransport.NewRouter(sessionHandler, sessionHealthHandler, logger)
 	sessionSrv := httptest.NewServer(sessionRouter)

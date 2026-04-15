@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -68,4 +69,39 @@ func (m *mockCredentialService) CreateCredential(ctx context.Context, clientID u
 		return m.createFn(ctx, clientID)
 	}
 	return nil, "", nil
+}
+
+type mockAPIKeyService struct {
+	createFn  func(ctx context.Context, clientID uuid.UUID, expiresAt *time.Time) (*domain.APIKey, string, error)
+	listFn    func(ctx context.Context, clientID uuid.UUID) ([]domain.APIKey, error)
+	revokeFn  func(ctx context.Context, keyID uuid.UUID) error
+	resolveFn func(ctx context.Context, rawKey string) (*domain.ResolvedIdentity, error)
+}
+
+func (m *mockAPIKeyService) Create(ctx context.Context, clientID uuid.UUID, expiresAt *time.Time) (*domain.APIKey, string, error) {
+	if m.createFn != nil {
+		return m.createFn(ctx, clientID, expiresAt)
+	}
+	return nil, "", nil
+}
+
+func (m *mockAPIKeyService) List(ctx context.Context, clientID uuid.UUID) ([]domain.APIKey, error) {
+	if m.listFn != nil {
+		return m.listFn(ctx, clientID)
+	}
+	return nil, nil
+}
+
+func (m *mockAPIKeyService) Revoke(ctx context.Context, keyID uuid.UUID) error {
+	if m.revokeFn != nil {
+		return m.revokeFn(ctx, keyID)
+	}
+	return nil
+}
+
+func (m *mockAPIKeyService) Resolve(ctx context.Context, rawKey string) (*domain.ResolvedIdentity, error) {
+	if m.resolveFn != nil {
+		return m.resolveFn(ctx, rawKey)
+	}
+	return nil, domain.ErrKeyNotFound
 }
