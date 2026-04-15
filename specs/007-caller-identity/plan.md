@@ -661,3 +661,90 @@ kills the process.
 **Fix:** Add `defer func() { if r := recover()... }` at the top of both
 loop functions. Log the panic at Error level with stack trace, then mark
 the identity source as degraded rather than crashing the process.
+
+## Quality Review QR1 Remediation
+
+Quality Reviewer QR1 found 3 findings (2 Critical, 1 High). All must be
+fixed per the zero-tolerance policy before PR submission.
+
+### QR1-C1: Missing Co-Authored-By Trailer (Critical)
+
+**Problem:** 5 commits on the feature branch are missing the mandatory
+`Co-Authored-By: Paperclip <noreply@paperclip.ing>` trailer. Commits:
+`ebeddbc`, `7181742`, `418d4de`, `e85cf82`, `dc5e1e7`.
+
+**Root cause:** These commits were created before the Co-Authored-By
+policy was enforced on this branch. The Software Engineer omitted the
+trailer from early implementation phases.
+
+**Fix:** Use `git filter-branch --msg-filter` to append the trailer to
+all commits on the branch that lack it. A single filter pass handles all
+5 commits. Match on absence of `Co-Authored-By: Paperclip` in the
+message body and append the trailer line when missing.
+
+### QR1-C2: Invalid Commit Message Format (Critical)
+
+**Problem:** 5 commits violate the commit message convention — either
+missing the `#ai-powered` tag or using an invalid conventional commit
+type (`plan`, `spec`). Commits: `1a71958`, `8396cbd`, `08ec3cc`,
+`71d27a3`, `ff7f1c8`.
+
+**Root cause:** Early pipeline commits (spec generation, plan generation,
+task generation) used non-standard types `spec(...)` and `plan(...)`
+instead of `docs(...)`. Some re-plan commits omitted the `#ai-powered`
+tag.
+
+**Fix:** Use the same `git filter-branch --msg-filter` pass (combined
+with C1) to:
+1. Replace `plan(` with `docs(` and `spec(` with `docs(` in subject lines
+2. Insert `#ai-powered` tag after `): ` where missing on conventional
+   commit subjects
+
+### QR1-C1+C2: Combined Rebase Strategy
+
+Both C1 and C2 require commit message rewriting across the entire branch.
+A single `git filter-branch --msg-filter` invocation handles both in one
+atomic pass:
+
+1. For each commit, read the message
+2. Fix the subject line: replace invalid types, ensure `#ai-powered` tag
+3. Fix the body: ensure `Co-Authored-By: Paperclip <noreply@paperclip.ing>`
+   trailer is present
+4. Output the corrected message
+
+This rewrites all 20 branch commits (even unchanged commits get new
+hashes due to parent chain updates). The backup ref is at
+`refs/original/refs/heads/007-caller-identity`.
+
+**Risk:** Force push required after filter-branch. No other agents should
+have pending work on this branch. Coordinate with Task Owner before
+executing.
+
+### QR1-H1: Empty Credential Secret in MCP Startup (High)
+
+**Problem:** `cmd/secret-broker/main.go:157` passes empty string `""` as
+the `credentialSecret` parameter to `NewCallerIdentitySource`. In
+production, session-manager rejects empty secrets during session creation,
+so the broker would fail to start in MCP mode. System tests pass only
+because test helpers (`broker_helpers_test.go`) provision real credentials
+and pass them through the test environment.
+
+**Root cause:** The credential secret configuration was omitted from the
+identity config struct. The `credentialSecret` parameter was left as a
+placeholder empty string during initial implementation (Phase 4, T031).
+
+**Fix:**
+1. Add `CredentialSecret string` field to `IdentityConfig` in
+   `cmd/secret-broker/config.go` with mapstructure tag
+   `credential_secret`
+2. Viper's `AutomaticEnv()` with prefix `AGENTKEEPER` and key replacer
+   `"." → "_"` means `identity.credential_secret` automatically maps to
+   env var `AGENTKEEPER_IDENTITY_CREDENTIAL_SECRET` — no extra binding
+   needed
+3. In `main.go` MCP startup, replace the `""` literal with
+   `cfg.Identity.CredentialSecret`
+4. Add startup validation: if MCP mode and credential secret is empty,
+   exit with a clear error message (similar to the existing caller
+   identity validation)
+5. No test helper changes needed — system tests already pass real
+   credentials through the session-manager API directly

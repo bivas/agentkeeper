@@ -309,6 +309,45 @@ Five `json.Marshal` calls in `server.go` discard errors with `data, _ := json.Ma
 
 ---
 
+## Phase 12: Quality Review QR1 Remediation
+
+**Purpose**: Fix 3 quality review findings (2 Critical, 1 High) before PR submission
+
+**Dependencies**: Phase 11 complete (all code review findings resolved)
+
+### QR1-C1+C2 — Git History Correction (Critical)
+
+Fix 10 commits with message violations: 5 missing `Co-Authored-By` trailer (C1) and 5 with invalid format (C2). Combined into a single `git filter-branch` pass.
+
+- [ ] T093 [QR1-C1+C2] Execute `git filter-branch --msg-filter` on the full branch (`main..HEAD`) with a shell script that applies all corrections in one pass: (1) replace `plan(` → `docs(` and `spec(` → `docs(` in subject lines for commits using invalid types, (2) insert `#ai-powered` tag after `): ` in subjects where missing, (3) append `Co-Authored-By: Paperclip <noreply@paperclip.ing>` to commit bodies that lack it. Force-push the rewritten branch afterward.
+
+**Affected commits (C1 — missing trailer):** `ebeddbc` (phase 11), `7181742` (org refactor), `418d4de` (cto fix), `e85cf82` (review-pipeline fix), `dc5e1e7` (github-syncer fix)
+
+**Affected commits (C2 — format violations):**
+- Missing `#ai-powered` tag: `1a71958` (R2 re-plan), `8396cbd` (R1 re-plan), `08ec3cc` (task generation)
+- Invalid type `plan` → `docs`: `71d27a3` (LLD)
+- Invalid type `spec` → `docs`: `ff7f1c8` (spec)
+
+### QR1-H1 — Credential Secret Configuration (High)
+
+`cmd/secret-broker/main.go:157` passes `""` as credential secret. Add proper configuration.
+
+- [ ] T094 [QR1-H1] Add `CredentialSecret string` field with mapstructure tag `credential_secret` to `IdentityConfig` struct in `cmd/secret-broker/config.go`. No viper default needed (empty string default is correct — MCP startup validates non-empty).
+- [ ] T095 [QR1-H1] In `cmd/secret-broker/main.go` MCP startup path: (1) replace the `""` literal on the `NewCallerIdentitySource` call with `cfg.Identity.CredentialSecret`, (2) add validation before the `NewCallerIdentitySource` call — if `cfg.Identity.CredentialSecret == ""` return `fmt.Errorf("identity.credential_secret is required in MCP mode (set AGENTKEEPER_IDENTITY_CREDENTIAL_SECRET env var or identity.credential_secret config key)")`.
+- [ ] T096 [P] [QR1-H1] Add unit test in `cmd/secret-broker/config_test.go`: set env var `AGENTKEEPER_IDENTITY_CREDENTIAL_SECRET=test-secret-value`, call `loadConfig`, assert `cfg.Identity.CredentialSecret == "test-secret-value"`.
+- [ ] T097 [P] [QR1-H1] Verify system tests still pass unchanged — test helpers in `tests/system/broker_helpers_test.go` already provision real credentials via the session-manager API, so no test code changes are needed.
+
+### Validation
+
+- [ ] T098 Run `make fmt` — verify zero formatting issues
+- [ ] T099 Run `make lint` — verify zero lint issues
+- [ ] T100 Run `make test-unit` — verify all unit tests pass (including new config test T096)
+- [ ] T101 Run `make test-system` — verify all system tests pass
+
+**Checkpoint**: All 3 quality review QR1 findings addressed. Zero findings at any severity. Branch ready for PR submission.
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
@@ -324,6 +363,7 @@ Five `json.Marshal` calls in `server.go` discard errors with `data, _ := json.Ma
 - **Polish (Phase 9)**: Depends on System Tests (Phase 8) — All tests must pass before quality gate
 - **R1 Remediation (Phase 10)**: Depends on Phase 9 — fix code review R1 findings
 - **R2 Remediation (Phase 11)**: Depends on Phase 10 — fix code review R2 findings
+- **QR1 Remediation (Phase 12)**: Depends on Phase 11 — fix quality review QR1 findings (git history + credential secret)
 
 ### User Story Dependencies
 
@@ -428,6 +468,8 @@ Each phase is a complete increment:
 - Commit after each task or logical group
 - Stop at any checkpoint to validate story independently
 - LLD phases 1–12 are fully covered by tasks T001–T066
+- Code review R1 remediation: T067–T075, R2 remediation: T076–T092
+- Quality review QR1 remediation: T093–T101
 - All 25 functional requirements (FR-001 through FR-025) are covered
 - All 8 success criteria (SC-001 through SC-008) are covered
 - Board requirement: Mermaid diagrams in README captured in T059
