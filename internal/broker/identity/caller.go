@@ -1,0 +1,216 @@
+package identity
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
+	"go.uber.org/zap"
+
+	"github.com/bivas/agentkeeper/internal/broker/domain"
+	"github.com/bivas/agentkeeper/pkg/secret"
+)
+
+// CallerIdentitySource implements domain.IdentitySource by resolving an API key
+// at startup, caching the caller identity, and managing ephemeral session
+// rotation with periodic key re-validation.
+type CallerIdentitySource struct {
+	rawKey           string
+	client           SessionClient
+	credentialSecret string
+	cfg              Config
+	logger           *zap.Logger
+	tracer           trace.Tracer
+
+	identity domain.CallerIdentity
+
+	mu       sync.RWMutex
+	session  *SessionResult
+	degraded bool
+
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+
+	revalidationTotal metric.Int64Counter
+	degradedGauge     metric.Int64UpDownCounter
+}
+
+// NewCallerIdentitySource resolves the given API key, creates an initial
+// ephemeral session, and starts background goroutines for key re-validation
+// and session rotation.
+func NewCallerIdentitySource(
+	rawKey string,
+	client SessionClient,
+	credentialSecret string,
+	cfg Config,
+	logger *zap.Logger,
+	tracer trace.Tracer,
+	meter metric.Meter,
+) (*CallerIdentitySource, error) {
+	ctx := context.Background()
+
+	resolved, err := client.ResolveKey(ctx, rawKey)
+	if err != nil {
+		logger.Error("identity.startup.failed",
+			zap.String("key_prefix", redactKey(rawKey)),
+			zap.Error(err),
+		)
+		return nil, err
+	}
+
+	sess, err := client.CreateSession(ctx, resolved.ClientID, credentialSecret)
+	if err != nil {
+		logger.Error("identity.session.create.failed",
+			zap.String("client_id", resolved.ClientID),
+			zap.Error(err),
+		)
+		return nil, err
+	}
+
+	now := time.Now()
+	src := &CallerIdentitySource{
+		rawKey:           rawKey,
+		client:           client,
+		credentialSecret: credentialSecret,
+		cfg:              cfg,
+		logger:           logger,
+		tracer:           tracer,
+		identity: domain.CallerIdentity{
+			ClientID:   resolved.ClientID,
+			KeyID:      resolved.KeyID,
+			KeyPrefix:  resolved.KeyPrefix,
+			ResolvedAt: now,
+		},
+		session: sess,
+	}
+
+	if meter != nil {
+		src.revalidationTotal, _ = meter.Int64Counter("identity_revalidation_total",
+			metric.WithDescription("Total identity re-validation attempts"),
+		)
+		src.degradedGauge, _ = meter.Int64UpDownCounter("identity_degraded_state",
+			metric.WithDescription("1 when identity is degraded, 0 when healthy"),
+		)
+	}
+
+	bgCtx, cancel := context.WithCancel(context.Background())
+	src.cancel = cancel
+
+	src.wg.Add(1)
+	go src.revalidationLoop(bgCtx)
+
+	logger.Info("identity.startup.resolved",
+		zap.String("key_prefix", resolved.KeyPrefix),
+		zap.String("client_id", resolved.ClientID),
+		zap.String("key_id", resolved.KeyID),
+		zap.String("session_id", sess.SessionID),
+	)
+
+	return src, nil
+}
+
+// CurrentSession returns the current ephemeral session context.
+// Returns an identity_invalid error if the identity source is in degraded state.
+func (s *CallerIdentitySource) CurrentSession() (secret.SessionContext, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if s.degraded {
+		return secret.SessionContext{}, domain.NewBrokerError(
+			domain.ErrCategoryIdentityInvalid,
+			errDegraded,
+		)
+	}
+
+	return secret.SessionContext{
+		ClientID:      s.identity.ClientID,
+		SessionID:     s.session.SessionID,
+		CorrelationID: uuid.NewString(),
+	}, nil
+}
+
+// CallerIdentity returns the cached, immutable caller identity established at startup.
+func (s *CallerIdentitySource) CallerIdentity() domain.CallerIdentity {
+	return s.identity
+}
+
+// Close cancels background goroutines and waits for them to exit.
+func (s *CallerIdentitySource) Close() error {
+	s.cancel()
+	s.wg.Wait()
+	return nil
+}
+
+func (s *CallerIdentitySource) revalidationLoop(ctx context.Context) {
+	defer s.wg.Done()
+	ticker := time.NewTicker(s.cfg.RevalidationInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.revalidate(ctx)
+		}
+	}
+}
+
+func (s *CallerIdentitySource) revalidate(ctx context.Context) {
+	ctx, span := s.tracer.Start(ctx, "identity.revalidate",
+		trace.WithAttributes(attribute.String("key.prefix", s.identity.KeyPrefix)),
+	)
+	defer span.End()
+
+	_, err := s.client.ResolveKey(ctx, s.rawKey)
+
+	if s.revalidationTotal != nil {
+		result := "success"
+		if err != nil {
+			result = "failed"
+		}
+		s.revalidationTotal.Add(ctx, 1, metric.WithAttributes(attribute.String("result", result)))
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if err != nil {
+		if !s.degraded {
+			s.degraded = true
+			if s.degradedGauge != nil {
+				s.degradedGauge.Add(ctx, 1)
+			}
+			s.logger.Warn("identity.revalidation.failed",
+				zap.String("key_prefix", s.identity.KeyPrefix),
+				zap.Error(err),
+			)
+		}
+		return
+	}
+
+	if s.degraded {
+		s.degraded = false
+		if s.degradedGauge != nil {
+			s.degradedGauge.Add(ctx, -1)
+		}
+		s.logger.Info("identity.revalidation.recovered",
+			zap.String("key_prefix", s.identity.KeyPrefix),
+		)
+	}
+}
+
+// redactKey returns only the prefix portion for logging, never the full key.
+func redactKey(rawKey string) string {
+	if len(rawKey) > 12 {
+		return rawKey[4:12] + "****"
+	}
+	return "****"
+}
+
+var errDegraded = errors.New("caller identity is in degraded state")

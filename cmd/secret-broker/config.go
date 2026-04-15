@@ -57,6 +57,13 @@ type OTelConfig struct {
 	TraceExporter  string `mapstructure:"trace_exporter"`
 }
 
+// IdentityConfig holds caller identity settings for MCP mode.
+type IdentityConfig struct {
+	RevalidationInterval time.Duration `mapstructure:"revalidation_interval"`
+	SessionTTL           time.Duration `mapstructure:"session_ttl"`
+	RotationThreshold    float64       `mapstructure:"session_rotation_threshold"`
+}
+
 // AppConfig is the top-level configuration loaded from YAML + env overrides.
 type AppConfig struct {
 	SessionManager SessionManagerConfig `mapstructure:"session_manager"`
@@ -66,6 +73,7 @@ type AppConfig struct {
 	Server         ServerConfig         `mapstructure:"server"`
 	Log            LogConfig            `mapstructure:"log"`
 	OTel           OTelConfig           `mapstructure:"otel"`
+	Identity       IdentityConfig       `mapstructure:"identity"`
 }
 
 func loadConfig(configPath string) (*AppConfig, error) {
@@ -129,4 +137,8 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("otel.service_name", "secret-broker")
 	v.SetDefault("otel.metric_exporter", "stdout")
 	v.SetDefault("otel.trace_exporter", "stdout")
+
+	v.SetDefault("identity.revalidation_interval", "60s")
+	v.SetDefault("identity.session_ttl", "5m")
+	v.SetDefault("identity.session_rotation_threshold", 0.8)
 }

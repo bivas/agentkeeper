@@ -1,4 +1,4 @@
-// Package session provides an HTTP client for the session-manager's validate endpoint.
+// Package session provides an HTTP client for the session-manager service.
 package session
 
 import (
@@ -17,6 +17,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/bivas/agentkeeper/internal/broker/domain"
+	"github.com/bivas/agentkeeper/internal/broker/identity"
 )
 
 type validateRequest struct {
@@ -135,5 +136,146 @@ func (c *Client) Validate(ctx context.Context, token string) (*domain.SessionInf
 		Valid:    vr.Valid,
 		ClientID: vr.ClientID,
 		Reason:   vr.Reason,
+	}, nil
+}
+
+type createSessionRequest struct {
+	ClientID string `json:"clientId"`
+	Secret   string `json:"secret"`
+}
+
+type createSessionResponse struct {
+	SessionID string `json:"sessionId"`
+	Token     string `json:"token"`
+	ExpiresAt string `json:"expiresAt"`
+	ClientID  string `json:"clientId"`
+}
+
+// CreateSession calls POST /v1/sessions to create a new session for the given client.
+func (c *Client) CreateSession(ctx context.Context, clientID, secret string) (*identity.SessionResult, error) {
+	ctx, span := c.tracer.Start(ctx, "broker.session.create")
+	defer span.End()
+
+	body, err := json.Marshal(createSessionRequest{ClientID: clientID, Secret: secret})
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "marshal request failed")
+		return nil, fmt.Errorf("%w: %w", domain.ErrSessionManagerUnavailable, err)
+	}
+
+	url := fmt.Sprintf("%s/v1/sessions", c.baseURL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "build request failed")
+		return nil, fmt.Errorf("%w: %w", domain.ErrSessionManagerUnavailable, err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "session-manager call failed")
+		c.logger.Error("broker.session.create.unavailable", zap.Error(err))
+		return nil, fmt.Errorf("%w: %w", domain.ErrSessionManagerUnavailable, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusCreated {
+		span.SetStatus(codes.Error, "session-manager returned non-201")
+		c.logger.Error("broker.session.create.failed", zap.Int("status_code", resp.StatusCode))
+		return nil, fmt.Errorf("%w: session-manager returned %d", domain.ErrSessionManagerUnavailable, resp.StatusCode)
+	}
+
+	const maxResponseBytes = 1 << 20
+	var cr createSessionResponse
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&cr); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "decode response failed")
+		return nil, fmt.Errorf("%w: decode response: %w", domain.ErrSessionManagerUnavailable, err)
+	}
+
+	expiresAt, err := time.Parse(time.RFC3339, cr.ExpiresAt)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "parse expiry failed")
+		return nil, fmt.Errorf("%w: parse expiresAt: %w", domain.ErrSessionManagerUnavailable, err)
+	}
+
+	span.SetAttributes(attribute.String("session.id", cr.SessionID))
+
+	return &identity.SessionResult{
+		SessionID: cr.SessionID,
+		Token:     cr.Token,
+		ExpiresAt: expiresAt,
+		ClientID:  cr.ClientID,
+	}, nil
+}
+
+type resolveKeyRequest struct {
+	Key string `json:"key"`
+}
+
+type resolveKeyResponse struct {
+	ClientID     string `json:"client_id"`
+	ClientStatus string `json:"client_status"`
+	KeyID        string `json:"key_id"`
+	KeyPrefix    string `json:"key_prefix"`
+}
+
+// ResolveKey calls POST /v1/api-keys/resolve to resolve an API key to a client identity.
+func (c *Client) ResolveKey(ctx context.Context, rawKey string) (*identity.ResolvedKeyResult, error) {
+	ctx, span := c.tracer.Start(ctx, "broker.apikey.resolve")
+	defer span.End()
+
+	body, err := json.Marshal(resolveKeyRequest{Key: rawKey})
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "marshal request failed")
+		return nil, fmt.Errorf("%w: %w", domain.ErrSessionManagerUnavailable, err)
+	}
+
+	url := fmt.Sprintf("%s/v1/api-keys/resolve", c.baseURL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "build request failed")
+		return nil, fmt.Errorf("%w: %w", domain.ErrSessionManagerUnavailable, err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "session-manager call failed")
+		c.logger.Error("broker.apikey.resolve.unavailable", zap.Error(err))
+		return nil, fmt.Errorf("%w: %w", domain.ErrSessionManagerUnavailable, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		span.SetStatus(codes.Error, "resolve returned non-200")
+		c.logger.Warn("broker.apikey.resolve.failed", zap.Int("status_code", resp.StatusCode))
+		return nil, fmt.Errorf("api key resolve failed: status %d", resp.StatusCode)
+	}
+
+	const maxResponseBytes = 1 << 20
+	var rr resolveKeyResponse
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&rr); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "decode response failed")
+		return nil, fmt.Errorf("%w: decode response: %w", domain.ErrSessionManagerUnavailable, err)
+	}
+
+	span.SetAttributes(
+		attribute.String("key.prefix", rr.KeyPrefix),
+		attribute.String("client.id", rr.ClientID),
+	)
+
+	return &identity.ResolvedKeyResult{
+		ClientID:     rr.ClientID,
+		ClientStatus: rr.ClientStatus,
+		KeyID:        rr.KeyID,
+		KeyPrefix:    rr.KeyPrefix,
 	}, nil
 }
