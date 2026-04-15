@@ -168,7 +168,10 @@ func (r *APIKeyRepository) Revoke(ctx context.Context, keyID uuid.UUID, revokedA
 					`SELECT status FROM api_keys WHERE id = $1`, keyID,
 				).Scan(&existingStatus)
 				if checkErr != nil {
-					return domain.ErrKeyNotFound
+					if checkErr == pgx.ErrNoRows {
+						return domain.ErrKeyNotFound
+					}
+					return fmt.Errorf("check existing key status: %w", checkErr)
 				}
 				if existingStatus == "revoked" {
 					return domain.ErrKeyRevoked
