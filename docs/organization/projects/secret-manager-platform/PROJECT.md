@@ -12,7 +12,6 @@ metadata:
   paperclip:
     workspace:
       name: agentkeeper
-      cwd: /Users/eliran.bivas/projects/personal/agentkeeper
       repoUrl: https://github.com/eliran-bivas/agentkeeper
       repoRef: main
       isPrimary: true
@@ -46,7 +45,7 @@ from the ground up following Spec Kit workflow with board-gated approvals.
 
 | Field | Value |
 |-------|-------|
-| Path | `/Users/eliran.bivas/projects/personal/agentkeeper` |
+| Path | *Set at hire time via `{workspace-path}`* |
 | Repo | `https://github.com/eliran-bivas/agentkeeper` |
 | Branch | `main` |
 | Primary | Yes |
@@ -60,7 +59,7 @@ from the ground up following Spec Kit workflow with board-gated approvals.
   "status": "active",
   "workspace": {
     "name": "agentkeeper",
-    "cwd": "/Users/eliran.bivas/projects/personal/agentkeeper",
+    "cwd": "{workspace-path}",
     "repoUrl": "https://github.com/eliran-bivas/agentkeeper",
     "repoRef": "main",
     "isPrimary": true
