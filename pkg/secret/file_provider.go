@@ -422,7 +422,7 @@ func (p *FileProvider) health() HealthStatus {
 			Reason:  fmt.Sprintf("base directory inaccessible: %v", err),
 		}
 	}
-	dir.Close()
+	_ = dir.Close()
 
 	if p.keyFilePath != "" {
 		if _, err := os.Stat(p.keyFilePath); err != nil {
