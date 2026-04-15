@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"github.com/spf13/cobra"
 	"go.uber.org/zap"
@@ -127,15 +126,15 @@ func run(configPath, mode string) error {
 
 	switch mode {
 	case "http":
-		return runHTTP(cfg, brokerSvc, auditor, otelResult, logger)
+		return runHTTP(cfg, brokerSvc, auditEmitter, auditor, otelResult, logger)
 	case "mcp":
-		return runMCP(brokerSvc, auditor, otelResult, logger)
+		return runMCP(cfg, brokerSvc, auditEmitter, auditor, otelResult, logger)
 	default:
 		return fmt.Errorf("unsupported mode: %q (supported: http, mcp)", mode)
 	}
 }
 
-func runHTTP(cfg *AppConfig, svc domain.BrokerService, auditor audit.Auditor, otelResult *OTelResult, logger *zap.Logger) error {
+func runHTTP(cfg *AppConfig, svc domain.BrokerService, emitter *service.AuditEmitter, auditor audit.Auditor, otelResult *OTelResult, logger *zap.Logger) error {
 	healthHandler := transporthttp.NewHealthHandler(svc, logger)
 	router := transporthttp.NewRouterWithHealth(svc, healthHandler, logger)
 
@@ -177,6 +176,8 @@ func runHTTP(cfg *AppConfig, svc domain.BrokerService, auditor audit.Auditor, ot
 		shutdownErr = err
 	}
 
+	emitter.Stop()
+
 	drainCtx, drainCancel := context.WithTimeout(context.Background(), cfg.Audit.DrainTimeout)
 	defer drainCancel()
 	if err := auditor.Close(drainCtx); err != nil {
@@ -195,7 +196,7 @@ func runHTTP(cfg *AppConfig, svc domain.BrokerService, auditor audit.Auditor, ot
 	return shutdownErr
 }
 
-func runMCP(svc domain.BrokerService, auditor audit.Auditor, otelResult *OTelResult, logger *zap.Logger) error {
+func runMCP(cfg *AppConfig, svc domain.BrokerService, emitter *service.AuditEmitter, auditor audit.Auditor, otelResult *OTelResult, logger *zap.Logger) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -219,14 +220,16 @@ func runMCP(svc domain.BrokerService, auditor audit.Auditor, otelResult *OTelRes
 
 	var shutdownErr error
 
-	drainCtx, drainCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	emitter.Stop()
+
+	drainCtx, drainCancel := context.WithTimeout(context.Background(), cfg.Audit.DrainTimeout)
 	defer drainCancel()
 	if err := auditor.Close(drainCtx); err != nil {
 		logger.Error("auditor close error", zap.Error(err))
 		shutdownErr = err
 	}
 
-	otelShutdownCtx, otelShutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	otelShutdownCtx, otelShutdownCancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
 	defer otelShutdownCancel()
 	if err := otelResult.Shutdown(otelShutdownCtx); err != nil {
 		logger.Error("OTel shutdown error", zap.Error(err))

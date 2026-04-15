@@ -297,18 +297,29 @@ func (s *brokerService) Health(ctx context.Context) domain.HealthReport {
 
 func (s *brokerService) emitEvent(ctx context.Context, eventType, correlationID, clientID, secretPath, providerType, result, reason string) {
 	actorID := clientID
+	actorType := "client"
 	if actorID == "" {
 		actorID = "unknown"
+		actorType = "system"
 	}
-	s.emitter.Emit(ctx, domain.BrokerAuditEvent{
+
+	var metadata map[string]string
+	if t := domain.TransportFromContext(ctx); t != "" {
+		metadata = map[string]string{"transport": t}
+	}
+
+	event := domain.BrokerAuditEvent{
 		EventType:     eventType,
 		CorrelationID: correlationID,
 		ClientID:      actorID,
+		ActorType:     actorType,
 		SecretPath:    secretPath,
 		ProviderType:  providerType,
 		Result:        result,
 		Reason:        reason,
-	})
+		Metadata:      metadata,
+	}
+	s.emitter.Emit(ctx, event)
 }
 
 func (s *brokerService) recordResult(ctx context.Context, result string) {
