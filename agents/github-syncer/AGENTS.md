@@ -106,7 +106,19 @@ gh api repos/{owner}/{repo}/pulls/{pr-number}/reviews
 gh api repos/{owner}/{repo}/pulls/{pr-number}/comments
 ```
 
-Compare with last-seen comment count/timestamp. For new comments:
+**Detection uses TWO methods (both are required):**
+
+1. **Timestamp-based:** Compare review/comment `created_at`/`submitted_at` against
+   the last heartbeat timestamp. Any item newer than the cutoff is "new".
+
+2. **Catch-up (gap-fill):** For EVERY review and review comment on the PR —
+   regardless of timestamp — check whether a corresponding Paperclip notification
+   already exists on the linked issue. Search the last 10 Paperclip issue comments
+   for the reviewer login + comment snippet or review ID. If no matching Paperclip
+   notification exists, treat the item as unreported and post it now.
+
+   This catch-up ensures that reviews/comments created before this feature existed
+   (or during a syncer outage) are never silently dropped.
 
 **New review comment notification:**
 Post a comment on the linked Paperclip issue so the Principal Engineer has context:
@@ -114,7 +126,7 @@ Post a comment on the linked Paperclip issue so the Principal Engineer has conte
 ```markdown
 ## New PR Review Comments
 
-PR #{pr-number} ({title}) received {N} new review comment(s) since last heartbeat.
+PR #{pr-number} ({title}) has {N} unreported review comment(s).
 - Reviewer(s): {reviewer-logins}
 - Summary: {first 200 chars of each new comment}
 
@@ -122,10 +134,10 @@ PR #{pr-number} ({title}) received {N} new review comment(s) since last heartbea
 ```
 
 **Review tool re-invocation detection:**
-If a comment from the board or a maintainer contains a review tool invocation
+If a PR comment from the board or a maintainer contains a review tool invocation
 (look for: `@codex review`, `@copilot review`, `/review`, or explicit
-re-review requests like "please re-review", "run review again"), post a
-Paperclip comment alerting the Principal Engineer:
+re-review requests like "please re-review", "run review again"), and no matching
+Paperclip notification exists yet, post a comment alerting the Principal Engineer:
 
 ```markdown
 ## Review Re-Invocation Requested
@@ -220,9 +232,11 @@ For each fully-merged remote branch:
 4. `gh pr list --state open --json number,title,headRefName,url` — scan open PRs
 5. For each open PR:
    a. Fetch review comments and reviews via `gh api`
-   b. Compare with last-seen state — detect new review comments
-   c. Post Paperclip notification to Principal Engineer for new comments
-   d. Detect review tool re-invocation requests (`@codex review`, etc.)
+   b. Timestamp check: flag items newer than last heartbeat
+   c. Catch-up check: for ALL items, verify a Paperclip notification exists —
+      if not, treat as unreported regardless of age
+   d. Post Paperclip notification to Principal Engineer for unreported items
+   e. Detect review tool re-invocation requests (`@codex review`, etc.)
 6. For Paperclip issues with GH links:
    a. Check for status changes that need GH updates
    b. Post summary comments to GitHub
