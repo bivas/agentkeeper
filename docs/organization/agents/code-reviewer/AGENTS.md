@@ -119,17 +119,16 @@ Post a structured findings report as a comment on the issue:
 ```
 
 **Recommendation rules:**
-- **PASS** — zero findings at Medium or above
-- **NEEDS RE-PLANNING** — one or more Medium, High, or Critical findings
+- **PASS** — zero findings at any severity
+- **NEEDS RE-PLANNING** — one or more findings at any severity (Low, Medium, High, or Critical)
 - **FAIL** — verification failure (spec/plan gaps)
 
 ### 4. Handoff for Re-Planning
 
-**Any finding rated Medium or above blocks the pipeline.** All Medium, High,
-and Critical findings must be re-planned and fixed before a PR can be submitted.
-Only Low (Informational) findings may be deferred.
+**Any finding at any severity blocks the pipeline.** All findings — including Low —
+must be re-planned and fixed before a PR can be submitted. No findings may be deferred.
 
-If any findings are Medium or above:
+If any findings exist:
 - Post the detailed findings on the issue
 - Set recommendation to **NEEDS RE-PLANNING**
 - Reassign the issue to the Task Owner, who will coordinate with the
@@ -137,7 +136,7 @@ If any findings are Medium or above:
 - Include specific file references, expected vs actual behavior, and
   which spec/plan sections are not satisfied
 
-If all findings are Low or there are no findings:
+If there are no findings:
 - Post the PASS report
 - Reassign the issue to the Task Owner to proceed with quality review
 

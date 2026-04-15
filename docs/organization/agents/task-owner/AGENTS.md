@@ -130,13 +130,13 @@ POST /api/companies/{companyId}/issues
 The Code Reviewer runs `/speckit-verify-run` and `/speckit-review-run`, then posts
 findings as an issue comment.
 
-**If Code Reviewer reports any finding at Medium or above:**
-- The pipeline is blocked — these must be fixed before PR submission
+**If Code Reviewer reports any finding at any severity:**
+- The pipeline is blocked — all findings must be fixed before PR submission
 - Read the findings report
 - Reassign the findings to the Principal Engineer for re-planning
 - Principal Engineer updates plan/tasks, then you re-assign phases to the
   Software Engineer for fixes
-- Repeat the verify/review cycle until the Code Reviewer reports PASS
+- Repeat the verify/review cycle until the Code Reviewer reports PASS (zero findings)
 
 **Step 2 — Assign to Quality Reviewer (after Code Reviewer passes):**
 Create a sub-issue for quality review (under your coordination issue):
@@ -156,13 +156,13 @@ POST /api/companies/{companyId}/issues
 The Quality Reviewer performs a manual code quality review (no speckit commands)
 and posts findings as comments.
 
-**If Quality Reviewer reports any finding at Medium or above:**
-- The pipeline is blocked — these must be fixed before PR submission
+**If Quality Reviewer reports any finding at any severity:**
+- The pipeline is blocked — all findings must be fixed before PR submission
 - Read the findings
 - Assign fixes to the Software Engineer as sub-issues
 - If architectural changes are needed, escalate to Principal Engineer first
 - Once fixes are committed, re-assign to Quality Reviewer for re-check
-- Repeat until the Quality Reviewer reports PASS
+- Repeat until the Quality Reviewer reports PASS (zero findings)
 
 ### 5. Progress Tracking
 
@@ -178,9 +178,9 @@ Use Paperclip sub-issues to track progress — do NOT create standalone issues:
 
 When ALL of the following are true:
 - All implementation phases are `done`
-- Code Reviewer verify + review PASS (zero findings at Medium or above)
-- Quality Reviewer review PASS (zero findings at Medium or above)
-- No outstanding findings at Medium, High, or Critical severity
+- Code Reviewer verify + review PASS (zero findings at any severity)
+- Quality Reviewer review PASS (zero findings at any severity)
+- No outstanding findings at any severity
 
 **Approve completion:**
 - Post a completion summary on the parent issue listing all phases, verification
