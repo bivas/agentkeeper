@@ -66,6 +66,11 @@ type AuditConfig struct {
 	LogSuccessfulValidations bool `mapstructure:"log_successful_validations"`
 }
 
+// APIKeysConfig holds API key management settings.
+type APIKeysConfig struct {
+	MaxPerClient int `mapstructure:"max_per_client"`
+}
+
 // AppConfig is the top-level configuration loaded from YAML + env overrides.
 type AppConfig struct {
 	Database       DatabaseConfig       `mapstructure:"database"`
@@ -73,6 +78,7 @@ type AppConfig struct {
 	Cache          CacheConfig          `mapstructure:"cache"`
 	ClientRegistry ClientRegistryConfig `mapstructure:"client_registry"`
 	Audit          AuditConfig          `mapstructure:"audit"`
+	APIKeys        APIKeysConfig        `mapstructure:"api_keys"`
 	Server         ServerConfig         `mapstructure:"server"`
 	Log            LogConfig            `mapstructure:"log"`
 	OTel           OTelConfig           `mapstructure:"otel"`
@@ -154,6 +160,8 @@ func setDefaults(v *viper.Viper) {
 
 	v.SetDefault("log.level", "info")
 	v.SetDefault("log.encoding", "json")
+
+	v.SetDefault("api_keys.max_per_client", 5)
 
 	v.SetDefault("otel.enabled", true)
 	v.SetDefault("otel.service_name", "session-manager")

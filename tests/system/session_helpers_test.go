@@ -124,7 +124,7 @@ func setupSessionTestEnv(t *testing.T) *sessionTestEnv {
 	require.NoError(t, err)
 
 	credSvc := service.NewCredentialService(credRepo)
-	handler := transporthttp.NewHandler(sessionSvc, credSvc, logger)
+	handler := transporthttp.NewHandler(sessionSvc, credSvc, nil, logger)
 	healthHandler := transporthttp.NewHealthHandler(pool, false)
 	router := transporthttp.NewRouter(handler, healthHandler, logger)
 
@@ -218,7 +218,7 @@ func setupSessionTestEnvWithShortTTL(t *testing.T, ttl time.Duration) *sessionTe
 	require.NoError(t, err)
 
 	credSvc := service.NewCredentialService(credRepo)
-	handler := transporthttp.NewHandler(sessionSvc, credSvc, logger)
+	handler := transporthttp.NewHandler(sessionSvc, credSvc, nil, logger)
 	healthHandler := transporthttp.NewHealthHandler(pool, false)
 	router := transporthttp.NewRouter(handler, healthHandler, logger)
 
@@ -314,7 +314,7 @@ func setupSessionTestEnvWithCache(t *testing.T) *sessionTestEnv {
 	require.NoError(t, err)
 
 	credSvc := service.NewCredentialService(credRepo)
-	handler := transporthttp.NewHandler(sessionSvc, credSvc, logger)
+	handler := transporthttp.NewHandler(sessionSvc, credSvc, nil, logger)
 	healthHandler := transporthttp.NewHealthHandler(pool, true)
 	router := transporthttp.NewRouter(handler, healthHandler, logger)
 
@@ -413,7 +413,7 @@ func setupSessionTestEnvWithTypedNilCache(t *testing.T) *sessionTestEnv {
 	require.NoError(t, err)
 
 	credSvc := service.NewCredentialService(credRepo)
-	handler := transporthttp.NewHandler(sessionSvc, credSvc, logger)
+	handler := transporthttp.NewHandler(sessionSvc, credSvc, nil, logger)
 	healthHandler := transporthttp.NewHealthHandler(pool, false)
 	router := transporthttp.NewRouter(handler, healthHandler, logger)
 
@@ -661,7 +661,7 @@ func setupSessionTestEnvWithValidationAudit(t *testing.T) *sessionTestEnv {
 	require.NoError(t, err)
 
 	credSvc := service.NewCredentialService(credRepo)
-	handler := transporthttp.NewHandler(sessionSvc, credSvc, logger)
+	handler := transporthttp.NewHandler(sessionSvc, credSvc, nil, logger)
 	healthHandler := transporthttp.NewHealthHandler(pool, false)
 	router := transporthttp.NewRouter(handler, healthHandler, logger)
 
