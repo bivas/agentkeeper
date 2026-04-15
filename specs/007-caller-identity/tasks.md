@@ -22,8 +22,8 @@ phase ordering follows technical dependency, not priority.
 
 **Purpose**: Database migration and shared configuration for API key support
 
-- [ ] T001 Create migration file with api_keys table, partial index on client_id (active only), and index on key_hash per data-model.md schema in `internal/session/postgres/migrations/002_api_keys.up.sql`
-- [ ] T002 [P] Create down migration with DROP TABLE api_keys in `internal/session/postgres/migrations/002_api_keys.down.sql`
+- [x] T001 Create migration file with api_keys table, partial index on client_id (active only), and index on key_hash per data-model.md schema in `internal/session/postgres/migrations/002_api_keys.up.sql`
+- [x] T002 [P] Create down migration with DROP TABLE api_keys in `internal/session/postgres/migrations/002_api_keys.down.sql`
 
 ---
 
