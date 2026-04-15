@@ -268,6 +268,44 @@ func TestAccess_ProviderDecryptionError(t *testing.T) {
 	assert.Equal(t, "secret.access.error", emitter.events[0].EventType)
 }
 
+func TestAccess_ProviderInvalidName(t *testing.T) {
+	validator := &mockSessionValidator{result: &domain.SessionInfo{Valid: true, ClientID: "client-1"}}
+	checker := &mockAuthorizationChecker{result: &domain.AuthorizationResult{Allowed: true}}
+	provider := &mockSecretProvider{err: secret.ErrInvalidName}
+	emitter := &mockAuditEmitter{}
+
+	svc := newTestService(validator, checker, provider, emitter)
+
+	_, err := svc.Access(context.Background(), validRequest())
+	require.Error(t, err)
+
+	var brokerErr *domain.BrokerError
+	require.ErrorAs(t, err, &brokerErr)
+	assert.Equal(t, domain.ErrCategoryValidation, brokerErr.Category)
+
+	require.Len(t, emitter.events, 1)
+	assert.Equal(t, "secret.access.error", emitter.events[0].EventType)
+}
+
+func TestAccess_ProviderPathTraversal(t *testing.T) {
+	validator := &mockSessionValidator{result: &domain.SessionInfo{Valid: true, ClientID: "client-1"}}
+	checker := &mockAuthorizationChecker{result: &domain.AuthorizationResult{Allowed: true}}
+	provider := &mockSecretProvider{err: secret.ErrPathTraversal}
+	emitter := &mockAuditEmitter{}
+
+	svc := newTestService(validator, checker, provider, emitter)
+
+	_, err := svc.Access(context.Background(), validRequest())
+	require.Error(t, err)
+
+	var brokerErr *domain.BrokerError
+	require.ErrorAs(t, err, &brokerErr)
+	assert.Equal(t, domain.ErrCategoryValidation, brokerErr.Category)
+
+	require.Len(t, emitter.events, 1)
+	assert.Equal(t, "secret.access.error", emitter.events[0].EventType)
+}
+
 func TestAccess_SizeExceeded(t *testing.T) {
 	validator := &mockSessionValidator{result: &domain.SessionInfo{Valid: true, ClientID: "client-1"}}
 	checker := &mockAuthorizationChecker{result: &domain.AuthorizationResult{Allowed: true}}

@@ -13,6 +13,7 @@ type ErrorCategory string
 const (
 	ErrCategoryAuthentication    ErrorCategory = "authentication_failed"
 	ErrCategoryAuthorization     ErrorCategory = "authorization_denied"
+	ErrCategoryValidation        ErrorCategory = "validation_error"
 	ErrCategoryNotFound          ErrorCategory = "secret_not_found"
 	ErrCategoryInternal          ErrorCategory = "internal_error"
 	ErrCategoryDependencyUnavail ErrorCategory = "dependency_unavailable"
@@ -22,6 +23,7 @@ const (
 var categoryMessages = map[ErrorCategory]string{
 	ErrCategoryAuthentication:    "Authentication failed",
 	ErrCategoryAuthorization:     "Access denied",
+	ErrCategoryValidation:        "Invalid secret path",
 	ErrCategoryNotFound:          "Secret not found",
 	ErrCategoryInternal:          "Internal server error",
 	ErrCategoryDependencyUnavail: "Service dependency unavailable",
@@ -31,6 +33,7 @@ var categoryMessages = map[ErrorCategory]string{
 var categoryHTTPStatus = map[ErrorCategory]int{
 	ErrCategoryAuthentication:    http.StatusUnauthorized,
 	ErrCategoryAuthorization:     http.StatusForbidden,
+	ErrCategoryValidation:        http.StatusBadRequest,
 	ErrCategoryNotFound:          http.StatusNotFound,
 	ErrCategoryInternal:          http.StatusInternalServerError,
 	ErrCategoryDependencyUnavail: http.StatusServiceUnavailable,

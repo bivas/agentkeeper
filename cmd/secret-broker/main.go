@@ -55,7 +55,7 @@ func run(configPath, mode string) error {
 		return fmt.Errorf("loading config: %w", err)
 	}
 
-	logger, err := buildLogger(cfg.Log)
+	logger, err := buildLogger(cfg.Log, mode)
 	if err != nil {
 		return fmt.Errorf("building logger: %w", err)
 	}
@@ -237,7 +237,7 @@ func runMCP(svc domain.BrokerService, auditor audit.Auditor, otelResult *OTelRes
 	return shutdownErr
 }
 
-func buildLogger(cfg LogConfig) (*zap.Logger, error) {
+func buildLogger(cfg LogConfig, mode string) (*zap.Logger, error) {
 	level, err := zapcore.ParseLevel(cfg.Level)
 	if err != nil {
 		level = zapcore.InfoLevel
@@ -248,10 +248,15 @@ func buildLogger(cfg LogConfig) (*zap.Logger, error) {
 		encoding = "json"
 	}
 
+	outputPath := "stdout"
+	if mode == "mcp" {
+		outputPath = "stderr"
+	}
+
 	zapCfg := zap.Config{
 		Level:            zap.NewAtomicLevelAt(level),
 		Encoding:         encoding,
-		OutputPaths:      []string{"stdout"},
+		OutputPaths:      []string{outputPath},
 		ErrorOutputPaths: []string{"stderr"},
 		EncoderConfig:    zap.NewProductionEncoderConfig(),
 	}

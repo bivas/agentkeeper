@@ -185,6 +185,12 @@ func (s *brokerService) Access(ctx context.Context, req domain.AccessRequest) (*
 			span.SetStatus(codes.Error, "secret not found")
 			return nil, domain.NewBrokerError(domain.ErrCategoryNotFound, err)
 		}
+		if errors.Is(err, secret.ErrInvalidName) || errors.Is(err, secret.ErrPathTraversal) {
+			s.emitEvent(ctx, "secret.access.error", req.CorrelationID, clientID, req.SecretPath, providerName, "error", "invalid secret path")
+			s.recordResult(ctx, "error")
+			span.SetStatus(codes.Error, "invalid secret path")
+			return nil, domain.NewBrokerError(domain.ErrCategoryValidation, err)
+		}
 		s.logger.Error("broker.access.error",
 			zap.String("correlation_id", req.CorrelationID),
 			zap.Error(err),
