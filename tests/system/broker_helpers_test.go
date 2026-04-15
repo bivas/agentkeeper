@@ -36,6 +36,7 @@ import (
 	adminclient "github.com/bivas/agentkeeper/internal/broker/client/admin"
 	sessionclient "github.com/bivas/agentkeeper/internal/broker/client/session"
 	brokerdom "github.com/bivas/agentkeeper/internal/broker/domain"
+	brokeridentity "github.com/bivas/agentkeeper/internal/broker/identity"
 	brokersvc "github.com/bivas/agentkeeper/internal/broker/service"
 	brokertransport "github.com/bivas/agentkeeper/internal/broker/transport/http"
 	brokermcp "github.com/bivas/agentkeeper/internal/broker/transport/mcp"
@@ -587,3 +588,369 @@ func (s *systemTestIdentitySource) CallerIdentity() brokerdom.CallerIdentity {
 	return s.identity
 }
 func (s *systemTestIdentitySource) Close() error { return nil }
+
+// --- Identity-aware broker MCP test environment ---
+
+type brokerIdentityMCPTestEnv struct {
+	mcpClient   *mcptest.Server
+	sessionURL  string
+	adminURL    string
+	auditDir    string
+	secretsDir  string
+	clientID    string
+	rawKey      string
+	identitySrc *brokeridentity.CallerIdentitySource
+	sessionPool *pgxpool.Pool
+	brokerSvc   brokerdom.BrokerService
+
+	sessionSrv *httptest.Server
+	adminSrv   *httptest.Server
+}
+
+func setupBrokerIdentityMCPTestEnv(t *testing.T) *brokerIdentityMCPTestEnv {
+	t.Helper()
+	return setupBrokerIdentityMCPTestEnvWithTTL(t, time.Hour, 60*time.Second)
+}
+
+func setupBrokerIdentityMCPTestEnvWithTTL(t *testing.T, sessionTTL, revalidationInterval time.Duration) *brokerIdentityMCPTestEnv {
+	t.Helper()
+	ctx := context.Background()
+	logger := zap.NewNop()
+	meter := metricNoop.Meter{}
+	tracer := traceNoop.Tracer{}
+
+	// --- Client-admin PostgreSQL ---
+	adminPG, err := tcpostgres.Run(ctx,
+		"postgres:16-alpine",
+		tcpostgres.WithDatabase("agentkeeper_admin_id_test"),
+		tcpostgres.WithUsername("testuser"),
+		tcpostgres.WithPassword("testpass"),
+		testcontainers.WithWaitStrategy(
+			wait.ForLog("database system is ready to accept connections").
+				WithOccurrence(2).
+				WithStartupTimeout(30*time.Second),
+		),
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = adminPG.Terminate(ctx) })
+
+	adminConnStr, err := adminPG.ConnectionString(ctx, "sslmode=disable")
+	require.NoError(t, err)
+
+	adminMigrateURL := "pgx5" + adminConnStr[len("postgres"):]
+	require.NoError(t, adminpg.RunMigrations(adminMigrateURL))
+
+	adminPool, err := pgxpool.New(ctx, adminConnStr)
+	require.NoError(t, err)
+	t.Cleanup(func() { adminPool.Close() })
+
+	// --- Session-manager PostgreSQL ---
+	sessionPG, err := tcpostgres.Run(ctx,
+		"postgres:16-alpine",
+		tcpostgres.WithDatabase("agentkeeper_session_id_test"),
+		tcpostgres.WithUsername("testuser"),
+		tcpostgres.WithPassword("testpass"),
+		testcontainers.WithWaitStrategy(
+			wait.ForLog("database system is ready to accept connections").
+				WithOccurrence(2).
+				WithStartupTimeout(30*time.Second),
+		),
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sessionPG.Terminate(ctx) })
+
+	sessionConnStr, err := sessionPG.ConnectionString(ctx, "sslmode=disable")
+	require.NoError(t, err)
+	require.NoError(t, sessionpg.RunMigrations(sessionConnStr))
+
+	sessionPool, err := pgxpool.New(ctx, sessionConnStr)
+	require.NoError(t, err)
+	t.Cleanup(func() { sessionPool.Close() })
+
+	// --- Shared directories ---
+	auditDir := t.TempDir()
+	secretsDir := t.TempDir()
+
+	// --- Client-admin service ---
+	clientRepo, err := adminpg.NewClientRepository(adminPool, meter, tracer)
+	require.NoError(t, err)
+	roleRepo, err := adminpg.NewRoleRepository(adminPool, meter, tracer)
+	require.NoError(t, err)
+	clientRoleRepo, err := adminpg.NewClientRoleRepository(adminPool, meter, tracer)
+	require.NoError(t, err)
+	pathRuleRepo, err := adminpg.NewPathRuleRepository(adminPool, meter, tracer)
+	require.NoError(t, err)
+
+	adminAuditor, err := audit.NewFileAuditor(audit.Config{
+		OutputDir: auditDir, MaxFileSize: 1 << 30, FsyncPerEvent: false,
+	}, logger)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = adminAuditor.Close(ctx) })
+
+	adminAuditEmitter, err := adminsvc.NewAuditEmitter(adminAuditor, "client-admin", logger, meter, tracer)
+	require.NoError(t, err)
+	authzCache, err := admincache.New(30*time.Second, 0, meter)
+	require.NoError(t, err)
+
+	clientSvc, err := adminsvc.NewClientService(clientRepo, clientRoleRepo, pathRuleRepo, adminAuditEmitter, authzCache, logger, meter)
+	require.NoError(t, err)
+	roleSvc := adminsvc.NewRoleService(roleRepo, logger)
+	authzSvc, err := adminsvc.NewAuthorizationService(clientRepo, pathRuleRepo, authzCache, logger, meter, tracer)
+	require.NoError(t, err)
+
+	adminHandler := admintransport.NewHandler(clientSvc, roleSvc, authzSvc, adminPool, logger)
+	adminRouter := admintransport.NewRouter(adminHandler, logger)
+	adminSrv := httptest.NewServer(adminRouter)
+	t.Cleanup(adminSrv.Close)
+
+	// --- Session-manager service (with API key support) ---
+	sessionRepo, err := sessionpg.NewSessionRepository(sessionPool, meter, tracer)
+	require.NoError(t, err)
+	credRepo, err := sessionpg.NewCredentialRepository(sessionPool, meter, tracer)
+	require.NoError(t, err)
+	apiKeyRepo, err := sessionpg.NewAPIKeyRepository(sessionPool, meter, tracer)
+	require.NoError(t, err)
+
+	sessionAuditor, err := audit.NewFileAuditor(audit.Config{
+		OutputDir: auditDir, MaxFileSize: 1 << 30, FsyncPerEvent: false,
+	}, logger)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sessionAuditor.Close(ctx) })
+
+	sessionAuditEmitter, err := sessionsvc.NewAuditEmitter(sessionAuditor, "session-manager", logger, meter, tracer)
+	require.NoError(t, err)
+
+	auth := sessionsvc.NewAuthenticator(credRepo, logger)
+	registryClient := registry.NewClient(adminSrv.URL, 5*time.Second, logger, tracer, meter)
+
+	sessionSvc, err := sessionsvc.NewSessionService(
+		sessionRepo, credRepo, auth, registryClient, nil,
+		sessionAuditEmitter, logger, meter, tracer, sessionTTL,
+	)
+	require.NoError(t, err)
+
+	apiKeySvc, err := sessionsvc.NewAPIKeyService(apiKeyRepo, registryClient, sessionAuditEmitter, 5, logger, meter, tracer)
+	require.NoError(t, err)
+
+	credSvc := sessionsvc.NewCredentialService(credRepo)
+	sessionHandler := sessiontransport.NewHandler(sessionSvc, credSvc, apiKeySvc, logger)
+	sessionHealthHandler := sessiontransport.NewHealthHandler(sessionPool, false)
+	sessionRouter := sessiontransport.NewRouter(sessionHandler, sessionHealthHandler, logger)
+	sessionSrv := httptest.NewServer(sessionRouter)
+	t.Cleanup(sessionSrv.Close)
+
+	// --- Create client, credentials, and API key ---
+	clientID := adminCreateClient(t, adminSrv.URL, "identity-test-client")
+
+	_, credSecret := sessionProvisionCredentials(t, sessionSrv.URL, clientID)
+	keyResp := sessionCreateAPIKey(t, sessionSrv.URL, clientID)
+
+	// --- Broker service ---
+	brokerAuditor, err := audit.NewFileAuditor(audit.Config{
+		OutputDir: auditDir, MaxFileSize: 1 << 30, FsyncPerEvent: false,
+	}, logger)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = brokerAuditor.Close(ctx) })
+
+	brokerAuditEmitter := brokersvc.NewAuditEmitter(brokerAuditor, logger, meter)
+	sessionValidator := sessionclient.NewClient(sessionSrv.URL, 5*time.Second, logger, tracer, meter)
+	authzChecker := adminclient.NewClient(adminSrv.URL, 5*time.Second, logger, tracer, meter)
+
+	provider, err := secret.NewFileProvider(secretsDir, secret.WithLogger(logger))
+	require.NoError(t, err)
+
+	brokerService := brokersvc.NewBrokerService(
+		sessionValidator, authzChecker, provider, brokerAuditEmitter,
+		logger, tracer, meter,
+	)
+
+	// --- Create identity source using real CallerIdentitySource ---
+	idsCfg := brokeridentity.Config{
+		RevalidationInterval: revalidationInterval,
+		SessionTTL:           sessionTTL,
+		RotationThreshold:    0.8,
+	}
+
+	identitySrc, err := brokeridentity.NewCallerIdentitySource(
+		keyResp.Key, sessionValidator, credSecret, idsCfg,
+		logger, tracer, meter, brokerAuditEmitter,
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = identitySrc.Close() })
+
+	// --- MCP server ---
+	tool, handler := brokermcp.SecretGetTool(brokerService, identitySrc, logger)
+	mcpSrv, err := mcptest.NewServer(t, mcpserver.ServerTool{Tool: tool, Handler: handler})
+	require.NoError(t, err)
+	t.Cleanup(mcpSrv.Close)
+
+	return &brokerIdentityMCPTestEnv{
+		mcpClient:   mcpSrv,
+		sessionURL:  sessionSrv.URL,
+		adminURL:    adminSrv.URL,
+		auditDir:    auditDir,
+		secretsDir:  secretsDir,
+		clientID:    clientID,
+		rawKey:      keyResp.Key,
+		identitySrc: identitySrc,
+		sessionPool: sessionPool,
+		brokerSvc:   brokerService,
+		sessionSrv:  sessionSrv,
+		adminSrv:    adminSrv,
+	}
+}
+
+func identityMCPCallSecretGet(t *testing.T, env *brokerIdentityMCPTestEnv, args map[string]any) (*mcp.CallToolResult, error) {
+	t.Helper()
+	req := mcp.CallToolRequest{}
+	req.Params.Name = "agentkeeper_secret_get"
+	req.Params.Arguments = args
+	return env.mcpClient.Client().CallTool(context.Background(), req)
+}
+
+// setupSessionTestEnvWithAPIKeys creates a full session-manager environment
+// that includes the API key service wired in.
+type sessionAPIKeyTestEnv struct {
+	sessionURL  string
+	adminURL    string
+	auditDir    string
+	sessionPool *pgxpool.Pool
+
+	sessionSrv *httptest.Server
+	adminSrv   *httptest.Server
+}
+
+func setupSessionAPIKeyTestEnv(t *testing.T) *sessionAPIKeyTestEnv {
+	t.Helper()
+	ctx := context.Background()
+	logger := zap.NewNop()
+	meter := metricNoop.Meter{}
+	tracer := traceNoop.Tracer{}
+
+	// --- Client-admin PostgreSQL ---
+	adminPG, err := tcpostgres.Run(ctx,
+		"postgres:16-alpine",
+		tcpostgres.WithDatabase("agentkeeper_admin_ak_test"),
+		tcpostgres.WithUsername("testuser"),
+		tcpostgres.WithPassword("testpass"),
+		testcontainers.WithWaitStrategy(
+			wait.ForLog("database system is ready to accept connections").
+				WithOccurrence(2).
+				WithStartupTimeout(30*time.Second),
+		),
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = adminPG.Terminate(ctx) })
+
+	adminConnStr, err := adminPG.ConnectionString(ctx, "sslmode=disable")
+	require.NoError(t, err)
+
+	adminMigrateURL := "pgx5" + adminConnStr[len("postgres"):]
+	require.NoError(t, adminpg.RunMigrations(adminMigrateURL))
+
+	adminPool, err := pgxpool.New(ctx, adminConnStr)
+	require.NoError(t, err)
+	t.Cleanup(func() { adminPool.Close() })
+
+	// --- Session-manager PostgreSQL ---
+	sessionPG, err := tcpostgres.Run(ctx,
+		"postgres:16-alpine",
+		tcpostgres.WithDatabase("agentkeeper_session_ak_test"),
+		tcpostgres.WithUsername("testuser"),
+		tcpostgres.WithPassword("testpass"),
+		testcontainers.WithWaitStrategy(
+			wait.ForLog("database system is ready to accept connections").
+				WithOccurrence(2).
+				WithStartupTimeout(30*time.Second),
+		),
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sessionPG.Terminate(ctx) })
+
+	sessionConnStr, err := sessionPG.ConnectionString(ctx, "sslmode=disable")
+	require.NoError(t, err)
+	require.NoError(t, sessionpg.RunMigrations(sessionConnStr))
+
+	sessionPool, err := pgxpool.New(ctx, sessionConnStr)
+	require.NoError(t, err)
+	t.Cleanup(func() { sessionPool.Close() })
+
+	auditDir := t.TempDir()
+
+	// --- Client-admin service ---
+	clientRepo, err := adminpg.NewClientRepository(adminPool, meter, tracer)
+	require.NoError(t, err)
+	roleRepo, err := adminpg.NewRoleRepository(adminPool, meter, tracer)
+	require.NoError(t, err)
+	clientRoleRepo, err := adminpg.NewClientRoleRepository(adminPool, meter, tracer)
+	require.NoError(t, err)
+	pathRuleRepo, err := adminpg.NewPathRuleRepository(adminPool, meter, tracer)
+	require.NoError(t, err)
+
+	adminAuditor, err := audit.NewFileAuditor(audit.Config{
+		OutputDir: auditDir, MaxFileSize: 1 << 30, FsyncPerEvent: false,
+	}, logger)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = adminAuditor.Close(ctx) })
+
+	adminAuditEmitter, err := adminsvc.NewAuditEmitter(adminAuditor, "client-admin", logger, meter, tracer)
+	require.NoError(t, err)
+	authzCache, err := admincache.New(30*time.Second, 0, meter)
+	require.NoError(t, err)
+
+	clientSvc, err := adminsvc.NewClientService(clientRepo, clientRoleRepo, pathRuleRepo, adminAuditEmitter, authzCache, logger, meter)
+	require.NoError(t, err)
+	roleSvc := adminsvc.NewRoleService(roleRepo, logger)
+	authzSvc, err := adminsvc.NewAuthorizationService(clientRepo, pathRuleRepo, authzCache, logger, meter, tracer)
+	require.NoError(t, err)
+
+	adminHandler := admintransport.NewHandler(clientSvc, roleSvc, authzSvc, adminPool, logger)
+	adminRouter := admintransport.NewRouter(adminHandler, logger)
+	adminSrv := httptest.NewServer(adminRouter)
+	t.Cleanup(adminSrv.Close)
+
+	// --- Session-manager service with API key support ---
+	sessionRepo, err := sessionpg.NewSessionRepository(sessionPool, meter, tracer)
+	require.NoError(t, err)
+	credRepo, err := sessionpg.NewCredentialRepository(sessionPool, meter, tracer)
+	require.NoError(t, err)
+	apiKeyRepo, err := sessionpg.NewAPIKeyRepository(sessionPool, meter, tracer)
+	require.NoError(t, err)
+
+	sessionAuditor, err := audit.NewFileAuditor(audit.Config{
+		OutputDir: auditDir, MaxFileSize: 1 << 30, FsyncPerEvent: false,
+	}, logger)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sessionAuditor.Close(ctx) })
+
+	sessionAuditEmitter, err := sessionsvc.NewAuditEmitter(sessionAuditor, "session-manager", logger, meter, tracer)
+	require.NoError(t, err)
+
+	auth := sessionsvc.NewAuthenticator(credRepo, logger)
+	registryClient := registry.NewClient(adminSrv.URL, 5*time.Second, logger, tracer, meter)
+
+	sessionSvc, err := sessionsvc.NewSessionService(
+		sessionRepo, credRepo, auth, registryClient, nil,
+		sessionAuditEmitter, logger, meter, tracer, time.Hour,
+	)
+	require.NoError(t, err)
+
+	apiKeySvc, err := sessionsvc.NewAPIKeyService(apiKeyRepo, registryClient, sessionAuditEmitter, 5, logger, meter, tracer)
+	require.NoError(t, err)
+
+	credSvc := sessionsvc.NewCredentialService(credRepo)
+	sessionHandler := sessiontransport.NewHandler(sessionSvc, credSvc, apiKeySvc, logger)
+	sessionHealthHandler := sessiontransport.NewHealthHandler(sessionPool, false)
+	sessionRouter := sessiontransport.NewRouter(sessionHandler, sessionHealthHandler, logger)
+	sessionSrv := httptest.NewServer(sessionRouter)
+	t.Cleanup(sessionSrv.Close)
+
+	return &sessionAPIKeyTestEnv{
+		sessionURL:  sessionSrv.URL,
+		adminURL:    adminSrv.URL,
+		auditDir:    auditDir,
+		sessionPool: sessionPool,
+		sessionSrv:  sessionSrv,
+		adminSrv:    adminSrv,
+	}
+}

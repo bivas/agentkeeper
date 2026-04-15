@@ -116,17 +116,33 @@ func (e *AuditEmitter) Emit(ctx context.Context, event domain.BrokerAuditEvent) 
 		actorType = audit.ActorTypeClient
 	}
 
+	actorID := event.ClientID
+	if actorID == "" {
+		actorID = "unknown"
+	}
+
+	target := audit.Target{
+		ID:   event.SecretPath,
+		Type: audit.TargetTypeSecret,
+	}
+	if event.SecretPath == "" {
+		if keyID, ok := event.Metadata["key_id"]; ok {
+			target = audit.Target{ID: keyID, Type: audit.TargetTypeAPIKey}
+		} else if event.ClientID != "" {
+			target = audit.Target{ID: event.ClientID, Type: audit.TargetTypeClient}
+		} else if keyPrefix, ok := event.Metadata["key_prefix"]; ok {
+			target = audit.Target{ID: keyPrefix, Type: audit.TargetTypeAPIKey}
+		}
+	}
+
 	ae := audit.Event{
 		SchemaVersion: "1.0",
 		Action:        event.EventType,
 		Actor: audit.Actor{
-			ID:   event.ClientID,
+			ID:   actorID,
 			Type: actorType,
 		},
-		Target: audit.Target{
-			ID:   event.SecretPath,
-			Type: audit.TargetTypeSecret,
-		},
+		Target: target,
 		Result: audit.Result{
 			Status: auditStatus,
 			Reason: event.Reason,
