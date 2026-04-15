@@ -580,3 +580,84 @@ writes failing tests first, then implementation to make them pass.
 - **§V Security/Errors/Observability**: ✅ SHA-256 hashing, key redaction,
   error uniformity (FR-018), explicit error handling, 5 new audit events,
   15 new log events, 6 new metrics, 7 new trace spans. No silent failures.
+
+## Code Review R2 Remediation
+
+Code Reviewer R2 confirmed R1 findings resolved but identified 7 new findings
+(1 High, 3 Medium, 3 Low). All must be fixed per the zero-tolerance policy.
+
+### R2-H1: Resolve() Error Propagation (High)
+
+**Problem:** `Resolve()` in `apikey_service.go` collapses ALL `repo.GetByKeyHash`
+errors (including infrastructure/DB failures) into `domain.ErrKeyNotFound`.
+FR-018 requires identical errors for key states (not-found/revoked/expired), but
+infrastructure errors must propagate as 500 not 404.
+
+**Root cause:** The `GetByKeyHash` repository method returns `domain.ErrKeyNotFound`
+for missing rows, but wraps infrastructure errors differently (e.g.,
+`fmt.Errorf("select api key by hash: %w", err)`). The service blanket-maps all
+errors to `ErrKeyNotFound`.
+
+**Fix:** In `Resolve()`, after `repo.GetByKeyHash` returns an error, check
+`errors.Is(err, domain.ErrKeyNotFound)` — only that case returns `ErrKeyNotFound`.
+All other errors propagate unchanged (infrastructure errors → 500 at transport).
+
+### R2-M1: US4 Failed Identity Audit Event Test (Medium)
+
+**Problem:** `TestUS4_IdentityFailed_AuditEvent` never triggers a failed
+identity resolution. It calls `setupBrokerIdentityMCPTestEnv` which creates a
+valid environment, so `mcp.identity.failed` is never emitted.
+
+**Fix:** Attempt to create a `CallerIdentitySource` with an invalid API key
+(or against a session-manager that will reject the key). Assert the
+`mcp.identity.failed` audit event is present in the audit directory with correct
+fields (key_prefix, no raw key material).
+
+### R2-M2: US5 Missing Log Capture / Redaction Assertions (Medium)
+
+**Problem:** US5 system test has no log capture or redaction assertions.
+SC-003 requires "log capture shows redaction, no raw key anywhere" but the
+existing tests only verify DB hash storage and error uniformity.
+
+**Fix:** Add a system test that starts the broker with a known API key,
+captures structured log output (via a zap test observer or log file), and
+verifies: (1) key prefix appears in log fields, (2) raw key material never
+appears in any log entry.
+
+### R2-M3: US2 Missing Audit Event Assertions (Medium)
+
+**Problem:** US2 system tests verify functional behavior but have no audit
+event assertions for authorized or unauthorized access.
+
+**Fix:** Add audit event assertions to existing US2 tests. After successful
+secret access, verify `secret.access` event exists with `auth_method:
+"caller_identity"` and expected identity fields. After unauthorized path
+denial, verify the corresponding denial audit event.
+
+### R2-L1: Discarded json.Marshal Errors in MCP Server (Low)
+
+**Problem:** Five `json.Marshal` calls in `server.go` (lines 67, 80, 114,
+126, 138) discard errors with `data, _ := json.Marshal(...)`.
+
+**Fix:** Handle marshal errors — log the marshal failure and return a static
+fallback error string. This ensures infrastructure failures in JSON encoding
+are visible in observability and the client still receives a valid response.
+
+### R2-L2: Discarded OTel Metric Registration Errors (Low)
+
+**Problem:** `caller.go` lines 116 and 119 assign OTel metric registration
+errors to `_`. If registration fails, the metrics silently won't work.
+
+**Fix:** Log registration errors at Warn level. Continue operation since
+metrics are non-critical, but log the failure so operators can diagnose
+missing metrics in dashboards.
+
+### R2-L3: Missing recover() in Background Goroutines (Low)
+
+**Problem:** `revalidationLoop` (caller.go) and `rotationLoop`
+(session_rotator.go) have no `recover()` — a panic in either goroutine
+kills the process.
+
+**Fix:** Add `defer func() { if r := recover()... }` at the top of both
+loop functions. Log the panic at Error level with stack trace, then mark
+the identity source as degraded rather than crashing the process.
