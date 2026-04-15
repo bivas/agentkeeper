@@ -20,6 +20,7 @@ func TestNewBrokerError_SetsFixedMessage(t *testing.T) {
 		{ErrCategoryInternal, "Internal server error"},
 		{ErrCategoryDependencyUnavail, "Service dependency unavailable"},
 		{ErrCategorySizeExceeded, "Secret exceeds maximum allowed size"},
+		{ErrCategoryIdentityInvalid, "Caller identity invalid"},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.category), func(t *testing.T) {
@@ -60,6 +61,7 @@ func TestCategoryToHTTPStatus(t *testing.T) {
 		{ErrCategoryInternal, http.StatusInternalServerError},
 		{ErrCategoryDependencyUnavail, http.StatusServiceUnavailable},
 		{ErrCategorySizeExceeded, http.StatusRequestEntityTooLarge},
+		{ErrCategoryIdentityInvalid, http.StatusServiceUnavailable},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.category), func(t *testing.T) {

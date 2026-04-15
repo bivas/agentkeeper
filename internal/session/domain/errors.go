@@ -29,6 +29,15 @@ var (
 	// ErrInfrastructure signals a database or external-system failure that is
 	// NOT a domain constraint violation. Transport callers should return 503.
 	ErrInfrastructure = errors.New("infrastructure error")
+
+	// ErrKeyLimitReached indicates the per-client API key limit has been reached.
+	ErrKeyLimitReached = errors.New("api key limit reached")
+
+	// ErrKeyNotFound indicates the requested API key does not exist.
+	ErrKeyNotFound = errors.New("api key not found")
+
+	// ErrKeyRevoked indicates the API key has been revoked.
+	ErrKeyRevoked = errors.New("api key revoked")
 )
 
 // FieldError describes a validation failure on a single field.

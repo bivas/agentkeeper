@@ -18,6 +18,7 @@ const (
 	ErrCategoryInternal          ErrorCategory = "internal_error"
 	ErrCategoryDependencyUnavail ErrorCategory = "dependency_unavailable"
 	ErrCategorySizeExceeded      ErrorCategory = "size_exceeded"
+	ErrCategoryIdentityInvalid   ErrorCategory = "identity_invalid"
 )
 
 var categoryMessages = map[ErrorCategory]string{
@@ -28,6 +29,7 @@ var categoryMessages = map[ErrorCategory]string{
 	ErrCategoryInternal:          "Internal server error",
 	ErrCategoryDependencyUnavail: "Service dependency unavailable",
 	ErrCategorySizeExceeded:      "Secret exceeds maximum allowed size",
+	ErrCategoryIdentityInvalid:   "Caller identity invalid",
 }
 
 var categoryHTTPStatus = map[ErrorCategory]int{
@@ -38,6 +40,7 @@ var categoryHTTPStatus = map[ErrorCategory]int{
 	ErrCategoryInternal:          http.StatusInternalServerError,
 	ErrCategoryDependencyUnavail: http.StatusServiceUnavailable,
 	ErrCategorySizeExceeded:      http.StatusRequestEntityTooLarge,
+	ErrCategoryIdentityInvalid:   http.StatusServiceUnavailable,
 }
 
 // BrokerError is a categorized error with a fixed client-facing message.
