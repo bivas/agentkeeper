@@ -97,12 +97,23 @@ func (r *ClientRepository) GetProfile(ctx context.Context, id uuid.UUID) (*domai
 	}, nil
 }
 
-// Delete performs a soft-delete by atomically setting status to "deleted"
-// only when the client is currently active.
+// Delete performs a soft-delete by locking the client row, setting status to
+// "deleted", and purging associated path_rules and client_roles in a single
+// transaction. The SELECT FOR UPDATE serializes with concurrent Grant/Assign
+// CTEs that also lock the client row, eliminating the TOCTOU window. Separate
+// statements within the transaction each get a fresh READ COMMITTED snapshot,
+// ensuring that path rules committed by concurrent grants before this point
+// are visible and removed.
 func (r *ClientRepository) Delete(ctx context.Context, id uuid.UUID) error {
 	return r.inst.observe(ctx, "UPDATE", "clients", func(ctx context.Context) error {
+		tx, err := r.pool.Begin(ctx)
+		if err != nil {
+			return fmt.Errorf("begin delete txn: %w", err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+
 		now := time.Now().UTC()
-		tag, err := r.pool.Exec(ctx,
+		tag, err := tx.Exec(ctx,
 			`UPDATE clients SET status = 'deleted', deleted_at = $1, updated_at = $1
 			 WHERE id = $2 AND status = 'active'`,
 			now, id,
@@ -113,7 +124,15 @@ func (r *ClientRepository) Delete(ctx context.Context, id uuid.UUID) error {
 		if tag.RowsAffected() == 0 {
 			return domain.ErrNotFound
 		}
-		return nil
+
+		if _, err := tx.Exec(ctx, `DELETE FROM path_rules WHERE client_id = $1`, id); err != nil {
+			return fmt.Errorf("purge path rules: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM client_roles WHERE client_id = $1`, id); err != nil {
+			return fmt.Errorf("purge client roles: %w", err)
+		}
+
+		return tx.Commit(ctx)
 	})
 }
 

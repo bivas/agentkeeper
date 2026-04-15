@@ -28,15 +28,19 @@ func NewClientRoleRepository(pool *pgxpool.Pool, meter metric.Meter, tracer trac
 }
 
 // Assign creates a client–role association, idempotently ignoring duplicates.
-// The INSERT uses a subquery to atomically verify the client is active,
-// eliminating the TOCTOU race between status check and mutation.
+// A CTE with FOR UPDATE locks the client row before checking status,
+// serializing with concurrent soft-deletes and eliminating the TOCTOU
+// race between status check and mutation.
 func (r *ClientRoleRepository) Assign(ctx context.Context, assignment *domain.ClientRoleAssignment) error {
 	return r.inst.observe(ctx, "INSERT", "client_roles", func(ctx context.Context) error {
 		tag, err := r.pool.Exec(ctx,
-			`INSERT INTO client_roles (client_id, role_id, assigned_by)
-			 SELECT $1, $2, $3
-			 WHERE EXISTS (SELECT 1 FROM clients WHERE id = $1 AND status = 'active')
-			 ON CONFLICT (client_id, role_id) DO NOTHING`,
+			`WITH active_client AS (
+				SELECT id FROM clients WHERE id = $1 AND status = 'active' FOR UPDATE
+			)
+			INSERT INTO client_roles (client_id, role_id, assigned_by)
+			SELECT $1, $2, $3
+			FROM active_client
+			ON CONFLICT (client_id, role_id) DO NOTHING`,
 			assignment.ClientID, assignment.RoleID, assignment.AssignedBy,
 		)
 		if err != nil {

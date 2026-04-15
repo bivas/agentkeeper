@@ -30,15 +30,19 @@ func NewPathRuleRepository(pool *pgxpool.Pool, meter metric.Meter, tracer trace.
 }
 
 // Grant persists a new PathRule and populates its CreatedAt field.
-// The INSERT uses a subquery to atomically verify the client is active,
-// eliminating the TOCTOU race between status check and mutation.
+// A CTE with FOR UPDATE locks the client row before checking status,
+// serializing with concurrent soft-deletes and eliminating the TOCTOU
+// race between status check and mutation.
 func (r *PathRuleRepository) Grant(ctx context.Context, rule *domain.PathRule) error {
 	return r.inst.observe(ctx, "INSERT", "path_rules", func(ctx context.Context) error {
 		err := r.pool.QueryRow(ctx,
-			`INSERT INTO path_rules (id, client_id, pattern, pattern_type, effect, created_by)
-			 SELECT $1, $2, $3, $4, $5, $6
-			 WHERE EXISTS (SELECT 1 FROM clients WHERE id = $2 AND status = 'active')
-			 RETURNING created_at`,
+			`WITH active_client AS (
+				SELECT id FROM clients WHERE id = $2 AND status = 'active' FOR UPDATE
+			)
+			INSERT INTO path_rules (id, client_id, pattern, pattern_type, effect, created_by)
+			SELECT $1, $2, $3, $4, $5, $6
+			FROM active_client
+			RETURNING created_at`,
 			rule.ID, rule.ClientID, rule.Pattern, string(rule.PatternType),
 			rule.Effect, rule.CreatedBy,
 		).Scan(&rule.CreatedAt)

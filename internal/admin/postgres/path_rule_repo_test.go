@@ -194,8 +194,9 @@ func TestPathRuleRepository_Grant_DeletedClient_ReturnsNotActive(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrClientNotActive)
 }
 
-// T199: Revoke returns ErrClientNotActive when client is deleted.
-func TestPathRuleRepository_Revoke_DeletedClient_ReturnsNotActive(t *testing.T) {
+// T199: Revoke returns ErrNotFound when client is deleted, because
+// Delete cascade-purges associated path_rules.
+func TestPathRuleRepository_Revoke_DeletedClient_ReturnsNotFound(t *testing.T) {
 	pool := setupTestDB(t)
 	clientRepo := newClientRepo(t, pool)
 	prRepo := newPathRuleRepo(t, pool)
@@ -216,7 +217,7 @@ func TestPathRuleRepository_Revoke_DeletedClient_ReturnsNotActive(t *testing.T) 
 	require.NoError(t, clientRepo.Delete(ctx, client.ID))
 
 	err := prRepo.Revoke(ctx, rule.ID)
-	assert.ErrorIs(t, err, domain.ErrClientNotActive)
+	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
 func TestPathRuleRepository_GetByID_NotFound(t *testing.T) {
