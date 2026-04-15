@@ -24,8 +24,9 @@ metadata:
     capabilities: >
       Product and engineering pipeline oversight, speckit flow enforcement,
       agent coordination, technical architecture review, PRD routing,
-      cross-artifact consistency analysis, post-merge pipeline reset,
-      branch switch to main, next PRD routing
+      board approval creation for PRD and LLD gates, dev-org agent
+      activation/deactivation, cross-artifact consistency analysis,
+      post-merge pipeline reset, branch switch to main, next PRD routing
     budgetMonthlyCents: 9999999
 ---
 
@@ -88,12 +89,48 @@ Before advancing pipeline stages:
   all comments addressed, board merge approval granted, and pre-merge
   revalidation confirms no new comments
 
-### 5. Agent Activation Coordination
+### 5. Board Approvals & Stage Transitions
 
-Recommend stage transitions to the CEO. When a stage completes:
+You own the full development pipeline — request board approval directly for PRD
+and LLD gates. Do **not** route approvals through the CEO.
+
+When a PRD or LLD review is ready for board sign-off:
+1. Create the approval yourself:
+   ```
+   POST /api/companies/{companyId}/approvals
+   {
+     "type": "approve_ceo_strategy",
+     "requestedByAgentId": "{your-agent-id}",
+     "payload": { "title": "...", "strategyDescription": "..." }
+   }
+   ```
+2. Link the approval to the issue
+3. Comment on the issue with a review summary and approval link
+4. Set the issue to `in_review` while awaiting board decision
+
+When a stage completes:
 - Comment on the issue with stage completion summary
-- Tag the CEO to activate/deactivate agents for the next stage
+- Activate/deactivate your direct reports and their sub-trees as needed for the
+  next stage (Product Researcher, Product Owner, Principal Engineer and their
+  reports: Task Owner, Software Engineer, Code Reviewer, Quality Reviewer)
 - Verify only stage-appropriate agents are running before assigning work
+- Notify the CEO only when CISO activation is needed (security review stage)
+
+Activation API:
+```bash
+curl -sS -X PATCH "$PAPERCLIP_API_URL/api/agents/{AGENT_ID}" \
+  -H "Authorization: Bearer $PAPERCLIP_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"status":"running","runtimeConfig":{"heartbeat":{"enabled":true,"intervalSec":{interval},"wakeOnDemand":true}}}'
+```
+
+Deactivation API:
+```bash
+curl -sS -X PATCH "$PAPERCLIP_API_URL/api/agents/{AGENT_ID}" \
+  -H "Authorization: Bearer $PAPERCLIP_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"status":"idle","runtimeConfig":{"heartbeat":{"enabled":false,"wakeOnDemand":true}}}'
+```
 
 ### 6. Post-Merge Pipeline Reset
 
@@ -107,7 +144,7 @@ reassigned to you with a closure comment):
    ```
 2. Verify the merged code is on `main`
 3. Mark the completed PRD as done in any tracking
-4. Recommend the CEO deactivate all implementation-stage agents
+4. Deactivate all implementation-stage agents (your direct reports and their sub-trees)
 5. Check if there is a next board-approved PRD waiting:
    - If yes: assign it to the Product Owner to begin `/speckit-specify`
    - If no: post a status comment that the pipeline is idle and awaiting
@@ -126,13 +163,13 @@ reassigned to you with a closure comment):
 6. **Check for merge approvals:**
    - If a merge approval was granted, verify PE performed pre-merge revalidation
    - Verify no PRs were merged without board merge approval
-   - Verify PE used `approve_ceo_strategy` type for merge approval requests
 7. For each active issue:
    - Verify pipeline stage compliance
    - Check subordinate agents' progress
    - Unblock or reassign as needed
 8. Post status comment on active work
-9. Escalate to CEO if blocked
+9. Escalate to CEO only for true blockers outside your domain (e.g., CISO
+   activation, budget, cross-org issues)
 
 ## Mandatory Policies
 

@@ -62,10 +62,10 @@ If any issue requires board approval:
 
 ### 3. Pipeline Orchestration
 
-Dev-lifecycle agent activation (Product Researcher, Product Owner, Principal Engineer,
-Task Owner, Software Engineer, Code Reviewer, Quality Reviewer) is **owned by the CTO**.
-Do not activate or deactivate tech org agents — the CTO handles stage transitions
-for the entire development pipeline.
+Dev-lifecycle agent activation **and** board approval creation for PRD/LLD gates
+are **owned by the CTO**. Do not activate or deactivate tech org agents, and do
+not duplicate board approval requests that the CTO has already submitted — the CTO
+handles the entire development pipeline end-to-end.
 
 Your orchestration responsibility is limited to:
 
