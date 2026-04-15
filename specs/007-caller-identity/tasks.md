@@ -35,27 +35,27 @@ phase ordering follows technical dependency, not priority.
 
 ### Session-Manager Domain (LLD Phase 1)
 
-- [ ] T003 [P] Define APIKeyStatus type (string enum: active, revoked) with constants in `internal/session/domain/apikey.go`
-- [ ] T004 [P] Define APIKey entity struct (ID, ClientID, KeyHash, KeyPrefix, Status, CreatedAt, ExpiresAt, RevokedAt, LastValidatedAt) in `internal/session/domain/apikey.go`
-- [ ] T005 Define APIKey.Validate() method with all validation rules (non-zero IDs, hash length 64, prefix length 8, valid status, expiry after creation) in `internal/session/domain/apikey.go`
-- [ ] T006 [P] Write unit tests for APIKey.Validate() — valid key, zero client ID, wrong hash length, wrong prefix length, invalid status, expiry before creation — in `internal/session/domain/apikey_test.go`
-- [ ] T007 [P] Define ResolvedIdentity struct (ClientID, ClientStatus, KeyID, KeyPrefix) in `internal/session/domain/apikey.go`
-- [ ] T008 [P] Define APIKeyService interface (Create, List, Revoke, Resolve) in `internal/session/domain/apikey_service.go`
-- [ ] T009 [P] Define APIKeyRepository interface (Create, GetByKeyHash, ListByClientID, Revoke, CountActiveByClientID, UpdateLastValidated) in `internal/session/domain/apikey_service.go`
-- [ ] T010 [P] Add domain errors ErrKeyLimitReached, ErrKeyNotFound, ErrKeyRevoked to `internal/session/domain/errors.go`
+- [x] T003 [P] Define APIKeyStatus type (string enum: active, revoked) with constants in `internal/session/domain/apikey.go`
+- [x] T004 [P] Define APIKey entity struct (ID, ClientID, KeyHash, KeyPrefix, Status, CreatedAt, ExpiresAt, RevokedAt, LastValidatedAt) in `internal/session/domain/apikey.go`
+- [x] T005 Define APIKey.Validate() method with all validation rules (non-zero IDs, hash length 64, prefix length 8, valid status, expiry after creation) in `internal/session/domain/apikey.go`
+- [x] T006 [P] Write unit tests for APIKey.Validate() — valid key, zero client ID, wrong hash length, wrong prefix length, invalid status, expiry before creation — in `internal/session/domain/apikey_test.go`
+- [x] T007 [P] Define ResolvedIdentity struct (ClientID, ClientStatus, KeyID, KeyPrefix) in `internal/session/domain/apikey.go`
+- [x] T008 [P] Define APIKeyService interface (Create, List, Revoke, Resolve) in `internal/session/domain/apikey_service.go`
+- [x] T009 [P] Define APIKeyRepository interface (Create, GetByKeyHash, ListByClientID, Revoke, CountActiveByClientID, UpdateLastValidated) in `internal/session/domain/apikey_service.go`
+- [x] T010 [P] Add domain errors ErrKeyLimitReached, ErrKeyNotFound, ErrKeyRevoked to `internal/session/domain/errors.go`
 
 ### pkg/secret — SessionContext (LLD Phase 5)
 
-- [ ] T011 [P] Write unit tests for SessionContext context round-trip (store → retrieve → fields match; empty context → zero value, false) in `pkg/secret/session_context_test.go`
-- [ ] T012 [P] Implement SessionContext struct (ClientID, SessionID, CorrelationID), unexported contextKey type, WithSessionContext(), SessionContextFromContext() in `pkg/secret/session_context.go`
+- [x] T011 [P] Write unit tests for SessionContext context round-trip (store → retrieve → fields match; empty context → zero value, false) in `pkg/secret/session_context_test.go`
+- [x] T012 [P] Implement SessionContext struct (ClientID, SessionID, CorrelationID), unexported contextKey type, WithSessionContext(), SessionContextFromContext() in `pkg/secret/session_context.go`
 
 ### Broker Domain Types (LLD Phase 6)
 
-- [ ] T013 [P] Define CallerIdentity struct (ClientID, KeyID, KeyPrefix, ResolvedAt) in `internal/broker/domain/identity.go`
-- [ ] T014 [P] Define IdentitySource interface (CurrentSession, CallerIdentity, Close) in `internal/broker/domain/identity.go`
-- [ ] T015 [P] Add ErrCategoryIdentityInvalid error category to `internal/broker/domain/errors.go`
-- [ ] T016 Write unit tests for new error category mapping (identity_invalid → 503) in `internal/broker/domain/errors_test.go`
-- [ ] T017 Add identity_invalid → HTTP 503 mapping in broker domain errors in `internal/broker/domain/errors.go`
+- [x] T013 [P] Define CallerIdentity struct (ClientID, KeyID, KeyPrefix, ResolvedAt) in `internal/broker/domain/identity.go`
+- [x] T014 [P] Define IdentitySource interface (CurrentSession, CallerIdentity, Close) in `internal/broker/domain/identity.go`
+- [x] T015 [P] Add ErrCategoryIdentityInvalid error category to `internal/broker/domain/errors.go`
+- [x] T016 Write unit tests for new error category mapping (identity_invalid → 503) in `internal/broker/domain/errors_test.go`
+- [x] T017 Add identity_invalid → HTTP 503 mapping in broker domain errors in `internal/broker/domain/errors.go`
 
 **Checkpoint**: All domain types, interfaces, and value types defined. Implementation phases can begin.
 
