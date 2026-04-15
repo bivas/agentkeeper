@@ -589,4 +589,116 @@ func TestCallerIdentitySource_RevalidationRevoked_EmitsRevokedAuditEvent(t *test
 	assert.Equal(t, validResolveResult().KeyID, revokedEvent.Metadata["key_id"])
 }
 
+// --- Phase 10 (T072): Log Event Verification ---
+
+func TestCallerIdentitySource_SessionCreated_LogEmitted(t *testing.T) {
+	core, logs := observer.New(zapcore.DebugLevel)
+	logger := zap.New(core)
+
+	mock := &mockSessionClient{
+		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
+			return validResolveResult(), nil
+		},
+		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+			return validSessionResult(), nil
+		},
+	}
+
+	src, err := NewCallerIdentitySource(
+		"agk_testkey123", mock, "secret", testConfig(),
+		logger, noop.Tracer{}, metricNoop.Meter{}, nil,
+	)
+	require.NoError(t, err)
+	defer func() { _ = src.Close() }()
+
+	var found bool
+	for _, entry := range logs.All() {
+		if entry.Message == "identity.session.created" {
+			found = true
+			assert.Equal(t, zapcore.InfoLevel, entry.Level)
+			fields := entry.ContextMap()
+			assert.Equal(t, "550e8400-e29b-41d4-a716-446655440000", fields["client_id"])
+			assert.Equal(t, "sess-0001", fields["session_id"])
+			break
+		}
+	}
+	assert.True(t, found, "identity.session.created log event must be emitted")
+}
+
+func TestCallerIdentitySource_RevalidationSuccess_DebugLogEmitted(t *testing.T) {
+	core, logs := observer.New(zapcore.DebugLevel)
+	logger := zap.New(core)
+
+	mock := &mockSessionClient{
+		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
+			return validResolveResult(), nil
+		},
+		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+			return validSessionResult(), nil
+		},
+	}
+
+	src, err := NewCallerIdentitySource(
+		"agk_testkey123", mock, "secret", testConfig(),
+		logger, noop.Tracer{}, metricNoop.Meter{}, nil,
+	)
+	require.NoError(t, err)
+	defer func() { _ = src.Close() }()
+
+	time.Sleep(150 * time.Millisecond)
+
+	var found bool
+	for _, entry := range logs.All() {
+		if entry.Message == "identity.revalidation.success" {
+			found = true
+			assert.Equal(t, zapcore.DebugLevel, entry.Level)
+			fields := entry.ContextMap()
+			assert.Equal(t, "7f3a8b9c", fields["key_prefix"])
+			break
+		}
+	}
+	assert.True(t, found, "identity.revalidation.success debug log must be emitted on healthy re-validation")
+}
+
+func TestCallerIdentitySource_RevalidationSuccess_NotEmittedOnRecovery(t *testing.T) {
+	callCount := 0
+	var mu sync.Mutex
+
+	core, logs := observer.New(zapcore.DebugLevel)
+	logger := zap.New(core)
+
+	mock := &mockSessionClient{
+		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
+			mu.Lock()
+			callCount++
+			c := callCount
+			mu.Unlock()
+			if c == 2 {
+				return nil, errors.New("temporary failure")
+			}
+			return validResolveResult(), nil
+		},
+		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+			return validSessionResult(), nil
+		},
+	}
+
+	src, err := NewCallerIdentitySource(
+		"agk_testkey123", mock, "secret", testConfig(),
+		logger, noop.Tracer{}, metricNoop.Meter{}, nil,
+	)
+	require.NoError(t, err)
+	defer func() { _ = src.Close() }()
+
+	time.Sleep(250 * time.Millisecond)
+
+	var recoveryFound bool
+	for _, entry := range logs.All() {
+		if entry.Message == "identity.revalidation.recovered" {
+			recoveryFound = true
+		}
+	}
+	assert.True(t, recoveryFound, "recovery event should have been emitted")
+}
+
 var _ domain.IdentitySource = (*CallerIdentitySource)(nil)

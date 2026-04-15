@@ -4,13 +4,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/otel/metric/noop"
+	"go.opentelemetry.io/otel/metric"
+	metricNoop "go.opentelemetry.io/otel/metric/noop"
 	traceNoop "go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 
@@ -72,7 +74,7 @@ func (m *mockAPIKeyRepo) UpdateLastValidated(ctx context.Context, keyID uuid.UUI
 
 func newTestAPIKeyService(t *testing.T, repo domain.APIKeyRepository, registry domain.ClientRegistryClient, emitter domain.AuditEmitter, maxKeys int) domain.APIKeyService {
 	t.Helper()
-	svc, err := NewAPIKeyService(repo, registry, emitter, maxKeys, zap.NewNop(), noop.Meter{}, traceNoop.Tracer{})
+	svc, err := NewAPIKeyService(repo, registry, emitter, maxKeys, zap.NewNop(), metricNoop.Meter{}, traceNoop.Tracer{})
 	require.NoError(t, err)
 	return svc
 }
@@ -721,4 +723,128 @@ func TestAPIKeyService_Create_ReturnsRawKeyNeverHash(t *testing.T) {
 
 	assert.NotEqual(t, stored.KeyHash, plaintext, "plaintext returned must not be the hash")
 	assert.True(t, len(plaintext) > 10, "plaintext should be a full key string")
+}
+
+// --- Phase 10 (T068): apikey_active_count Metric Verification ---
+
+type trackingUpDownCounter struct {
+	metric.Int64UpDownCounter
+	mu    sync.Mutex
+	total int64
+}
+
+func (c *trackingUpDownCounter) Add(_ context.Context, val int64, _ ...metric.AddOption) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.total += val
+}
+
+func (c *trackingUpDownCounter) value() int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.total
+}
+
+type activeCountMeter struct {
+	metricNoop.Meter
+	counter *trackingUpDownCounter
+}
+
+func (m *activeCountMeter) Int64UpDownCounter(name string, _ ...metric.Int64UpDownCounterOption) (metric.Int64UpDownCounter, error) {
+	if name == "apikey_active_count" {
+		return m.counter, nil
+	}
+	return m.Meter.Int64UpDownCounter(name)
+}
+
+func TestAPIKeyService_ActiveCount_IncrementOnCreate(t *testing.T) {
+	clientID := uuid.New()
+	counter := &trackingUpDownCounter{}
+	m := &activeCountMeter{counter: counter}
+
+	repo := &mockAPIKeyRepo{
+		countActiveByClientFn: func(_ context.Context, _ uuid.UUID) (int, error) { return 0, nil },
+		createFn:              func(_ context.Context, _ *domain.APIKey) error { return nil },
+	}
+	registry := &mockRegistryClient{
+		getClientFn: func(_ context.Context, id uuid.UUID) (*domain.RegistryClient, error) {
+			return &domain.RegistryClient{ID: id, Status: "active"}, nil
+		},
+	}
+
+	svc, err := NewAPIKeyService(repo, registry, &mockEmitter{}, 5, zap.NewNop(), m, traceNoop.Tracer{})
+	require.NoError(t, err)
+
+	_, _, err = svc.Create(context.Background(), clientID, nil)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), counter.value(), "active count must increment by 1 on create")
+
+	_, _, err = svc.Create(context.Background(), clientID, nil)
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), counter.value(), "active count must increment to 2 after second create")
+}
+
+func TestAPIKeyService_ActiveCount_DecrementOnRevoke(t *testing.T) {
+	keyID := uuid.New()
+	clientID := uuid.New()
+	counter := &trackingUpDownCounter{}
+	m := &activeCountMeter{counter: counter}
+
+	repo := &mockAPIKeyRepo{
+		revokeFn: func(_ context.Context, id uuid.UUID, _ time.Time) (*domain.APIKey, error) {
+			return &domain.APIKey{
+				ID:        id,
+				ClientID:  clientID,
+				KeyPrefix: "abcdef01",
+				Status:    domain.APIKeyStatusRevoked,
+			}, nil
+		},
+	}
+
+	svc, err := NewAPIKeyService(repo, &mockRegistryClient{}, &mockEmitter{}, 5, zap.NewNop(), m, traceNoop.Tracer{})
+	require.NoError(t, err)
+
+	err = svc.Revoke(context.Background(), keyID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(-1), counter.value(), "active count must decrement by 1 on revoke")
+}
+
+func TestAPIKeyService_ActiveCount_CreateThenRevoke(t *testing.T) {
+	counter := &trackingUpDownCounter{}
+	m := &activeCountMeter{counter: counter}
+
+	var createdKeyID uuid.UUID
+	clientID := uuid.New()
+
+	repo := &mockAPIKeyRepo{
+		countActiveByClientFn: func(_ context.Context, _ uuid.UUID) (int, error) { return 0, nil },
+		createFn: func(_ context.Context, key *domain.APIKey) error {
+			createdKeyID = key.ID
+			return nil
+		},
+		revokeFn: func(_ context.Context, id uuid.UUID, _ time.Time) (*domain.APIKey, error) {
+			return &domain.APIKey{
+				ID:        id,
+				ClientID:  clientID,
+				KeyPrefix: "abcdef01",
+				Status:    domain.APIKeyStatusRevoked,
+			}, nil
+		},
+	}
+	registry := &mockRegistryClient{
+		getClientFn: func(_ context.Context, id uuid.UUID) (*domain.RegistryClient, error) {
+			return &domain.RegistryClient{ID: id, Status: "active"}, nil
+		},
+	}
+
+	svc, err := NewAPIKeyService(repo, registry, &mockEmitter{}, 5, zap.NewNop(), m, traceNoop.Tracer{})
+	require.NoError(t, err)
+
+	_, _, err = svc.Create(context.Background(), clientID, nil)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), counter.value())
+
+	err = svc.Revoke(context.Background(), createdKeyID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(0), counter.value(), "active count must return to 0 after create+revoke")
 }
