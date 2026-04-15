@@ -1,0 +1,338 @@
+# Tasks: MCP Client Identity via Opaque API Key
+
+**Input**: Design documents from `/specs/007-caller-identity/`
+**Prerequisites**: plan.md (required), spec.md (required for user stories), research.md, data-model.md, contracts/
+
+**Tests**: Tests are REQUIRED. Every user story MUST include unit or contract tests written
+first and at least one Testcontainers-based system test.
+
+**Organization**: Tasks follow the LLD's 12-phase TDD implementation order, grouped into
+user-story-oriented phases for independent testing. All 6 user stories are P1 (co-equal);
+phase ordering follows technical dependency, not priority.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: Can run in parallel (different files, no dependencies)
+- **[Story]**: Which user story this task belongs to (e.g., US1, US2, US3)
+- Include exact file paths in descriptions
+
+---
+
+## Phase 1: Setup
+
+**Purpose**: Database migration and shared configuration for API key support
+
+- [ ] T001 Create migration file with api_keys table, partial index on client_id (active only), and index on key_hash per data-model.md schema in `internal/session/postgres/migrations/002_api_keys.up.sql`
+- [ ] T002 [P] Create down migration with DROP TABLE api_keys in `internal/session/postgres/migrations/002_api_keys.down.sql`
+
+---
+
+## Phase 2: Foundational — Domain Types, Interfaces, and Value Types
+
+**Purpose**: Define all domain types, interfaces, and errors that ALL user stories depend on. MUST complete before any implementation work.
+
+**⚠️ CRITICAL**: No user story work can begin until this phase is complete
+
+### Session-Manager Domain (LLD Phase 1)
+
+- [ ] T003 [P] Define APIKeyStatus type (string enum: active, revoked) with constants in `internal/session/domain/apikey.go`
+- [ ] T004 [P] Define APIKey entity struct (ID, ClientID, KeyHash, KeyPrefix, Status, CreatedAt, ExpiresAt, RevokedAt, LastValidatedAt) in `internal/session/domain/apikey.go`
+- [ ] T005 Define APIKey.Validate() method with all validation rules (non-zero IDs, hash length 64, prefix length 8, valid status, expiry after creation) in `internal/session/domain/apikey.go`
+- [ ] T006 [P] Write unit tests for APIKey.Validate() — valid key, zero client ID, wrong hash length, wrong prefix length, invalid status, expiry before creation — in `internal/session/domain/apikey_test.go`
+- [ ] T007 [P] Define ResolvedIdentity struct (ClientID, ClientStatus, KeyID, KeyPrefix) in `internal/session/domain/apikey.go`
+- [ ] T008 [P] Define APIKeyService interface (Create, List, Revoke, Resolve) in `internal/session/domain/apikey_service.go`
+- [ ] T009 [P] Define APIKeyRepository interface (Create, GetByKeyHash, ListByClientID, Revoke, CountActiveByClientID, UpdateLastValidated) in `internal/session/domain/apikey_service.go`
+- [ ] T010 [P] Add domain errors ErrKeyLimitReached, ErrKeyNotFound, ErrKeyRevoked to `internal/session/domain/errors.go`
+
+### pkg/secret — SessionContext (LLD Phase 5)
+
+- [ ] T011 [P] Write unit tests for SessionContext context round-trip (store → retrieve → fields match; empty context → zero value, false) in `pkg/secret/session_context_test.go`
+- [ ] T012 [P] Implement SessionContext struct (ClientID, SessionID, CorrelationID), unexported contextKey type, WithSessionContext(), SessionContextFromContext() in `pkg/secret/session_context.go`
+
+### Broker Domain Types (LLD Phase 6)
+
+- [ ] T013 [P] Define CallerIdentity struct (ClientID, KeyID, KeyPrefix, ResolvedAt) in `internal/broker/domain/identity.go`
+- [ ] T014 [P] Define IdentitySource interface (CurrentSession, CallerIdentity, Close) in `internal/broker/domain/identity.go`
+- [ ] T015 [P] Add ErrCategoryIdentityInvalid error category to `internal/broker/domain/errors.go`
+- [ ] T016 Write unit tests for new error category mapping (identity_invalid → 503) in `internal/broker/domain/errors_test.go`
+- [ ] T017 Add identity_invalid → HTTP 503 mapping in broker domain errors in `internal/broker/domain/errors.go`
+
+**Checkpoint**: All domain types, interfaces, and value types defined. Implementation phases can begin.
+
+---
+
+## Phase 3: US3 — Administrator Creates and Manages API Keys (Priority: P1) 🎯
+
+**Goal**: Platform administrators can create, list, and revoke API keys. Plaintext returned once at creation. Per-client limit enforced. Resolve endpoint maps keys to client identities with identical errors for not-found/revoked/expired (FR-018).
+
+**Independent Test**: Create an API key → verify plaintext returned once. List → metadata only, no key material. Revoke → key no longer resolves. Hit per-client limit → creation rejected. Resolve non-existent and revoked keys → identical error responses.
+
+### Tests for US3 ⚠️
+
+> **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
+
+- [ ] T018 [P] [US3] Write unit tests for APIKeyRepository with Testcontainers PostgreSQL — Create persists key retrievable by hash, GetByKeyHash returns key for existing and ErrKeyNotFound for missing, ListByClientID returns all keys for client and empty for unknown, Revoke sets status and revoked_at, CountActiveByClientID correct count excluding revoked, UpdateLastValidated updates timestamp, expired key returned (service checks expiry) — in `internal/session/postgres/apikey_repo_test.go`
+- [ ] T019 [P] [US3] Write unit tests for APIKeyService with mock repo, registry client, and audit emitter — create happy path (registry active → count < limit → key generated → SHA-256 hash → prefix → repo.Create → audit → plaintext returned), create with expiry, client not found, client inactive, limit reached, list delegates to repo, revoke happy path + audit, revoke not found, revoke already revoked, resolve happy path (prefix → SHA-256 → GetByKeyHash → check active → check not expired → registry.GetClient → update last_validated_at → audit → return), resolve not found, resolve revoked, resolve expired — same error for all three (FR-018), resolve client inactive, prefix correctness (chars 4-12 of agk_ key), SHA-256 hash determinism — in `internal/session/service/apikey_service_test.go`
+- [ ] T020 [P] [US3] Write unit tests for API key HTTP handlers with mock APIKeyService — POST /v1/api-keys: valid → 201 with key, missing client_id → 400, client not found → 404, client inactive → 422, limit reached → 409; GET /v1/api-keys: valid client_id → 200 with key list, missing client_id → 400; DELETE /v1/api-keys/{keyId}: valid → 204, not found → 404, already revoked → 409; POST /v1/api-keys/resolve: valid key → 200 with resolved identity, missing key → 400, not found/revoked/expired → 404 identical (FR-018); verify no key material in list responses — in `internal/session/transport/http/apikey_handler_test.go`
+
+### Implementation for US3
+
+- [ ] T021 [US3] Implement APIKeyRepository PostgreSQL — Create, GetByKeyHash, ListByClientID, Revoke, CountActiveByClientID, UpdateLastValidated with proper SQL queries and error mapping — in `internal/session/postgres/apikey_repo.go`
+- [ ] T022 [US3] Implement APIKeyService — constructor (repo, registryClient, auditEmitter, maxKeysPerClient, logger, tracer, meter); Create: validate client → check limit → generate 32 random bytes → hex encode → prepend agk_ → extract prefix (chars 4-12) → SHA-256 hash hex body → persist → audit apikey.created → return plaintext; List: delegate to repo; Revoke: load key → check not already revoked → repo.Revoke → audit apikey.revoked; Resolve: strip agk_ → SHA-256 hash → GetByKeyHash → check active → check not expired → registry.GetClient → update last_validated_at → audit → return ResolvedIdentity — in `internal/session/service/apikey_service.go`
+- [ ] T023 [US3] Implement HTTP handlers CreateAPIKey, ListAPIKeys, RevokeAPIKey, ResolveAPIKey per contracts/session-manager-api-keys.md — in `internal/session/transport/http/apikey_handler.go`
+- [ ] T024 [US3] Register API key routes (POST /v1/api-keys, GET /v1/api-keys, DELETE /v1/api-keys/{keyId}, POST /v1/api-keys/resolve) in `internal/session/transport/http/routes.go`
+
+**Checkpoint**: API key CRUD and resolve fully functional. US3 independently testable via HTTP endpoints. US5 security (SHA-256 storage, error uniformity) baked into implementation.
+
+---
+
+## Phase 4: US1 — Operator Configures MCP with Pre-Bound API Key (Priority: P1)
+
+**Goal**: Broker resolves an API key at startup, caches the identity in memory, and starts the MCP server. Periodic re-validation detects revoked keys and enters degraded state.
+
+**Independent Test**: Start broker in MCP mode with valid key → resolves identity and begins serving. Invalid key → exits with non-zero code. No key in MCP mode → exits with error. Revoke key while running → broker enters degraded state within re-validation interval. All error messages identical for not-found/revoked (FR-018).
+
+### Tests for US1 ⚠️
+
+> **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
+
+- [ ] T025 [P] [US1] Write unit tests for session client extensions (CreateSession, ResolveKey) with httptest — happy path returns session/resolved identity, session-manager unavailable → error, invalid key → error, timeout → error — in `internal/broker/client/session/client_test.go`
+- [ ] T026 [P] [US1] Write unit tests for callerIdentitySource — construction resolves key + creates ephemeral session + starts re-validation; CurrentSession returns correct SessionContext (ClientID, SessionID, CorrelationID); CallerIdentity returns cached CallerIdentity; re-validation success → no state change; re-validation failure (key revoked) → degraded → CurrentSession returns error; recovery from degraded when re-validation succeeds; Close stops goroutines cleanly — in `internal/broker/identity/caller_test.go`
+
+### Implementation for US1
+
+- [ ] T027 [US1] Implement session client extensions — CreateSession(): POST /v1/sessions with client credentials → return session + token; ResolveKey(): POST /v1/api-keys/resolve with raw key → return ResolvedIdentity — in `internal/broker/client/session/client.go`
+- [ ] T028 [US1] Implement callerIdentitySource — NewCallerIdentitySource(rawKey, sessionClient, credentialSecret, cfg, logger, tracer, meter): resolve key → create ephemeral session → start background goroutines for re-validation; CurrentSession(): RLock → read current → RUnlock; CallerIdentity(): return cached immutable identity; Close(): cancel context → wait for goroutines — in `internal/broker/identity/caller.go`
+- [ ] T029 [US1] Add --caller-identity cobra flag and AGENTKEEPER_CALLER_IDENTITY env var support (env takes precedence per FR-002) in `cmd/secret-broker/main.go`
+- [ ] T030 [US1] Add identity config section defaults (revalidation_interval: 60s, session_ttl: 5m, session_rotation_threshold: 0.8) to viper in `cmd/secret-broker/config.go`
+- [ ] T031 [US1] Wire identity source into broker startup — MCP mode: require caller identity (exit if missing per FR-003), resolve key, create identity source, pass to broker service and MCP transport; HTTP mode: identity source nil, existing flow unchanged — in `cmd/secret-broker/main.go`
+- [ ] T032 [US1] Log warning when CLI flag used (not env var) about /proc argument visibility, suggesting AGENTKEEPER_CALLER_IDENTITY env var — in `cmd/secret-broker/main.go`
+
+**Checkpoint**: Broker starts in MCP mode with caller identity. Key resolution, re-validation, and degraded state functional.
+
+---
+
+## Phase 5: US2 — AI Agent Retrieves Secret via Simplified MCP Tool (Priority: P1)
+
+**Goal**: MCP tool schema has only `path` parameter — `session_token` removed entirely (breaking change per board directive). Agent calls tool with path only. Identity source provides authentication transparently.
+
+**Independent Test**: Call MCP tool with valid path → secret returned. Unauthorized path → denial. Tool schema inspection shows only `path` parameter, no `session_token`.
+
+### Tests for US2 ⚠️
+
+> **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
+
+- [ ] T033 [P] [US2] Write unit tests for simplified MCP tool — valid path → success (no session_token required), missing path → JSON-RPC -32602, session_token NOT in tool schema, identity_invalid from service → tool error with correct category — in `internal/broker/transport/mcp/server_test.go`
+- [ ] T034 [P] [US2] Write unit tests for identity-aware broker access — MCP mode with identity: uses identity source's session (no external HTTP token validation), MCP mode with degraded identity → identity_invalid error, HTTP mode unchanged (per-request token validation), SessionContext populated in context.Context for provider calls — in `internal/broker/service/broker_test.go`
+
+### Implementation for US2
+
+- [ ] T035 [US2] Update MCP tool schema: remove session_token parameter, keep only path. Update tool description per contracts/mcp-tool.md. Update handler to build AccessRequest using identity source's CurrentSession() instead of token — in `internal/broker/transport/mcp/server.go`
+- [ ] T036 [US2] Update broker service access flow — MCP mode with identity: skip external session validation, use identity source's SessionContext directly. Pass SessionContext via secret.WithSessionContext(ctx, sc) before provider call. Emit audit with auth_method: "caller_identity" — in `internal/broker/service/broker.go`
+- [ ] T037 [US2] Update AccessRequest in broker domain — make SessionToken optional for MCP identity mode — in `internal/broker/domain/request.go`
+
+**Checkpoint**: Agent calls MCP tool with only path. Identity-aware access flow operational. SessionContext passed to providers.
+
+---
+
+## Phase 6: US6 — Ephemeral Session Rotation for Provider Isolation (Priority: P1)
+
+**Goal**: Broker creates ephemeral short-lived session after key resolution and auto-rotates at 80% TTL. Each request gets current session context. Rotation failure handled gracefully — continue with current session until expiry, then degrade.
+
+**Independent Test**: Start broker → ephemeral session created. Wait for rotation interval → new session replaces old. Audit events show different session IDs across rotation boundary. Rotation failure → continue serving. Session expiry without successful rotation → degraded state.
+
+### Tests for US6 ⚠️
+
+> **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
+
+- [ ] T038 [P] [US6] Write unit tests for sessionRotator — rotation triggers at 80% TTL threshold, rotation failure continues with current session and logs warning, rotation failure + session expiry → degraded state, concurrent CurrentSession() calls during rotation are thread-safe, Close stops goroutine cleanly — in `internal/broker/identity/session_rotator_test.go`
+
+### Implementation for US6
+
+- [ ] T039 [US6] Implement sessionRotator — background goroutine with ticker at TTL * rotationThreshold; on tick: create new session via session client → WLock → swap current session → WUnlock; on failure: log warning + keep current session; on expiry with no valid session: set degraded flag — in `internal/broker/identity/session_rotator.go`
+
+**Checkpoint**: Ephemeral sessions rotate transparently. Degraded state on rotation failure + expiry. US6 independently verifiable.
+
+---
+
+## Phase 7: US4 + US5 — Audit Trail and Security Verification (Priority: P1)
+
+**Goal**: US4: Every API key lifecycle event and MCP secret access produces audit events with caller identity (key prefix) and client identity (client ID). Raw key never appears. US5: Keys stored as SHA-256 hashes. Key redacted in all logs. Error responses identical for not-found and revoked.
+
+**Independent Test**: US4: Perform lifecycle operations → inspect audit → all 5 event types present with correct fields, no raw key. US5: Create key → DB has only hash. Logs show redacted key. Non-existent and revoked key errors identical.
+
+> These stories are cross-cutting concerns implemented within US1, US2, US3, and US6. This phase captures explicit verification tests and any additional audit/security wiring.
+
+### Tests for US4 + US5 ⚠️
+
+- [ ] T040 [P] [US4] Extend APIKeyService unit tests verifying audit event emission for apikey.created and apikey.revoked events with correct fields (key_id, client_id, key_prefix — never raw key) — in `internal/session/service/apikey_service_test.go`
+- [ ] T041 [P] [US4] Extend broker service unit tests verifying MCP access audit events include auth_method: "caller_identity", key_prefix, key_id, session_id, correlation_id — in `internal/broker/service/broker_test.go`
+- [ ] T042 [P] [US5] Extend APIKeyService unit tests verifying SHA-256 hash storage (not plaintext), prefix extraction correctness (chars 4-12 of agk_ prefixed key), and resolve error uniformity (same error for not-found, revoked, expired per FR-018) — in `internal/session/service/apikey_service_test.go`
+- [ ] T043 [P] [US5] Extend identity source unit tests verifying key redaction in zap log fields — structured logs show prefix + masking characters, never raw key material — in `internal/broker/identity/caller_test.go`
+
+### Implementation for US4 + US5
+
+- [ ] T044 [US4] Ensure audit event emission in identity source: mcp.identity.resolved on successful startup resolution, mcp.identity.failed on failed resolution, mcp.identity.revoked when re-validation detects key revocation — in `internal/broker/identity/caller.go`
+- [ ] T045 [US4] Ensure MCP access audit events include auth_method, key_prefix, key_id, session_id metadata in context — in `internal/broker/service/broker.go`
+- [ ] T046 [US5] Ensure key is redacted in all zap log fields throughout identity source (prefix + masking pattern, never raw key) — in `internal/broker/identity/caller.go`
+
+**Checkpoint**: All audit events emit with correct fields. No raw key in any output. Error uniformity verified. US4 and US5 independently testable.
+
+---
+
+## Phase 8: System Tests (LLD Phase 11)
+
+**Purpose**: End-to-end Testcontainers tests per user story. Validates full stack integration across all services.
+
+- [ ] T047 [P] Create shared API key test helpers (key creation, client setup, broker MCP startup with identity) in `tests/system/apikey_helpers_test.go`
+- [ ] T048 [P] Extend broker test helpers for identity-aware broker environment (MCP mode with caller identity) in `tests/system/broker_helpers_test.go`
+- [ ] T049 [P] [US1] Write system test: start session-manager + client-admin + secret-provider + broker; create client → create API key → start broker MCP with key → verify identity resolves; start with invalid key → verify exit error; start without key in MCP mode → verify exit error; start with revoked key → verify exit error; all error messages identical (FR-018) — in `tests/system/us1_identity_mcp_test.go`
+- [ ] T050 [P] [US2] Write system test: full stack with broker MCP → call agentkeeper_secret_get with only path → verify correct secret returned; verify tool schema has no session_token parameter; call with unauthorized path → verify denial; revoke identity key → verify broker enters degraded state → tool returns identity_invalid — in `tests/system/us2_identity_simplified_test.go`
+- [ ] T051 [P] [US3] Write system test: create API key → verify plaintext returned once; list keys → metadata only (no key material); use key to resolve → verify correct client; revoke key → verify no longer resolves; create keys up to limit (5) → verify next creation fails; verify revoked keys don't count against limit; test optional expiry — in `tests/system/us3_identity_admin_test.go`
+- [ ] T052 [P] [US4] Write system test: create key → verify apikey.created audit event (key prefix, no raw key); start broker → verify mcp.identity.resolved event; access secret → verify secret.access event with auth_method "caller_identity", key_prefix, key_id, client_id, session_id; revoke key → verify apikey.revoked event; start with invalid key → verify mcp.identity.failed event; verify no raw key in any event — in `tests/system/us4_identity_audit_test.go`
+- [ ] T053 [P] [US5] Write system test: create key → query DB directly → verify only hash stored (not plaintext); start broker → capture structured logs → verify key redacted (prefix + masking); resolve non-existent key → capture error; resolve revoked key → capture error; compare errors → must be identical (SC-007) — in `tests/system/us5_identity_security_test.go`
+- [ ] T054 [P] [US6] Write system test: short session TTL (10s for test) → create key → start broker; access secret → record session ID from audit; wait for rotation; access again → record new session ID; verify different session IDs (SC-005); stop session-manager during rotation → verify broker continues with existing session; wait for session expiry with session-manager down → verify degraded state — in `tests/system/us6_identity_rotation_test.go`
+
+**Checkpoint**: All 6 user stories have end-to-end system tests (SC-008). Full stack integration validated.
+
+---
+
+## Phase 9: Polish & Cross-Cutting Concerns (LLD Phase 12)
+
+**Purpose**: Build validation, Kustomize updates, README documentation with Mermaid diagrams (board requirement)
+
+- [ ] T055 [P] Update Makefile if needed for new test patterns in `Makefile`
+- [ ] T056 [P] Update session-manager Kustomize configmap with api_keys.max_per_client in `deploy/kustomize/session-manager/`
+- [ ] T057 [P] Update broker Kustomize configmap with identity config section (revalidation_interval, session_ttl, session_rotation_threshold) in `deploy/kustomize/secret-broker/`
+- [ ] T058 [P] Update broker Kustomize deployment with AGENTKEEPER_CALLER_IDENTITY Secret ref in `deploy/kustomize/secret-broker/`
+- [ ] T059 Update project README with Mermaid diagrams: API key lifecycle (create → resolve → use → revoke), MCP mode startup flow (key resolution → session creation → serve), ephemeral session rotation timeline, updated architecture overview showing caller identity flow — in `README.md`
+- [ ] T060 Run `make fmt` — verify zero formatting issues
+- [ ] T061 Run `make lint` — verify zero lint issues
+- [ ] T062 Run `make test-unit` — verify all unit tests pass
+- [ ] T063 Run `make test-system` — verify all system tests pass
+- [ ] T064 Run `make vulncheck` — verify zero vulnerabilities
+- [ ] T065 Cross-reference implementation against all 25 functional requirements (FR-001 through FR-025) and all 8 success criteria (SC-001 through SC-008)
+- [ ] T066 Run quickstart.md validation — follow quickstart guide end-to-end
+
+---
+
+## Dependencies & Execution Order
+
+### Phase Dependencies
+
+- **Setup (Phase 1)**: No dependencies — can start immediately
+- **Foundational (Phase 2)**: Depends on Setup (Phase 1) for migration files — BLOCKS all user stories
+- **US3 (Phase 3)**: Depends on Foundational (Phase 2) — Repository needs migration; Service needs domain types and interfaces
+- **US1 (Phase 4)**: Depends on US3 (Phase 3) — Broker needs session-manager resolve endpoint operational
+- **US2 (Phase 5)**: Depends on US1 (Phase 4) — Simplified tool needs identity source wired into broker
+- **US6 (Phase 6)**: Depends on US1 (Phase 4) — Session rotation is part of identity source lifecycle
+- **US4+US5 (Phase 7)**: Depends on US3 (Phase 3) and US1 (Phase 4) — Audit and security verification across all components
+- **System Tests (Phase 8)**: Depends on ALL implementation phases (3–7) — Full stack required
+- **Polish (Phase 9)**: Depends on System Tests (Phase 8) — All tests must pass before quality gate
+
+### User Story Dependencies
+
+- **US3 (API Key Admin)**: Can start after Foundational — no dependencies on other stories. First to implement because it provides the API key infrastructure all other stories need.
+- **US1 (MCP Identity)**: Depends on US3 — Broker resolves keys via session-manager's resolve endpoint.
+- **US2 (Simplified Tool)**: Depends on US1 — MCP tool uses identity source's session context.
+- **US6 (Session Rotation)**: Can start in parallel with US2 after US1 completes — session rotation is part of identity source but independently testable.
+- **US4 (Audit Trail)**: Cross-cutting — verification tasks can run after US3 + US1 complete.
+- **US5 (Key Security)**: Cross-cutting — security properties baked into US3 implementation, verified independently.
+
+### Within Each User Story
+
+- Tests MUST be written and FAIL before implementation
+- Domain types before repositories
+- Repositories before services
+- Services before transport/handlers
+- Core implementation before integration
+- Audit and security verified per story
+
+### Parallel Opportunities
+
+**Phase 1**: T001 and T002 can run in parallel (different files)
+**Phase 2**: T003–T010 (session-manager domain), T011–T012 (pkg/secret), T013–T015 (broker domain) can all run in parallel across packages
+**Phase 3**: T018, T019, T020 (tests) can run in parallel; T021–T024 (implementation) are sequential within the session-manager package
+**Phase 4**: T025, T026 (tests) can run in parallel; T029–T032 (config/wiring) are partially parallel
+**Phase 5**: T033, T034 (tests) can run in parallel; T035–T037 (implementation) can run in parallel (different files)
+**Phase 6**: T038 (test) → T039 (implementation) sequential
+**Phase 7**: T040–T043 (verification tests) can all run in parallel; T044–T046 (wiring) can run in parallel
+**Phase 8**: All system tests T049–T054 can run in parallel (independent test files)
+**Phase 9**: T055–T058 (config/deploy) can run in parallel; T060–T064 (validation) sequential
+
+**Cross-phase parallelism**:
+- Phase 5 (US2) and Phase 6 (US6) can run in parallel after Phase 4 (US1) completes
+- Phase 7 (US4+US5 verification) can start after Phases 3+4 complete, overlapping with Phases 5–6
+
+---
+
+## Parallel Example: Phase 2 Foundational
+
+```bash
+# All domain type files are independent — can run in parallel:
+Task: "Define APIKeyStatus and APIKey in internal/session/domain/apikey.go"
+Task: "Define SessionContext in pkg/secret/session_context.go"
+Task: "Define CallerIdentity in internal/broker/domain/identity.go"
+Task: "Add errors to internal/session/domain/errors.go"
+Task: "Add errors to internal/broker/domain/errors.go"
+```
+
+## Parallel Example: Phase 8 System Tests
+
+```bash
+# All system test files are independent — can run in parallel:
+Task: "US1 system test in tests/system/us1_identity_mcp_test.go"
+Task: "US2 system test in tests/system/us2_identity_simplified_test.go"
+Task: "US3 system test in tests/system/us3_identity_admin_test.go"
+Task: "US4 system test in tests/system/us4_identity_audit_test.go"
+Task: "US5 system test in tests/system/us5_identity_security_test.go"
+Task: "US6 system test in tests/system/us6_identity_rotation_test.go"
+```
+
+---
+
+## Implementation Strategy
+
+### Dependency-Driven Order (All Stories P1)
+
+All 6 user stories are P1 (co-equal priority). Implementation order is driven by technical dependency:
+
+1. Complete Phase 1: Setup + Phase 2: Foundational → Domain types ready
+2. Complete Phase 3: US3 (API Key Admin) → Key CRUD and resolve operational
+3. Complete Phase 4: US1 (MCP Identity) → Broker resolves keys at startup
+4. Complete Phase 5: US2 + Phase 6: US6 in parallel → MCP tool simplified, rotation active
+5. Complete Phase 7: US4+US5 (Audit & Security verification) → Cross-cutting validated
+6. Complete Phase 8: System Tests → End-to-end confidence
+7. Complete Phase 9: Polish → README with Mermaid diagrams, make targets, Kustomize
+
+### MVP Scope
+
+US3 (API Key Admin) + US1 (MCP Identity) + US2 (Simplified Tool) form the minimal viable feature: an operator creates a key, starts the broker with it, and agents retrieve secrets with only a path parameter.
+
+### Incremental Delivery
+
+Each phase is a complete increment:
+- After Phase 3: API key management available via HTTP
+- After Phase 4: Broker starts with caller identity
+- After Phase 5: Agents use simplified MCP tool
+- After Phase 6: Session rotation active
+- After Phase 7: Audit and security verified
+- After Phase 8: Full test coverage
+- After Phase 9: Documentation and deployment ready
+
+---
+
+## Notes
+
+- [P] tasks = different files, no dependencies
+- [Story] label maps task to specific user story for traceability
+- Each user story should be independently completable and testable
+- Verify tests fail before implementing
+- Include observability work in each user story, not only as final polish
+- Ensure each story has at least one system test using Testcontainers (Phase 8)
+- Commit after each task or logical group
+- Stop at any checkpoint to validate story independently
+- LLD phases 1–12 are fully covered by tasks T001–T066
+- All 25 functional requirements (FR-001 through FR-025) are covered
+- All 8 success criteria (SC-001 through SC-008) are covered
+- Board requirement: Mermaid diagrams in README captured in T059
