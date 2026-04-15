@@ -184,14 +184,14 @@ phase ordering follows technical dependency, not priority.
 
 **Purpose**: End-to-end Testcontainers tests per user story. Validates full stack integration across all services.
 
-- [ ] T047 [P] Create shared API key test helpers (key creation, client setup, broker MCP startup with identity) in `tests/system/apikey_helpers_test.go`
-- [ ] T048 [P] Extend broker test helpers for identity-aware broker environment (MCP mode with caller identity) in `tests/system/broker_helpers_test.go`
-- [ ] T049 [P] [US1] Write system test: start session-manager + client-admin + secret-provider + broker; create client → create API key → start broker MCP with key → verify identity resolves; start with invalid key → verify exit error; start without key in MCP mode → verify exit error; start with revoked key → verify exit error; all error messages identical (FR-018) — in `tests/system/us1_identity_mcp_test.go`
-- [ ] T050 [P] [US2] Write system test: full stack with broker MCP → call agentkeeper_secret_get with only path → verify correct secret returned; verify tool schema has no session_token parameter; call with unauthorized path → verify denial; revoke identity key → verify broker enters degraded state → tool returns identity_invalid — in `tests/system/us2_identity_simplified_test.go`
-- [ ] T051 [P] [US3] Write system test: create API key → verify plaintext returned once; list keys → metadata only (no key material); use key to resolve → verify correct client; revoke key → verify no longer resolves; create keys up to limit (5) → verify next creation fails; verify revoked keys don't count against limit; test optional expiry — in `tests/system/us3_identity_admin_test.go`
-- [ ] T052 [P] [US4] Write system test: create key → verify apikey.created audit event (key prefix, no raw key); start broker → verify mcp.identity.resolved event; access secret → verify secret.access event with auth_method "caller_identity", key_prefix, key_id, client_id, session_id; revoke key → verify apikey.revoked event; start with invalid key → verify mcp.identity.failed event; verify no raw key in any event — in `tests/system/us4_identity_audit_test.go`
-- [ ] T053 [P] [US5] Write system test: create key → query DB directly → verify only hash stored (not plaintext); start broker → capture structured logs → verify key redacted (prefix + masking); resolve non-existent key → capture error; resolve revoked key → capture error; compare errors → must be identical (SC-007) — in `tests/system/us5_identity_security_test.go`
-- [ ] T054 [P] [US6] Write system test: short session TTL (10s for test) → create key → start broker; access secret → record session ID from audit; wait for rotation; access again → record new session ID; verify different session IDs (SC-005); stop session-manager during rotation → verify broker continues with existing session; wait for session expiry with session-manager down → verify degraded state — in `tests/system/us6_identity_rotation_test.go`
+- [x] T047 [P] Create shared API key test helpers (key creation, client setup, broker MCP startup with identity) in `tests/system/apikey_helpers_test.go`
+- [x] T048 [P] Extend broker test helpers for identity-aware broker environment (MCP mode with caller identity) in `tests/system/broker_helpers_test.go`
+- [x] T049 [P] [US1] Write system test: start session-manager + client-admin + secret-provider + broker; create client → create API key → start broker MCP with key → verify identity resolves; start with invalid key → verify exit error; start without key in MCP mode → verify exit error; start with revoked key → verify exit error; all error messages identical (FR-018) — in `tests/system/us1_identity_mcp_test.go`
+- [x] T050 [P] [US2] Write system test: full stack with broker MCP → call agentkeeper_secret_get with only path → verify correct secret returned; verify tool schema has no session_token parameter; call with unauthorized path → verify denial; revoke identity key → verify broker enters degraded state → tool returns identity_invalid — in `tests/system/us2_identity_simplified_test.go`
+- [x] T051 [P] [US3] Write system test: create API key → verify plaintext returned once; list keys → metadata only (no key material); use key to resolve → verify correct client; revoke key → verify no longer resolves; create keys up to limit (5) → verify next creation fails; verify revoked keys don't count against limit; test optional expiry — in `tests/system/us3_identity_admin_test.go`
+- [x] T052 [P] [US4] Write system test: create key → verify apikey.created audit event (key prefix, no raw key); start broker → verify mcp.identity.resolved event; access secret → verify secret.access event with auth_method "caller_identity", key_prefix, key_id, client_id, session_id; revoke key → verify apikey.revoked event; start with invalid key → verify mcp.identity.failed event; verify no raw key in any event — in `tests/system/us4_identity_audit_test.go`
+- [x] T053 [P] [US5] Write system test: create key → query DB directly → verify only hash stored (not plaintext); start broker → capture structured logs → verify key redacted (prefix + masking); resolve non-existent key → capture error; resolve revoked key → capture error; compare errors → must be identical (SC-007) — in `tests/system/us5_identity_security_test.go`
+- [x] T054 [P] [US6] Write system test: short session TTL (10s for test) → create key → start broker; access secret → record session ID from audit; wait for rotation; access again → record new session ID; verify different session IDs (SC-005); stop session-manager during rotation → verify broker continues with existing session; wait for session expiry with session-manager down → verify degraded state — in `tests/system/us6_identity_rotation_test.go`
 
 **Checkpoint**: All 6 user stories have end-to-end system tests (SC-008). Full stack integration validated.
 
@@ -213,6 +213,36 @@ phase ordering follows technical dependency, not priority.
 - [x] T064 Run `make vulncheck` — verify zero vulnerabilities
 - [x] T065 Cross-reference implementation against all 25 functional requirements (FR-001 through FR-025) and all 8 success criteria (SC-001 through SC-008)
 - [x] T066 Run quickstart.md validation — follow quickstart guide end-to-end
+
+---
+
+## Phase 10: Code Review Remediation (G1, G2, G3)
+
+**Purpose**: Fix observability gaps identified during code review ([AGE-259](/AGE/issues/AGE-259)). G3 (task tracking) resolved by marking T047–T054 complete above.
+
+### G1 — Missing `apikey_active_count` gauge metric
+
+Plan.md Observability Design specifies `apikey_active_count` (Gauge, updated on create/revoke) but the metric was never registered or emitted in `APIKeyServiceImpl`.
+
+- [ ] T067 [P] [G1] Add `Int64UpDownCounter` field `activeCount` to `APIKeyServiceImpl`, register as `apikey_active_count` in `NewAPIKeyService`, increment (+1) after successful `Create`, decrement (−1) after successful `Revoke` — in `internal/session/service/apikey_service.go`
+- [ ] T068 [P] [G1] Extend `APIKeyService` unit tests to verify `apikey_active_count` increments on create and decrements on revoke — in `internal/session/service/apikey_service_test.go`
+
+### G2 — Missing 3 structured log events
+
+Plan.md Observability Design specifies three structured log events that were never emitted.
+
+- [ ] T069 [P] [G2] Add `identity.revalidation.success` Debug-level log in `revalidate()` when re-validation succeeds and identity is NOT recovering from degraded state (i.e., normal healthy re-validation) — in `internal/broker/identity/caller.go`
+- [ ] T070 [P] [G2] Add `identity.session.created` Info-level log after the initial ephemeral session is created in `NewCallerIdentitySource` (separate from the existing `identity.startup.resolved` log which covers key resolution, not session creation) — in `internal/broker/identity/caller.go`
+- [ ] T071 [P] [G2] Add `broker.access.caller_identity` Info-level log in `Access()` when `req.IdentityMode` is true, including `correlation_id`, `client_id`, `key_prefix`, `session_id` fields from identity metadata context — in `internal/broker/service/broker.go`
+- [ ] T072 [P] [G2] Extend identity source and broker unit tests to verify the 3 new log events are emitted at correct levels — in `internal/broker/identity/caller_test.go` and `internal/broker/service/broker_test.go`
+
+### Validation
+
+- [ ] T073 Run `make fmt` — verify zero formatting issues
+- [ ] T074 Run `make lint` — verify zero lint issues
+- [ ] T075 Run `make test-unit` — verify all unit tests pass (including new assertions)
+
+**Checkpoint**: All code review findings addressed. Observability design fully implemented.
 
 ---
 
