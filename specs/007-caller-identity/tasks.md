@@ -201,18 +201,18 @@ phase ordering follows technical dependency, not priority.
 
 **Purpose**: Build validation, Kustomize updates, README documentation with Mermaid diagrams (board requirement)
 
-- [ ] T055 [P] Update Makefile if needed for new test patterns in `Makefile`
-- [ ] T056 [P] Update session-manager Kustomize configmap with api_keys.max_per_client in `deploy/kustomize/session-manager/`
-- [ ] T057 [P] Update broker Kustomize configmap with identity config section (revalidation_interval, session_ttl, session_rotation_threshold) in `deploy/kustomize/secret-broker/`
-- [ ] T058 [P] Update broker Kustomize deployment with AGENTKEEPER_CALLER_IDENTITY Secret ref in `deploy/kustomize/secret-broker/`
-- [ ] T059 Update project README with Mermaid diagrams: API key lifecycle (create → resolve → use → revoke), MCP mode startup flow (key resolution → session creation → serve), ephemeral session rotation timeline, updated architecture overview showing caller identity flow — in `README.md`
-- [ ] T060 Run `make fmt` — verify zero formatting issues
-- [ ] T061 Run `make lint` — verify zero lint issues
-- [ ] T062 Run `make test-unit` — verify all unit tests pass
-- [ ] T063 Run `make test-system` — verify all system tests pass
-- [ ] T064 Run `make vulncheck` — verify zero vulnerabilities
-- [ ] T065 Cross-reference implementation against all 25 functional requirements (FR-001 through FR-025) and all 8 success criteria (SC-001 through SC-008)
-- [ ] T066 Run quickstart.md validation — follow quickstart guide end-to-end
+- [x] T055 [P] Update Makefile if needed for new test patterns in `Makefile`
+- [x] T056 [P] Update session-manager Kustomize configmap with api_keys.max_per_client in `deploy/kustomize/session-manager/`
+- [x] T057 [P] Update broker Kustomize configmap with identity config section (revalidation_interval, session_ttl, session_rotation_threshold) in `deploy/kustomize/secret-broker/`
+- [x] T058 [P] Update broker Kustomize deployment with AGENTKEEPER_CALLER_IDENTITY Secret ref in `deploy/kustomize/secret-broker/`
+- [x] T059 Update project README with Mermaid diagrams: API key lifecycle (create → resolve → use → revoke), MCP mode startup flow (key resolution → session creation → serve), ephemeral session rotation timeline, updated architecture overview showing caller identity flow — in `README.md`
+- [x] T060 Run `make fmt` — verify zero formatting issues
+- [x] T061 Run `make lint` — verify zero lint issues
+- [x] T062 Run `make test-unit` — verify all unit tests pass
+- [x] T063 Run `make test-system` — verify all system tests pass
+- [x] T064 Run `make vulncheck` — verify zero vulnerabilities
+- [x] T065 Cross-reference implementation against all 25 functional requirements (FR-001 through FR-025) and all 8 success criteria (SC-001 through SC-008)
+- [x] T066 Run quickstart.md validation — follow quickstart guide end-to-end
 
 ---
 

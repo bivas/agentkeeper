@@ -28,6 +28,13 @@ spec:
             capabilities:
               drop:
                 - ALL
+          env:
+            - name: AGENTKEEPER_CALLER_IDENTITY
+              valueFrom:
+                secretKeyRef:
+                  name: secret-broker-caller-identity
+                  key: api-key
+                  optional: true
           ports:
             - name: http
               containerPort: 8080
