@@ -100,7 +100,7 @@ func loadConfig(configPath string) (*AppConfig, error) {
 }
 
 func setDefaults(v *viper.Viper) {
-	v.SetDefault("session_manager.base_url", "http://localhost:8082")
+	v.SetDefault("session_manager.base_url", "http://localhost:8083")
 	v.SetDefault("session_manager.timeout", "5s")
 
 	v.SetDefault("client_admin.base_url", "http://localhost:8081")
