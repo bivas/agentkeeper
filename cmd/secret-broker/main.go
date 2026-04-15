@@ -16,6 +16,7 @@ import (
 	adminclient "github.com/bivas/agentkeeper/internal/broker/client/admin"
 	sessionclient "github.com/bivas/agentkeeper/internal/broker/client/session"
 	"github.com/bivas/agentkeeper/internal/broker/domain"
+	brokeridentity "github.com/bivas/agentkeeper/internal/broker/identity"
 	"github.com/bivas/agentkeeper/internal/broker/service"
 	transporthttp "github.com/bivas/agentkeeper/internal/broker/transport/http"
 	transportmcp "github.com/bivas/agentkeeper/internal/broker/transport/mcp"
@@ -24,8 +25,9 @@ import (
 )
 
 var (
-	cfgFile string
-	mode    string
+	cfgFile        string
+	mode           string
+	callerIdentity string
 )
 
 func newRootCmd() *cobra.Command {
@@ -34,11 +36,12 @@ func newRootCmd() *cobra.Command {
 		Short:        "Agentkeeper secret brokering service",
 		SilenceUsage: true,
 		RunE: func(_ *cobra.Command, _ []string) error {
-			return run(cfgFile, mode)
+			return run(cfgFile, mode, callerIdentity)
 		},
 	}
 	cmd.Flags().StringVar(&cfgFile, "config", "", "path to config file")
 	cmd.Flags().StringVar(&mode, "mode", "http", "transport mode: http or mcp")
+	cmd.Flags().StringVar(&callerIdentity, "caller-identity", "", "opaque API key for pre-bound client identity (MCP mode)")
 	return cmd
 }
 
@@ -48,7 +51,7 @@ func main() {
 	}
 }
 
-func run(configPath, mode string) error {
+func run(configPath, mode, callerIdentityFlag string) error {
 	cfg, err := loadConfig(configPath)
 	if err != nil {
 		return fmt.Errorf("loading config: %w", err)
@@ -137,10 +140,51 @@ func run(configPath, mode string) error {
 	case "http":
 		return runHTTP(cfg, brokerSvc, auditEmitter, auditor, otelResult, logger)
 	case "mcp":
+		rawKey := resolveCallerIdentity(callerIdentityFlag, logger)
+		if rawKey == "" {
+			return fmt.Errorf("--caller-identity is required in MCP mode (set AGENTKEEPER_CALLER_IDENTITY env var or --caller-identity flag)")
+		}
+
+		identityCfg := brokeridentity.Config{
+			RevalidationInterval: cfg.Identity.RevalidationInterval,
+			SessionTTL:           cfg.Identity.SessionTTL,
+			RotationThreshold:    cfg.Identity.RotationThreshold,
+		}
+
+		identitySource, err := brokeridentity.NewCallerIdentitySource(
+			rawKey,
+			sessionValidator,
+			"",
+			identityCfg,
+			logger,
+			tracer,
+			meter,
+		)
+		if err != nil {
+			return fmt.Errorf("resolving caller identity: %w", err)
+		}
+		defer func() { _ = identitySource.Close() }()
+
 		return runMCP(cfg, brokerSvc, auditEmitter, auditor, otelResult, logger)
 	default:
 		return fmt.Errorf("unsupported mode: %q (supported: http, mcp)", mode)
 	}
+}
+
+// resolveCallerIdentity returns the API key from environment variable or CLI flag.
+// Environment variable takes precedence per FR-002. Logs a warning when the
+// CLI flag is used (not the env var) about /proc argument visibility.
+func resolveCallerIdentity(flagValue string, logger *zap.Logger) string {
+	if envVal := os.Getenv("AGENTKEEPER_CALLER_IDENTITY"); envVal != "" {
+		return envVal
+	}
+	if flagValue != "" {
+		logger.Warn("identity.cli_flag_warning",
+			zap.String("suggestion", "Use AGENTKEEPER_CALLER_IDENTITY environment variable instead of --caller-identity flag to avoid exposing the API key in /proc/*/cmdline"),
+		)
+		return flagValue
+	}
+	return ""
 }
 
 func runHTTP(cfg *AppConfig, svc domain.BrokerService, emitter *service.AuditEmitter, auditor audit.Auditor, otelResult *OTelResult, logger *zap.Logger) error {

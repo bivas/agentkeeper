@@ -96,17 +96,17 @@ phase ordering follows technical dependency, not priority.
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T025 [P] [US1] Write unit tests for session client extensions (CreateSession, ResolveKey) with httptest — happy path returns session/resolved identity, session-manager unavailable → error, invalid key → error, timeout → error — in `internal/broker/client/session/client_test.go`
-- [ ] T026 [P] [US1] Write unit tests for callerIdentitySource — construction resolves key + creates ephemeral session + starts re-validation; CurrentSession returns correct SessionContext (ClientID, SessionID, CorrelationID); CallerIdentity returns cached CallerIdentity; re-validation success → no state change; re-validation failure (key revoked) → degraded → CurrentSession returns error; recovery from degraded when re-validation succeeds; Close stops goroutines cleanly — in `internal/broker/identity/caller_test.go`
+- [x] T025 [P] [US1] Write unit tests for session client extensions (CreateSession, ResolveKey) with httptest — happy path returns session/resolved identity, session-manager unavailable → error, invalid key → error, timeout → error — in `internal/broker/client/session/client_test.go`
+- [x] T026 [P] [US1] Write unit tests for callerIdentitySource — construction resolves key + creates ephemeral session + starts re-validation; CurrentSession returns correct SessionContext (ClientID, SessionID, CorrelationID); CallerIdentity returns cached CallerIdentity; re-validation success → no state change; re-validation failure (key revoked) → degraded → CurrentSession returns error; recovery from degraded when re-validation succeeds; Close stops goroutines cleanly — in `internal/broker/identity/caller_test.go`
 
 ### Implementation for US1
 
-- [ ] T027 [US1] Implement session client extensions — CreateSession(): POST /v1/sessions with client credentials → return session + token; ResolveKey(): POST /v1/api-keys/resolve with raw key → return ResolvedIdentity — in `internal/broker/client/session/client.go`
-- [ ] T028 [US1] Implement callerIdentitySource — NewCallerIdentitySource(rawKey, sessionClient, credentialSecret, cfg, logger, tracer, meter): resolve key → create ephemeral session → start background goroutines for re-validation; CurrentSession(): RLock → read current → RUnlock; CallerIdentity(): return cached immutable identity; Close(): cancel context → wait for goroutines — in `internal/broker/identity/caller.go`
-- [ ] T029 [US1] Add --caller-identity cobra flag and AGENTKEEPER_CALLER_IDENTITY env var support (env takes precedence per FR-002) in `cmd/secret-broker/main.go`
-- [ ] T030 [US1] Add identity config section defaults (revalidation_interval: 60s, session_ttl: 5m, session_rotation_threshold: 0.8) to viper in `cmd/secret-broker/config.go`
-- [ ] T031 [US1] Wire identity source into broker startup — MCP mode: require caller identity (exit if missing per FR-003), resolve key, create identity source, pass to broker service and MCP transport; HTTP mode: identity source nil, existing flow unchanged — in `cmd/secret-broker/main.go`
-- [ ] T032 [US1] Log warning when CLI flag used (not env var) about /proc argument visibility, suggesting AGENTKEEPER_CALLER_IDENTITY env var — in `cmd/secret-broker/main.go`
+- [x] T027 [US1] Implement session client extensions — CreateSession(): POST /v1/sessions with client credentials → return session + token; ResolveKey(): POST /v1/api-keys/resolve with raw key → return ResolvedIdentity — in `internal/broker/client/session/client.go`
+- [x] T028 [US1] Implement callerIdentitySource — NewCallerIdentitySource(rawKey, sessionClient, credentialSecret, cfg, logger, tracer, meter): resolve key → create ephemeral session → start background goroutines for re-validation; CurrentSession(): RLock → read current → RUnlock; CallerIdentity(): return cached immutable identity; Close(): cancel context → wait for goroutines — in `internal/broker/identity/caller.go`
+- [x] T029 [US1] Add --caller-identity cobra flag and AGENTKEEPER_CALLER_IDENTITY env var support (env takes precedence per FR-002) in `cmd/secret-broker/main.go`
+- [x] T030 [US1] Add identity config section defaults (revalidation_interval: 60s, session_ttl: 5m, session_rotation_threshold: 0.8) to viper in `cmd/secret-broker/config.go`
+- [x] T031 [US1] Wire identity source into broker startup — MCP mode: require caller identity (exit if missing per FR-003), resolve key, create identity source, pass to broker service and MCP transport; HTTP mode: identity source nil, existing flow unchanged — in `cmd/secret-broker/main.go`
+- [x] T032 [US1] Log warning when CLI flag used (not env var) about /proc argument visibility, suggesting AGENTKEEPER_CALLER_IDENTITY env var — in `cmd/secret-broker/main.go`
 
 **Checkpoint**: Broker starts in MCP mode with caller identity. Key resolution, re-validation, and degraded state functional.
 
