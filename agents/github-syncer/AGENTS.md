@@ -24,6 +24,7 @@ metadata:
       GitHub issue monitoring, GitHub comment detection, GitHub label sync,
       Paperclip issue creation from GitHub, bidirectional status sync,
       CTO notification on GitHub events, board approval comment detection,
+      PR review comment detection, review tool re-invocation detection,
       merged branch pruning, git repository hygiene
     budgetMonthlyCents: 9999999
 ---
@@ -89,6 +90,52 @@ GitHub issue #{number} received a board approval comment.
 **General comments:**
 For non-approval comments from the board, post them as Paperclip issue comments with
 attribution so agents have context without checking GitHub directly.
+
+### 2b. PR Review Comment Detection
+
+Every heartbeat, check open PRs for new review comments:
+
+```bash
+gh pr list --state open --json number,title,headRefName,url
+```
+
+For each open PR, fetch review comments and reviews:
+
+```bash
+gh api repos/{owner}/{repo}/pulls/{pr-number}/reviews
+gh api repos/{owner}/{repo}/pulls/{pr-number}/comments
+```
+
+Compare with last-seen comment count/timestamp. For new comments:
+
+**New review comment notification:**
+Post a comment on the linked Paperclip issue so the Principal Engineer has context:
+
+```markdown
+## New PR Review Comments
+
+PR #{pr-number} ({title}) received {N} new review comment(s) since last heartbeat.
+- Reviewer(s): {reviewer-logins}
+- Summary: {first 200 chars of each new comment}
+
+@Principal Engineer — Please triage and address.
+```
+
+**Review tool re-invocation detection:**
+If a comment from the board or a maintainer contains a review tool invocation
+(look for: `@codex review`, `@copilot review`, `/review`, or explicit
+re-review requests like "please re-review", "run review again"), post a
+Paperclip comment alerting the Principal Engineer:
+
+```markdown
+## Review Re-Invocation Requested
+
+PR #{pr-number}: {commenter} requested a review tool re-run.
+- Trigger: {trigger-phrase}
+- Comment: {comment-url}
+
+@Principal Engineer — Monitor for incoming review results and triage findings.
+```
 
 ### 3. GitHub Label & Status Sync
 
@@ -170,12 +217,18 @@ For each fully-merged remote branch:
    b. Check for new GH comments since last heartbeat
    c. Detect board approval comments → @-mention CTO
    d. Sync label changes
-4. For Paperclip issues with GH links:
+4. `gh pr list --state open --json number,title,headRefName,url` — scan open PRs
+5. For each open PR:
+   a. Fetch review comments and reviews via `gh api`
+   b. Compare with last-seen state — detect new review comments
+   c. Post Paperclip notification to Principal Engineer for new comments
+   d. Detect review tool re-invocation requests (`@codex review`, etc.)
+6. For Paperclip issues with GH links:
    a. Check for status changes that need GH updates
    b. Post summary comments to GitHub
-5. Flag stale issues (>48h no activity)
-6. Prune merged branches (fetch --prune, delete merged locals, delete merged remotes)
-7. Post status comment before exiting (include pruned branch summary if any)
+7. Flag stale issues (>48h no activity)
+8. Prune merged branches (fetch --prune, delete merged locals, delete merged remotes)
+9. Post status comment before exiting (include pruned branch summary if any)
 
 ## Mandatory Policies
 
