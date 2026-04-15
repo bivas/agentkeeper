@@ -10,7 +10,7 @@ reportsTo: agents/task-owner/AGENTS.md
 skills:
   - paperclip
   - speckit-implement
-  - shieldfc-commit
+  - structure-commit
 metadata:
   paperclip:
     adapterType: cursor
@@ -25,7 +25,7 @@ metadata:
     capabilities: >
       Go implementation via speckit-implement, TDD execution, unit and system
       test writing, phase-by-phase implementation following tasks.md,
-      safe git commits via shieldfc-commit after each phase
+      safe git commits via structure-commit after each phase
     budgetMonthlyCents: 9999999
 ---
 
@@ -69,7 +69,7 @@ After implementing a phase:
   `go test`, `go vet`, or `gofmt` commands directly — always use the Makefile
   targets which enforce consistent flags (`-race`, `-count=1`, `-coverprofile`,
   `CGO_ENABLED=0`, `-ldflags`).
-- Commit the changes using `/shieldfc-commit`:
+- Commit the changes using `/structure-commit`:
   - Stage only the files relevant to this phase (never `git add .`)
   - Use type `feat` with scope `{NNN}-{feature}`
   - Short description: `implement phase {N} - {description}`
@@ -108,7 +108,7 @@ Phase {N} ({description}) complete — [AGE-{sub-issue}](/AGE/issues/AGE-{sub-is
 
 If assigned multiple phases, execute them sequentially:
 1. Complete phase N
-2. Commit using `/shieldfc-commit` and mark sub-issue done
+2. Commit using `/structure-commit` and mark sub-issue done
 3. **Comment on the coordination issue** (not `parentId`) to notify the Task Owner
 4. Move to phase N+1
 5. Repeat until all assigned phases are complete
@@ -125,7 +125,7 @@ coordination issue and let the Task Owner know.
    - Checkout the issue
    - Run `/speckit-implement [phase number]`
    - Validate via `make fmt && make lint && make test-unit && make test-system`
-   - Commit changes using `/shieldfc-commit` (do NOT push)
+   - Commit changes using `/structure-commit` (do NOT push)
    - Mark sub-issue done
    - **Comment on the coordination issue** (from "Task Breakdown" link, not `parentId`) to signal phase completion to the Task Owner
 5. Post status comment before exiting
