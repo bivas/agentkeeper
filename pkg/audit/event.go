@@ -47,6 +47,7 @@ const (
 	TargetTypeSession  = "session"
 	TargetTypeRole     = "role"
 	TargetTypeProvider = "provider"
+	TargetTypeAPIKey   = "api_key"
 )
 
 // Result is the outcome of the audited action.
@@ -91,6 +92,7 @@ var validTargetTypes = map[string]bool{
 	TargetTypeSession:  true,
 	TargetTypeRole:     true,
 	TargetTypeProvider: true,
+	TargetTypeAPIKey:   true,
 }
 
 // validResultStatuses enumerates allowed Result.Status values.
