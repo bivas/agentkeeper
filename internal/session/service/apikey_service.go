@@ -191,7 +191,8 @@ func (s *APIKeyServiceImpl) Revoke(ctx context.Context, keyID uuid.UUID) error {
 	defer span.End()
 
 	now := time.Now().UTC()
-	if err := s.repo.Revoke(ctx, keyID, now); err != nil {
+	key, err := s.repo.Revoke(ctx, keyID, now)
+	if err != nil {
 		span.RecordError(err)
 		s.opCount.Add(ctx, 1, metric.WithAttributes(
 			attribute.String("operation", "revoke"), attribute.String("result", "error"),
@@ -202,21 +203,26 @@ func (s *APIKeyServiceImpl) Revoke(ctx context.Context, keyID uuid.UUID) error {
 	s.audit.Emit(ctx, domain.AuditEvent{
 		Action:     "apikey.revoked",
 		ActorType:  "system",
-		ActorID:    keyID.String(),
+		ActorID:    key.ClientID.String(),
 		TargetID:   keyID.String(),
 		TargetType: "api_key",
 		Result:     "success",
 		Metadata: map[string]string{
-			"key_id": keyID.String(),
+			"key_id":     keyID.String(),
+			"client_id":  key.ClientID.String(),
+			"key_prefix": key.KeyPrefix,
 		},
 	})
 
 	s.opCount.Add(ctx, 1, metric.WithAttributes(
 		attribute.String("operation", "revoke"), attribute.String("result", "success"),
 	))
+	span.SetAttributes(attribute.String("key_prefix", key.KeyPrefix))
 
 	s.logger.Info("apikey.revoked",
 		zap.String("key_id", keyID.String()),
+		zap.String("client_id", key.ClientID.String()),
+		zap.String("key_prefix", key.KeyPrefix),
 	)
 
 	return nil

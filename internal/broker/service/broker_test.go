@@ -752,6 +752,57 @@ func TestAccess_MCPIdentityMode_AuditMetadata(t *testing.T) {
 	assert.Equal(t, "key-001", evt.Metadata["key_id"])
 	assert.Equal(t, "sess-001", evt.Metadata["session_id"])
 	assert.Equal(t, "mcp", evt.Metadata["transport"])
+	assert.Equal(t, "corr-audit", evt.CorrelationID, "T041: correlation_id must be present in audit event")
+}
+
+// --- Phase 7 (T041): MCP Access Audit Completeness ---
+
+func TestAccess_MCPIdentityMode_AuditContainsAllRequiredFields(t *testing.T) {
+	validator := &mockSessionValidator{}
+	checker := &mockAuthorizationChecker{result: &domain.AuthorizationResult{Allowed: true}}
+	provider := &mockSecretProvider{value: secret.SecretValue{Data: []byte("s3cret")}}
+	emitter := &mockAuditEmitter{}
+
+	svc := NewBrokerService(validator, checker, provider, emitter, zap.NewNop(), traceNoop.Tracer{}, nil)
+
+	sc := secret.SessionContext{
+		ClientID:      "identity-client",
+		SessionID:     "sess-042",
+		CorrelationID: "corr-t041",
+	}
+	ctx := secret.WithSessionContext(context.Background(), sc)
+	ctx = context.WithValue(ctx, domain.TransportKey, "mcp")
+	ctx = domain.WithIdentityMetadata(ctx, domain.IdentityMetadata{
+		AuthMethod: "caller_identity",
+		KeyPrefix:  "deadbeef",
+		KeyID:      "key-042",
+		SessionID:  "sess-042",
+	})
+
+	req := domain.AccessRequest{
+		SecretPath:    "myapp/api-token",
+		CorrelationID: "corr-t041",
+		IdentityMode:  true,
+	}
+	_, err := svc.Access(ctx, req)
+	require.NoError(t, err)
+
+	require.Len(t, emitter.events, 1)
+	evt := emitter.events[0]
+
+	assert.Equal(t, "secret.access", evt.EventType)
+	assert.Equal(t, "success", evt.Result)
+	assert.Equal(t, "corr-t041", evt.CorrelationID, "correlation_id must be propagated")
+	assert.Equal(t, "identity-client", evt.ClientID, "client_id must come from identity context")
+
+	assert.Equal(t, "caller_identity", evt.Metadata["auth_method"],
+		"auth_method must be caller_identity in MCP identity mode")
+	assert.Equal(t, "deadbeef", evt.Metadata["key_prefix"],
+		"key_prefix must be present in audit metadata")
+	assert.Equal(t, "key-042", evt.Metadata["key_id"],
+		"key_id must be present in audit metadata")
+	assert.Equal(t, "sess-042", evt.Metadata["session_id"],
+		"session_id must be present in audit metadata")
 }
 
 type contextCapturingProvider struct {

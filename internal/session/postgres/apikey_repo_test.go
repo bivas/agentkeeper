@@ -130,14 +130,15 @@ func TestAPIKeyRepository_Revoke(t *testing.T) {
 	require.NoError(t, repo.Create(ctx, key))
 
 	revokedAt := time.Now().UTC().Truncate(time.Microsecond)
-	err := repo.Revoke(ctx, key.ID, revokedAt)
+	revoked, err := repo.Revoke(ctx, key.ID, revokedAt)
 	require.NoError(t, err)
-
-	found, err := repo.GetByKeyHash(ctx, key.KeyHash)
-	require.NoError(t, err)
-	assert.Equal(t, domain.APIKeyStatusRevoked, found.Status)
-	require.NotNil(t, found.RevokedAt)
-	assert.WithinDuration(t, revokedAt, *found.RevokedAt, time.Second)
+	require.NotNil(t, revoked)
+	assert.Equal(t, key.ID, revoked.ID)
+	assert.Equal(t, key.ClientID, revoked.ClientID)
+	assert.Equal(t, key.KeyPrefix, revoked.KeyPrefix)
+	assert.Equal(t, domain.APIKeyStatusRevoked, revoked.Status)
+	require.NotNil(t, revoked.RevokedAt)
+	assert.WithinDuration(t, revokedAt, *revoked.RevokedAt, time.Second)
 }
 
 func TestAPIKeyRepository_Revoke_NotFound(t *testing.T) {
@@ -145,7 +146,7 @@ func TestAPIKeyRepository_Revoke_NotFound(t *testing.T) {
 	repo := newAPIKeyRepo(t, pool)
 	ctx := context.Background()
 
-	err := repo.Revoke(ctx, uuid.New(), time.Now().UTC())
+	_, err := repo.Revoke(ctx, uuid.New(), time.Now().UTC())
 	require.Error(t, err)
 	assert.ErrorIs(t, err, domain.ErrKeyNotFound)
 }
@@ -167,7 +168,8 @@ func TestAPIKeyRepository_CountActiveByClientID(t *testing.T) {
 	revokedKey := makeAPIKey(clientID)
 	revokedKey.KeyHash = strings.Repeat("c3", 32)
 	require.NoError(t, repo.Create(ctx, revokedKey))
-	require.NoError(t, repo.Revoke(ctx, revokedKey.ID, time.Now().UTC()))
+	_, err := repo.Revoke(ctx, revokedKey.ID, time.Now().UTC())
+	require.NoError(t, err)
 
 	count, err := repo.CountActiveByClientID(ctx, clientID)
 	require.NoError(t, err)
