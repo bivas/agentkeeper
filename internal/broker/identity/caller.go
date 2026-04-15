@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -54,6 +55,10 @@ func NewCallerIdentitySource(
 	meter metric.Meter,
 	audit domain.AuditEmitter,
 ) (*CallerIdentitySource, error) {
+	if cfg.RevalidationInterval <= 0 {
+		return nil, fmt.Errorf("identity: RevalidationInterval must be positive, got %s", cfg.RevalidationInterval)
+	}
+
 	ctx := context.Background()
 
 	resolved, err := client.ResolveKey(ctx, rawKey)
