@@ -55,7 +55,7 @@ func New(ttl time.Duration, disabled bool, meter metric.Meter) *SessionCache {
 // Get returns a cached validation entry for tokenHash and whether it was a hit.
 // Expired entries are removed lazily and reported as misses.
 func (c *SessionCache) Get(tokenHash string) (*domain.CacheEntry, bool) {
-	if c.disabled {
+	if c == nil || c.disabled {
 		return nil, false
 	}
 
@@ -93,7 +93,7 @@ func (c *SessionCache) Get(tokenHash string) (*domain.CacheEntry, bool) {
 
 // Store inserts or replaces the cache entry keyed by entry.TokenHash.
 func (c *SessionCache) Store(entry *domain.CacheEntry) {
-	if c.disabled {
+	if c == nil || c.disabled {
 		return
 	}
 	c.mu.Lock()
@@ -103,7 +103,7 @@ func (c *SessionCache) Store(entry *domain.CacheEntry) {
 
 // InvalidateByClient removes all entries belonging to clientID.
 func (c *SessionCache) InvalidateByClient(clientID uuid.UUID) {
-	if c.disabled {
+	if c == nil || c.disabled {
 		return
 	}
 	c.mu.Lock()

@@ -100,7 +100,7 @@ func TestUS2_ValidateSession_CacheHit_RepeatedValidation(t *testing.T) {
 }
 
 func TestUS2_ValidateSession_GracefulDegradation_NilCache(t *testing.T) {
-	env := setupSessionTestEnv(t)
+	env := setupSessionTestEnvWithTypedNilCache(t)
 	clientID := uuid.New().String()
 
 	env.setMockAdminActiveClient([]string{"reader"})

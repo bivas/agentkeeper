@@ -17,6 +17,7 @@ import (
 	"go.uber.org/zap/zapcore"
 
 	sessioncache "github.com/bivas/agentkeeper/internal/session/cache"
+	"github.com/bivas/agentkeeper/internal/session/domain"
 	"github.com/bivas/agentkeeper/internal/session/postgres"
 	"github.com/bivas/agentkeeper/internal/session/registry"
 	"github.com/bivas/agentkeeper/internal/session/service"
@@ -109,7 +110,7 @@ func runServer(configPath string) error {
 		return fmt.Errorf("creating audit emitter: %w", err)
 	}
 
-	var cache *sessioncache.SessionCache
+	var cache domain.SessionCache
 	if cfg.Cache.Enabled {
 		cache = sessioncache.New(cfg.Cache.TTL, false, meter)
 		logger.Info("validation cache enabled", zap.Duration("ttl", cfg.Cache.TTL))

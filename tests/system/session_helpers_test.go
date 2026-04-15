@@ -326,6 +326,105 @@ func setupSessionTestEnvWithCache(t *testing.T) *sessionTestEnv {
 	return env
 }
 
+// setupSessionTestEnvWithTypedNilCache reproduces the exact main.go code path
+// where cache.enabled=false produces a typed-nil *SessionCache (not an untyped
+// nil interface). This exercises the nil-receiver guards on SessionCache methods.
+func setupSessionTestEnvWithTypedNilCache(t *testing.T) *sessionTestEnv {
+	t.Helper()
+	ctx := context.Background()
+
+	pgContainer, err := tcpostgres.Run(ctx,
+		"postgres:16-alpine",
+		tcpostgres.WithDatabase("agentkeeper_session_test"),
+		tcpostgres.WithUsername("testuser"),
+		tcpostgres.WithPassword("testpass"),
+		testcontainers.WithWaitStrategy(
+			wait.ForLog("database system is ready to accept connections").
+				WithOccurrence(2).
+				WithStartupTimeout(30*time.Second),
+		),
+	)
+	require.NoError(t, err, "start postgres container")
+	t.Cleanup(func() {
+		if err := pgContainer.Terminate(ctx); err != nil {
+			t.Logf("terminate postgres container: %v", err)
+		}
+	})
+
+	connStr, err := pgContainer.ConnectionString(ctx, "sslmode=disable")
+	require.NoError(t, err)
+
+	require.NoError(t, sessionpg.RunMigrations(connStr))
+
+	pool, err := pgxpool.New(ctx, connStr)
+	require.NoError(t, err)
+	t.Cleanup(func() { pool.Close() })
+
+	auditDir := t.TempDir()
+	logger := zap.NewNop()
+
+	fileAuditor, err := audit.NewFileAuditor(audit.Config{
+		OutputDir:     auditDir,
+		MaxFileSize:   1 << 30,
+		FsyncPerEvent: true,
+		DrainTimeout:  5 * time.Second,
+	}, logger)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = fileAuditor.Close(ctx) })
+
+	meter := metricNoop.Meter{}
+	tracer := traceNoop.Tracer{}
+
+	env := &sessionTestEnv{
+		auditDir: auditDir,
+		pool:     pool,
+	}
+
+	env.adminHandler = func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}
+	env.mockAdminSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		env.adminHandler(w, r)
+	}))
+	t.Cleanup(env.mockAdminSrv.Close)
+
+	sessionRepo, err := sessionpg.NewSessionRepository(pool, meter, tracer)
+	require.NoError(t, err)
+	credRepo, err := sessionpg.NewCredentialRepository(pool, meter, tracer)
+	require.NoError(t, err)
+
+	auditEmitter, err := service.NewAuditEmitter(fileAuditor, "session-manager", logger, meter, tracer)
+	require.NoError(t, err)
+
+	authenticator := service.NewAuthenticator(credRepo, logger)
+	registryClient := registry.NewClient(env.mockAdminSrv.URL, 5*time.Second, logger, tracer, meter)
+
+	var cache *sessioncache.SessionCache // typed nil — matches main.go when cache.enabled=false
+
+	sessionSvc, err := service.NewSessionService(
+		sessionRepo, credRepo, authenticator, registryClient,
+		cache,
+		auditEmitter,
+		logger,
+		meter,
+		tracer,
+		time.Hour,
+	)
+	require.NoError(t, err)
+
+	credSvc := service.NewCredentialService(credRepo)
+	handler := transporthttp.NewHandler(sessionSvc, credSvc, logger)
+	healthHandler := transporthttp.NewHealthHandler(pool, false)
+	router := transporthttp.NewRouter(handler, healthHandler, logger)
+
+	srv := httptest.NewServer(router)
+	t.Cleanup(srv.Close)
+
+	env.baseURL = srv.URL
+	env.sessionSvc = sessionSvc
+	return env
+}
+
 func (e *sessionTestEnv) postJSON(t *testing.T, path string, body interface{}) *http.Response {
 	t.Helper()
 	data, err := json.Marshal(body)
