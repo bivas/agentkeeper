@@ -38,7 +38,15 @@ func TestUS7_HealthEndpoint_SessionManagerDown(t *testing.T) {
 
 	// Stop session-manager
 	env.sessionSrv.Close()
-	time.Sleep(100 * time.Millisecond)
+
+	require.Eventually(t, func() bool {
+		r, err := http.Get(env.brokerURL + "/healthz")
+		if err != nil {
+			return false
+		}
+		r.Body.Close()
+		return r.StatusCode == http.StatusServiceUnavailable
+	}, 2*time.Second, 50*time.Millisecond, "health should report unhealthy after session-manager stops")
 
 	resp2, err := http.Get(env.brokerURL + "/healthz")
 	require.NoError(t, err)
@@ -60,7 +68,15 @@ func TestUS7_HealthEndpoint_ClientAdminDown(t *testing.T) {
 
 	// Stop client-admin
 	env.adminSrv.Close()
-	time.Sleep(100 * time.Millisecond)
+
+	require.Eventually(t, func() bool {
+		r, err := http.Get(env.brokerURL + "/healthz")
+		if err != nil {
+			return false
+		}
+		r.Body.Close()
+		return r.StatusCode == http.StatusServiceUnavailable
+	}, 2*time.Second, 50*time.Millisecond, "health should report unhealthy after client-admin stops")
 
 	resp, err := http.Get(env.brokerURL + "/healthz")
 	require.NoError(t, err)

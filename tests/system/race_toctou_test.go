@@ -4,8 +4,10 @@ package system
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -13,7 +15,9 @@ import (
 )
 
 // T205: Concurrent soft-delete + path-rule-grant must not leave a path rule
-// on a deleted client. The atomic SQL guards eliminate the TOCTOU window.
+// on a deleted client. The FOR UPDATE lock on the client row in Grant
+// serializes with the UPDATE in Delete, eliminating the TOCTOU window.
+// Delete also purges path_rules in the same CTE as a defense-in-depth measure.
 func TestRace_ConcurrentDeleteAndGrant_NoPathRuleOnDeletedClient(t *testing.T) {
 	env := setupAdminTestEnv(t)
 	const iterations = 10
@@ -25,13 +29,14 @@ func TestRace_ConcurrentDeleteAndGrant_NoPathRuleOnDeletedClient(t *testing.T) {
 			var wg sync.WaitGroup
 			wg.Add(2)
 
-			var deleteStatus int
-			var grantStatus int
+			var deleteStatus atomic.Int32
+			var grantStatus atomic.Int32
 
 			go func() {
 				defer wg.Done()
 				resp := env.del(t, "/v1/clients/"+client.ID)
-				deleteStatus = resp.StatusCode
+				deleteStatus.Store(int32(resp.StatusCode))
+				_, _ = io.Copy(io.Discard, resp.Body)
 				resp.Body.Close()
 			}()
 
@@ -41,14 +46,13 @@ func TestRace_ConcurrentDeleteAndGrant_NoPathRuleOnDeletedClient(t *testing.T) {
 					"pattern":   fmt.Sprintf("race/%d/secret", i),
 					"createdBy": "tester",
 				})
-				grantStatus = resp.StatusCode
+				grantStatus.Store(int32(resp.StatusCode))
+				_, _ = io.Copy(io.Discard, resp.Body)
 				resp.Body.Close()
 			}()
 
 			wg.Wait()
 
-			// After both operations complete, verify invariant:
-			// if the client is deleted, no path rule should exist for it.
 			profileResp := env.get(t, "/v1/clients/"+client.ID)
 			require.Equal(t, http.StatusOK, profileResp.StatusCode)
 			profile := decodeBody[adminProfileResp](t, profileResp)
@@ -56,7 +60,7 @@ func TestRace_ConcurrentDeleteAndGrant_NoPathRuleOnDeletedClient(t *testing.T) {
 			if profile.Status == "deleted" {
 				assert.Empty(t, profile.PathRules,
 					"deleted client must not have path rules (delete=%d, grant=%d)",
-					deleteStatus, grantStatus)
+					deleteStatus.Load(), grantStatus.Load())
 			}
 		})
 	}

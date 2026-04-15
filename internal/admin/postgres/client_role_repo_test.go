@@ -152,8 +152,9 @@ func TestClientRoleRepository_Assign_DeletedClient_ReturnsNotActive(t *testing.T
 	assert.ErrorIs(t, err, domain.ErrClientNotActive)
 }
 
-// T199: Revoke returns ErrClientNotActive when client is deleted.
-func TestClientRoleRepository_Revoke_DeletedClient_ReturnsNotActive(t *testing.T) {
+// T199: Revoke returns ErrNotFound when client is deleted, because
+// Delete cascade-purges associated client_roles.
+func TestClientRoleRepository_Revoke_DeletedClient_ReturnsNotFound(t *testing.T) {
 	pool := setupTestDB(t)
 	clientRepo := newClientRepo(t, pool)
 	roleRepo := newRoleRepo(t, pool)
@@ -180,7 +181,7 @@ func TestClientRoleRepository_Revoke_DeletedClient_ReturnsNotActive(t *testing.T
 	require.NoError(t, clientRepo.Delete(ctx, client.ID))
 
 	err = crRepo.Revoke(ctx, client.ID, role.ID)
-	assert.ErrorIs(t, err, domain.ErrClientNotActive)
+	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
 func TestClientRoleRepository_ListByClient_Empty(t *testing.T) {
