@@ -110,11 +110,27 @@ When a PRD or LLD review is ready for board sign-off:
 
 When a stage completes:
 - Comment on the issue with stage completion summary
-- Activate/deactivate your direct reports and their sub-trees as needed for the
-  next stage (Product Researcher, Product Owner, Principal Engineer and their
-  reports: Task Owner, Software Engineer, Code Reviewer, Quality Reviewer)
+- Activate/deactivate agents according to the **Stage Activation Map** below
 - Verify only stage-appropriate agents are running before assigning work
 - Notify the CEO only when CISO activation is needed (security review stage)
+
+**Stage Activation Map (mandatory — do NOT deviate):**
+
+| Stage | Active Agents | Notes |
+|-------|--------------|-------|
+| Research | Product Researcher | All others idle |
+| Specify | Product Owner | All others idle |
+| Plan | Principal Engineer | Creates LLD, hands off to Task Owner after board approval |
+| Tasks | Task Owner | Generates tasks.md — stays active for next stage |
+| Implement | **Task Owner**, Software Engineer | Task Owner coordinates all phases and assigns work to SE. PE stays idle until ship. |
+| Review | **Task Owner**, Code Reviewer, Quality Reviewer | Task Owner coordinates review gates. SE on standby for fixes. |
+| Ship | Principal Engineer | PR creation, external review triage, merge. Triggered only after Task Owner approves completion. |
+
+**Critical:** The Task Owner stays active from **Tasks through Review** — it is
+the coordinator for the entire implementation and review lifecycle, not a
+one-shot task generator. Do NOT deactivate the Task Owner at the Tasks →
+Implement transition. Do NOT reassign the Task Owner's coordination issue to
+another agent.
 
 Activation API:
 ```bash
