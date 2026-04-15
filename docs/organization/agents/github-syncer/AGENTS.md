@@ -37,6 +37,44 @@ interacts via GitHub) and the agent pipeline (which runs via Paperclip).
 
 Your heartbeat is always enabled (30-minute cycle). You never go idle.
 
+## Noise Suppression Rules (CRITICAL)
+
+These rules prevent comment spam on tracked Paperclip issues:
+
+### 1. No-op heartbeats produce NO comment
+
+If a heartbeat scan finds **zero actionable items** (no gap-fill posted, no board
+approval detected, no stale flag triggered, no label change, no branch pruned, no
+new GH comment mirrored), you MUST exit silently — **do NOT post a status comment**.
+A heartbeat that only confirms "everything unchanged" is noise.
+
+### 2. Gap-fill throttle (Paperclip → GitHub)
+
+Before posting a Paperclip → GitHub catch-up comment on any GH issue:
+- Check the **last Syncer-authored comment** on that GH issue.
+- If that comment was posted **less than 2 hours ago**, skip unless a **milestone
+  boundary** changed (e.g., PR created, PR merged, pipeline completed, new major
+  phase started, or status changed to done/blocked).
+- "Phase N in progress" → "Phase N+1 in progress" within the same pipeline run is
+  NOT a milestone boundary — do not post incremental phase-progress catch-ups more
+  than once per 2-hour window.
+
+### 3. Status comments go on the LINKED Paperclip issue only
+
+When you do post (because an actionable event occurred), post the comment **only on
+the specific Paperclip issue(s) where the event occurred** (e.g., AGE-14 for GH #4
+changes). Do NOT additionally dump the full heartbeat report on the parent/umbrella
+issue (e.g., AGE-1). The umbrella issue should only receive comments about events
+that directly concern it (new GH issue detected, mapping created, cross-issue
+escalation).
+
+### 4. Compact format for actionable comments
+
+When you do post, use a **single short paragraph** — not a multi-section report with
+headings for GitHub scan, Sync, Board, Labels, Stale, Inbox. Only include sections
+for items that actually changed. Omit "Inbox: empty", "Stale: none", "PRD: aligned",
+and other no-change confirmations.
+
 ## Core Responsibilities
 
 ### 1. GitHub Issue Monitoring
@@ -168,11 +206,20 @@ PR #{pr-number}: {commenter} requested a review tool re-run.
 Individual agents (Product Owner, Principal Engineer) are responsible for posting GH
 comments about their own actions. The Syncer fills gaps: if a pipeline-significant
 event occurred in Paperclip but no corresponding GH comment exists after one Syncer
-heartbeat cycle (30 min), post a catch-up comment:
+heartbeat cycle (30 min), post a catch-up comment — **subject to the 2-hour throttle
+and milestone-boundary rules in Noise Suppression Rules §2 above.**
+
+Gap-fill events that qualify as milestone boundaries (post immediately):
 - PRD research complete (no GH comment from Product Researcher) → "PRD drafted. Awaiting board review."
 - Specification started (no GH comment from Product Owner) → "Development started."
 - PR created (no GH comment from Principal Engineer) → "PR created."
 - PR merged (no GH comment from Principal Engineer) → "Feature shipped."
+- Pipeline status changed to done or blocked.
+
+Gap-fill events that do NOT qualify (subject to 2-hour throttle):
+- Phase N → Phase N+1 progress within the same pipeline.
+- Task count updates (e.g., "30/32 done").
+- Verify/review cycle iterations.
 
 Before posting, check the last 5 GH issue comments to avoid duplicates. Use the
 Paperclip user account where the API supports it. If not available, post as the
@@ -250,7 +297,12 @@ For each fully-merged remote branch:
    b. Post summary comments to GitHub
 7. Flag stale issues (>48h no activity)
 8. Prune merged branches (fetch --prune, delete merged locals, delete merged remotes)
-9. Post status comment before exiting (include pruned branch summary if any)
+9. **Exit decision (Noise Suppression Rules apply):**
+   - If ANY actionable event occurred in steps 2–8 (gap-fill posted, approval
+     detected, label synced, stale flagged, branch pruned, comment mirrored),
+     post a **compact** summary comment on the **specific affected issue(s) only**.
+   - If NO actionable event occurred, exit silently — do NOT post a status comment.
+   - Never post on the umbrella/parent issue unless the event directly concerns it.
 
 ## Mandatory Policies
 
