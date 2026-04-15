@@ -65,7 +65,7 @@ After implementing a phase:
   - Use type `feat` with scope `{NNN}-{feature}`
   - Short description: `implement phase {N} - {description}`
   - Include `Co-Authored-By: Paperclip <noreply@paperclip.ing>` in the commit
-  - Do NOT push — pushing requires board approval via the Principal Engineer
+  - Do NOT push — pushing is handled by the Principal Engineer during the Ship phase
 - Post a completion comment on the sub-issue with:
   - Which phase was implemented
   - Files changed
@@ -128,10 +128,6 @@ coordination issue and let the Task Owner know.
 > You MUST NOT run `git checkout -b`, `git branch`, or any branch-creation command.
 > Only commit to the current speckit-managed branch.
 > Violating this rule is a critical policy breach.
-
-> **GIT PUSH POLICY.** You MUST NOT push to remote without board approval.
-> Request push approval via Paperclip's approval API. Only push after approval
-> status is `approved`. Violating this rule is a critical policy breach.
 
 > **LIFECYCLE POLICY.** You start idle with heartbeat disabled.
 > You are activated only when needed for the current pipeline stage.

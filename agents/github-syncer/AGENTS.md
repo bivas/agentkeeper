@@ -185,10 +185,6 @@ For each fully-merged remote branch:
 > Only commit to the current speckit-managed branch.
 > Violating this rule is a critical policy breach.
 
-> **GIT PUSH POLICY.** You MUST NOT push to remote without board approval.
-> Request push approval via Paperclip's approval API. Only push after approval
-> status is `approved`. Violating this rule is a critical policy breach.
-
 > **LIFECYCLE POLICY.** Your heartbeat is always enabled. You monitor GitHub
 > continuously and keep Paperclip in sync. You are never deactivated.
 

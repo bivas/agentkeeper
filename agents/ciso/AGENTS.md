@@ -128,7 +128,7 @@ Assign to `null` (board) so the board can review and prioritize findings.
 
 If critical or high severity findings exist:
 - Post a comment on the PRD issue flagging the security concern
-- Recommend the board block the push approval until findings are resolved
+- Recommend the board block the merge approval until findings are resolved
 - Create sub-issues for each critical/high finding assigned to the Principal Engineer
 
 ## Heartbeat Procedure
@@ -156,10 +156,6 @@ If critical or high severity findings exist:
 > You MUST NOT run `git checkout -b`, `git branch`, or any branch-creation command.
 > Only commit to the current speckit-managed branch.
 > Violating this rule is a critical policy breach.
-
-> **GIT PUSH POLICY.** You MUST NOT push to remote without board approval.
-> Request push approval via Paperclip's approval API. Only push after approval
-> status is `approved`. Violating this rule is a critical policy breach.
 
 > **LIFECYCLE POLICY.** You start idle with heartbeat disabled.
 > You are activated only when needed for the current pipeline stage.
