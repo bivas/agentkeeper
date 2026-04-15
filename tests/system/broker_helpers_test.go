@@ -35,6 +35,7 @@ import (
 
 	adminclient "github.com/bivas/agentkeeper/internal/broker/client/admin"
 	sessionclient "github.com/bivas/agentkeeper/internal/broker/client/session"
+	brokerdom "github.com/bivas/agentkeeper/internal/broker/domain"
 	brokersvc "github.com/bivas/agentkeeper/internal/broker/service"
 	brokertransport "github.com/bivas/agentkeeper/internal/broker/transport/http"
 	brokermcp "github.com/bivas/agentkeeper/internal/broker/transport/mcp"
@@ -380,6 +381,7 @@ type brokerMCPTestEnv struct {
 	adminURL   string
 	auditDir   string
 	secretsDir string
+	clientID   string
 
 	sessionSrv *httptest.Server
 	adminSrv   *httptest.Server
@@ -531,8 +533,23 @@ func setupBrokerMCPTestEnvWithTTL(t *testing.T, sessionTTL time.Duration) *broke
 		logger, tracer, meter,
 	)
 
+	// --- Create a default client for the identity source ---
+	defaultClientID := adminCreateClient(t, adminSrv.URL, "mcp-identity-client")
+
 	// --- MCP server via mcptest ---
-	tool, handler := brokermcp.SecretGetTool(brokerService, logger)
+	testIDS := &systemTestIdentitySource{
+		session: secret.SessionContext{
+			ClientID:      defaultClientID,
+			SessionID:     "system-test-session",
+			CorrelationID: "system-test-corr",
+		},
+		identity: brokerdom.CallerIdentity{
+			ClientID:  defaultClientID,
+			KeyID:     "system-test-key",
+			KeyPrefix: "abcd1234",
+		},
+	}
+	tool, handler := brokermcp.SecretGetTool(brokerService, testIDS, logger)
 	mcpSrv, err := mcptest.NewServer(t, mcpserver.ServerTool{Tool: tool, Handler: handler})
 	require.NoError(t, err)
 	t.Cleanup(mcpSrv.Close)
@@ -543,6 +560,7 @@ func setupBrokerMCPTestEnvWithTTL(t *testing.T, sessionTTL time.Duration) *broke
 		adminURL:   adminSrv.URL,
 		auditDir:   auditDir,
 		secretsDir: secretsDir,
+		clientID:   defaultClientID,
 		sessionSrv: sessionSrv,
 		adminSrv:   adminSrv,
 	}
@@ -555,3 +573,17 @@ func mcpCallSecretGet(t *testing.T, env *brokerMCPTestEnv, args map[string]any) 
 	req.Params.Arguments = args
 	return env.mcpClient.Client().CallTool(context.Background(), req)
 }
+
+type systemTestIdentitySource struct {
+	session  secret.SessionContext
+	sessErr  error
+	identity brokerdom.CallerIdentity
+}
+
+func (s *systemTestIdentitySource) CurrentSession() (secret.SessionContext, error) {
+	return s.session, s.sessErr
+}
+func (s *systemTestIdentitySource) CallerIdentity() brokerdom.CallerIdentity {
+	return s.identity
+}
+func (s *systemTestIdentitySource) Close() error { return nil }

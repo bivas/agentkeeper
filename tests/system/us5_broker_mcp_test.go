@@ -16,15 +16,11 @@ import (
 func TestUS5_BrokerMCP_HappyPath(t *testing.T) {
 	env := setupBrokerMCPTestEnv(t)
 
-	clientID := adminCreateClient(t, env.adminURL, "mcp-agent")
-	adminGrantPathRule(t, env.adminURL, clientID, "payments/*")
-	credClientID, credSecret := sessionProvisionCredentials(t, env.sessionURL, clientID)
-	token := sessionCreateSession(t, env.sessionURL, credClientID, credSecret)
+	adminGrantPathRule(t, env.adminURL, env.clientID, "payments/*")
 	writeSecretFile(t, env.secretsDir, "payments/db-password", []byte("mcp-secret-value"))
 
 	result, err := mcpCallSecretGet(t, env, map[string]any{
-		"session_token": token,
-		"path":          "payments/db-password",
+		"path": "payments/db-password",
 	})
 	require.NoError(t, err)
 	assert.False(t, result.IsError, "expected success via MCP")
@@ -42,33 +38,13 @@ func TestUS5_BrokerMCP_HappyPath(t *testing.T) {
 	assert.NotEmpty(t, body["accessedAt"])
 }
 
-func TestUS5_BrokerMCP_InvalidSession(t *testing.T) {
-	env := setupBrokerMCPTestEnv(t)
-
-	result, err := mcpCallSecretGet(t, env, map[string]any{
-		"session_token": "non-existent-token",
-		"path":          "payments/db-password",
-	})
-	require.NoError(t, err)
-	assert.True(t, result.IsError, "expected error for invalid session via MCP")
-
-	text := extractTextContent(t, result)
-	var body map[string]interface{}
-	require.NoError(t, json.Unmarshal([]byte(text), &body))
-	assert.Equal(t, "authentication_failed", body["error"])
-}
-
 func TestUS5_BrokerMCP_Unauthorized(t *testing.T) {
 	env := setupBrokerMCPTestEnv(t)
 
-	clientID := adminCreateClient(t, env.adminURL, "mcp-agent-unauth")
-	adminGrantPathRule(t, env.adminURL, clientID, "payments/*")
-	credClientID, credSecret := sessionProvisionCredentials(t, env.sessionURL, clientID)
-	token := sessionCreateSession(t, env.sessionURL, credClientID, credSecret)
+	adminGrantPathRule(t, env.adminURL, env.clientID, "payments/*")
 
 	result, err := mcpCallSecretGet(t, env, map[string]any{
-		"session_token": token,
-		"path":          "admin/master-key",
+		"path": "admin/master-key",
 	})
 	require.NoError(t, err)
 	assert.True(t, result.IsError, "expected authz error via MCP")
@@ -79,28 +55,22 @@ func TestUS5_BrokerMCP_Unauthorized(t *testing.T) {
 	assert.Equal(t, "authorization_denied", body["error"])
 }
 
-func TestUS5_BrokerMCP_MissingParams(t *testing.T) {
+func TestUS5_BrokerMCP_MissingPath(t *testing.T) {
 	env := setupBrokerMCPTestEnv(t)
 
-	_, err := mcpCallSecretGet(t, env, map[string]any{
-		"path": "payments/db-password",
-	})
-	require.Error(t, err, "expected JSON-RPC error for missing session_token, not a tool result")
-	assert.Contains(t, err.Error(), "session_token")
+	_, err := mcpCallSecretGet(t, env, map[string]any{})
+	require.Error(t, err, "expected JSON-RPC error for missing path")
+	assert.Contains(t, err.Error(), "path")
 }
 
 func TestUS5_BrokerMCP_AuditParity(t *testing.T) {
 	env := setupBrokerMCPTestEnv(t)
 
-	clientID := adminCreateClient(t, env.adminURL, "mcp-audit-agent")
-	adminGrantPathRule(t, env.adminURL, clientID, "audit/*")
-	credClientID, credSecret := sessionProvisionCredentials(t, env.sessionURL, clientID)
-	token := sessionCreateSession(t, env.sessionURL, credClientID, credSecret)
+	adminGrantPathRule(t, env.adminURL, env.clientID, "audit/*")
 	writeSecretFile(t, env.secretsDir, "audit/key", []byte("audit-value"))
 
 	result, err := mcpCallSecretGet(t, env, map[string]any{
-		"session_token": token,
-		"path":          "audit/key",
+		"path": "audit/key",
 	})
 	require.NoError(t, err)
 	assert.False(t, result.IsError)
@@ -122,41 +92,31 @@ func TestUS5_BrokerMCP_TransportParity_WithHTTP(t *testing.T) {
 	httpEnv := setupBrokerTestEnv(t)
 	mcpEnv := setupBrokerMCPTestEnv(t)
 
-	for _, e := range []struct {
-		name     string
-		adminURL string
-		sessURL  string
-		secrDir  string
-	}{
-		{"http", httpEnv.adminURL, httpEnv.sessionURL, httpEnv.secretsDir},
-		{"mcp", mcpEnv.adminURL, mcpEnv.sessionURL, mcpEnv.secretsDir},
-	} {
-		clientID := adminCreateClient(t, e.adminURL, "parity-"+e.name)
-		adminGrantPathRule(t, e.adminURL, clientID, "parity/*")
-		credID, credSec := sessionProvisionCredentials(t, e.sessURL, clientID)
-		token := sessionCreateSession(t, e.sessURL, credID, credSec)
-		writeSecretFile(t, e.secrDir, "parity/key", []byte("parity-value"))
+	httpClientID := adminCreateClient(t, httpEnv.adminURL, "parity-http")
+	adminGrantPathRule(t, httpEnv.adminURL, httpClientID, "parity/*")
+	credID, credSec := sessionProvisionCredentials(t, httpEnv.sessionURL, httpClientID)
+	token := sessionCreateSession(t, httpEnv.sessionURL, credID, credSec)
+	writeSecretFile(t, httpEnv.secretsDir, "parity/key", []byte("parity-value"))
 
-		if e.name == "http" {
-			resp := brokerAccessSecret(t, httpEnv.brokerURL, token, "parity/key")
-			assert.Equal(t, http.StatusOK, resp.StatusCode)
-			body := readResponseBody(t, resp)
-			assert.NotEmpty(t, body["value"])
-			assert.NotEmpty(t, body["correlationId"])
-		} else {
-			result, err := mcpCallSecretGet(t, mcpEnv, map[string]any{
-				"session_token": token,
-				"path":          "parity/key",
-			})
-			require.NoError(t, err)
-			assert.False(t, result.IsError)
-			text := extractTextContent(t, result)
-			var body map[string]interface{}
-			require.NoError(t, json.Unmarshal([]byte(text), &body))
-			assert.NotEmpty(t, body["value"])
-			assert.NotEmpty(t, body["correlationId"])
-		}
-	}
+	resp := brokerAccessSecret(t, httpEnv.brokerURL, token, "parity/key")
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	httpBody := readResponseBody(t, resp)
+	assert.NotEmpty(t, httpBody["value"])
+	assert.NotEmpty(t, httpBody["correlationId"])
+
+	adminGrantPathRule(t, mcpEnv.adminURL, mcpEnv.clientID, "parity/*")
+	writeSecretFile(t, mcpEnv.secretsDir, "parity/key", []byte("parity-value"))
+
+	result, err := mcpCallSecretGet(t, mcpEnv, map[string]any{
+		"path": "parity/key",
+	})
+	require.NoError(t, err)
+	assert.False(t, result.IsError)
+	text := extractTextContent(t, result)
+	var mcpBody map[string]interface{}
+	require.NoError(t, json.Unmarshal([]byte(text), &mcpBody))
+	assert.NotEmpty(t, mcpBody["value"])
+	assert.NotEmpty(t, mcpBody["correlationId"])
 
 	httpEvents := readAuditEvents(t, httpEnv.auditDir)
 	mcpEvents := readAuditEvents(t, mcpEnv.auditDir)
@@ -178,14 +138,10 @@ func extractTextContent(t *testing.T, result *mcp.CallToolResult) string {
 func TestUS5_BrokerMCP_ErrorPathParity_SecretNotFound(t *testing.T) {
 	mcpEnv := setupBrokerMCPTestEnv(t)
 
-	clientID := adminCreateClient(t, mcpEnv.adminURL, "mcp-notfound")
-	adminGrantPathRule(t, mcpEnv.adminURL, clientID, "missing/*")
-	credID, credSec := sessionProvisionCredentials(t, mcpEnv.sessionURL, clientID)
-	token := sessionCreateSession(t, mcpEnv.sessionURL, credID, credSec)
+	adminGrantPathRule(t, mcpEnv.adminURL, mcpEnv.clientID, "missing/*")
 
 	result, err := mcpCallSecretGet(t, mcpEnv, map[string]any{
-		"session_token": token,
-		"path":          "missing/secret",
+		"path": "missing/secret",
 	})
 	require.NoError(t, err)
 	assert.True(t, result.IsError, "expected isError for not-found secret via MCP")
@@ -199,10 +155,7 @@ func TestUS5_BrokerMCP_ErrorPathParity_SecretNotFound(t *testing.T) {
 func TestUS5_BrokerMCP_ErrorPathParity_SizeExceeded(t *testing.T) {
 	mcpEnv := setupBrokerMCPTestEnv(t)
 
-	clientID := adminCreateClient(t, mcpEnv.adminURL, "mcp-oversized")
-	adminGrantPathRule(t, mcpEnv.adminURL, clientID, "large/*")
-	credID, credSec := sessionProvisionCredentials(t, mcpEnv.sessionURL, clientID)
-	token := sessionCreateSession(t, mcpEnv.sessionURL, credID, credSec)
+	adminGrantPathRule(t, mcpEnv.adminURL, mcpEnv.clientID, "large/*")
 
 	oversized := make([]byte, 1<<20+1)
 	for i := range oversized {
@@ -211,8 +164,7 @@ func TestUS5_BrokerMCP_ErrorPathParity_SizeExceeded(t *testing.T) {
 	writeSecretFile(t, mcpEnv.secretsDir, "large/blob", oversized)
 
 	result, err := mcpCallSecretGet(t, mcpEnv, map[string]any{
-		"session_token": token,
-		"path":          "large/blob",
+		"path": "large/blob",
 	})
 	require.NoError(t, err)
 	assert.True(t, result.IsError, "expected isError for oversized secret via MCP")
@@ -221,24 +173,6 @@ func TestUS5_BrokerMCP_ErrorPathParity_SizeExceeded(t *testing.T) {
 	var body map[string]interface{}
 	require.NoError(t, json.Unmarshal([]byte(text), &body))
 	assert.Equal(t, "size_exceeded", body["error"])
-}
-
-func TestUS5_BrokerMCP_ErrorPathParity_DependencyUnavailable(t *testing.T) {
-	mcpEnv := setupBrokerMCPTestEnv(t)
-
-	mcpEnv.sessionSrv.Close()
-
-	result, err := mcpCallSecretGet(t, mcpEnv, map[string]any{
-		"session_token": "any-token",
-		"path":          "some/path",
-	})
-	require.NoError(t, err)
-	assert.True(t, result.IsError, "expected isError for dependency unavailable via MCP")
-
-	text := extractTextContent(t, result)
-	var body map[string]interface{}
-	require.NoError(t, json.Unmarshal([]byte(text), &body))
-	assert.Equal(t, "dependency_unavailable", body["error"])
 }
 
 func countEventsByAction(events []map[string]interface{}, action string) int {
