@@ -254,56 +254,56 @@ Plan.md Observability Design specifies three structured log events that were nev
 
 `repo.GetByKeyHash` returns `domain.ErrKeyNotFound` for missing rows but wraps DB/infrastructure failures differently. `Resolve()` blanket-maps all errors to `ErrKeyNotFound`, hiding 500-class failures as 404s.
 
-- [ ] T076 [R2-H1] In `Resolve()`, after `s.repo.GetByKeyHash` returns an error, check `errors.Is(err, domain.ErrKeyNotFound)` — only that case returns `domain.ErrKeyNotFound`. All other errors (infrastructure/DB failures) propagate unchanged, allowing the transport layer to map them to HTTP 500 — in `internal/session/service/apikey_service.go`
-- [ ] T077 [P] [R2-H1] Add unit test: mock `repo.GetByKeyHash` to return a non-ErrKeyNotFound error (e.g., `errors.New("connection refused")`) → verify `Resolve()` returns the infrastructure error, NOT `ErrKeyNotFound` — in `internal/session/service/apikey_service_test.go`
-- [ ] T078 [P] [R2-H1] Add unit test: mock `repo.GetByKeyHash` to return `domain.ErrKeyNotFound` → verify `Resolve()` still returns `domain.ErrKeyNotFound` (FR-018 preserved) — in `internal/session/service/apikey_service_test.go`
+- [x] T076 [R2-H1] In `Resolve()`, after `s.repo.GetByKeyHash` returns an error, check `errors.Is(err, domain.ErrKeyNotFound)` — only that case returns `domain.ErrKeyNotFound`. All other errors (infrastructure/DB failures) propagate unchanged, allowing the transport layer to map them to HTTP 500 — in `internal/session/service/apikey_service.go`
+- [x] T077 [P] [R2-H1] Add unit test: mock `repo.GetByKeyHash` to return a non-ErrKeyNotFound error (e.g., `errors.New("connection refused")`) → verify `Resolve()` returns the infrastructure error, NOT `ErrKeyNotFound` — in `internal/session/service/apikey_service_test.go`
+- [x] T078 [P] [R2-H1] Add unit test: mock `repo.GetByKeyHash` to return `domain.ErrKeyNotFound` → verify `Resolve()` still returns `domain.ErrKeyNotFound` (FR-018 preserved) — in `internal/session/service/apikey_service_test.go`
 
 ### R2-M1 — US4 failed identity audit test never triggers mcp.identity.failed (Medium)
 
 `TestUS4_IdentityFailed_AuditEvent` calls `setupBrokerIdentityMCPTestEnv` which creates a valid environment, so the `mcp.identity.failed` event is never emitted.
 
-- [ ] T079 [R2-M1] Rewrite `TestUS4_IdentityFailed_AuditEvent` to attempt `CallerIdentitySource` creation with an invalid API key against a running session-manager, then assert: (1) creation fails, (2) `mcp.identity.failed` audit event exists in the audit directory, (3) event contains `key_prefix` field, (4) event does not contain raw key material — in `tests/system/us4_identity_audit_test.go`
+- [x] T079 [R2-M1] Rewrite `TestUS4_IdentityFailed_AuditEvent` to attempt `CallerIdentitySource` creation with an invalid API key against a running session-manager, then assert: (1) creation fails, (2) `mcp.identity.failed` audit event exists in the audit directory, (3) event contains `key_prefix` field, (4) event does not contain raw key material — in `tests/system/us4_identity_audit_test.go`
 
 ### R2-M2 — US5 system test missing log capture / redaction assertions (Medium)
 
 SC-003 requires "log capture shows redaction, no raw key anywhere" but no US5 test verifies structured log output.
 
-- [ ] T080 [R2-M2] Add `TestUS5_KeyRedactedInLogs` system test: start the broker with a known API key while capturing structured log output to a buffer, then assert: (1) key prefix appears in at least one log entry, (2) the full raw key (post-`agk_` hex body) never appears in any log entry — in `tests/system/us5_identity_security_test.go`
+- [x] T080 [R2-M2] Add `TestUS5_KeyRedactedInLogs` system test: start the broker with a known API key while capturing structured log output to a buffer, then assert: (1) key prefix appears in at least one log entry, (2) the full raw key (post-`agk_` hex body) never appears in any log entry — in `tests/system/us5_identity_security_test.go`
 
 ### R2-M3 — US2 system test missing audit event assertions (Medium)
 
 US2 system tests verify functional behavior but have no audit event assertions for authorized or unauthorized access.
 
-- [ ] T081 [R2-M3] Add `TestUS2_AuditEvent_AuthorizedAccess` system test: call MCP tool with a valid path → wait → read audit events → assert `secret.access` event exists with `auth_method` = `"caller_identity"`, non-empty `key_prefix`, `key_id`, `client_id`, `session_id` — in `tests/system/us2_identity_simplified_test.go`
-- [ ] T082 [P] [R2-M3] Add `TestUS2_AuditEvent_UnauthorizedAccess` system test: call MCP tool with an unauthorized path → wait → read audit events → assert denial audit event exists with identity fields — in `tests/system/us2_identity_simplified_test.go`
+- [x] T081 [R2-M3] Add `TestUS2_AuditEvent_AuthorizedAccess` system test: call MCP tool with a valid path → wait → read audit events → assert `secret.access` event exists with `auth_method` = `"caller_identity"`, non-empty `key_prefix`, `key_id`, `client_id`, `session_id` — in `tests/system/us2_identity_simplified_test.go`
+- [x] T082 [P] [R2-M3] Add `TestUS2_AuditEvent_UnauthorizedAccess` system test: call MCP tool with an unauthorized path → wait → read audit events → assert denial audit event exists with identity fields — in `tests/system/us2_identity_simplified_test.go`
 
 ### R2-L1 — json.Marshal errors discarded in MCP server (Low)
 
 Five `json.Marshal` calls in `server.go` discard errors with `data, _ := json.Marshal(...)`.
 
-- [ ] T083 [R2-L1] Replace all 5 `data, _ := json.Marshal(...)` calls with proper error handling: if marshal fails, log the error and return a static fallback JSON error string so the client always receives a valid response — in `internal/broker/transport/mcp/server.go`
-- [ ] T084 [P] [R2-L1] Add unit test: verify that if json.Marshal were to fail (e.g., via a type with an un-marshalable field injected through a test seam), the handler returns a valid error response rather than empty content — in `internal/broker/transport/mcp/server_test.go`
+- [x] T083 [R2-L1] Replace all 5 `data, _ := json.Marshal(...)` calls with proper error handling: if marshal fails, log the error and return a static fallback JSON error string so the client always receives a valid response — in `internal/broker/transport/mcp/server.go`
+- [x] T084 [P] [R2-L1] Add unit test: verify that if json.Marshal were to fail (e.g., via a type with an un-marshalable field injected through a test seam), the handler returns a valid error response rather than empty content — in `internal/broker/transport/mcp/server_test.go`
 
 ### R2-L2 — OTel metric registration errors discarded (Low)
 
 `caller.go` lines 116 and 119 assign OTel metric registration errors to `_`.
 
-- [ ] T085 [R2-L2] Replace `_ =` assignments with error variables; log registration failures at Warn level using the existing `logger`. Continue operation since metrics are non-critical — in `internal/broker/identity/caller.go`
+- [x] T085 [R2-L2] Replace `_ =` assignments with error variables; log registration failures at Warn level using the existing `logger`. Continue operation since metrics are non-critical — in `internal/broker/identity/caller.go`
 
 ### R2-L3 — Background goroutines lack recover() (Low)
 
 `revalidationLoop` (caller.go) and `rotationLoop` (session_rotator.go) have no `recover()` — a panic kills the process.
 
-- [ ] T086 [R2-L3] Add `defer func() { if r := recover(); r != nil { logger.Error("panic in revalidation loop", ...) } }()` at the top of `revalidationLoop` — log at Error level with the recovered value, then mark identity as degraded — in `internal/broker/identity/caller.go`
-- [ ] T087 [P] [R2-L3] Add `defer func() { if r := recover(); r != nil { logger.Error("panic in rotation loop", ...) } }()` at the top of `rotationLoop` — log at Error level with the recovered value, then mark session as degraded — in `internal/broker/identity/session_rotator.go`
-- [ ] T088 [P] [R2-L3] Add unit tests: verify that a panic in the revalidation/rotation tick function is caught by recover, logged, and results in degraded state rather than process crash — in `internal/broker/identity/caller_test.go` and `internal/broker/identity/session_rotator_test.go`
+- [x] T086 [R2-L3] Add `defer func() { if r := recover(); r != nil { logger.Error("panic in revalidation loop", ...) } }()` at the top of `revalidationLoop` — log at Error level with the recovered value, then mark identity as degraded — in `internal/broker/identity/caller.go`
+- [x] T087 [P] [R2-L3] Add `defer func() { if r := recover(); r != nil { logger.Error("panic in rotation loop", ...) } }()` at the top of `rotationLoop` — log at Error level with the recovered value, then mark session as degraded — in `internal/broker/identity/session_rotator.go`
+- [x] T088 [P] [R2-L3] Add unit tests: verify that a panic in the revalidation/rotation tick function is caught by recover, logged, and results in degraded state rather than process crash — in `internal/broker/identity/caller_test.go` and `internal/broker/identity/session_rotator_test.go`
 
 ### Validation
 
-- [ ] T089 Run `make fmt` — verify zero formatting issues
-- [ ] T090 Run `make lint` — verify zero lint issues
-- [ ] T091 Run `make test-unit` — verify all unit tests pass (including new R2 assertions)
-- [ ] T092 Run `make test-system` — verify all system tests pass (including new R2 tests)
+- [x] T089 Run `make fmt` — verify zero formatting issues
+- [x] T090 Run `make lint` — verify zero lint issues
+- [x] T091 Run `make test-unit` — verify all unit tests pass (including new R2 assertions)
+- [x] T092 Run `make test-system` — verify all system tests pass (including new R2 tests)
 
 **Checkpoint**: All 7 code review R2 findings addressed. Zero findings at any severity.
 

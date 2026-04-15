@@ -308,6 +308,36 @@ func TestMCP_ToolDescription_UpdatedForIdentity(t *testing.T) {
 		"tool description should not reference session token")
 }
 
+// --- Phase 11 (T084): json.Marshal Failure Handling ---
+
+func TestMarshalOrFallback_ValidInput(t *testing.T) {
+	result := marshalOrFallback(errorResult{
+		Error:         "test_error",
+		Message:       "test message",
+		CorrelationID: "corr-123",
+	}, zap.NewNop())
+
+	var parsed map[string]interface{}
+	require.NoError(t, json.Unmarshal([]byte(result), &parsed))
+	assert.Equal(t, "test_error", parsed["error"])
+	assert.Equal(t, "test message", parsed["message"])
+	assert.Equal(t, "corr-123", parsed["correlationId"])
+}
+
+func TestMarshalOrFallback_InvalidInput_ReturnsFallback(t *testing.T) {
+	unmarshallable := map[string]interface{}{
+		"bad": make(chan int),
+	}
+
+	result := marshalOrFallback(unmarshallable, zap.NewNop())
+	assert.Equal(t, fallbackErrorJSON, result)
+
+	var parsed map[string]interface{}
+	require.NoError(t, json.Unmarshal([]byte(result), &parsed),
+		"fallback must be valid JSON")
+	assert.Equal(t, "internal_error", parsed["error"])
+}
+
 func mustParseTime(s string) time.Time {
 	t0, err := time.Parse(time.RFC3339, s)
 	if err != nil {

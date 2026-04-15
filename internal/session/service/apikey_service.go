@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"time"
 
@@ -265,7 +266,10 @@ func (s *APIKeyServiceImpl) Resolve(ctx context.Context, rawKey string) (*domain
 		s.opCount.Add(ctx, 1, metric.WithAttributes(
 			attribute.String("operation", "resolve"), attribute.String("result", "error"),
 		))
-		return nil, domain.ErrKeyNotFound
+		if errors.Is(err, domain.ErrKeyNotFound) {
+			return nil, domain.ErrKeyNotFound
+		}
+		return nil, err
 	}
 
 	if key.Status != domain.APIKeyStatusActive {

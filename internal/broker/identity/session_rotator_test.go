@@ -221,6 +221,55 @@ func TestSessionRotator_ConcurrentCurrentSession(t *testing.T) {
 	rotator.stop()
 }
 
+// --- Phase 11 (T088): Panic Recovery in Rotation Loop ---
+
+func TestSessionRotator_RotationPanic_CaughtAndDegraded(t *testing.T) {
+	createCount := int32(0)
+	mock := &mockSessionClient{
+		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
+			return validResolveResult(), nil
+		},
+		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+			n := atomic.AddInt32(&createCount, 1)
+			if n > 0 {
+				panic("simulated panic in rotation")
+			}
+			return validSessionResult(), nil
+		},
+	}
+
+	initialSession := &SessionResult{
+		SessionID: "sess-initial",
+		Token:     "token",
+		ExpiresAt: time.Now().Add(5 * time.Minute),
+		ClientID:  validResolveResult().ClientID,
+	}
+
+	cfg := rotatorTestConfig(100 * time.Millisecond)
+
+	rotator := newSessionRotator(
+		mock,
+		validResolveResult().ClientID,
+		"cred-secret",
+		initialSession,
+		cfg,
+		zaptest.NewLogger(t),
+		noop.Tracer{},
+		metricNoop.Meter{},
+	)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	rotator.start(ctx)
+
+	time.Sleep(200 * time.Millisecond)
+
+	rotator.stop()
+
+	_, err := rotator.currentSession()
+	require.Error(t, err, "should be degraded after panic in rotation loop")
+}
+
 func TestSessionRotator_CloseStopsGoroutine(t *testing.T) {
 	createCount := int32(0)
 	mock := &mockSessionClient{
