@@ -145,11 +145,11 @@ phase ordering follows technical dependency, not priority.
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T038 [P] [US6] Write unit tests for sessionRotator — rotation triggers at 80% TTL threshold, rotation failure continues with current session and logs warning, rotation failure + session expiry → degraded state, concurrent CurrentSession() calls during rotation are thread-safe, Close stops goroutine cleanly — in `internal/broker/identity/session_rotator_test.go`
+- [x] T038 [P] [US6] Write unit tests for sessionRotator — rotation triggers at 80% TTL threshold, rotation failure continues with current session and logs warning, rotation failure + session expiry → degraded state, concurrent CurrentSession() calls during rotation are thread-safe, Close stops goroutine cleanly — in `internal/broker/identity/session_rotator_test.go`
 
 ### Implementation for US6
 
-- [ ] T039 [US6] Implement sessionRotator — background goroutine with ticker at TTL * rotationThreshold; on tick: create new session via session client → WLock → swap current session → WUnlock; on failure: log warning + keep current session; on expiry with no valid session: set degraded flag — in `internal/broker/identity/session_rotator.go`
+- [x] T039 [US6] Implement sessionRotator — background goroutine with ticker at TTL * rotationThreshold; on tick: create new session via session client → WLock → swap current session → WUnlock; on failure: log warning + keep current session; on expiry with no valid session: set degraded flag — in `internal/broker/identity/session_rotator.go`
 
 **Checkpoint**: Ephemeral sessions rotate transparently. Degraded state on rotation failure + expiry. US6 independently verifiable.
 

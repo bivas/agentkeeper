@@ -28,9 +28,9 @@ type CallerIdentitySource struct {
 	tracer           trace.Tracer
 
 	identity domain.CallerIdentity
+	rotator  *sessionRotator
 
 	mu       sync.RWMutex
-	session  *SessionResult
 	degraded bool
 
 	cancel context.CancelFunc
@@ -86,8 +86,12 @@ func NewCallerIdentitySource(
 			KeyPrefix:  resolved.KeyPrefix,
 			ResolvedAt: now,
 		},
-		session: sess,
 	}
+
+	src.rotator = newSessionRotator(
+		client, resolved.ClientID, credentialSecret, sess,
+		cfg, logger, tracer, meter,
+	)
 
 	if meter != nil {
 		src.revalidationTotal, _ = meter.Int64Counter("identity_revalidation_total",
@@ -104,6 +108,8 @@ func NewCallerIdentitySource(
 	src.wg.Add(1)
 	go src.revalidationLoop(bgCtx)
 
+	src.rotator.start(bgCtx)
+
 	logger.Info("identity.startup.resolved",
 		zap.String("key_prefix", resolved.KeyPrefix),
 		zap.String("client_id", resolved.ClientID),
@@ -115,21 +121,28 @@ func NewCallerIdentitySource(
 }
 
 // CurrentSession returns the current ephemeral session context.
-// Returns an identity_invalid error if the identity source is in degraded state.
+// Returns an identity_invalid error if the identity source is in degraded state
+// (key revalidation failed) or the session rotator is degraded (session expired).
 func (s *CallerIdentitySource) CurrentSession() (secret.SessionContext, error) {
 	s.mu.RLock()
-	defer s.mu.RUnlock()
+	keyDegraded := s.degraded
+	s.mu.RUnlock()
 
-	if s.degraded {
+	if keyDegraded {
 		return secret.SessionContext{}, domain.NewBrokerError(
 			domain.ErrCategoryIdentityInvalid,
 			errDegraded,
 		)
 	}
 
+	sess, err := s.rotator.currentSession()
+	if err != nil {
+		return secret.SessionContext{}, err
+	}
+
 	return secret.SessionContext{
 		ClientID:      s.identity.ClientID,
-		SessionID:     s.session.SessionID,
+		SessionID:     sess.SessionID,
 		CorrelationID: uuid.NewString(),
 	}, nil
 }
@@ -142,6 +155,7 @@ func (s *CallerIdentitySource) CallerIdentity() domain.CallerIdentity {
 // Close cancels background goroutines and waits for them to exit.
 func (s *CallerIdentitySource) Close() error {
 	s.cancel()
+	s.rotator.stop()
 	s.wg.Wait()
 	return nil
 }
