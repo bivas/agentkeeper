@@ -358,16 +358,16 @@ Fix 10 commits with message violations: 5 missing `Co-Authored-By` trailer (C1) 
 
 QR2 ([AGE-270](/AGE/issues/AGE-270)) found 3 commits still missing the mandatory `#ai-powered` tag after the Phase 12 filter-branch (T093): `0bed90c` (re-plan commit, never processed), `5044ea5` (LLD docs, type fixed but tag missed), `f0962ec` (spec docs, type fixed but tag missed).
 
-- [ ] T102 [QR2-C1] Execute `git filter-branch --msg-filter` on the full branch (`main..HEAD`) to insert `#ai-powered ` after `): ` in commit subjects where the tag is absent. Co-Authored-By trailers are already correct — no body changes needed. Force-push the rewritten branch afterward.
+- [x] T102 [QR2-C1] Execute `git filter-branch --msg-filter` on the full branch (`main..HEAD`) to insert `#ai-powered ` after `): ` in commit subjects where the tag is absent. Co-Authored-By trailers are already correct — no body changes needed. Force-push the rewritten branch afterward.
 
 ### Validation
 
-- [ ] T103 Verify all commit messages on the branch match the convention: `{type}({scope}): #ai-powered {description}` — run `git log --format="%h %s" main..HEAD` and confirm zero lines without `#ai-powered`
-- [ ] T104 Verify all commits have the `Co-Authored-By: Paperclip <noreply@paperclip.ing>` trailer — run `git log --format="%h %b" main..HEAD` and confirm zero commits without the trailer
-- [ ] T105 Run `make fmt` — verify zero formatting issues
-- [ ] T106 Run `make lint` — verify zero lint issues
-- [ ] T107 Run `make test-unit` — verify all unit tests pass
-- [ ] T108 Run `make test-system` — verify all system tests pass
+- [x] T103 Verify all commit messages on the branch match the convention: `{type}({scope}): #ai-powered {description}` — run `git log --format="%h %s" main..HEAD` and confirm zero lines without `#ai-powered`
+- [x] T104 Verify all commits have the `Co-Authored-By: Paperclip <noreply@paperclip.ing>` trailer — run `git log --format="%h %b" main..HEAD` and confirm zero commits without the trailer
+- [x] T105 Run `make fmt` — verify zero formatting issues
+- [x] T106 Run `make lint` — verify zero lint issues
+- [x] T107 Run `make test-unit` — verify all unit tests pass
+- [x] T108 Run `make test-system` — verify all system tests pass
 
 **Checkpoint**: All QR2 findings addressed. All commit messages compliant. Branch ready for PR submission.
 
