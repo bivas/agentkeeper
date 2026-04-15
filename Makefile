@@ -40,13 +40,13 @@ build-broker:
 docker-build: docker-build-auditor docker-build-admin docker-build-session docker-build-broker
 
 docker-build-auditor:
-	docker build -t $(AUDITOR_BINARY):latest -f Dockerfile .
+	docker build -t $(AUDITOR_BINARY):latest --target client-auditor -f Dockerfile .
 
 docker-build-admin:
-	docker build -t $(ADMIN_BINARY):latest -f Dockerfile.client-admin .
+	docker build -t $(ADMIN_BINARY):latest --target client-admin -f Dockerfile .
 
 docker-build-session:
-	docker build -t $(SESSION_BINARY):latest -f Dockerfile.session-manager .
+	docker build -t $(SESSION_BINARY):latest --target session-manager -f Dockerfile .
 
 docker-build-broker:
 	docker build -t $(BROKER_BINARY):latest --target secret-broker -f Dockerfile .
