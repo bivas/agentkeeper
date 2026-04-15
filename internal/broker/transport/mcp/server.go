@@ -16,6 +16,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/bivas/agentkeeper/internal/broker/domain"
+	"github.com/bivas/agentkeeper/pkg/secret"
 )
 
 type successResult struct {
@@ -31,13 +32,11 @@ type errorResult struct {
 }
 
 // SecretGetTool returns the agentkeeper_secret_get tool definition and its handler.
-func SecretGetTool(svc domain.BrokerService, logger *zap.Logger) (mcp.Tool, server.ToolHandlerFunc) {
+// The identity source provides authentication transparently — the tool schema
+// has only a path parameter. No session_token is required.
+func SecretGetTool(svc domain.BrokerService, ids domain.IdentitySource, logger *zap.Logger) (mcp.Tool, server.ToolHandlerFunc) {
 	tool := mcp.NewTool("agentkeeper_secret_get",
-		mcp.WithDescription("Retrieve a secret by logical path. Requires a valid session token."),
-		mcp.WithString("session_token",
-			mcp.Description("A valid session token obtained from the session-manager"),
-			mcp.Required(),
-		),
+		mcp.WithDescription("Retrieve a secret by path. Authentication is handled by the server's pre-bound caller identity."),
 		mcp.WithString("path",
 			mcp.Description("The logical path of the secret (e.g., 'payments/db-password')"),
 			mcp.Required(),
@@ -47,27 +46,62 @@ func SecretGetTool(svc domain.BrokerService, logger *zap.Logger) (mcp.Tool, serv
 	handler := func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		args := req.GetArguments()
 		if args == nil {
-			return nil, fmt.Errorf("%w: missing required parameters: session_token, path", mcp.ErrInvalidParams)
+			return nil, fmt.Errorf("%w: missing required parameter: path", mcp.ErrInvalidParams)
 		}
 
-		sessionToken, _ := args["session_token"].(string)
 		path, _ := args["path"].(string)
-
-		if sessionToken == "" {
-			return nil, fmt.Errorf("%w: missing required parameter: session_token", mcp.ErrInvalidParams)
-		}
 		if path == "" {
 			return nil, fmt.Errorf("%w: missing required parameter: path", mcp.ErrInvalidParams)
 		}
 
+		sc, err := ids.CurrentSession()
+		if err != nil {
+			var brokerErr *domain.BrokerError
+			if errors.As(err, &brokerErr) {
+				correlationID := uuid.New().String()
+				errBody := errorResult{
+					Error:         string(brokerErr.Category),
+					Message:       brokerErr.Message,
+					CorrelationID: correlationID,
+				}
+				data, _ := json.Marshal(errBody)
+				return &mcp.CallToolResult{
+					Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(data)}},
+					IsError: true,
+				}, nil
+			}
+			logger.Error("mcp.tool.identity_error", zap.Error(err))
+			correlationID := uuid.New().String()
+			errBody := errorResult{
+				Error:         string(domain.ErrCategoryIdentityInvalid),
+				Message:       "Caller identity invalid",
+				CorrelationID: correlationID,
+			}
+			data, _ := json.Marshal(errBody)
+			return &mcp.CallToolResult{
+				Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(data)}},
+				IsError: true,
+			}, nil
+		}
+
 		correlationID := uuid.New().String()
 		accessReq := domain.AccessRequest{
-			SessionToken:  sessionToken,
 			SecretPath:    path,
 			CorrelationID: correlationID,
+			IdentityMode:  true,
 		}
 
 		ctx = context.WithValue(ctx, domain.TransportKey, "mcp")
+		ctx = secret.WithSessionContext(ctx, sc)
+
+		identity := ids.CallerIdentity()
+		ctx = domain.WithIdentityMetadata(ctx, domain.IdentityMetadata{
+			AuthMethod: "caller_identity",
+			KeyPrefix:  identity.KeyPrefix,
+			KeyID:      identity.KeyID,
+			SessionID:  sc.SessionID,
+		})
+
 		resp, err := svc.Access(ctx, accessReq)
 		if err != nil {
 			var brokerErr *domain.BrokerError
@@ -109,17 +143,17 @@ func SecretGetTool(svc domain.BrokerService, logger *zap.Logger) (mcp.Tool, serv
 }
 
 // NewMCPServer creates a fully configured MCP server with the secret-get tool.
-func NewMCPServer(svc domain.BrokerService, logger *zap.Logger) *server.MCPServer {
+func NewMCPServer(svc domain.BrokerService, ids domain.IdentitySource, logger *zap.Logger) *server.MCPServer {
 	mcpSrv := server.NewMCPServer("agentkeeper-secret-broker", "1.0.0")
-	tool, handler := SecretGetTool(svc, logger)
+	tool, handler := SecretGetTool(svc, ids, logger)
 	mcpSrv.AddTool(tool, handler)
 	return mcpSrv
 }
 
 // RunStdio starts the MCP server in stdio mode using os.Stdin/os.Stdout
 // and blocks until the context is cancelled.
-func RunStdio(ctx context.Context, svc domain.BrokerService, logger *zap.Logger) error {
-	mcpSrv := NewMCPServer(svc, logger)
+func RunStdio(ctx context.Context, svc domain.BrokerService, ids domain.IdentitySource, logger *zap.Logger) error {
+	mcpSrv := NewMCPServer(svc, ids, logger)
 	stdioSrv := server.NewStdioServer(mcpSrv)
 	logger.Info("MCP stdio server starting")
 	err := stdioSrv.Listen(ctx, os.Stdin, os.Stdout)

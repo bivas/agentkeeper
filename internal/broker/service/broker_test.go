@@ -611,6 +611,163 @@ func (s *slowHealthChecker) HealthCheck(_ context.Context) domain.HealthDetail {
 	return s.detail
 }
 
+// --- Phase 5 (US2): Identity-Aware Access Tests ---
+
+func TestAccess_MCPIdentityMode_SkipsSessionValidation(t *testing.T) {
+	validator := &mockSessionValidator{result: &domain.SessionInfo{Valid: true, ClientID: "wrong-client"}}
+	checker := &mockAuthorizationChecker{result: &domain.AuthorizationResult{Allowed: true}}
+	provider := &mockSecretProvider{value: secret.SecretValue{Data: []byte("s3cret")}}
+	emitter := &mockAuditEmitter{}
+
+	svc := NewBrokerService(validator, checker, provider, emitter, zap.NewNop(), traceNoop.Tracer{}, nil)
+
+	sc := secret.SessionContext{
+		ClientID:      "identity-client",
+		SessionID:     "sess-001",
+		CorrelationID: "corr-identity",
+	}
+	ctx := secret.WithSessionContext(context.Background(), sc)
+	ctx = context.WithValue(ctx, domain.TransportKey, "mcp")
+
+	req := domain.AccessRequest{
+		SecretPath:    "payments/db-password",
+		CorrelationID: "corr-identity",
+		IdentityMode:  true,
+	}
+	resp, err := svc.Access(ctx, req)
+
+	require.NoError(t, err)
+	assert.Equal(t, []byte("s3cret"), resp.Value)
+	assert.False(t, validator.called, "session validator must NOT be called in identity mode")
+	assert.Equal(t, "identity-client", checker.lastClientID,
+		"authorization must use identity source's client ID from context")
+}
+
+func TestAccess_MCPIdentityMode_DegradedIdentity_IdentityInvalidError(t *testing.T) {
+	validator := &mockSessionValidator{}
+	checker := &mockAuthorizationChecker{}
+	provider := &mockSecretProvider{}
+	emitter := &mockAuditEmitter{}
+
+	svc := NewBrokerService(validator, checker, provider, emitter, zap.NewNop(), traceNoop.Tracer{}, nil)
+
+	ctx := context.WithValue(context.Background(), domain.TransportKey, "mcp")
+
+	req := domain.AccessRequest{
+		SecretPath:    "payments/db-password",
+		CorrelationID: "corr-degraded",
+		IdentityMode:  true,
+	}
+	_, err := svc.Access(ctx, req)
+
+	require.Error(t, err)
+	var brokerErr *domain.BrokerError
+	require.ErrorAs(t, err, &brokerErr)
+	assert.Equal(t, domain.ErrCategoryIdentityInvalid, brokerErr.Category)
+	assert.False(t, validator.called, "session validator must NOT be called in identity mode")
+}
+
+func TestAccess_HTTPMode_UnchangedBehavior(t *testing.T) {
+	validator := &mockSessionValidator{result: &domain.SessionInfo{Valid: true, ClientID: "client-1"}}
+	checker := &mockAuthorizationChecker{result: &domain.AuthorizationResult{Allowed: true}}
+	provider := &mockSecretProvider{value: secret.SecretValue{Data: []byte("s3cret")}}
+	emitter := &mockAuditEmitter{}
+
+	svc := newTestService(validator, checker, provider, emitter)
+
+	req := validRequest()
+	resp, err := svc.Access(context.Background(), req)
+
+	require.NoError(t, err)
+	assert.Equal(t, []byte("s3cret"), resp.Value)
+	assert.True(t, validator.called, "session validator must be called in HTTP mode")
+	assert.Equal(t, "valid-token", validator.lastToken)
+}
+
+func TestAccess_MCPIdentityMode_SessionContextPopulated(t *testing.T) {
+	validator := &mockSessionValidator{}
+	checker := &mockAuthorizationChecker{result: &domain.AuthorizationResult{Allowed: true}}
+	provider := &contextCapturingProvider{value: secret.SecretValue{Data: []byte("s3cret")}}
+	emitter := &mockAuditEmitter{}
+
+	svc := NewBrokerService(validator, checker, provider, emitter, zap.NewNop(), traceNoop.Tracer{}, nil)
+
+	sc := secret.SessionContext{
+		ClientID:      "identity-client",
+		SessionID:     "sess-001",
+		CorrelationID: "corr-ctx-test",
+	}
+	ctx := secret.WithSessionContext(context.Background(), sc)
+	ctx = context.WithValue(ctx, domain.TransportKey, "mcp")
+
+	req := domain.AccessRequest{
+		SecretPath:    "payments/db-password",
+		CorrelationID: "corr-ctx-test",
+		IdentityMode:  true,
+	}
+	_, err := svc.Access(ctx, req)
+	require.NoError(t, err)
+
+	captured, ok := secret.SessionContextFromContext(provider.lastCtx)
+	assert.True(t, ok, "SessionContext must be present in provider context")
+	assert.Equal(t, "identity-client", captured.ClientID)
+	assert.Equal(t, "sess-001", captured.SessionID)
+}
+
+func TestAccess_MCPIdentityMode_AuditMetadata(t *testing.T) {
+	validator := &mockSessionValidator{}
+	checker := &mockAuthorizationChecker{result: &domain.AuthorizationResult{Allowed: true}}
+	provider := &mockSecretProvider{value: secret.SecretValue{Data: []byte("s3cret")}}
+	emitter := &mockAuditEmitter{}
+
+	svc := NewBrokerService(validator, checker, provider, emitter, zap.NewNop(), traceNoop.Tracer{}, nil)
+
+	sc := secret.SessionContext{
+		ClientID:      "identity-client",
+		SessionID:     "sess-001",
+		CorrelationID: "corr-audit",
+	}
+	ctx := secret.WithSessionContext(context.Background(), sc)
+	ctx = context.WithValue(ctx, domain.TransportKey, "mcp")
+	ctx = domain.WithIdentityMetadata(ctx, domain.IdentityMetadata{
+		AuthMethod: "caller_identity",
+		KeyPrefix:  "7f3a8b9c",
+		KeyID:      "key-001",
+		SessionID:  "sess-001",
+	})
+
+	req := domain.AccessRequest{
+		SecretPath:    "payments/db-password",
+		CorrelationID: "corr-audit",
+		IdentityMode:  true,
+	}
+	_, err := svc.Access(ctx, req)
+	require.NoError(t, err)
+
+	require.Len(t, emitter.events, 1)
+	evt := emitter.events[0]
+	assert.Equal(t, "secret.access", evt.EventType)
+	assert.Equal(t, "caller_identity", evt.Metadata["auth_method"])
+	assert.Equal(t, "7f3a8b9c", evt.Metadata["key_prefix"])
+	assert.Equal(t, "key-001", evt.Metadata["key_id"])
+	assert.Equal(t, "sess-001", evt.Metadata["session_id"])
+	assert.Equal(t, "mcp", evt.Metadata["transport"])
+}
+
+type contextCapturingProvider struct {
+	value   secret.SecretValue
+	lastCtx context.Context
+}
+
+func (c *contextCapturingProvider) Get(ctx context.Context, _ string) (secret.SecretValue, error) {
+	c.lastCtx = ctx
+	return c.value, nil
+}
+func (c *contextCapturingProvider) Name() string { return "file" }
+func (c *contextCapturingProvider) Health() secret.HealthStatus {
+	return secret.HealthStatus{Healthy: true}
+}
+
 // --- OTel metric registration error tests (T068) ---
 
 type failingBrokerMeter struct {

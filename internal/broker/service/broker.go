@@ -122,32 +122,45 @@ func (s *brokerService) Access(ctx context.Context, req domain.AccessRequest) (*
 		return nil, domain.NewBrokerError(domain.ErrCategoryAuthentication, err)
 	}
 
-	sessionInfo, err := s.validator.Validate(ctx, req.SessionToken)
-	if err != nil {
-		if errors.Is(err, domain.ErrSessionManagerUnavailable) {
-			s.logger.Error("broker.session.unavailable", zap.Error(err), zap.String("correlation_id", req.CorrelationID))
-			s.emitEvent(ctx, "secret.access.unauthenticated", req.CorrelationID, "", req.SecretPath, "", "unauthenticated", "session-manager unavailable")
-			s.recordResult(ctx, "unauthenticated")
-			span.SetStatus(codes.Error, "session-manager unavailable")
-			return nil, domain.NewBrokerError(domain.ErrCategoryDependencyUnavail, err)
-		}
-		s.emitEvent(ctx, "secret.access.unauthenticated", req.CorrelationID, "", req.SecretPath, "", "unauthenticated", err.Error())
-		s.recordResult(ctx, "unauthenticated")
-		span.SetStatus(codes.Error, "session validation error")
-		return nil, domain.NewBrokerError(domain.ErrCategoryAuthentication, err)
-	}
-	if !sessionInfo.Valid {
-		s.logger.Info("broker.access.unauthenticated",
-			zap.String("correlation_id", req.CorrelationID),
-			zap.String("reason", sessionInfo.Reason),
-		)
-		s.emitEvent(ctx, "secret.access.unauthenticated", req.CorrelationID, "", req.SecretPath, "", "unauthenticated", sessionInfo.Reason)
-		s.recordResult(ctx, "unauthenticated")
-		span.SetStatus(codes.Error, "invalid session")
-		return nil, domain.NewBrokerError(domain.ErrCategoryAuthentication, errors.New(sessionInfo.Reason))
-	}
+	var clientID string
 
-	clientID := sessionInfo.ClientID
+	if req.IdentityMode {
+		sc, ok := secret.SessionContextFromContext(ctx)
+		if !ok || sc.ClientID == "" {
+			s.emitEvent(ctx, "secret.access.unauthenticated", req.CorrelationID, "", req.SecretPath, "", "unauthenticated", "identity context missing")
+			s.recordResult(ctx, "unauthenticated")
+			span.SetStatus(codes.Error, "identity context missing")
+			return nil, domain.NewBrokerError(domain.ErrCategoryIdentityInvalid, errors.New("no identity context in request"))
+		}
+		clientID = sc.ClientID
+		span.SetAttributes(attribute.String("auth_method", "caller_identity"))
+	} else {
+		sessionInfo, err := s.validator.Validate(ctx, req.SessionToken)
+		if err != nil {
+			if errors.Is(err, domain.ErrSessionManagerUnavailable) {
+				s.logger.Error("broker.session.unavailable", zap.Error(err), zap.String("correlation_id", req.CorrelationID))
+				s.emitEvent(ctx, "secret.access.unauthenticated", req.CorrelationID, "", req.SecretPath, "", "unauthenticated", "session-manager unavailable")
+				s.recordResult(ctx, "unauthenticated")
+				span.SetStatus(codes.Error, "session-manager unavailable")
+				return nil, domain.NewBrokerError(domain.ErrCategoryDependencyUnavail, err)
+			}
+			s.emitEvent(ctx, "secret.access.unauthenticated", req.CorrelationID, "", req.SecretPath, "", "unauthenticated", err.Error())
+			s.recordResult(ctx, "unauthenticated")
+			span.SetStatus(codes.Error, "session validation error")
+			return nil, domain.NewBrokerError(domain.ErrCategoryAuthentication, err)
+		}
+		if !sessionInfo.Valid {
+			s.logger.Info("broker.access.unauthenticated",
+				zap.String("correlation_id", req.CorrelationID),
+				zap.String("reason", sessionInfo.Reason),
+			)
+			s.emitEvent(ctx, "secret.access.unauthenticated", req.CorrelationID, "", req.SecretPath, "", "unauthenticated", sessionInfo.Reason)
+			s.recordResult(ctx, "unauthenticated")
+			span.SetStatus(codes.Error, "invalid session")
+			return nil, domain.NewBrokerError(domain.ErrCategoryAuthentication, errors.New(sessionInfo.Reason))
+		}
+		clientID = sessionInfo.ClientID
+	}
 
 	authzResult, err := s.checker.CheckAuthorization(ctx, clientID, req.SecretPath)
 	if err != nil {
@@ -303,9 +316,15 @@ func (s *brokerService) emitEvent(ctx context.Context, eventType, correlationID,
 		actorType = "system"
 	}
 
-	var metadata map[string]string
+	metadata := make(map[string]string)
 	if t := domain.TransportFromContext(ctx); t != "" {
-		metadata = map[string]string{"transport": t}
+		metadata["transport"] = t
+	}
+	if im, ok := domain.IdentityMetadataFromContext(ctx); ok {
+		metadata["auth_method"] = im.AuthMethod
+		metadata["key_prefix"] = im.KeyPrefix
+		metadata["key_id"] = im.KeyID
+		metadata["session_id"] = im.SessionID
 	}
 
 	event := domain.BrokerAuditEvent{

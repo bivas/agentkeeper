@@ -15,6 +15,29 @@ func TransportFromContext(ctx context.Context) string {
 	return ""
 }
 
+// IdentityMetadata carries caller identity fields through context for audit enrichment.
+type IdentityMetadata struct {
+	AuthMethod string
+	KeyPrefix  string
+	KeyID      string
+	SessionID  string
+}
+
+type identityMetadataKeyType struct{}
+
+var identityMetadataKey = identityMetadataKeyType{}
+
+// WithIdentityMetadata returns a new context with identity metadata stored.
+func WithIdentityMetadata(ctx context.Context, m IdentityMetadata) context.Context {
+	return context.WithValue(ctx, identityMetadataKey, m)
+}
+
+// IdentityMetadataFromContext retrieves the identity metadata from ctx.
+func IdentityMetadataFromContext(ctx context.Context) (IdentityMetadata, bool) {
+	m, ok := ctx.Value(identityMetadataKey).(IdentityMetadata)
+	return m, ok
+}
+
 // BrokerAuditEvent represents a broker-specific audit event for an access attempt.
 type BrokerAuditEvent struct {
 	EventType     string

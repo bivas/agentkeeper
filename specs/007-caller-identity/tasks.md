@@ -122,14 +122,14 @@ phase ordering follows technical dependency, not priority.
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T033 [P] [US2] Write unit tests for simplified MCP tool — valid path → success (no session_token required), missing path → JSON-RPC -32602, session_token NOT in tool schema, identity_invalid from service → tool error with correct category — in `internal/broker/transport/mcp/server_test.go`
-- [ ] T034 [P] [US2] Write unit tests for identity-aware broker access — MCP mode with identity: uses identity source's session (no external HTTP token validation), MCP mode with degraded identity → identity_invalid error, HTTP mode unchanged (per-request token validation), SessionContext populated in context.Context for provider calls — in `internal/broker/service/broker_test.go`
+- [x] T033 [P] [US2] Write unit tests for simplified MCP tool — valid path → success (no session_token required), missing path → JSON-RPC -32602, session_token NOT in tool schema, identity_invalid from service → tool error with correct category — in `internal/broker/transport/mcp/server_test.go`
+- [x] T034 [P] [US2] Write unit tests for identity-aware broker access — MCP mode with identity: uses identity source's session (no external HTTP token validation), MCP mode with degraded identity → identity_invalid error, HTTP mode unchanged (per-request token validation), SessionContext populated in context.Context for provider calls — in `internal/broker/service/broker_test.go`
 
 ### Implementation for US2
 
-- [ ] T035 [US2] Update MCP tool schema: remove session_token parameter, keep only path. Update tool description per contracts/mcp-tool.md. Update handler to build AccessRequest using identity source's CurrentSession() instead of token — in `internal/broker/transport/mcp/server.go`
-- [ ] T036 [US2] Update broker service access flow — MCP mode with identity: skip external session validation, use identity source's SessionContext directly. Pass SessionContext via secret.WithSessionContext(ctx, sc) before provider call. Emit audit with auth_method: "caller_identity" — in `internal/broker/service/broker.go`
-- [ ] T037 [US2] Update AccessRequest in broker domain — make SessionToken optional for MCP identity mode — in `internal/broker/domain/request.go`
+- [x] T035 [US2] Update MCP tool schema: remove session_token parameter, keep only path. Update tool description per contracts/mcp-tool.md. Update handler to build AccessRequest using identity source's CurrentSession() instead of token — in `internal/broker/transport/mcp/server.go`
+- [x] T036 [US2] Update broker service access flow — MCP mode with identity: skip external session validation, use identity source's SessionContext directly. Pass SessionContext via secret.WithSessionContext(ctx, sc) before provider call. Emit audit with auth_method: "caller_identity" — in `internal/broker/service/broker.go`
+- [x] T037 [US2] Update AccessRequest in broker domain — make SessionToken optional for MCP identity mode — in `internal/broker/domain/request.go`
 
 **Checkpoint**: Agent calls MCP tool with only path. Identity-aware access flow operational. SessionContext passed to providers.
 

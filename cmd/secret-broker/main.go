@@ -165,7 +165,7 @@ func run(configPath, mode, callerIdentityFlag string) error {
 		}
 		defer func() { _ = identitySource.Close() }()
 
-		return runMCP(cfg, brokerSvc, auditEmitter, auditor, otelResult, logger)
+		return runMCP(cfg, brokerSvc, identitySource, auditEmitter, auditor, otelResult, logger)
 	default:
 		return fmt.Errorf("unsupported mode: %q (supported: http, mcp)", mode)
 	}
@@ -249,13 +249,13 @@ func runHTTP(cfg *AppConfig, svc domain.BrokerService, emitter *service.AuditEmi
 	return shutdownErr
 }
 
-func runMCP(cfg *AppConfig, svc domain.BrokerService, emitter *service.AuditEmitter, auditor audit.Auditor, otelResult *OTelResult, logger *zap.Logger) error {
+func runMCP(cfg *AppConfig, svc domain.BrokerService, ids domain.IdentitySource, emitter *service.AuditEmitter, auditor audit.Auditor, otelResult *OTelResult, logger *zap.Logger) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- transportmcp.RunStdio(ctx, svc, logger)
+		errCh <- transportmcp.RunStdio(ctx, svc, ids, logger)
 	}()
 
 	sigCh := make(chan os.Signal, 1)
