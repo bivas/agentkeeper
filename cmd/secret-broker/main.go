@@ -221,6 +221,9 @@ func runMCP(cfg *AppConfig, svc domain.BrokerService, emitter *service.AuditEmit
 	case sig := <-sigCh:
 		logger.Info("received signal, shutting down MCP server", zap.String("signal", sig.String()))
 		cancel()
+		if err := <-errCh; err != nil {
+			logger.Warn("MCP server exit error after signal", zap.Error(err))
+		}
 	case err := <-errCh:
 		if err != nil {
 			return fmt.Errorf("MCP server error: %w", err)
