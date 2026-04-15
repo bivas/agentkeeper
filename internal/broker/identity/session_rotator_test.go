@@ -92,11 +92,15 @@ func TestSessionRotator_RotationFailure_ContinuesWithCurrentSession(t *testing.T
 	initialSession := &SessionResult{
 		SessionID: "sess-initial",
 		Token:     "token",
-		ExpiresAt: time.Now().Add(5 * time.Minute),
+		ExpiresAt: time.Now().Add(1 * time.Second),
 		ClientID:  validResolveResult().ClientID,
 	}
 
-	cfg := rotatorTestConfig(100 * time.Millisecond)
+	cfg := Config{
+		RevalidationInterval: time.Hour,
+		SessionTTL:           100 * time.Millisecond,
+		RotationThreshold:    0.08,
+	}
 
 	rotator := newSessionRotator(
 		mock,
@@ -113,7 +117,7 @@ func TestSessionRotator_RotationFailure_ContinuesWithCurrentSession(t *testing.T
 	defer cancel()
 	rotator.start(ctx)
 
-	// Wait past rotation threshold (80ms for 100ms TTL)
+	// Rotation fires at ~80ms (1s * 0.08), fails, but session valid until 1s
 	time.Sleep(200 * time.Millisecond)
 
 	sess, err := rotator.currentSession()
@@ -241,7 +245,7 @@ func TestSessionRotator_RotationPanic_CaughtAndDegraded(t *testing.T) {
 	initialSession := &SessionResult{
 		SessionID: "sess-initial",
 		Token:     "token",
-		ExpiresAt: time.Now().Add(5 * time.Minute),
+		ExpiresAt: time.Now().Add(100 * time.Millisecond),
 		ClientID:  validResolveResult().ClientID,
 	}
 

@@ -84,8 +84,7 @@ func TestUS3_RevokeAPIKey_AlreadyRevoked_ReturnsError(t *testing.T) {
 	created := sessionCreateAPIKey(t, env.sessionURL, clientID)
 	sessionRevokeAPIKey(t, env.sessionURL, created.ID)
 
-	// Implementation: repo WHERE status='active' → ErrKeyNotFound → 404 for already-revoked keys.
-	resp := sessionRevokeAPIKeyExpectStatus(t, env.sessionURL, created.ID, 404)
+	resp := sessionRevokeAPIKeyExpectStatus(t, env.sessionURL, created.ID, 409)
 	defer resp.Body.Close()
 }
 
