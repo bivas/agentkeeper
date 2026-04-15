@@ -75,13 +75,25 @@ func (r *sessionRotator) start(ctx context.Context) {
 	bgCtx, cancel := context.WithCancel(ctx)
 	r.cancel = cancel
 
-	interval := time.Duration(float64(r.cfg.SessionTTL) * r.cfg.RotationThreshold)
-	if interval <= 0 {
-		interval = r.cfg.SessionTTL
-	}
+	interval := r.rotationInterval(r.session.ExpiresAt)
 
 	r.wg.Add(1)
 	go r.rotationLoop(bgCtx, interval)
+}
+
+// rotationInterval computes the next rotation delay from the session's actual
+// expiry time, falling back to config-based TTL if the session is already
+// expired or the computed interval is non-positive.
+func (r *sessionRotator) rotationInterval(expiresAt time.Time) time.Duration {
+	ttl := time.Until(expiresAt)
+	if ttl <= 0 {
+		ttl = r.cfg.SessionTTL
+	}
+	interval := time.Duration(float64(ttl) * r.cfg.RotationThreshold)
+	if interval <= 0 {
+		interval = ttl
+	}
+	return interval
 }
 
 func (r *sessionRotator) stop() {
@@ -118,15 +130,20 @@ func (r *sessionRotator) rotationLoop(ctx context.Context, interval time.Duratio
 			r.mu.Unlock()
 		}
 	}()
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
 
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-timer.C:
 			r.rotate(ctx)
+
+			r.mu.RLock()
+			next := r.rotationInterval(r.session.ExpiresAt)
+			r.mu.RUnlock()
+			timer.Reset(next)
 		}
 	}
 }

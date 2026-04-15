@@ -24,6 +24,7 @@ import (
 
 type mockAPIKeyRepo struct {
 	createFn              func(ctx context.Context, key *domain.APIKey) error
+	createWithLimitFn     func(ctx context.Context, key *domain.APIKey, maxActive int) error
 	getByKeyHashFn        func(ctx context.Context, keyHash string) (*domain.APIKey, error)
 	listByClientIDFn      func(ctx context.Context, clientID uuid.UUID) ([]domain.APIKey, error)
 	revokeFn              func(ctx context.Context, keyID uuid.UUID, revokedAt time.Time) (*domain.APIKey, error)
@@ -32,6 +33,16 @@ type mockAPIKeyRepo struct {
 }
 
 func (m *mockAPIKeyRepo) Create(ctx context.Context, key *domain.APIKey) error {
+	if m.createFn != nil {
+		return m.createFn(ctx, key)
+	}
+	return nil
+}
+
+func (m *mockAPIKeyRepo) CreateWithLimit(ctx context.Context, key *domain.APIKey, maxActive int) error {
+	if m.createWithLimitFn != nil {
+		return m.createWithLimitFn(ctx, key, maxActive)
+	}
 	if m.createFn != nil {
 		return m.createFn(ctx, key)
 	}
@@ -185,7 +196,9 @@ func TestAPIKeyService_Create_ClientInactive(t *testing.T) {
 
 func TestAPIKeyService_Create_LimitReached(t *testing.T) {
 	repo := &mockAPIKeyRepo{
-		countActiveByClientFn: func(_ context.Context, _ uuid.UUID) (int, error) { return 5, nil },
+		createWithLimitFn: func(_ context.Context, _ *domain.APIKey, _ int) error {
+			return domain.ErrKeyLimitReached
+		},
 	}
 	registry := &mockRegistryClient{
 		getClientFn: func(_ context.Context, id uuid.UUID) (*domain.RegistryClient, error) {

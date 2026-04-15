@@ -93,22 +93,6 @@ func (s *APIKeyServiceImpl) Create(ctx context.Context, clientID uuid.UUID, expi
 		return nil, "", err
 	}
 
-	count, err := s.repo.CountActiveByClientID(ctx, clientID)
-	if err != nil {
-		span.RecordError(err)
-		span.SetStatus(codes.Error, "count active keys failed")
-		s.opCount.Add(ctx, 1, metric.WithAttributes(
-			attribute.String("operation", "create"), attribute.String("result", "error"),
-		))
-		return nil, "", err
-	}
-	if count >= s.maxKeysPerClient {
-		s.opCount.Add(ctx, 1, metric.WithAttributes(
-			attribute.String("operation", "create"), attribute.String("result", "error"),
-		))
-		return nil, "", domain.ErrKeyLimitReached
-	}
-
 	secretBytes := make([]byte, 32)
 	if _, err := rand.Read(secretBytes); err != nil {
 		span.RecordError(err)
@@ -133,7 +117,7 @@ func (s *APIKeyServiceImpl) Create(ctx context.Context, clientID uuid.UUID, expi
 		ExpiresAt: expiresAt,
 	}
 
-	if err := s.repo.Create(ctx, key); err != nil {
+	if err := s.repo.CreateWithLimit(ctx, key, s.maxKeysPerClient); err != nil {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, "persist api key failed")
 		s.opCount.Add(ctx, 1, metric.WithAttributes(
