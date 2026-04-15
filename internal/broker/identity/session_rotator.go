@@ -56,9 +56,16 @@ func newSessionRotator(
 	}
 
 	if meter != nil {
-		r.rotationTotal, _ = meter.Int64Counter("identity_session_rotation_total",
+		var metricErr error
+		r.rotationTotal, metricErr = meter.Int64Counter("identity_session_rotation_total",
 			metric.WithDescription("Total session rotation attempts"),
 		)
+		if metricErr != nil {
+			logger.Warn("identity.metric.registration_failed",
+				zap.String("metric", "identity_session_rotation_total"),
+				zap.Error(metricErr),
+			)
+		}
 	}
 
 	return r
@@ -100,6 +107,17 @@ func (r *sessionRotator) currentSession() (*SessionResult, error) {
 
 func (r *sessionRotator) rotationLoop(ctx context.Context, interval time.Duration) {
 	defer r.wg.Done()
+	defer func() {
+		if rec := recover(); rec != nil {
+			r.logger.Error("identity.rotation.panic",
+				zap.Any("recovered", rec),
+				zap.String("client_id", r.clientID),
+			)
+			r.mu.Lock()
+			r.degraded = true
+			r.mu.Unlock()
+		}
+	}()
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 

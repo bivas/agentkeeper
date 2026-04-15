@@ -31,6 +31,17 @@ type errorResult struct {
 	CorrelationID string `json:"correlationId"`
 }
 
+const fallbackErrorJSON = `{"error":"internal_error","message":"Internal server error","correlationId":"unknown"}`
+
+func marshalOrFallback(v any, logger *zap.Logger) string {
+	data, err := json.Marshal(v)
+	if err != nil {
+		logger.Error("mcp.json_marshal_failed", zap.Error(err))
+		return fallbackErrorJSON
+	}
+	return string(data)
+}
+
 // SecretGetTool returns the agentkeeper_secret_get tool definition and its handler.
 // The identity source provides authentication transparently — the tool schema
 // has only a path parameter. No session_token is required.
@@ -64,9 +75,9 @@ func SecretGetTool(svc domain.BrokerService, ids domain.IdentitySource, logger *
 					Message:       brokerErr.Message,
 					CorrelationID: correlationID,
 				}
-				data, _ := json.Marshal(errBody)
+				text := marshalOrFallback(errBody, logger)
 				return &mcp.CallToolResult{
-					Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(data)}},
+					Content: []mcp.Content{mcp.TextContent{Type: "text", Text: text}},
 					IsError: true,
 				}, nil
 			}
@@ -77,9 +88,9 @@ func SecretGetTool(svc domain.BrokerService, ids domain.IdentitySource, logger *
 				Message:       "Caller identity invalid",
 				CorrelationID: correlationID,
 			}
-			data, _ := json.Marshal(errBody)
+			text := marshalOrFallback(errBody, logger)
 			return &mcp.CallToolResult{
-				Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(data)}},
+				Content: []mcp.Content{mcp.TextContent{Type: "text", Text: text}},
 				IsError: true,
 			}, nil
 		}
@@ -111,9 +122,9 @@ func SecretGetTool(svc domain.BrokerService, ids domain.IdentitySource, logger *
 					Message:       brokerErr.Message,
 					CorrelationID: correlationID,
 				}
-				data, _ := json.Marshal(errBody)
+				text := marshalOrFallback(errBody, logger)
 				return &mcp.CallToolResult{
-					Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(data)}},
+					Content: []mcp.Content{mcp.TextContent{Type: "text", Text: text}},
 					IsError: true,
 				}, nil
 			}
@@ -123,9 +134,9 @@ func SecretGetTool(svc domain.BrokerService, ids domain.IdentitySource, logger *
 				Message:       "Internal server error",
 				CorrelationID: correlationID,
 			}
-			data, _ := json.Marshal(errBody)
+			text := marshalOrFallback(errBody, logger)
 			return &mcp.CallToolResult{
-				Content: []mcp.Content{mcp.TextContent{Type: "text", Text: string(data)}},
+				Content: []mcp.Content{mcp.TextContent{Type: "text", Text: text}},
 				IsError: true,
 			}, nil
 		}
@@ -135,8 +146,8 @@ func SecretGetTool(svc domain.BrokerService, ids domain.IdentitySource, logger *
 			CorrelationID: resp.CorrelationID,
 			AccessedAt:    resp.AccessedAt.Format(time.RFC3339),
 		}
-		data, _ := json.Marshal(result)
-		return mcp.NewToolResultText(string(data)), nil
+		text := marshalOrFallback(result, logger)
+		return mcp.NewToolResultText(text), nil
 	}
 
 	return tool, handler

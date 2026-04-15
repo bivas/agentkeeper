@@ -701,4 +701,51 @@ func TestCallerIdentitySource_RevalidationSuccess_NotEmittedOnRecovery(t *testin
 	assert.True(t, recoveryFound, "recovery event should have been emitted")
 }
 
+// --- Phase 11 (T088): Panic Recovery in Revalidation Loop ---
+
+func TestCallerIdentitySource_RevalidationPanic_CaughtAndDegraded(t *testing.T) {
+	callCount := 0
+	var mu sync.Mutex
+	mock := &mockSessionClient{
+		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
+			mu.Lock()
+			callCount++
+			c := callCount
+			mu.Unlock()
+			if c > 1 {
+				panic("simulated panic in revalidation")
+			}
+			return validResolveResult(), nil
+		},
+		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+			return validSessionResult(), nil
+		},
+	}
+
+	core, logs := observer.New(zapcore.DebugLevel)
+	logger := zap.New(core)
+
+	src, err := NewCallerIdentitySource(
+		"agk_testkey123", mock, "secret", testConfig(),
+		logger, noop.Tracer{}, metricNoop.Meter{}, nil,
+	)
+	require.NoError(t, err)
+
+	time.Sleep(150 * time.Millisecond)
+
+	_ = src.Close()
+
+	_, sessErr := src.CurrentSession()
+	require.Error(t, sessErr, "should be degraded after panic in revalidation loop")
+
+	var panicLogged bool
+	for _, entry := range logs.All() {
+		if entry.Message == "identity.revalidation.panic" {
+			panicLogged = true
+			assert.Equal(t, zapcore.ErrorLevel, entry.Level)
+		}
+	}
+	assert.True(t, panicLogged, "panic in revalidation loop must be logged at Error level")
+}
+
 var _ domain.IdentitySource = (*CallerIdentitySource)(nil)

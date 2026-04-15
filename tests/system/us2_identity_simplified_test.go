@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/stretchr/testify/assert"
@@ -95,4 +96,65 @@ func TestUS2_SimplifiedMCPTool_SecretNotFound_ReturnsError(t *testing.T) {
 
 	text := result.Content[0].(mcp.TextContent).Text
 	assert.Contains(t, text, "secret_not_found")
+}
+
+func TestUS2_AuditEvent_AuthorizedAccess(t *testing.T) {
+	env := setupBrokerIdentityMCPTestEnv(t)
+	adminGrantPathRule(t, env.adminURL, env.clientID, "us2-audit/*")
+	writeSecretFile(t, env.secretsDir, "us2-audit/test-secret", []byte("audit-data"))
+
+	result, err := identityMCPCallSecretGet(t, env, map[string]any{"path": "us2-audit/test-secret"})
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+
+	time.Sleep(500 * time.Millisecond)
+	events := readAuditEvents(t, env.auditDir)
+
+	var found bool
+	for _, e := range events {
+		action, _ := e["action"].(string)
+		if action == "secret.access" {
+			meta, _ := e["metadata"].(map[string]interface{})
+			if meta != nil && meta["auth_method"] == "caller_identity" {
+				found = true
+				assert.NotEmpty(t, meta["key_prefix"], "key_prefix must be present")
+				assert.NotEmpty(t, meta["key_id"], "key_id must be present")
+				assert.NotEmpty(t, meta["session_id"], "session_id must be present")
+
+				actor, _ := e["actor"].(map[string]interface{})
+				if actor != nil {
+					assert.NotEmpty(t, actor["id"], "actor.id (client_id) must be present")
+				}
+			}
+		}
+	}
+	assert.True(t, found, "secret.access audit event with caller_identity must be emitted for authorized access")
+}
+
+func TestUS2_AuditEvent_UnauthorizedAccess(t *testing.T) {
+	env := setupBrokerIdentityMCPTestEnv(t)
+	writeSecretFile(t, env.secretsDir, "us2-denied/secret", []byte("denied-data"))
+	adminRevokeAllPathRules(t, env.adminURL, env.clientID)
+
+	result, err := identityMCPCallSecretGet(t, env, map[string]any{"path": "us2-denied/secret"})
+	require.NoError(t, err)
+	assert.True(t, result.IsError, "access to unauthorized path must fail")
+
+	time.Sleep(500 * time.Millisecond)
+	events := readAuditEvents(t, env.auditDir)
+
+	var found bool
+	for _, e := range events {
+		action, _ := e["action"].(string)
+		if action == "secret.access.denied" {
+			meta, _ := e["metadata"].(map[string]interface{})
+			if meta != nil && meta["auth_method"] == "caller_identity" {
+				found = true
+				assert.NotEmpty(t, meta["key_prefix"], "key_prefix must be present in denial event")
+				assert.NotEmpty(t, meta["key_id"], "key_id must be present in denial event")
+				assert.NotEmpty(t, meta["session_id"], "session_id must be present in denial event")
+			}
+		}
+	}
+	assert.True(t, found, "secret.access.denied audit event with identity fields must be emitted for unauthorized access")
 }

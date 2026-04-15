@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -755,6 +756,45 @@ func (m *activeCountMeter) Int64UpDownCounter(name string, _ ...metric.Int64UpDo
 		return m.counter, nil
 	}
 	return m.Meter.Int64UpDownCounter(name)
+}
+
+// --- Phase 11 (T077): Infrastructure Error Not Masked ---
+
+func TestAPIKeyService_Resolve_InfrastructureError_NotMasked(t *testing.T) {
+	infraErr := errors.New("connection refused")
+	repo := &mockAPIKeyRepo{
+		getByKeyHashFn: func(_ context.Context, _ string) (*domain.APIKey, error) {
+			return nil, infraErr
+		},
+	}
+
+	svc := newTestAPIKeyService(t, repo, &mockRegistryClient{}, &mockEmitter{}, 5)
+
+	hexBody := "7f3a8b9c1d2e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a"
+	_, err := svc.Resolve(context.Background(), "agk_"+hexBody)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, infraErr,
+		"R2-H1: infrastructure errors must propagate unchanged, not be masked as ErrKeyNotFound")
+	assert.False(t, errors.Is(err, domain.ErrKeyNotFound),
+		"R2-H1: infrastructure error must NOT be ErrKeyNotFound")
+}
+
+// --- Phase 11 (T078): ErrKeyNotFound Preserved for Missing Keys ---
+
+func TestAPIKeyService_Resolve_ErrKeyNotFound_Preserved(t *testing.T) {
+	repo := &mockAPIKeyRepo{
+		getByKeyHashFn: func(_ context.Context, _ string) (*domain.APIKey, error) {
+			return nil, domain.ErrKeyNotFound
+		},
+	}
+
+	svc := newTestAPIKeyService(t, repo, &mockRegistryClient{}, &mockEmitter{}, 5)
+
+	hexBody := "7f3a8b9c1d2e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a"
+	_, err := svc.Resolve(context.Background(), "agk_"+hexBody)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, domain.ErrKeyNotFound,
+		"FR-018: actual missing keys must still return ErrKeyNotFound")
 }
 
 func TestAPIKeyService_ActiveCount_IncrementOnCreate(t *testing.T) {

@@ -3,11 +3,20 @@
 package system
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	metricNoop "go.opentelemetry.io/otel/metric/noop"
+	traceNoop "go.opentelemetry.io/otel/trace/noop"
+	"go.uber.org/zap"
+
+	sessionclient "github.com/bivas/agentkeeper/internal/broker/client/session"
+	brokeridentity "github.com/bivas/agentkeeper/internal/broker/identity"
+	brokersvc "github.com/bivas/agentkeeper/internal/broker/service"
+	"github.com/bivas/agentkeeper/pkg/audit"
 )
 
 func TestUS4_CreateKey_AuditEvent(t *testing.T) {
@@ -115,42 +124,58 @@ func TestUS4_SecretAccess_AuditEvent_WithIdentity(t *testing.T) {
 }
 
 func TestUS4_IdentityFailed_AuditEvent(t *testing.T) {
-	env := setupSessionAPIKeyTestEnv(t)
-	_ = adminCreateClient(t, env.adminURL, "us4-failed-audit")
+	env := setupBrokerIdentityMCPTestEnv(t)
 
-	time.Sleep(200 * time.Millisecond)
-	preEvents := readAuditEvents(t, env.auditDir)
-	preCount := 0
-	for _, e := range preEvents {
-		if a, _ := e["action"].(string); a == "mcp.identity.failed" {
-			preCount++
-		}
+	auditDir := t.TempDir()
+	brokerAuditor, err := audit.NewFileAuditor(audit.Config{
+		OutputDir: auditDir, MaxFileSize: 1 << 30, FsyncPerEvent: true,
+	}, zap.NewNop())
+	require.NoError(t, err)
+	defer func() { _ = brokerAuditor.Close(context.Background()) }()
+
+	brokerAuditEmitter := brokersvc.NewAuditEmitter(brokerAuditor, zap.NewNop(), metricNoop.Meter{})
+
+	invalidKey := "agk_0000000000000000000000000000000000000000000000000000000000000000"
+	sessionValidator := sessionclient.NewClient(env.sessionURL, 5*time.Second, zap.NewNop(), traceNoop.Tracer{}, metricNoop.Meter{})
+
+	idsCfg := brokeridentity.Config{
+		RevalidationInterval: 60 * time.Second,
+		SessionTTL:           5 * time.Minute,
+		RotationThreshold:    0.8,
 	}
 
-	// Attempt identity source creation with invalid key — triggers mcp.identity.failed
-	env2 := setupSessionAPIKeyTestEnv(t)
-	_ = adminCreateClient(t, env2.adminURL, "us4-failed-audit-2")
-
-	// This will emit mcp.identity.failed through the audit in setupSessionAPIKeyTestEnv's audit dir
-	// We test via the broker identity helper which has its own audit dir.
-	// Instead, let's directly look for the event via the broker helpers test env.
-	brokerEnv := setupBrokerIdentityMCPTestEnv(t)
+	_, identityErr := brokeridentity.NewCallerIdentitySource(
+		invalidKey, sessionValidator, "bogus-secret", idsCfg,
+		zap.NewNop(), traceNoop.Tracer{}, metricNoop.Meter{}, brokerAuditEmitter,
+	)
+	require.Error(t, identityErr, "identity source creation with invalid key must fail")
 
 	time.Sleep(200 * time.Millisecond)
-	events := readAuditEvents(t, brokerEnv.auditDir)
+	events := readAuditEvents(t, auditDir)
 
-	// Verify no raw key appears in any audit events
+	var found bool
 	for _, e := range events {
-		meta, _ := e["metadata"].(map[string]interface{})
-		if meta != nil {
+		action, _ := e["action"].(string)
+		if action == "mcp.identity.failed" {
+			found = true
+			resultObj, _ := e["result"].(map[string]interface{})
+			if resultObj != nil {
+				assert.Equal(t, "error", resultObj["status"])
+			}
+			meta, _ := e["metadata"].(map[string]interface{})
+			require.NotNil(t, meta)
+			assert.NotEmpty(t, meta["key_prefix"], "key_prefix field must be present")
+
 			for _, v := range meta {
 				str, ok := v.(string)
-				if ok && len(str) > 20 {
-					assert.NotContains(t, str, brokerEnv.rawKey, "raw key must never appear in audit events")
+				if ok {
+					assert.NotContains(t, str, invalidKey, "raw key must never appear in audit events")
+					assert.NotContains(t, str, invalidKey[4:], "raw key hex body must not appear in audit")
 				}
 			}
 		}
 	}
+	assert.True(t, found, "mcp.identity.failed audit event must be emitted when key resolution fails")
 }
 
 func TestUS4_NoRawKey_InAnyEvent(t *testing.T) {

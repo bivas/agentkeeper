@@ -113,12 +113,25 @@ func NewCallerIdentitySource(
 	)
 
 	if meter != nil {
-		src.revalidationTotal, _ = meter.Int64Counter("identity_revalidation_total",
+		var metricErr error
+		src.revalidationTotal, metricErr = meter.Int64Counter("identity_revalidation_total",
 			metric.WithDescription("Total identity re-validation attempts"),
 		)
-		src.degradedGauge, _ = meter.Int64UpDownCounter("identity_degraded_state",
+		if metricErr != nil {
+			logger.Warn("identity.metric.registration_failed",
+				zap.String("metric", "identity_revalidation_total"),
+				zap.Error(metricErr),
+			)
+		}
+		src.degradedGauge, metricErr = meter.Int64UpDownCounter("identity_degraded_state",
 			metric.WithDescription("1 when identity is degraded, 0 when healthy"),
 		)
+		if metricErr != nil {
+			logger.Warn("identity.metric.registration_failed",
+				zap.String("metric", "identity_degraded_state"),
+				zap.Error(metricErr),
+			)
+		}
 	}
 
 	bgCtx, cancel := context.WithCancel(context.Background())
@@ -195,6 +208,17 @@ func (s *CallerIdentitySource) Close() error {
 
 func (s *CallerIdentitySource) revalidationLoop(ctx context.Context) {
 	defer s.wg.Done()
+	defer func() {
+		if r := recover(); r != nil {
+			s.logger.Error("identity.revalidation.panic",
+				zap.Any("recovered", r),
+				zap.String("key_prefix", s.identity.KeyPrefix),
+			)
+			s.mu.Lock()
+			s.degraded = true
+			s.mu.Unlock()
+		}
+	}()
 	ticker := time.NewTicker(s.cfg.RevalidationInterval)
 	defer ticker.Stop()
 
