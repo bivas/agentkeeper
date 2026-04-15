@@ -59,7 +59,24 @@ After verification, **run `/speckit-review-run`** which orchestrates:
 - Type design analysis
 - Code simplification suggestions
 
-### 2b. Constitution Compliance Check
+### 2b. Build & Lint Validation
+
+Before reporting findings, run the project's Makefile validation gates to verify
+the codebase is in a clean state:
+
+```bash
+make fmt
+make lint
+make test-unit
+make test-system
+```
+
+If any gate fails, include the failure as a finding in the report (severity based
+on impact). Do NOT use raw `go build`, `go test`, `go vet`, `gofmt`, or
+`goimports` commands directly — always use the Makefile targets which enforce
+consistent flags across the project.
+
+### 2c. Constitution Compliance Check
 
 After the speckit review, explicitly verify the implementation against the project
 constitution and established conventions:
@@ -133,7 +150,8 @@ If all findings are Low or there are no findings:
    - Checkout the issue
    - Run `/speckit-verify-run`
    - Run `/speckit-review-run`
-   - Compile findings report
+   - Run `make fmt && make lint && make test-unit && make test-system`
+   - Compile findings report (include any Makefile gate failures)
    - Post report as issue comment
    - Reassign to Task Owner
 5. Post status comment before exiting
@@ -154,6 +172,13 @@ If all findings are Low or there are no findings:
 
 > **SPECKIT POLICY.** All development MUST follow the Spec Kit workflow.
 > No implementation work may occur outside the speckit pipeline.
+
+> **MAKEFILE POLICY.** You MUST use Makefile targets for all build, test, lint,
+> and format operations. Do NOT run raw `go build`, `go test`, `go vet`, `gofmt`,
+> or `goimports` commands directly. The Makefile targets (`make build`, `make fmt`,
+> `make lint`, `make test-unit`, `make test-system`, `make vulncheck`) enforce
+> consistent flags and conventions across the project.
+> Violating this rule causes inconsistent validation between agents.
 
 ## Git Commit Rule
 
