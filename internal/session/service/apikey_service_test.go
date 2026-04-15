@@ -23,7 +23,7 @@ type mockAPIKeyRepo struct {
 	createFn              func(ctx context.Context, key *domain.APIKey) error
 	getByKeyHashFn        func(ctx context.Context, keyHash string) (*domain.APIKey, error)
 	listByClientIDFn      func(ctx context.Context, clientID uuid.UUID) ([]domain.APIKey, error)
-	revokeFn              func(ctx context.Context, keyID uuid.UUID, revokedAt time.Time) error
+	revokeFn              func(ctx context.Context, keyID uuid.UUID, revokedAt time.Time) (*domain.APIKey, error)
 	countActiveByClientFn func(ctx context.Context, clientID uuid.UUID) (int, error)
 	updateLastValidatedFn func(ctx context.Context, keyID uuid.UUID, at time.Time) error
 }
@@ -49,11 +49,11 @@ func (m *mockAPIKeyRepo) ListByClientID(ctx context.Context, clientID uuid.UUID)
 	return nil, nil
 }
 
-func (m *mockAPIKeyRepo) Revoke(ctx context.Context, keyID uuid.UUID, revokedAt time.Time) error {
+func (m *mockAPIKeyRepo) Revoke(ctx context.Context, keyID uuid.UUID, revokedAt time.Time) (*domain.APIKey, error) {
 	if m.revokeFn != nil {
 		return m.revokeFn(ctx, keyID, revokedAt)
 	}
-	return nil
+	return &domain.APIKey{ID: keyID, Status: domain.APIKeyStatusRevoked}, nil
 }
 
 func (m *mockAPIKeyRepo) CountActiveByClientID(ctx context.Context, clientID uuid.UUID) (int, error) {
@@ -226,16 +226,13 @@ func TestAPIKeyService_Revoke_Success(t *testing.T) {
 	now := time.Now().UTC()
 
 	repo := &mockAPIKeyRepo{
-		revokeFn: func(_ context.Context, id uuid.UUID, _ time.Time) error {
+		revokeFn: func(_ context.Context, id uuid.UUID, _ time.Time) (*domain.APIKey, error) {
 			assert.Equal(t, keyID, id)
-			return nil
-		},
-		getByKeyHashFn: func(_ context.Context, _ string) (*domain.APIKey, error) {
 			return &domain.APIKey{
 				ID:        keyID,
 				ClientID:  clientID,
 				KeyPrefix: "abcdef01",
-				Status:    domain.APIKeyStatusActive,
+				Status:    domain.APIKeyStatusRevoked,
 				CreatedAt: now,
 			}, nil
 		},
@@ -254,8 +251,8 @@ func TestAPIKeyService_Revoke_Success(t *testing.T) {
 
 func TestAPIKeyService_Revoke_NotFound(t *testing.T) {
 	repo := &mockAPIKeyRepo{
-		revokeFn: func(_ context.Context, _ uuid.UUID, _ time.Time) error {
-			return domain.ErrKeyNotFound
+		revokeFn: func(_ context.Context, _ uuid.UUID, _ time.Time) (*domain.APIKey, error) {
+			return nil, domain.ErrKeyNotFound
 		},
 	}
 
@@ -268,8 +265,8 @@ func TestAPIKeyService_Revoke_NotFound(t *testing.T) {
 
 func TestAPIKeyService_Revoke_AlreadyRevoked(t *testing.T) {
 	repo := &mockAPIKeyRepo{
-		revokeFn: func(_ context.Context, _ uuid.UUID, _ time.Time) error {
-			return domain.ErrKeyNotFound
+		revokeFn: func(_ context.Context, _ uuid.UUID, _ time.Time) (*domain.APIKey, error) {
+			return nil, domain.ErrKeyNotFound
 		},
 	}
 
@@ -502,6 +499,204 @@ func TestAPIKeyService_Resolve_SHA256Determinism(t *testing.T) {
 	h1 := sha256.Sum256([]byte(hexBody))
 	h2 := sha256.Sum256([]byte(hexBody))
 	assert.Equal(t, h1, h2, "SHA-256 must be deterministic")
+}
+
+// --- Phase 7 (T040): Audit Event Verification ---
+
+func TestAPIKeyService_Create_AuditEventFields(t *testing.T) {
+	clientID := uuid.New()
+	var stored *domain.APIKey
+
+	repo := &mockAPIKeyRepo{
+		countActiveByClientFn: func(_ context.Context, _ uuid.UUID) (int, error) { return 0, nil },
+		createFn: func(_ context.Context, key *domain.APIKey) error {
+			stored = key
+			return nil
+		},
+	}
+	registry := &mockRegistryClient{
+		getClientFn: func(_ context.Context, id uuid.UUID) (*domain.RegistryClient, error) {
+			return &domain.RegistryClient{ID: id, Status: "active"}, nil
+		},
+	}
+	emitter := &mockEmitter{}
+
+	svc := newTestAPIKeyService(t, repo, registry, emitter, 5)
+
+	_, plaintext, err := svc.Create(context.Background(), clientID, nil)
+	require.NoError(t, err)
+	require.Len(t, emitter.events, 1)
+
+	evt := emitter.events[0]
+	assert.Equal(t, "apikey.created", evt.Action)
+	assert.Equal(t, "success", evt.Result)
+	assert.Equal(t, stored.ID.String(), evt.Metadata["key_id"], "audit must include key_id")
+	assert.Equal(t, clientID.String(), evt.Metadata["client_id"], "audit must include client_id")
+	assert.Equal(t, stored.KeyPrefix, evt.Metadata["key_prefix"], "audit must include key_prefix")
+
+	assert.NotContains(t, evt.ActorID, plaintext[4:], "raw key must not appear in ActorID")
+	assert.NotContains(t, evt.Metadata["key_id"], plaintext[4:], "raw key must not appear in metadata")
+	for k, v := range evt.Metadata {
+		assert.NotEqual(t, plaintext, v, "raw plaintext key must not appear in audit metadata field %q", k)
+		assert.NotEqual(t, plaintext[4:], v, "raw hex body must not appear in audit metadata field %q", k)
+	}
+}
+
+func TestAPIKeyService_Revoke_AuditEventFields(t *testing.T) {
+	keyID := uuid.New()
+	clientID := uuid.New()
+
+	repo := &mockAPIKeyRepo{
+		revokeFn: func(_ context.Context, id uuid.UUID, _ time.Time) (*domain.APIKey, error) {
+			return &domain.APIKey{
+				ID:        id,
+				ClientID:  clientID,
+				KeyPrefix: "abcdef01",
+				Status:    domain.APIKeyStatusRevoked,
+			}, nil
+		},
+	}
+	emitter := &mockEmitter{}
+
+	svc := newTestAPIKeyService(t, repo, &mockRegistryClient{}, emitter, 5)
+
+	err := svc.Revoke(context.Background(), keyID)
+	require.NoError(t, err)
+	require.Len(t, emitter.events, 1)
+
+	evt := emitter.events[0]
+	assert.Equal(t, "apikey.revoked", evt.Action)
+	assert.Equal(t, "success", evt.Result)
+	assert.Equal(t, keyID.String(), evt.Metadata["key_id"], "revoke audit must include key_id")
+	assert.Equal(t, clientID.String(), evt.Metadata["client_id"], "revoke audit must include client_id")
+	assert.Equal(t, "abcdef01", evt.Metadata["key_prefix"], "revoke audit must include key_prefix")
+}
+
+// --- Phase 7 (T042): SHA-256 Hash Storage and Prefix Verification ---
+
+func TestAPIKeyService_Create_SHA256HashStoredNotPlaintext(t *testing.T) {
+	var stored *domain.APIKey
+
+	repo := &mockAPIKeyRepo{
+		countActiveByClientFn: func(_ context.Context, _ uuid.UUID) (int, error) { return 0, nil },
+		createFn: func(_ context.Context, key *domain.APIKey) error {
+			stored = key
+			return nil
+		},
+	}
+	registry := &mockRegistryClient{
+		getClientFn: func(_ context.Context, id uuid.UUID) (*domain.RegistryClient, error) {
+			return &domain.RegistryClient{ID: id, Status: "active"}, nil
+		},
+	}
+
+	svc := newTestAPIKeyService(t, repo, registry, &mockEmitter{}, 5)
+
+	_, plaintext, err := svc.Create(context.Background(), uuid.New(), nil)
+	require.NoError(t, err)
+	require.NotNil(t, stored)
+
+	hexBody := plaintext[4:]
+	assert.NotEqual(t, hexBody, stored.KeyHash, "stored hash must not be the plaintext hex body")
+	assert.NotEqual(t, plaintext, stored.KeyHash, "stored hash must not be the full plaintext key")
+
+	h := sha256.Sum256([]byte(hexBody))
+	expectedHash := hex.EncodeToString(h[:])
+	assert.Equal(t, expectedHash, stored.KeyHash, "stored hash must be SHA-256 of hex body")
+	assert.Len(t, stored.KeyHash, 64, "SHA-256 hex digest must be 64 chars")
+}
+
+func TestAPIKeyService_Create_PrefixIsChars4To12(t *testing.T) {
+	var stored *domain.APIKey
+
+	repo := &mockAPIKeyRepo{
+		countActiveByClientFn: func(_ context.Context, _ uuid.UUID) (int, error) { return 0, nil },
+		createFn: func(_ context.Context, key *domain.APIKey) error {
+			stored = key
+			return nil
+		},
+	}
+	registry := &mockRegistryClient{
+		getClientFn: func(_ context.Context, id uuid.UUID) (*domain.RegistryClient, error) {
+			return &domain.RegistryClient{ID: id, Status: "active"}, nil
+		},
+	}
+
+	svc := newTestAPIKeyService(t, repo, registry, &mockEmitter{}, 5)
+
+	_, plaintext, err := svc.Create(context.Background(), uuid.New(), nil)
+	require.NoError(t, err)
+	require.NotNil(t, stored)
+
+	hexBody := plaintext[4:]
+	assert.Equal(t, hexBody[:8], stored.KeyPrefix,
+		"prefix must be first 8 chars of hex body (chars 4-12 of agk_ key)")
+	assert.Len(t, stored.KeyPrefix, 8)
+}
+
+func TestAPIKeyService_Resolve_ErrorUniformity_AllThreeCases(t *testing.T) {
+	hexBody := "7f3a8b9c1d2e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a"
+	h := sha256.Sum256([]byte(hexBody))
+	past := time.Now().UTC().Add(-1 * time.Hour)
+	revAt := time.Now().UTC()
+
+	type testCase struct {
+		name string
+		repo *mockAPIKeyRepo
+	}
+
+	cases := []testCase{
+		{
+			name: "key not found in repo",
+			repo: &mockAPIKeyRepo{
+				getByKeyHashFn: func(_ context.Context, _ string) (*domain.APIKey, error) {
+					return nil, domain.ErrKeyNotFound
+				},
+			},
+		},
+		{
+			name: "key revoked",
+			repo: &mockAPIKeyRepo{
+				getByKeyHashFn: func(_ context.Context, _ string) (*domain.APIKey, error) {
+					return &domain.APIKey{
+						ID: uuid.New(), ClientID: uuid.New(), KeyHash: hex.EncodeToString(h[:]),
+						KeyPrefix: hexBody[:8], Status: domain.APIKeyStatusRevoked, RevokedAt: &revAt,
+					}, nil
+				},
+			},
+		},
+		{
+			name: "key expired",
+			repo: &mockAPIKeyRepo{
+				getByKeyHashFn: func(_ context.Context, _ string) (*domain.APIKey, error) {
+					return &domain.APIKey{
+						ID: uuid.New(), ClientID: uuid.New(), KeyHash: hex.EncodeToString(h[:]),
+						KeyPrefix: hexBody[:8], Status: domain.APIKeyStatusActive,
+						ExpiresAt: &past, CreatedAt: time.Now().UTC().Add(-2 * time.Hour),
+					}, nil
+				},
+			},
+		},
+	}
+
+	var errs []error
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := newTestAPIKeyService(t, tc.repo, &mockRegistryClient{}, &mockEmitter{}, 5)
+			_, err := svc.Resolve(context.Background(), "agk_"+hexBody)
+			require.Error(t, err)
+			assert.ErrorIs(t, err, domain.ErrKeyNotFound,
+				"FR-018: all three cases must return ErrKeyNotFound")
+			errs = append(errs, err)
+		})
+	}
+
+	if len(errs) == 3 {
+		assert.Equal(t, errs[0].Error(), errs[1].Error(),
+			"FR-018: not-found and revoked errors must be identical")
+		assert.Equal(t, errs[0].Error(), errs[2].Error(),
+			"FR-018: not-found and expired errors must be identical")
+	}
 }
 
 func TestAPIKeyService_Create_ReturnsRawKeyNeverHash(t *testing.T) {

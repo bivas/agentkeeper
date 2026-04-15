@@ -26,6 +26,7 @@ type CallerIdentitySource struct {
 	cfg              Config
 	logger           *zap.Logger
 	tracer           trace.Tracer
+	audit            domain.AuditEmitter
 
 	identity domain.CallerIdentity
 	rotator  *sessionRotator
@@ -51,6 +52,7 @@ func NewCallerIdentitySource(
 	logger *zap.Logger,
 	tracer trace.Tracer,
 	meter metric.Meter,
+	audit domain.AuditEmitter,
 ) (*CallerIdentitySource, error) {
 	ctx := context.Background()
 
@@ -60,6 +62,17 @@ func NewCallerIdentitySource(
 			zap.String("key_prefix", redactKey(rawKey)),
 			zap.Error(err),
 		)
+		if audit != nil {
+			audit.Emit(ctx, domain.BrokerAuditEvent{
+				EventType: "mcp.identity.failed",
+				ActorType: "system",
+				Result:    "failed",
+				Reason:    err.Error(),
+				Metadata: map[string]string{
+					"key_prefix": redactKey(rawKey),
+				},
+			})
+		}
 		return nil, err
 	}
 
@@ -80,6 +93,7 @@ func NewCallerIdentitySource(
 		cfg:              cfg,
 		logger:           logger,
 		tracer:           tracer,
+		audit:            audit,
 		identity: domain.CallerIdentity{
 			ClientID:   resolved.ClientID,
 			KeyID:      resolved.KeyID,
@@ -116,6 +130,20 @@ func NewCallerIdentitySource(
 		zap.String("key_id", resolved.KeyID),
 		zap.String("session_id", sess.SessionID),
 	)
+
+	if audit != nil {
+		audit.Emit(ctx, domain.BrokerAuditEvent{
+			EventType: "mcp.identity.resolved",
+			ClientID:  resolved.ClientID,
+			ActorType: "system",
+			Result:    "success",
+			Metadata: map[string]string{
+				"key_prefix": resolved.KeyPrefix,
+				"client_id":  resolved.ClientID,
+				"key_id":     resolved.KeyID,
+			},
+		})
+	}
 
 	return src, nil
 }
@@ -204,6 +232,20 @@ func (s *CallerIdentitySource) revalidate(ctx context.Context) {
 				zap.String("key_prefix", s.identity.KeyPrefix),
 				zap.Error(err),
 			)
+			if s.audit != nil {
+				s.audit.Emit(ctx, domain.BrokerAuditEvent{
+					EventType: "mcp.identity.revoked",
+					ClientID:  s.identity.ClientID,
+					ActorType: "system",
+					Result:    "revoked",
+					Reason:    err.Error(),
+					Metadata: map[string]string{
+						"key_prefix": s.identity.KeyPrefix,
+						"client_id":  s.identity.ClientID,
+						"key_id":     s.identity.KeyID,
+					},
+				})
+			}
 		}
 		return
 	}

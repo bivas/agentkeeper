@@ -159,6 +159,7 @@ func run(configPath, mode, callerIdentityFlag string) error {
 			logger,
 			tracer,
 			meter,
+			auditEmitter,
 		)
 		if err != nil {
 			return fmt.Errorf("resolving caller identity: %w", err)

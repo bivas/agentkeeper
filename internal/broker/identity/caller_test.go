@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -12,6 +13,8 @@ import (
 	metricNoop "go.opentelemetry.io/otel/metric/noop"
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/bivas/agentkeeper/internal/broker/domain"
 )
@@ -48,6 +51,25 @@ func (m *mockSessionClient) getCreateCalls() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.createCalls
+}
+
+type mockAuditEmitter struct {
+	mu     sync.Mutex
+	events []domain.BrokerAuditEvent
+}
+
+func (m *mockAuditEmitter) Emit(_ context.Context, event domain.BrokerAuditEvent) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.events = append(m.events, event)
+}
+
+func (m *mockAuditEmitter) getEvents() []domain.BrokerAuditEvent {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cp := make([]domain.BrokerAuditEvent, len(m.events))
+	copy(cp, m.events)
+	return cp
 }
 
 func validResolveResult() *ResolvedKeyResult {
@@ -91,7 +113,7 @@ func TestNewCallerIdentitySource_ResolvesKeyAndCreatesSession(t *testing.T) {
 
 	src, err := NewCallerIdentitySource(
 		"agk_testkey123", mock, "cred-secret", testConfig(),
-		zap.NewNop(), noop.Tracer{}, metricNoop.Meter{},
+		zap.NewNop(), noop.Tracer{}, metricNoop.Meter{}, nil,
 	)
 	require.NoError(t, err)
 	defer func() { _ = src.Close() }()
@@ -112,7 +134,7 @@ func TestNewCallerIdentitySource_ResolveFailure(t *testing.T) {
 
 	_, err := NewCallerIdentitySource(
 		"agk_bad", mock, "secret", testConfig(),
-		zap.NewNop(), noop.Tracer{}, metricNoop.Meter{},
+		zap.NewNop(), noop.Tracer{}, metricNoop.Meter{}, nil,
 	)
 	require.Error(t, err)
 	assert.Equal(t, 0, mock.getCreateCalls())
@@ -130,7 +152,7 @@ func TestNewCallerIdentitySource_SessionCreateFailure(t *testing.T) {
 
 	_, err := NewCallerIdentitySource(
 		"agk_key", mock, "secret", testConfig(),
-		zap.NewNop(), noop.Tracer{}, metricNoop.Meter{},
+		zap.NewNop(), noop.Tracer{}, metricNoop.Meter{}, nil,
 	)
 	require.Error(t, err)
 }
@@ -147,7 +169,7 @@ func TestCallerIdentitySource_CurrentSession(t *testing.T) {
 
 	src, err := NewCallerIdentitySource(
 		"agk_key", mock, "secret", testConfig(),
-		zap.NewNop(), noop.Tracer{}, metricNoop.Meter{},
+		zap.NewNop(), noop.Tracer{}, metricNoop.Meter{}, nil,
 	)
 	require.NoError(t, err)
 	defer func() { _ = src.Close() }()
@@ -171,7 +193,7 @@ func TestCallerIdentitySource_CallerIdentity(t *testing.T) {
 
 	src, err := NewCallerIdentitySource(
 		"agk_key", mock, "secret", testConfig(),
-		zap.NewNop(), noop.Tracer{}, metricNoop.Meter{},
+		zap.NewNop(), noop.Tracer{}, metricNoop.Meter{}, nil,
 	)
 	require.NoError(t, err)
 	defer func() { _ = src.Close() }()
@@ -195,7 +217,7 @@ func TestCallerIdentitySource_RevalidationSuccess(t *testing.T) {
 
 	src, err := NewCallerIdentitySource(
 		"agk_key", mock, "secret", testConfig(),
-		zap.NewNop(), noop.Tracer{}, metricNoop.Meter{},
+		zap.NewNop(), noop.Tracer{}, metricNoop.Meter{}, nil,
 	)
 	require.NoError(t, err)
 	defer func() { _ = src.Close() }()
@@ -225,7 +247,7 @@ func TestCallerIdentitySource_RevalidationFailure_DegradedState(t *testing.T) {
 
 	src, err := NewCallerIdentitySource(
 		"agk_key", mock, "secret", testConfig(),
-		zap.NewNop(), noop.Tracer{}, metricNoop.Meter{},
+		zap.NewNop(), noop.Tracer{}, metricNoop.Meter{}, nil,
 	)
 	require.NoError(t, err)
 	defer func() { _ = src.Close() }()
@@ -261,7 +283,7 @@ func TestCallerIdentitySource_RecoveryFromDegraded(t *testing.T) {
 
 	src, err := NewCallerIdentitySource(
 		"agk_key", mock, "secret", testConfig(),
-		zap.NewNop(), noop.Tracer{}, metricNoop.Meter{},
+		zap.NewNop(), noop.Tracer{}, metricNoop.Meter{}, nil,
 	)
 	require.NoError(t, err)
 	defer func() { _ = src.Close() }()
@@ -285,7 +307,7 @@ func TestCallerIdentitySource_Close(t *testing.T) {
 
 	src, err := NewCallerIdentitySource(
 		"agk_key", mock, "secret", testConfig(),
-		zap.NewNop(), noop.Tracer{}, metricNoop.Meter{},
+		zap.NewNop(), noop.Tracer{}, metricNoop.Meter{}, nil,
 	)
 	require.NoError(t, err)
 
@@ -310,7 +332,7 @@ func TestCallerIdentitySource_ConcurrentCurrentSession(t *testing.T) {
 
 	src, err := NewCallerIdentitySource(
 		"agk_key", mock, "secret", testConfig(),
-		zap.NewNop(), noop.Tracer{}, metricNoop.Meter{},
+		zap.NewNop(), noop.Tracer{}, metricNoop.Meter{}, nil,
 	)
 	require.NoError(t, err)
 	defer func() { _ = src.Close() }()
@@ -327,6 +349,244 @@ func TestCallerIdentitySource_ConcurrentCurrentSession(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+// --- Phase 7 (T043): Key Redaction in Log Fields ---
+
+func TestCallerIdentitySource_KeyRedactedInLogs(t *testing.T) {
+	rawKey := "agk_7f3a8b9c1d2e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a"
+	hexBody := rawKey[4:]
+
+	core, logs := observer.New(zapcore.DebugLevel)
+	logger := zap.New(core)
+
+	mock := &mockSessionClient{
+		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
+			return validResolveResult(), nil
+		},
+		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+			return validSessionResult(), nil
+		},
+	}
+
+	src, err := NewCallerIdentitySource(
+		rawKey, mock, "secret", testConfig(),
+		logger, noop.Tracer{}, metricNoop.Meter{}, nil,
+	)
+	require.NoError(t, err)
+	defer func() { _ = src.Close() }()
+
+	time.Sleep(100 * time.Millisecond)
+
+	for _, entry := range logs.All() {
+		assert.NotContains(t, entry.Message, hexBody,
+			"raw key hex body must not appear in log message %q", entry.Message)
+		assert.NotContains(t, entry.Message, rawKey,
+			"raw key must not appear in log message %q", entry.Message)
+		for _, f := range entry.Context {
+			strVal := f.String
+			if f.Type == zapcore.StringType {
+				assert.NotEqual(t, hexBody, strVal,
+					"raw key hex body must not appear in log field %q", f.Key)
+				assert.NotEqual(t, rawKey, strVal,
+					"raw key must not appear in log field %q", f.Key)
+			}
+		}
+	}
+}
+
+func TestCallerIdentitySource_FailedStartup_KeyRedactedInLogs(t *testing.T) {
+	rawKey := "agk_deadbeef1234567890abcdef1234567890abcdef1234567890abcdef12345678"
+	hexBody := rawKey[4:]
+
+	core, logs := observer.New(zapcore.DebugLevel)
+	logger := zap.New(core)
+
+	mock := &mockSessionClient{
+		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
+			return nil, errors.New("resolve failed")
+		},
+		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+			return nil, errors.New("should not be called")
+		},
+	}
+
+	_, err := NewCallerIdentitySource(
+		rawKey, mock, "secret", testConfig(),
+		logger, noop.Tracer{}, metricNoop.Meter{}, nil,
+	)
+	require.Error(t, err)
+
+	require.True(t, logs.Len() > 0, "at least one log entry expected on failure")
+	for _, entry := range logs.All() {
+		assert.NotContains(t, entry.Message, hexBody,
+			"raw key hex body must not appear in failure log message")
+		for _, f := range entry.Context {
+			if f.Type == zapcore.StringType {
+				assert.NotEqual(t, hexBody, f.String,
+					"raw key hex body must not appear in failure log field %q", f.Key)
+				assert.NotEqual(t, rawKey, f.String,
+					"raw key must not appear in failure log field %q", f.Key)
+			}
+		}
+	}
+
+	hasPrefix := false
+	for _, entry := range logs.All() {
+		for _, f := range entry.Context {
+			if f.Key == "key_prefix" && f.Type == zapcore.StringType {
+				hasPrefix = true
+				assert.True(t, strings.Contains(f.String, "****"),
+					"redacted key should contain masking characters")
+			}
+		}
+	}
+	assert.True(t, hasPrefix, "logs should contain key_prefix field with redacted key")
+}
+
+func TestCallerIdentitySource_RevalidationFailure_KeyRedactedInLogs(t *testing.T) {
+	rawKey := "agk_aabbccdd1234567890abcdef1234567890abcdef1234567890abcdef12345678"
+	hexBody := rawKey[4:]
+
+	core, logs := observer.New(zapcore.DebugLevel)
+	logger := zap.New(core)
+
+	callCount := 0
+	mock := &mockSessionClient{
+		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
+			callCount++
+			if callCount == 1 {
+				return validResolveResult(), nil
+			}
+			return nil, errors.New("key revoked")
+		},
+		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+			return validSessionResult(), nil
+		},
+	}
+
+	src, err := NewCallerIdentitySource(
+		rawKey, mock, "secret", testConfig(),
+		logger, noop.Tracer{}, metricNoop.Meter{}, nil,
+	)
+	require.NoError(t, err)
+	defer func() { _ = src.Close() }()
+
+	time.Sleep(150 * time.Millisecond)
+
+	for _, entry := range logs.All() {
+		for _, f := range entry.Context {
+			if f.Type == zapcore.StringType {
+				assert.NotEqual(t, hexBody, f.String,
+					"raw key must not appear in revalidation log field %q", f.Key)
+				assert.NotEqual(t, rawKey, f.String,
+					"raw key must not appear in revalidation log field %q", f.Key)
+			}
+		}
+	}
+}
+
+// --- Phase 7 (T044): Identity Source Audit Event Emission ---
+
+func TestCallerIdentitySource_Startup_EmitsResolvedAuditEvent(t *testing.T) {
+	mock := &mockSessionClient{
+		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
+			return validResolveResult(), nil
+		},
+		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+			return validSessionResult(), nil
+		},
+	}
+	audit := &mockAuditEmitter{}
+
+	src, err := NewCallerIdentitySource(
+		"agk_testkey123", mock, "secret", testConfig(),
+		zap.NewNop(), noop.Tracer{}, metricNoop.Meter{}, audit,
+	)
+	require.NoError(t, err)
+	defer func() { _ = src.Close() }()
+
+	events := audit.getEvents()
+	require.Len(t, events, 1)
+	assert.Equal(t, "mcp.identity.resolved", events[0].EventType)
+	assert.Equal(t, "success", events[0].Result)
+	assert.Equal(t, validResolveResult().ClientID, events[0].ClientID)
+	assert.Equal(t, validResolveResult().KeyPrefix, events[0].Metadata["key_prefix"])
+	assert.Equal(t, validResolveResult().ClientID, events[0].Metadata["client_id"])
+	assert.Equal(t, validResolveResult().KeyID, events[0].Metadata["key_id"])
+}
+
+func TestCallerIdentitySource_StartupFailure_EmitsFailedAuditEvent(t *testing.T) {
+	mock := &mockSessionClient{
+		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
+			return nil, errors.New("key invalid")
+		},
+		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+			return nil, errors.New("should not be called")
+		},
+	}
+	audit := &mockAuditEmitter{}
+
+	_, err := NewCallerIdentitySource(
+		"agk_testkey123", mock, "secret", testConfig(),
+		zap.NewNop(), noop.Tracer{}, metricNoop.Meter{}, audit,
+	)
+	require.Error(t, err)
+
+	events := audit.getEvents()
+	require.Len(t, events, 1)
+	assert.Equal(t, "mcp.identity.failed", events[0].EventType)
+	assert.Equal(t, "failed", events[0].Result)
+	assert.NotEmpty(t, events[0].Metadata["key_prefix"])
+	assert.NotContains(t, events[0].Metadata["key_prefix"], "testkey123",
+		"raw key must not appear in failed audit event")
+}
+
+func TestCallerIdentitySource_RevalidationRevoked_EmitsRevokedAuditEvent(t *testing.T) {
+	callCount := 0
+	var mu sync.Mutex
+	mock := &mockSessionClient{
+		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
+			mu.Lock()
+			callCount++
+			c := callCount
+			mu.Unlock()
+			if c == 1 {
+				return validResolveResult(), nil
+			}
+			return nil, errors.New("key revoked")
+		},
+		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+			return validSessionResult(), nil
+		},
+	}
+	audit := &mockAuditEmitter{}
+
+	src, err := NewCallerIdentitySource(
+		"agk_testkey123", mock, "secret", testConfig(),
+		zap.NewNop(), noop.Tracer{}, metricNoop.Meter{}, audit,
+	)
+	require.NoError(t, err)
+	defer func() { _ = src.Close() }()
+
+	time.Sleep(150 * time.Millisecond)
+
+	events := audit.getEvents()
+	require.True(t, len(events) >= 2, "expected at least resolved + revoked events, got %d", len(events))
+
+	var revokedEvent *domain.BrokerAuditEvent
+	for i := range events {
+		if events[i].EventType == "mcp.identity.revoked" {
+			revokedEvent = &events[i]
+			break
+		}
+	}
+	require.NotNil(t, revokedEvent, "mcp.identity.revoked event must be emitted")
+	assert.Equal(t, "revoked", revokedEvent.Result)
+	assert.Equal(t, validResolveResult().ClientID, revokedEvent.ClientID)
+	assert.Equal(t, validResolveResult().KeyPrefix, revokedEvent.Metadata["key_prefix"])
+	assert.Equal(t, validResolveResult().ClientID, revokedEvent.Metadata["client_id"])
+	assert.Equal(t, validResolveResult().KeyID, revokedEvent.Metadata["key_id"])
 }
 
 var _ domain.IdentitySource = (*CallerIdentitySource)(nil)

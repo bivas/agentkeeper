@@ -102,20 +102,31 @@ func (r *APIKeyRepository) ListByClientID(ctx context.Context, clientID uuid.UUI
 }
 
 // Revoke sets an API key's status to revoked and records the revocation time.
-func (r *APIKeyRepository) Revoke(ctx context.Context, keyID uuid.UUID, revokedAt time.Time) error {
-	return r.inst.observe(ctx, "UPDATE", "api_keys", func(ctx context.Context) error {
-		tag, err := r.pool.Exec(ctx,
-			`UPDATE api_keys SET status = 'revoked', revoked_at = $1 WHERE id = $2 AND status = 'active'`,
+// Returns the revoked key with updated fields for audit enrichment.
+func (r *APIKeyRepository) Revoke(ctx context.Context, keyID uuid.UUID, revokedAt time.Time) (*domain.APIKey, error) {
+	var key domain.APIKey
+	err := r.inst.observe(ctx, "UPDATE", "api_keys", func(ctx context.Context) error {
+		var status string
+		err := r.pool.QueryRow(ctx,
+			`UPDATE api_keys SET status = 'revoked', revoked_at = $1
+			 WHERE id = $2 AND status = 'active'
+			 RETURNING id, client_id, key_hash, key_prefix, status, created_at, expires_at, revoked_at, last_validated_at`,
 			revokedAt, keyID,
-		)
+		).Scan(&key.ID, &key.ClientID, &key.KeyHash, &key.KeyPrefix, &status,
+			&key.CreatedAt, &key.ExpiresAt, &key.RevokedAt, &key.LastValidatedAt)
 		if err != nil {
+			if err == pgx.ErrNoRows {
+				return domain.ErrKeyNotFound
+			}
 			return fmt.Errorf("revoke api key: %w", err)
 		}
-		if tag.RowsAffected() == 0 {
-			return domain.ErrKeyNotFound
-		}
+		key.Status = domain.APIKeyStatus(status)
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	return &key, nil
 }
 
 // CountActiveByClientID returns the number of active (non-revoked) API keys for a client.

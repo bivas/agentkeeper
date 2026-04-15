@@ -165,16 +165,16 @@ phase ordering follows technical dependency, not priority.
 
 ### Tests for US4 + US5 ⚠️
 
-- [ ] T040 [P] [US4] Extend APIKeyService unit tests verifying audit event emission for apikey.created and apikey.revoked events with correct fields (key_id, client_id, key_prefix — never raw key) — in `internal/session/service/apikey_service_test.go`
-- [ ] T041 [P] [US4] Extend broker service unit tests verifying MCP access audit events include auth_method: "caller_identity", key_prefix, key_id, session_id, correlation_id — in `internal/broker/service/broker_test.go`
-- [ ] T042 [P] [US5] Extend APIKeyService unit tests verifying SHA-256 hash storage (not plaintext), prefix extraction correctness (chars 4-12 of agk_ prefixed key), and resolve error uniformity (same error for not-found, revoked, expired per FR-018) — in `internal/session/service/apikey_service_test.go`
-- [ ] T043 [P] [US5] Extend identity source unit tests verifying key redaction in zap log fields — structured logs show prefix + masking characters, never raw key material — in `internal/broker/identity/caller_test.go`
+- [x] T040 [P] [US4] Extend APIKeyService unit tests verifying audit event emission for apikey.created and apikey.revoked events with correct fields (key_id, client_id, key_prefix — never raw key) — in `internal/session/service/apikey_service_test.go`
+- [x] T041 [P] [US4] Extend broker service unit tests verifying MCP access audit events include auth_method: "caller_identity", key_prefix, key_id, session_id, correlation_id — in `internal/broker/service/broker_test.go`
+- [x] T042 [P] [US5] Extend APIKeyService unit tests verifying SHA-256 hash storage (not plaintext), prefix extraction correctness (chars 4-12 of agk_ prefixed key), and resolve error uniformity (same error for not-found, revoked, expired per FR-018) — in `internal/session/service/apikey_service_test.go`
+- [x] T043 [P] [US5] Extend identity source unit tests verifying key redaction in zap log fields — structured logs show prefix + masking characters, never raw key material — in `internal/broker/identity/caller_test.go`
 
 ### Implementation for US4 + US5
 
-- [ ] T044 [US4] Ensure audit event emission in identity source: mcp.identity.resolved on successful startup resolution, mcp.identity.failed on failed resolution, mcp.identity.revoked when re-validation detects key revocation — in `internal/broker/identity/caller.go`
-- [ ] T045 [US4] Ensure MCP access audit events include auth_method, key_prefix, key_id, session_id metadata in context — in `internal/broker/service/broker.go`
-- [ ] T046 [US5] Ensure key is redacted in all zap log fields throughout identity source (prefix + masking pattern, never raw key) — in `internal/broker/identity/caller.go`
+- [x] T044 [US4] Ensure audit event emission in identity source: mcp.identity.resolved on successful startup resolution, mcp.identity.failed on failed resolution, mcp.identity.revoked when re-validation detects key revocation — in `internal/broker/identity/caller.go`
+- [x] T045 [US4] Ensure MCP access audit events include auth_method, key_prefix, key_id, session_id metadata in context — in `internal/broker/service/broker.go`
+- [x] T046 [US5] Ensure key is redacted in all zap log fields throughout identity source (prefix + masking pattern, never raw key) — in `internal/broker/identity/caller.go`
 
 **Checkpoint**: All audit events emit with correct fields. No raw key in any output. Error uniformity verified. US4 and US5 independently testable.
 
