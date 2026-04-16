@@ -4,7 +4,13 @@ package system
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"net/http"
 	"os"
@@ -162,4 +168,158 @@ func parseSecretData(t *testing.T, data []byte) map[string]interface{} {
 	var result map[string]interface{}
 	require.NoError(t, json.Unmarshal(data, &result))
 	return result
+}
+
+// rsaKeyPair holds a generated RSA key pair in PEM format.
+type rsaKeyPair struct {
+	PrivatePEM []byte
+	PublicPEM  []byte
+}
+
+// ecdsaKeyPair holds a generated ECDSA P-256 key pair in PEM format.
+type ecdsaKeyPair struct {
+	PrivatePEM []byte
+	PublicPEM  []byte
+}
+
+// generateRSAKeyPair generates a 2048-bit RSA key pair and returns both
+// private and public keys in PEM encoding.
+func generateRSAKeyPair(t *testing.T) rsaKeyPair {
+	t.Helper()
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+
+	privatePEM := pem.EncodeToMemory(&pem.Block{
+		Type:  "RSA PRIVATE KEY",
+		Bytes: x509.MarshalPKCS1PrivateKey(key),
+	})
+
+	pubBytes, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	require.NoError(t, err)
+	publicPEM := pem.EncodeToMemory(&pem.Block{
+		Type:  "PUBLIC KEY",
+		Bytes: pubBytes,
+	})
+
+	return rsaKeyPair{PrivatePEM: privatePEM, PublicPEM: publicPEM}
+}
+
+// generateECDSAKeyPair generates an ECDSA P-256 key pair and returns both
+// private and public keys in PEM encoding.
+func generateECDSAKeyPair(t *testing.T) ecdsaKeyPair {
+	t.Helper()
+
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+
+	der, err := x509.MarshalECPrivateKey(key)
+	require.NoError(t, err)
+	privatePEM := pem.EncodeToMemory(&pem.Block{
+		Type:  "EC PRIVATE KEY",
+		Bytes: der,
+	})
+
+	pubBytes, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	require.NoError(t, err)
+	publicPEM := pem.EncodeToMemory(&pem.Block{
+		Type:  "PUBLIC KEY",
+		Bytes: pubBytes,
+	})
+
+	return ecdsaKeyPair{PrivatePEM: privatePEM, PublicPEM: publicPEM}
+}
+
+// writeKeyFile writes PEM key bytes to a temp file and returns its path.
+func writeKeyFile(t *testing.T, keyPEM []byte, name string) string {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, name)
+	require.NoError(t, os.WriteFile(path, keyPEM, 0o600))
+	return path
+}
+
+// jwtAuthOpts configures the JWT auth mount in OpenBao.
+type jwtAuthOpts struct {
+	MountPath     string
+	PublicKeyPEM  string
+	RoleName      string
+	BoundAud      string
+	TokenPolicies []string
+	TokenTTL      string
+}
+
+// createSecretReadPolicy creates a policy that allows reading from the default
+// KV v2 secret engine. Returns the policy name.
+func (e *openbaoTestEnv) createSecretReadPolicy(t *testing.T, policyName string) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	rules := `path "secret/*" { capabilities = ["read", "list"] }
+path "secret/data/*" { capabilities = ["read", "list"] }
+path "secret/metadata/*" { capabilities = ["read", "list"] }`
+
+	err := e.client.Sys().PutPolicyWithContext(ctx, policyName, rules)
+	require.NoError(t, err, "failed to create policy %s", policyName)
+}
+
+// enableJWTAuth enables the JWT auth method on the OpenBao test container,
+// configures it with the provided public key, and creates a role.
+// It also creates a "secret-reader" policy granting KV read access
+// and assigns it to the role alongside any extra policies from opts.
+func (e *openbaoTestEnv) enableJWTAuth(t *testing.T, opts jwtAuthOpts) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	mountPath := opts.MountPath
+	if mountPath == "" {
+		mountPath = "jwt"
+	}
+
+	err := e.client.Sys().EnableAuthWithOptionsWithContext(ctx, mountPath, &api.MountInput{
+		Type: "jwt",
+	})
+	require.NoError(t, err, "failed to enable JWT auth at %s", mountPath)
+
+	_, err = e.client.Logical().WriteWithContext(ctx,
+		fmt.Sprintf("auth/%s/config", mountPath),
+		map[string]interface{}{
+			"jwt_validation_pubkeys": []string{opts.PublicKeyPEM},
+		},
+	)
+	require.NoError(t, err, "failed to configure JWT auth")
+
+	e.createSecretReadPolicy(t, "secret-reader")
+
+	policies := opts.TokenPolicies
+	if len(policies) == 0 {
+		policies = []string{"default"}
+	}
+	policies = append(policies, "secret-reader")
+
+	tokenTTL := opts.TokenTTL
+	if tokenTTL == "" {
+		tokenTTL = "1h"
+	}
+
+	roleName := opts.RoleName
+	if roleName == "" {
+		roleName = "test-role"
+	}
+
+	_, err = e.client.Logical().WriteWithContext(ctx,
+		fmt.Sprintf("auth/%s/role/%s", mountPath, roleName),
+		map[string]interface{}{
+			"role_type":       "jwt",
+			"bound_audiences": []string{opts.BoundAud},
+			"user_claim":      "sub",
+			"token_policies":  policies,
+			"token_ttl":       tokenTTL,
+		},
+	)
+	require.NoError(t, err, "failed to create JWT auth role %s", roleName)
 }

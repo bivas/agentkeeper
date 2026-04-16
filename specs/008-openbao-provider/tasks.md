@@ -91,12 +91,12 @@ first and at least one Testcontainers-based system test.
 
 ### Tests for User Story 2 ⚠️
 
-- [ ] T027 [P] [US2] Write failing system test: start OpenBao container, configure JWT auth mount with test public key, start broker with matching private key, verify JWT auth + secret retrieval + JWT claims in tests/system/us2_openbao_jwt_test.go
+- [X] T027 [P] [US2] Write failing system test: start OpenBao container, configure JWT auth mount with test public key, start broker with matching private key, verify JWT auth + secret retrieval + JWT claims in tests/system/us2_openbao_jwt_test.go
 
 ### Implementation for User Story 2
 
-- [ ] T028 [US2] Configure OpenBao JWT auth mount inside Testcontainers helper (enable auth/jwt, create role, set public key) in tests/system/openbao_helpers_test.go
-- [ ] T029 [US2] Generate RSA and ECDSA test key pairs for system tests in tests/system/openbao_helpers_test.go
+- [X] T028 [US2] Configure OpenBao JWT auth mount inside Testcontainers helper (enable auth/jwt, create role, set public key) in tests/system/openbao_helpers_test.go
+- [X] T029 [US2] Generate RSA and ECDSA test key pairs for system tests in tests/system/openbao_helpers_test.go
 
 **Checkpoint**: User Story 2 complete — broker authenticates to OpenBao via locally-signed JWT. System test verifies full flow including JWT claims.
 
