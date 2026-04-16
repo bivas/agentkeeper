@@ -58,6 +58,9 @@ func NewCallerIdentitySource(
 	if cfg.RevalidationInterval <= 0 {
 		return nil, fmt.Errorf("identity: RevalidationInterval must be positive, got %s", cfg.RevalidationInterval)
 	}
+	if cfg.RotationThreshold <= 0 || cfg.RotationThreshold > 1 {
+		return nil, fmt.Errorf("identity: RotationThreshold must be in (0, 1], got %f", cfg.RotationThreshold)
+	}
 
 	ctx := context.Background()
 

@@ -123,6 +123,19 @@ func TestNewCallerIdentitySource_ResolvesKeyAndCreatesSession(t *testing.T) {
 	assert.Equal(t, 1, mock.getCreateCalls())
 }
 
+func TestNewCallerIdentitySource_InvalidRotationThreshold(t *testing.T) {
+	for _, threshold := range []float64{0, -0.5, 1.1, 2.0} {
+		cfg := testConfig()
+		cfg.RotationThreshold = threshold
+		_, err := NewCallerIdentitySource(
+			"agk_key", &mockSessionClient{}, "secret", cfg,
+			zap.NewNop(), noop.Tracer{}, metricNoop.Meter{}, nil,
+		)
+		require.Error(t, err, "threshold %f should be rejected", threshold)
+		assert.Contains(t, err.Error(), "RotationThreshold")
+	}
+}
+
 func TestNewCallerIdentitySource_ResolveFailure(t *testing.T) {
 	mock := &mockSessionClient{
 		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {

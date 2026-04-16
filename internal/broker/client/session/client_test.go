@@ -146,6 +146,17 @@ func TestResolveKey_ServerError(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrSessionManagerUnavailable)
 }
 
+func TestResolveKey_ClientNotActive(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+	}))
+	defer srv.Close()
+
+	_, err := newTestClient(srv.URL).ResolveKey(context.Background(), "agk_inactive")
+	require.Error(t, err)
+	assert.ErrorIs(t, err, domain.ErrKeyRejected)
+}
+
 func TestResolveKey_ServerUnavailable(t *testing.T) {
 	_, err := newTestClient("http://127.0.0.1:1").ResolveKey(context.Background(), "agk_anything")
 	require.Error(t, err)
