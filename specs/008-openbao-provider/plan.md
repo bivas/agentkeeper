@@ -7,6 +7,75 @@
 
 ## Revision History
 
+### R3 — Second Four-Reviewer Gate Remediation (2026-04-16)
+
+After R2 remediation landed as commit `4198c88`, the four-reviewer gate re-ran
+(Code Reviewer [AGE-306], Codex Code Reviewer [AGE-307], Quality Reviewer
+[AGE-308], CISO [AGE-309]) and reported **FAIL** with two new finding streams.
+Consolidated R2 finding counts:
+
+| Severity | Count | Source |
+|----------|-------|--------|
+| Critical | 2 | Quality: 2 git-hygiene (commits `cd15b48`, `575814a` missing `Co-Authored-By` trailer) |
+| High | 7 | Codex: 4 broker-boundary E2E verify gaps (R2-H1–H4), 1 `kv_mount` error-mapping contract (R2-H5), 1 Makefile/CI gate tooling + system-test flake (R2-H6), 1 US7 token-revocation review cross-ref (R2-H7) |
+| Medium | 1 | Codex: degraded-state `Get()` short-circuits before OTel span/metric (R2-M1) |
+| Low | 0 | — |
+
+Code Reviewer R2 and CISO R2 reported **PASS** with zero findings — all R1 Code
+and Security fixes landed cleanly. R3 remediation is scoped to the delta
+flagged by Codex (verify + review) and Quality (git hygiene).
+
+Per CTO zero-deferral policy, **no finding may be deferred** — a single
+remediation pass must address every R2 finding at every severity.
+
+**Revision scope classification: FIX-LEVEL (no material architecture change).**
+
+Rationale:
+
+- **R2-H1–H4 are fix-level expansions of the existing broker-boundary E2E
+  suite** (`tests/system/us_openbao_broker_boundary_test.go`) introduced in
+  T059. No new test infrastructure, helpers, or packages are required — the
+  existing pattern (start broker → hit HTTP API → assert on broker response)
+  is expanded to cover the missing US1/US2/US5/US6/US7 scenarios. This is
+  spec-compliance follow-through on T019, T035, T039, T042, T052, not a
+  test-architecture rework.
+- **R2-H5 is a mapping-rule refinement, not an arch change.** The fix is
+  confined to `pkg/openbao/provider.go:mapError` (and `Health`) and adds a
+  single mapping rule "mount-not-found → `ErrProviderUnavailable` with
+  operator-visible reason" in place of the current "404 → `ErrNotFound`"
+  fall-through when the OpenBao body indicates the mount does not exist. No
+  new error type, no new sentinel in `pkg/secret/`, no interface change.
+  Theme 8 in the Remediation Addendum below is extended with this rule.
+- **R2-H6 gate tooling is pure dev/CI hygiene + test-helper hardening.** Fix:
+  add a `make tools` target that installs pinned `goimports`,
+  `golangci-lint`, `govulncheck` via `go install`; harden the Postgres and
+  OpenBao Testcontainers bring-up with explicit `wait.ForListeningPort` and
+  `wait.ForLog` strategies plus a bounded one-retry helper to eliminate the
+  `port "5432/tcp" not found` and container-startup flakes Codex observed on
+  full `make test-system` runs. No production code, no contract, no
+  architecture touched.
+- **R2-M1 is moving the `IsDegraded()` short-circuit inside the existing OTel
+  span + metric emission scope** so degraded requests are still observable
+  per FR-016. Single-file change in `pkg/openbao/provider.go:Get`.
+- **R2-C1/C2 are git hygiene only.** Fix: `git filter-branch --msg-filter`
+  (precedent: AGE-272, commit `f0962ec` on `007-caller-identity`) appends the
+  missing `Co-Authored-By: Paperclip <noreply@paperclip.ing>` trailer to
+  commits `cd15b48` and `575814a`, then force-push the branch. The branch
+  has no PR yet; force-push is safe. This does not touch source code,
+  architecture, contracts, or the speckit branch itself (branch creation
+  policy is preserved — only message rewriting on the existing branch).
+
+All nine architectural decisions (D-1 through D-9) remain intact and do not
+require board re-approval. The CTO's two-step LLD gate (PO re-review + board
+LLD approval) is **not** re-triggered; R3 flows straight through Implement →
+Review → Ship → Merge with only the merge-board approval needed after a green
+R3 four-reviewer gate.
+
+Full R3 remediation tasks are enumerated in `tasks.md` **Phase 12: R3 Review
+Remediation**. Each task is keyed to its originating finding ID (e.g.,
+R2-C1, R2-H3, R2-M1) for end-to-end traceability during the re-run of the
+four-reviewer gate.
+
 ### R2 — Four-Reviewer Gate Remediation (2026-04-16)
 
 The parallel four-reviewer gate (Code Reviewer [AGE-300], Codex Code Reviewer
@@ -372,6 +441,22 @@ upstream errors). Fix: expand the mapping and wrap upstream SDK errors via
 
 - Findings: **H1**, **ME7**
 
+**R3 addition — kv_mount mismatch (R2-H5):** OpenBao responds to a request
+against a non-existent KV mount with an HTTP 404 whose body contains
+`"no handler for route "<mount>/data/..."` (or `"preflight capability check
+returned 404"` via the SDK's KV helper). The R2 `mapError` routes any 404 to
+`ErrNotFound` so a bad `provider.openbao.kv_mount` is indistinguishable from
+a missing secret, while `Health()` still reports healthy. Per spec edge-case
+("clear mount error at startup or first access, not a 404-style secret-not-
+found response") the mapping is refined to detect the mount-mismatch body
+signature and return `ErrProviderUnavailable` wrapped with
+`openbao: mount %q does not exist on server` so the broker emits 503 and the
+log line names the misconfigured mount. `Health()` is extended with a
+`checkKVMount` probe that performs a metadata HEAD on the configured mount
+(`sys/internal/ui/mounts/<mount>`) so misconfiguration surfaces at the
+aggregate health endpoint before first `Get`. The sentinel alphabet and
+interface are unchanged.
+
 ### Theme 9 — OTel Wiring
 
 `main.go` constructs the OpenBao provider with only `WithLogger`; the six
@@ -489,3 +574,173 @@ make vulncheck`) before the Task Owner re-runs the parallel four-reviewer
 gate. A single finding at any severity from any of the four reviewers on the
 re-run blocks the pipeline again and triggers a further `/speckit-plan`
 revision per CTO policy.
+
+---
+
+## R3 Remediation Addendum (2026-04-16)
+
+The R2 four-reviewer gate on commit `4198c88` reported FAIL with 2 Critical
+(Quality git-hygiene), 7 High (Codex verify + review), and 1 Medium (Codex
+observability). R3 addresses each finding as fix-level remediation within the
+existing plan — no material arch change, no new components, no new threat
+surface. Themes 21–25 below map every R2 finding to actionable remediation;
+the concrete tasks are enumerated in `tasks.md` **Phase 12**.
+
+### Theme 21 — Commit Trailer Hygiene (R3-Critical)
+
+Two docs commits on the branch (`cd15b48` — Task Owner stall policy;
+`575814a` — governance-doc four-reviewer-gate alignment) are missing the
+mandatory `Co-Authored-By: Paperclip <noreply@paperclip.ing>` trailer per
+agent commit rule. Fix: use `git filter-branch --msg-filter` scoped to the
+range `<base>..HEAD` to append the trailer to commit messages that (a) match
+those two hashes AND (b) do not already contain the trailer. Verify every
+commit between feature start and `HEAD` carries both the `#ai-powered` tag in
+the subject AND the `Co-Authored-By` trailer as the final non-empty trailer
+block. Force-push the rewritten branch (no PR exists yet, so force-push is
+safe). Precedent: AGE-272 on `007-caller-identity` used the same approach.
+
+- Findings: **R2-C1**, **R2-C2**
+
+### Theme 22 — Broker-Boundary E2E Completeness (R3-High)
+
+Phase 11's T059 established the broker-boundary E2E pattern
+(`tests/system/us_openbao_broker_boundary_test.go`): start the secret-broker
+HTTP server pointed at a Testcontainers OpenBao, issue requests through the
+broker's `/v1/secrets/*` endpoint (or MCP transport for US5), assert broker
+responses. Codex R2 identified that this pattern was not applied to five
+scenarios — all within scope of spec user-story acceptance criteria.
+
+- **US1 broker-boundary audit emission (R2-H4a):** the broker audit
+  subsystem writes a JSON line per successful secret fetch. The US1 boundary
+  test currently asserts only the HTTP payload. Fix: capture the broker's
+  audit sink (`internal/audit/` file writer or testcontainers log stream) in
+  the test fixture and assert an audit record with the fetched secret name
+  and the MCP-absent session metadata is emitted.
+- **US2 JWT end-to-end claims (R2-H4b):** the US2 boundary test validates
+  that broker → OpenBao JWT login succeeds but does not verify the JWT
+  itself. Fix: either (a) configure the Testcontainers OpenBao with an
+  inspectable JWT auth endpoint (OIDC discovery JWKS exposed) and assert the
+  broker's issued token decodes with `iss`, `sub`, `iat`, `exp`, `jti`
+  matching the config, or (b) intercept the JWT bearer at the broker's
+  outbound call using an HTTP-recording transport and decode in the test.
+- **US5 broker MCP-mode + audit-log verification (R2-H1):** the existing
+  US5 audit test asserts only provider-level header propagation. Fix: extend
+  the broker-boundary suite with an MCP-mode flow (broker started with
+  `--mode mcp`, MCP client invokes `get_secret` with SessionContext), assert
+  the three `X-Agentkeeper-*` headers land in OpenBao's file-audit device
+  (already enabled in T060). Keep the provider-level assertions in
+  `us5_openbao_audit_test.go` but migrate the spec-satisfying broker-level
+  assertion into the boundary suite.
+- **US6 sealed / revoked-token / recovered /healthz (R2-H2):** extend
+  `us_openbao_broker_boundary_test.go` with three scenarios: (1) start
+  broker + healthy OpenBao → `GET /healthz` returns 200 with JSON `"openbao":
+  "healthy"`; (2) `bao operator seal` the container → `GET /healthz` returns
+  503 with reason `"server sealed"`; (3) `bao operator unseal` → `GET
+  /healthz` recovers to 200 within the health timeout.
+- **US7 token-revocation broker-boundary (R2-H3 / R2-H7):** the current US7
+  broker boundary only exercises backend-termination. Fix: add a scenario
+  that starts broker + healthy OpenBao, uses `bao token revoke-accessor` to
+  externally revoke the broker's auth token, issues a secret read through
+  the broker HTTP API, asserts broker responds 503 once the lifecycle
+  watcher detects the revocation, and asserts that after the lifecycle
+  successfully re-authenticates the next read returns 200.
+
+All five scenarios are fix-level additions to the existing suite — no new
+helper packages, no new SDK dependencies, no new production code. They
+reuse the `tests/system/openbao_helpers_test.go` Testcontainers harness and
+the broker bootstrap fixtures introduced in T026 and T059.
+
+- Findings: **R2-H1**, **R2-H2**, **R2-H3**, **R2-H4**, **R2-H7** (same as R2-H3)
+
+### Theme 23 — KV Mount Mismatch Error Contract (R3-High)
+
+See Theme 8 (R3 addition). Implementation: (1) extend `mapError` with a
+mount-mismatch body-signature check that returns
+`ErrProviderUnavailable` when the response body contains `"no handler for
+route"` or the SDK's KV helper reports `"preflight capability check returned
+404"`; (2) extend `Health()` with a `checkKVMount` call that probes
+`sys/internal/ui/mounts/<mount>` and returns
+`HealthStatus{Healthy: false, Reason: "kv mount <mount> not found"}` on 404;
+(3) add a unit test in `pkg/openbao/provider_test.go` that drives both
+paths via `httptest` and asserts `ErrProviderUnavailable` plus the Health
+reason string; (4) add a broker-boundary system test that starts the broker
+with an intentionally wrong `kv_mount` and asserts the aggregate
+`/healthz` reports unhealthy with the mount-specific reason visible to
+operators.
+
+- Findings: **R2-H5**
+
+### Theme 24 — Build Toolchain & Test Harness Reproducibility (R3-High)
+
+Codex R2 flagged (a) `make fmt` / `make lint` / `make vulncheck` fail in its
+runtime because `goimports`, `golangci-lint`, `govulncheck` are not pre-
+installed, and (b) `make test-system` is flaky on full repeat runs — US4
+OpenBao container-startup timeout, then US3 / broker helper
+`port "5432/tcp" not found` Testcontainers races. Code Reviewer treated the
+same Postgres flake as a non-finding because it disappears on isolated
+re-run, but the gate must be reproducibly green per SC-007.
+
+Fix (two prongs):
+
+- **Toolchain bootstrap.** Add a `make tools` target that runs
+  `go install golang.org/x/tools/cmd/goimports@<pin>`,
+  `go install github.com/golangci/golangci-lint/cmd/golangci-lint@<pin>`,
+  and `go install golang.org/x/vuln/cmd/govulncheck@<pin>`, writing a
+  `.tools-installed` sentinel under `.cache/` so subsequent `make fmt`,
+  `make lint`, and `make vulncheck` depend on it (or surface a clear
+  `error: run 'make tools' first` if the sentinel is missing). Update
+  `specs/008-openbao-provider/quickstart.md` and the top-level README to
+  call out `make tools` as part of onboarding. Reviewer runtimes then have
+  a single reproducible command to bootstrap the gate before running
+  `fmt`/`lint`/`vulncheck`.
+- **Testcontainers stability.** Harden Postgres container bring-up in
+  `tests/system/broker_helpers_test.go`: (i) use
+  `wait.ForListeningPort("5432/tcp").WithStartupTimeout(90 * time.Second)`,
+  (ii) add a package-level `sync.Once` + `sync.Mutex` gate so the first
+  Postgres bring-up in a test run serializes the initial Docker pull/start
+  (subsequent containers benefit from the warm image cache), (iii) wrap
+  the `container.Host`/`MappedPort` calls in a single retry with a 250 ms
+  back-off on the `"port \"5432/tcp\" not found"` error class. Harden
+  OpenBao container bring-up in `tests/system/openbao_helpers_test.go`:
+  use `wait.ForLog("Vault server started!")` (or the OpenBao equivalent)
+  combined with `wait.ForListeningPort("8200/tcp")`, with
+  `WithStartupTimeout(120 * time.Second)`. No changes to production
+  containers or helmdocs — purely test-harness hygiene.
+
+- Findings: **R2-H6** (toolchain + flakes)
+
+### Theme 25 — Degraded-State Observability Scope (R3-Medium)
+
+`pkg/openbao/provider.go:Get` currently returns `ErrProviderUnavailable`
+early when `lifecycle.IsDegraded()` is true, BEFORE the OTel span is opened
+and BEFORE `openbao_get_total` / `openbao_get_duration_seconds` metrics are
+recorded — violating FR-016's "all failure modes observable" requirement for
+the primary failure mode. Fix: move the degraded-state short-circuit inside
+the span scope, after `span := otel.startSpan(...)` and before
+`p.get(ctx, name)`. Emit metric with a `result="degraded"` attribute label
+and set `span.SetStatus(codes.Error, "token lifecycle degraded")` plus
+`span.SetAttributes(attribute.Bool("openbao.degraded", true))`. Duration
+should still record (it will be sub-millisecond). Unit test extends
+`provider_test.go` to drive a fake degraded lifecycle through `Get()` and
+assert both the span error status and the metric-label tagging via the OTel
+test meter/tracer already used in existing tests.
+
+- Findings: **R2-M1**
+
+### Post-R3 Gate
+
+After all Phase 12 tasks complete:
+
+1. **Toolchain bootstrap**: run `make tools` once in the runtime that will
+   re-execute the gate.
+2. **Local gate** must be fully green, reproducibly on repeat runs:
+   `make fmt && make lint && make test-unit && make test-system &&
+   make vulncheck`. `make test-system` is executed twice in sequence to
+   confirm the hardened Postgres + OpenBao helpers pass the flake fix.
+3. **Branch hygiene** verify: every commit from the speckit branch base
+   through `HEAD` carries both the `#ai-powered` tag in the subject AND the
+   `Co-Authored-By: Paperclip <noreply@paperclip.ing>` trailer.
+4. Task Owner re-runs the parallel four-reviewer gate (R3). All four
+   reviewers must PASS with zero findings at any severity before the Ship
+   phase resumes. Any new finding at any severity re-enters the remediation
+   loop (R4) per CTO zero-deferral policy.

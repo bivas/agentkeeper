@@ -325,7 +325,7 @@ re-triggered.
 - [X] T098 Run `make test-unit` — MUST be fully green. Re-verified after T089 lifecycle seams — all packages PASS.
 - [X] T099 Run `make test-system` — MUST be fully green (no skips, no flaky fallbacks); every user story's broker-boundary E2E test passes. Re-verified after T059/T060 — clean pass (make exit 0).
 - [X] T100 Run `make vulncheck` — MUST report no new vulnerabilities from existing OpenBao and JWT dependencies. Re-verified — `No vulnerabilities found.`
-- [ ] T101 Task Owner: re-trigger the parallel four-reviewer gate (Code Reviewer + Codex Code Reviewer + Quality Reviewer + CISO). All four MUST PASS with zero findings at any severity before the Ship phase resumes. Any new finding re-enters the remediation loop.
+- [X] T101 Task Owner: re-trigger the parallel four-reviewer gate (Code Reviewer + Codex Code Reviewer + Quality Reviewer + CISO). All four MUST PASS with zero findings at any severity before the Ship phase resumes. Any new finding re-enters the remediation loop. **R2 outcome: FAIL** — 2 Critical (Quality git-hygiene), 7 High (Codex verify + review), 1 Medium (Codex). See Phase 12 for R3 remediation.
 
 ### Dependencies & Parallelization (Phase 11)
 
@@ -375,6 +375,261 @@ re-triggered.
 | L4 (V4) | T094 |
 | L5 (V5) | T087 (bundled with ME9) |
 | V3 | T095 |
+
+---
+
+## Phase 12: R3 Review Remediation ⚠️ BLOCKING
+
+**Purpose**: Address the second four-reviewer gate (R2) findings on commit
+`4198c88`. R2 result: 2 PASS (Code Reviewer [AGE-306], CISO [AGE-309]), 2 FAIL
+(Codex Code Reviewer [AGE-307], Quality Reviewer [AGE-308]).
+
+**Finding scope (per CTO zero-deferral policy):**
+- 2 Critical (R2-C1/C2 — Quality git-hygiene)
+- 7 High (R2-H1–R2-H7 — Codex verify + review)
+- 1 Medium (R2-M1 — Codex degraded-state observability)
+
+**Scope classification:** FIX-LEVEL. No material architecture change, no new
+packages/interfaces/contracts, no new threat surface. LLD gate (two-step PO +
+board) NOT re-triggered. See `plan.md` Revision History entry R3 and R3
+Remediation Addendum (Themes 21–25) for full rationale.
+
+### Phase 12a: Critical — Commit Trailer Hygiene ⚠️ BLOCKING
+
+- [ ] T102 [POLISH] [R2-C1 + R2-C2] Restore the missing
+  `Co-Authored-By: Paperclip <noreply@paperclip.ing>` trailer on commits
+  `cd15b48` (`docs(org): #ai-powered add reviewer stall policy to task-owner`)
+  and `575814a` (`docs(organization): #ai-powered align governance docs with
+  four-reviewer gate and CTO-owned approvals`). Use `git filter-branch
+  --msg-filter` scoped to the range `<branch-base>..HEAD` that appends the
+  trailer to any commit that matches the two hashes AND does not already
+  contain the trailer as its final trailer block. Do NOT rewrite commits that
+  already carry the trailer. After the filter-branch, verify via
+  `git log --format='%H%n%(trailers:key=Co-Authored-By)'
+  <branch-base>..HEAD` that every commit carries the trailer, then
+  force-push (`git push --force-with-lease origin 008-openbao-provider`).
+  **Branch policy preserved:** no branch created/destroyed, only message
+  rewriting on the existing speckit-managed branch. Precedent: AGE-272 on
+  `007-caller-identity` (commit `f0962ec`).
+
+### Phase 12b: High — Broker-Boundary E2E Completeness ⚠️ BLOCKING
+
+- [ ] T103 [US1] [R2-H4a] Extend `tests/system/us_openbao_broker_boundary_test.go`
+  (or add a `us1_broker_audit_test.go` sibling) so the US1 broker-boundary
+  test asserts a broker-side audit record is emitted per successful secret
+  read. Capture the broker's audit sink (file writer configured via
+  `internal/audit/` or an in-memory test audit sink wired through the broker
+  bootstrap) and assert an audit entry containing the requested secret name,
+  the `provider=openbao` metadata, and a `result=success` outcome. Reuse
+  the existing broker bootstrap from T059.
+- [ ] T104 [US2] [R2-H4b] Extend the US2 broker-boundary coverage with
+  end-to-end JWT claim verification. Preferred approach: register a
+  recording HTTP transport on the broker's outbound OpenBao client in the
+  test fixture; capture the `Authorization: Bearer <jwt>` header on the
+  JWT-login call; decode the JWT with `github.com/golang-jwt/jwt/v5` and
+  assert `iss` == configured issuer, `sub` == configured subject, `jti`
+  present and unique across two sequential fetches, `iat` within ±5s of
+  test start, `exp` > `iat`. Alternative: expose the in-process issuer's
+  test hook from `pkg/jwtissuer/jwtissuertest/` to snapshot the last
+  issued JWT.
+- [ ] T105 [US5] [R2-H1] Add a broker MCP-mode scenario to
+  `us_openbao_broker_boundary_test.go` (or a new `us5_broker_mcp_audit_
+  test.go` sibling). Start the broker with `--mode mcp`; use the
+  project's existing MCP test client (or `mcp-go` directly) to invoke
+  `get_secret` with a SessionContext containing `ClientID`, `SessionID`,
+  `CorrelationID`; assert the three `X-Agentkeeper-*` headers appear in
+  the OpenBao file-audit log enabled in T060. The provider-level test in
+  `tests/system/us5_openbao_audit_test.go` remains for finer-grained
+  coverage but the spec-level assertion (FR-008, SC-005) must be
+  exercised end-to-end at the broker boundary.
+- [ ] T106 [US6] [R2-H2] Add three scenarios to the US6 broker-boundary
+  coverage: (a) happy `/healthz` → 200 + `openbao: healthy`; (b)
+  `bao operator seal` → `/healthz` within the health timeout returns 503
+  + reason `"server sealed"`; (c) `bao operator unseal` → `/healthz`
+  recovers to 200 within the health timeout + one retry window. These
+  exercise the aggregate broker health endpoint that the readiness probe
+  hits, not `provider.Health()` directly.
+- [ ] T107 [US7] [R2-H3 + R2-H7] Add a token-revocation + auto-recovery
+  scenario to US7 broker-boundary. Start broker with healthy OpenBao;
+  capture the broker's current auth token (via `bao auth list` + accessor
+  lookup); externally revoke with `bao token revoke-accessor <accessor>`;
+  issue `GET /v1/secrets/<name>` through the broker; assert the broker
+  returns 503 once the lifecycle watcher detects revocation (allow up to
+  2× the reauth backoff max for deterministic detection); after the
+  lifecycle successfully re-authenticates via the configured AuthMethod,
+  assert a follow-up `GET /v1/secrets/<name>` returns 200 with the
+  expected secret data. Use the deterministic `lifetimeWatcher` seam from
+  T089 to drive revocation detection without wall-clock sleeps.
+
+### Phase 12c: High — KV Mount Mismatch Error Contract ⚠️ BLOCKING
+
+- [ ] T108 [US1] [R2-H5] Refine `pkg/openbao/provider.go:mapError` to
+  distinguish KV-mount-not-found from secret-not-found. Add a
+  mount-mismatch detector that checks for the OpenBao signature
+  `"no handler for route "` (case-insensitive, appearing in the HTTP 404
+  body) OR the SDK's KV helper wrapping text
+  `"preflight capability check returned 404"`. When matched, return
+  `fmt.Errorf("%w: openbao: mount %q does not exist on server", secret.
+  ErrProviderUnavailable, p.mountPath)`. Keep the existing 404 → `Err
+  NotFound` mapping for all other 404 cases.
+- [ ] T109 [US1] [R2-H5] Extend `pkg/openbao/provider.go:Health` with a
+  `checkKVMount` probe that calls
+  `client.Sys().MountConfigWithContext(ctx, p.mountPath)` (or the logical
+  equivalent `sys/internal/ui/mounts/<mount>` via `client.Logical().Read
+  WithContext`) inside the existing bounded context. On 404 or mount-not-
+  found response, return `secret.HealthStatus{Healthy: false, Reason:
+  fmt.Sprintf("kv mount %q not found", p.mountPath)}`; on auth error,
+  return the existing `"auth token invalid"` reason; on success, continue
+  to the existing sealed/token-lookup checks. Emit the
+  `openbao_health_check_total` metric with `result="unhealthy"` +
+  `reason="kv_mount_missing"` attribute on this path.
+- [ ] T110 [US1] [R2-H5] Add unit coverage in
+  `pkg/openbao/provider_test.go` for the new mapping rule and health
+  probe: (a) `mapError` on a 404 whose body contains `"no handler for
+  route "` returns `ErrProviderUnavailable` wrapped with the mount-path
+  message and does NOT return `ErrNotFound`; (b) `Health()` against a
+  fake OpenBao that returns 404 on the mount metadata path returns
+  `Healthy: false` with the expected reason; (c) a regular 404 for a
+  missing secret key still returns `ErrNotFound` (no regression).
+- [ ] T111 [US1] [R2-H5] Add a broker-boundary system test to
+  `us_openbao_broker_boundary_test.go` that starts the broker with an
+  intentionally bad `provider.openbao.kv_mount` (e.g., `missing-mount`),
+  issues `GET /healthz`, and asserts the aggregate health JSON reports
+  the broker unhealthy with an operator-readable reason naming the
+  misconfigured mount. No secret request necessary — mount mismatch must
+  surface at the aggregate health endpoint per the R3 contract addition.
+
+### Phase 12d: High — Build Toolchain & Test Harness Reproducibility ⚠️ BLOCKING
+
+- [ ] T112 [POLISH] [R2-H6a] Add a `make tools` target to the top-level
+  `Makefile` that installs pinned `goimports`, `golangci-lint`, and
+  `govulncheck` via `go install`. Use a `.cache/.tools-installed`
+  sentinel that captures the pinned versions; rerun only when pins change.
+  Make `fmt`, `lint`, and `vulncheck` depend on the sentinel (or emit
+  `error: run 'make tools' first` if missing). Document the target in
+  `specs/008-openbao-provider/quickstart.md` and in the top-level
+  `README.md`.
+- [ ] T113 [POLISH] [R2-H6b] Harden Postgres Testcontainers bring-up in
+  `tests/system/broker_helpers_test.go`. (i) Ensure every Postgres
+  container uses
+  `wait.ForListeningPort("5432/tcp").WithStartupTimeout(90 * time.
+  Second)`; (ii) add a package-level `sync.Mutex` serializing the FIRST
+  Postgres bring-up per test run so Docker has completed the image pull
+  before parallel test packages race for ports (subsequent containers
+  proceed unsynchronized); (iii) wrap the `container.MappedPort(ctx,
+  "5432/tcp")` call in a single retry with 250 ms back-off on the
+  `"port \"5432/tcp\" not found"` error substring. No changes to
+  production containers or `deploy/` manifests.
+- [ ] T114 [POLISH] [R2-H6c] Harden OpenBao Testcontainers bring-up in
+  `tests/system/openbao_helpers_test.go` using `wait.ForLog("OpenBao
+  server started")` (verify actual log line) combined with
+  `wait.ForListeningPort("8200/tcp")` and
+  `WithStartupTimeout(120 * time.Second)`. Add one retry on the
+  `"container did not become ready"` error class before failing the
+  test. Ensures US4 no longer flakes with container-startup timeout.
+- [ ] T115 [POLISH] [R2-H6] CI reproducibility verification: after T112–
+  T114 land, run `make test-system` TWICE in sequence locally and confirm
+  both runs complete green with no flake. Document the verification
+  result in the Phase 12 Traceability Matrix below (e.g., "T115: dual
+  test-system run verified 2026-04-17 on darwin/arm64"). No workflow-
+  config change needed; the gate is the existing
+  `make fmt && make lint && make test-unit && make test-system &&
+  make vulncheck` chain, now with `make tools` as a documented
+  prerequisite.
+
+### Phase 12e: Medium — Degraded-State Observability ⚠️ BLOCKING
+
+- [ ] T116 [US7] [R2-M1] Move the `lifecycle.IsDegraded()` short-circuit
+  in `pkg/openbao/provider.go:Get` (currently lines 145-148) inside the
+  OTel span scope. New order inside `Get`:
+  1. `start := time.Now()`
+  2. `ctx, span := p.otel.startSpan(ctx, "openbao.get", ...)`;
+     `defer span.End()`
+  3. If `p.lifecycle != nil && p.lifecycle.IsDegraded()`:
+     - `span.SetAttributes(attribute.Bool("openbao.degraded", true))`
+     - `err := fmt.Errorf("%w: token lifecycle degraded", secret.Err
+       ProviderUnavailable)`
+     - `span.RecordError(err)`
+     - `span.SetStatus(codes.Error, "token lifecycle degraded")`
+     - `p.otel.getDuration.Record(ctx, time.Since(start).Seconds())`
+     - `p.otel.getTotal.Add(ctx, 1, metric.WithAttributes(resultAttr(
+       "degraded")))`
+     - `return secret.SecretValue{}, err`
+  4. Otherwise proceed to the existing happy/error path.
+  Also add an extra `result` label value `"degraded"` (sibling of
+  `success`, `not_found`, `error`) in the `p.otel.getTotal` emission
+  accounting so dashboards can surface the primary failure-mode
+  separately.
+- [ ] T117 [US7] [R2-M1] Extend `pkg/openbao/provider_test.go` with a
+  unit test that (a) configures a fake lifecycle returning
+  `IsDegraded() == true`, (b) calls `Get(ctx, "anything")`, (c) asserts
+  the error is `ErrProviderUnavailable`, (d) asserts the OTel span
+  finished with status `Error` and attribute `openbao.degraded=true`
+  (using the in-process test tracer already used in other tests), and
+  (e) asserts the `openbao_get_total` counter incremented with
+  `result="degraded"`.
+
+### Phase 12f: Final Gate Re-Run ⚠️ BLOCKING
+
+- [ ] T118 Run `make tools` to ensure the reviewer runtime bootstrap is
+  reproducible. MUST succeed; sentinel present.
+- [ ] T119 Run `make fmt` — MUST pass with no diff.
+- [ ] T120 Run `make lint` — MUST report 0 issues.
+- [ ] T121 Run `make test-unit` — MUST be fully green.
+- [ ] T122 Run `make test-system` TWICE in sequence — both invocations
+  MUST be fully green (SC-007 + Codex H6 reproducibility). Record the
+  two invocations in the commit message or Phase 12 trace matrix.
+- [ ] T123 Run `make vulncheck` — MUST report no new vulnerabilities.
+- [ ] T124 Verify every commit from branch base to `HEAD` carries both
+  the `#ai-powered` tag in the subject AND the
+  `Co-Authored-By: Paperclip <noreply@paperclip.ing>` trailer (automated
+  check via `git log --format='%H %s' <base>..HEAD | rg -v
+  '#ai-powered'` → empty; and `git log --format='%H %(trailers:
+  key=Co-Authored-By)' <base>..HEAD | rg -v Paperclip` → empty).
+- [ ] T125 Task Owner: re-trigger the parallel four-reviewer gate R3
+  (Code Reviewer + Codex Code Reviewer + Quality Reviewer + CISO). All
+  four MUST PASS with zero findings at any severity before the Ship
+  phase resumes. Any new finding at any severity re-enters the
+  remediation loop (R4) per CTO zero-deferral policy.
+
+### Dependencies & Parallelization (Phase 12)
+
+- **12a (T102)** is independent of every other Phase 12 task because it
+  only rewrites commit messages. It may land first or last as convenient
+  but MUST land before T124 (commit-trailer verification in the final
+  gate). Running it LAST is recommended so any additional R3 commits are
+  swept in the same filter-branch pass. If run first, any new commit
+  added during Phase 12 MUST itself carry the trailer.
+- **12b–12e** are independent streams that can parallelize across
+  engineers:
+  - **Stream A (12b — broker-boundary tests)**: T103–T107 may run in
+    parallel; they touch different test files or distinct
+    `us_openbao_broker_boundary_test.go` test functions.
+  - **Stream B (12c — kv_mount contract)**: T108 (mapError) must land
+    before T109 (Health); T110 (unit tests) depends on T108+T109; T111
+    (system test) depends on T108+T109+T114 (OpenBao harness).
+  - **Stream C (12d — toolchain + harness)**: T112 can run in parallel
+    with T113/T114; T115 depends on all three.
+  - **Stream D (12e — degraded observability)**: T116 before T117.
+- **Final gate (12f)** only after every Phase 12 task is `[X]`. T118
+  must run first so `fmt`/`lint`/`vulncheck` succeed. T122 explicitly
+  runs twice.
+
+### Traceability Matrix (Phase 12 finding → task)
+
+| Finding | Origin | Task(s) |
+|---------|--------|---------|
+| R2-C1 | Quality | T102 |
+| R2-C2 | Quality | T102 |
+| R2-H1 (US5 broker MCP + audit log) | Codex verify | T105 |
+| R2-H2 (US6 sealed/revoked/recovered via broker) | Codex verify | T106 |
+| R2-H3 (US7 broker 503 + auto-recovery) | Codex verify | T107 |
+| R2-H4a (US1 broker audit emission) | Codex verify | T103 |
+| R2-H4b (US2 JWT E2E claims) | Codex verify | T104 |
+| R2-H5 (kv_mount error contract) | Codex review | T108, T109, T110, T111 |
+| R2-H6 (toolchain + test-system flake) | Codex review | T112, T113, T114, T115 |
+| R2-H7 (US7 token-revocation review cross-ref) | Codex review | T107 (same scenario as R2-H3) |
+| R2-M1 (degraded-state observability) | Codex review | T116, T117 |
 
 ---
 
@@ -477,9 +732,16 @@ re-triggered.
 | 11h. Low Advisory | T091–T094 (4) | All parallel |
 | 11i. Verification Obs | T095 (1) | — |
 | 11j. Final Gate Re-Run | T096–T101 (6) | Sequential |
+| 12a. Critical — Commit Trailers | T102 (1) | — |
+| 12b. High — Broker-Boundary E2E | T103–T107 (5) | Stream A parallel |
+| 12c. High — KV Mount Contract | T108–T111 (4) | T108→T109→T110/T111 |
+| 12d. High — Toolchain + Harness | T112–T115 (4) | T112∥T113∥T114 → T115 |
+| 12e. Medium — Degraded Obs | T116–T117 (2) | T116 → T117 |
+| 12f. Final Gate Re-Run (R3) | T118–T125 (8) | Sequential |
 | **Initial (R1)** | **53 tasks** | |
 | **Remediation (R2)** | **48 tasks (T054–T101)** | |
-| **Total** | **101 tasks** | |
+| **Remediation (R3)** | **24 tasks (T102–T125)** | |
+| **Total** | **125 tasks** | |
 
 ---
 
