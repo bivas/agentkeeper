@@ -267,18 +267,24 @@ func (s *CallerIdentitySource) revalidate(ctx context.Context) {
 				zap.Error(err),
 			)
 			if s.audit != nil {
-				s.audit.Emit(ctx, domain.BrokerAuditEvent{
-					EventType: "mcp.identity.revoked",
+				evt := domain.BrokerAuditEvent{
 					ClientID:  s.identity.ClientID,
 					ActorType: "system",
-					Result:    "revoked",
 					Reason:    err.Error(),
 					Metadata: map[string]string{
 						"key_prefix": s.identity.KeyPrefix,
 						"client_id":  s.identity.ClientID,
 						"key_id":     s.identity.KeyID,
 					},
-				})
+				}
+				if errors.Is(err, domain.ErrSessionManagerUnavailable) {
+					evt.EventType = "mcp.identity.revalidation_failed"
+					evt.Result = "transient_error"
+				} else {
+					evt.EventType = "mcp.identity.revoked"
+					evt.Result = "revoked"
+				}
+				s.audit.Emit(ctx, evt)
 			}
 		}
 		return
