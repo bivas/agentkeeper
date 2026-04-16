@@ -18,8 +18,12 @@ import (
 	"testing"
 	"time"
 
+	"io"
+	"strings"
+
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
+	tcexec "github.com/testcontainers/testcontainers-go/exec"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"go.uber.org/zap"
 
@@ -156,12 +160,135 @@ func (e *openbaoTestEnv) enableKVv1(t *testing.T, mount string) {
 	require.NoError(t, err, "failed to enable KV v1 at %s", mount)
 }
 
-// verifyAuditEvent is a placeholder for audit event verification.
-// Full audit integration is tested in later phases. Here we verify the
-// provider returns the correct metadata.
+// verifySecretMetadata asserts the metadata map returned by the broker/provider
+// carries the expected provider identifier. Full audit-event verification lives
+// in the dedicated US5 audit-device system test; this helper is intentionally
+// scoped to metadata contract assertions only.
 func verifySecretMetadata(t *testing.T, metadata map[string]string) {
 	t.Helper()
 	require.Equal(t, "openbao", metadata["provider"])
+}
+
+// configureAuditedHeaders registers the three X-Agentkeeper-* headers as
+// non-HMAC'd audit fields so tests can inspect raw values in the audit log.
+// Must be called after an audit device exists (the device itself is declared
+// at container start time via newOpenBaoTestEnvWithFileAudit per T060,
+// because OpenBao 2.x disallows API-based audit-device enablement).
+func (e *openbaoTestEnv) configureAuditedHeaders(t *testing.T) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	for _, h := range []string{
+		"X-Agentkeeper-Client-ID",
+		"X-Agentkeeper-Session-ID",
+		"X-Agentkeeper-Correlation-ID",
+	} {
+		_, err := e.client.Logical().WriteWithContext(ctx,
+			"sys/config/auditing/request-headers/"+h,
+			map[string]interface{}{"hmac": false},
+		)
+		require.NoError(t, err, "failed to configure audited header %s", h)
+	}
+}
+
+// newOpenBaoTestEnvWithFileAudit starts OpenBao in dev mode with a
+// pre-declared `file` audit device writing to containerAuditPath.
+// Declarative audit-device configuration is required because OpenBao 2.x
+// removed API-based enablement for CVE-2025-6000 / CVE-2025-54997.
+func newOpenBaoTestEnvWithFileAudit(t *testing.T, containerAuditPath string) *openbaoTestEnv {
+	t.Helper()
+
+	hcl := fmt.Sprintf(`audit "file" "file-audit" {
+  options = {
+    file_path = %q
+  }
+}
+`, containerAuditPath)
+
+	auditConfigPath := "/etc/openbao/audit.hcl"
+
+	ctx := context.Background()
+	req := testcontainers.ContainerRequest{
+		Image:        openbaoImage,
+		ExposedPorts: []string{openbaoPort},
+		Env: map[string]string{
+			"BAO_DEV_ROOT_TOKEN_ID":  openbaoDevToken,
+			"BAO_DEV_LISTEN_ADDRESS": "0.0.0.0:8200",
+		},
+		Cmd: []string{"server", "-dev", "-config=" + auditConfigPath},
+		Files: []testcontainers.ContainerFile{
+			{
+				Reader:            strings.NewReader(hcl),
+				ContainerFilePath: auditConfigPath,
+				FileMode:          0o644,
+			},
+		},
+		WaitingFor: wait.ForHTTP("/v1/sys/health").WithPort("8200").WithStatusCodeMatcher(func(status int) bool {
+			return status == http.StatusOK
+		}),
+	}
+
+	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+		ContainerRequest: req,
+		Started:          true,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = container.Terminate(context.Background())
+	})
+
+	host, err := container.Host(ctx)
+	require.NoError(t, err)
+	mappedPort, err := container.MappedPort(ctx, "8200")
+	require.NoError(t, err)
+
+	address := fmt.Sprintf("http://%s:%s", host, mappedPort.Port())
+
+	cfg := api.DefaultConfig()
+	cfg.Address = address
+	cfg.Timeout = 10 * time.Second
+	client, err := api.NewClient(cfg)
+	require.NoError(t, err)
+	client.SetToken(openbaoDevToken)
+
+	waitForOpenBao(t, client)
+
+	tokenDir := t.TempDir()
+	tokenFile := filepath.Join(tokenDir, "token")
+	require.NoError(t, os.WriteFile(tokenFile, []byte(openbaoDevToken), 0o600))
+
+	logger, err := zap.NewDevelopment()
+	require.NoError(t, err)
+
+	env := &openbaoTestEnv{
+		address:   address,
+		token:     openbaoDevToken,
+		tokenFile: tokenFile,
+		client:    client,
+		logger:    logger,
+		container: container,
+	}
+	env.configureAuditedHeaders(t)
+	return env
+}
+
+// readContainerFile cats a file inside the container and returns its bytes.
+// Callers are responsible for providing an absolute path that the container's
+// runtime user can read.
+func (e *openbaoTestEnv) readContainerFile(t *testing.T, containerPath string) []byte {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	code, reader, err := e.container.Exec(ctx, []string{"cat", containerPath}, tcexec.Multiplexed())
+	require.NoError(t, err, "exec cat %s", containerPath)
+	data, readErr := io.ReadAll(reader)
+	require.NoError(t, readErr, "read audit log stream")
+	require.Equalf(t, 0, code, "cat %s exited %d: %s", containerPath, code, string(data))
+	return data
 }
 
 // parseSecretData unmarshals the raw secret data bytes into a map.

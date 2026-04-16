@@ -60,3 +60,23 @@ func TestResolvePath_PrefixTrailingSlash(t *testing.T) {
 	_, err := ResolvePath("key", "prefix/")
 	require.Error(t, err)
 }
+
+// --- T074: Path traversal attempts combined with a non-empty prefix ---
+
+func TestResolvePath_TraversalWithPrefix_Rejected(t *testing.T) {
+	cases := []struct {
+		name  string
+		input string
+	}{
+		{"parent_traversal", "../../etc/passwd"},
+		{"nested_traversal", "team/../../etc/passwd"},
+		{"absolute_leak", "/etc/passwd"},
+		{"double_slash", "team//etc/passwd"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ResolvePath(tc.input, "agentkeeper")
+			require.Error(t, err, "prefix=%q name=%q must not resolve", "agentkeeper", tc.input)
+		})
+	}
+}

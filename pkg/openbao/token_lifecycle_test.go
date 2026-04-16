@@ -1,5 +1,11 @@
 package openbao
 
+// T089 / T094: the deterministic lifecycle behaviour (proactive renewal
+// success, degraded-on-failure, recovery) is covered by the fake-watcher
+// tests below. They drive RenewCh / DoneCh directly, eliminating the
+// wall-clock time.Sleep the earlier generation of tests relied on. A handful
+// of HTTP-backed tests remain but only to validate the production SDK seam.
+
 import (
 	"context"
 	"encoding/json"
@@ -28,17 +34,32 @@ type fakeAuthMethod struct {
 type fakeAuthResult struct {
 	secret *api.Secret
 	err    error
+	// gate, when non-nil, blocks Login until the channel is closed. Allows
+	// deterministic tests to observe the degraded state before recovery.
+	gate <-chan struct{}
 }
 
-func (f *fakeAuthMethod) Login(_ context.Context, _ *api.Client) (*api.Secret, error) {
+func (f *fakeAuthMethod) Login(ctx context.Context, _ *api.Client) (*api.Secret, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	idx := f.calls
 	f.calls++
-	if idx >= len(f.results) {
+	var res fakeAuthResult
+	if idx < len(f.results) {
+		res = f.results[idx]
+	} else {
+		f.mu.Unlock()
 		return nil, fmt.Errorf("fake: no result configured for call %d", idx)
 	}
-	return f.results[idx].secret, f.results[idx].err
+	f.mu.Unlock()
+
+	if res.gate != nil {
+		select {
+		case <-res.gate:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return res.secret, res.err
 }
 
 func (f *fakeAuthMethod) Name() string { return "fake" }
@@ -131,11 +152,10 @@ func TestTokenLifecycleManager_StartsHealthy(t *testing.T) {
 	srv := newRenewalServer(t, 300)
 	client := lifecycleClient(t, srv.ts.URL)
 
-	mgr, err := NewTokenLifecycleManager(
+	mgr := NewTokenLifecycleManager(
 		client, &fakeAuthMethod{}, renewableAuthSecret(300),
 		zap.NewNop(), newOTelInstrumentation(nil, nil),
 	)
-	require.NoError(t, err)
 	defer func() { _ = mgr.Close() }()
 
 	assert.False(t, mgr.IsDegraded())
@@ -145,90 +165,138 @@ func TestTokenLifecycleManager_NonRenewableToken(t *testing.T) {
 	srv := newRenewalServer(t, 0)
 	client := lifecycleClient(t, srv.ts.URL)
 
-	mgr, err := NewTokenLifecycleManager(
+	mgr := NewTokenLifecycleManager(
 		client, &fakeAuthMethod{}, nonRenewableAuthSecret(),
 		zap.NewNop(), newOTelInstrumentation(nil, nil),
 	)
-	require.NoError(t, err)
 	defer func() { _ = mgr.Close() }()
 
 	assert.False(t, mgr.IsDegraded())
 }
 
-func TestTokenLifecycleManager_RenewalSucceeds(t *testing.T) {
-	srv := newRenewalServer(t, 4)
-	client := lifecycleClient(t, srv.ts.URL)
-	auth := &fakeAuthMethod{}
-
-	mgr, err := NewTokenLifecycleManager(
-		client, auth, renewableAuthSecret(4),
-		zap.NewNop(), newOTelInstrumentation(nil, nil),
-	)
-	require.NoError(t, err)
-	defer func() { _ = mgr.Close() }()
-
-	time.Sleep(6 * time.Second)
-	assert.False(t, mgr.IsDegraded(), "should stay healthy when renewals succeed")
-	assert.Zero(t, auth.callCount(), "should not attempt re-auth on successful renewals")
+// fakeWatcher drives the lifecycle loop via channels so tests can assert
+// renewal/expiry transitions without wall-clock waits. Each iteration of
+// run() pulls a fresh watcher from the factory, so the factory rotates
+// through per-iteration watchers when supplied.
+type fakeWatcher struct {
+	renewCh chan *api.RenewOutput
+	doneCh  chan error
+	started atomic.Bool
+	stopped atomic.Bool
 }
 
-func TestTokenLifecycleManager_DegradedOnFailure(t *testing.T) {
-	srv := newRenewalServer(t, 3)
-	srv.renewOK.Store(false)
+func newFakeWatcher() *fakeWatcher {
+	return &fakeWatcher{
+		renewCh: make(chan *api.RenewOutput, 8),
+		doneCh:  make(chan error, 1),
+	}
+}
 
-	client := lifecycleClient(t, srv.ts.URL)
+func (f *fakeWatcher) Start()                           { f.started.Store(true) }
+func (f *fakeWatcher) Stop()                            { f.stopped.Store(true) }
+func (f *fakeWatcher) RenewCh() <-chan *api.RenewOutput { return f.renewCh }
+func (f *fakeWatcher) DoneCh() <-chan error             { return f.doneCh }
+
+// watcherFactory returns a function that hands out watchers in order, then
+// blocks with a permanently-pending watcher so run() stays parked.
+func watcherFactory(watchers ...*fakeWatcher) (func(*api.Secret) (lifetimeWatcher, error), *atomic.Int32) {
+	var idx atomic.Int32
+	return func(*api.Secret) (lifetimeWatcher, error) {
+		i := int(idx.Add(1)) - 1
+		if i < len(watchers) {
+			return watchers[i], nil
+		}
+		return newFakeWatcher(), nil
+	}, &idx
+}
+
+func TestTokenLifecycleManager_RenewalSucceeds_Deterministic(t *testing.T) {
+	w := newFakeWatcher()
+	factory, _ := watcherFactory(w)
+
+	auth := &fakeAuthMethod{}
+	mgr := newLifecycleManager(
+		lifecycleClient(t, "http://127.0.0.1:0"), auth,
+		zap.NewNop(), newOTelInstrumentation(nil, nil),
+	)
+	mgr.newWatcher = factory
+	mgr.start(renewableAuthSecret(300))
+	defer func() { _ = mgr.Close() }()
+
+	w.renewCh <- &api.RenewOutput{Secret: renewableAuthSecret(300)}
+	w.renewCh <- &api.RenewOutput{Secret: renewableAuthSecret(300)}
+
+	assert.Eventually(t, func() bool { return w.started.Load() },
+		time.Second, time.Millisecond, "watcher.Start must be invoked")
+	assert.False(t, mgr.IsDegraded(), "healthy while renewals land on RenewCh")
+	assert.Zero(t, auth.callCount(), "no re-auth while renewals succeed")
+}
+
+func TestTokenLifecycleManager_DegradedOnFailure_Deterministic(t *testing.T) {
+	w := newFakeWatcher()
+	factory, _ := watcherFactory(w)
+
 	auth := &fakeAuthMethod{
 		results: repeatFailResults(20, fmt.Errorf("re-auth unavailable")),
 	}
-
-	mgr, err := NewTokenLifecycleManager(
-		client, auth, renewableAuthSecret(3),
+	mgr := newLifecycleManager(
+		lifecycleClient(t, "http://127.0.0.1:0"), auth,
 		zap.NewNop(), newOTelInstrumentation(nil, nil),
 	)
-	require.NoError(t, err)
+	mgr.newWatcher = factory
+	mgr.initialBackoff = time.Millisecond
+	mgr.maxBackoff = 5 * time.Millisecond
+	mgr.start(renewableAuthSecret(300))
 	defer func() { _ = mgr.Close() }()
 
-	assert.Eventually(t, mgr.IsDegraded, 15*time.Second, 200*time.Millisecond,
-		"should enter degraded state when renewal and re-auth both fail")
+	w.doneCh <- fmt.Errorf("simulated expiry")
+
+	assert.Eventually(t, mgr.IsDegraded, time.Second, time.Millisecond,
+		"should enter degraded state once expiry + re-auth failure both observed")
 }
 
-func TestTokenLifecycleManager_RecoveryAfterReauth(t *testing.T) {
-	srv := newRenewalServer(t, 3)
-	srv.renewOK.Store(false)
+func TestTokenLifecycleManager_RecoveryAfterReauth_Deterministic(t *testing.T) {
+	w1 := newFakeWatcher()
+	w2 := newFakeWatcher()
+	factory, _ := watcherFactory(w1, w2)
 
-	client := lifecycleClient(t, srv.ts.URL)
+	recoveryGate := make(chan struct{})
 	auth := &fakeAuthMethod{
 		results: []fakeAuthResult{
 			{err: fmt.Errorf("re-auth temporarily unavailable")},
-			{secret: renewableAuthSecret(300)},
-			{secret: renewableAuthSecret(300)},
+			{secret: renewableAuthSecret(300), gate: recoveryGate},
 		},
 	}
-
-	mgr, err := NewTokenLifecycleManager(
-		client, auth, renewableAuthSecret(3),
+	mgr := newLifecycleManager(
+		lifecycleClient(t, "http://127.0.0.1:0"), auth,
 		zap.NewNop(), newOTelInstrumentation(nil, nil),
 	)
-	require.NoError(t, err)
+	mgr.newWatcher = factory
+	mgr.initialBackoff = time.Millisecond
+	mgr.maxBackoff = 5 * time.Millisecond
+	mgr.start(renewableAuthSecret(300))
 	defer func() { _ = mgr.Close() }()
 
-	assert.Eventually(t, mgr.IsDegraded, 15*time.Second, 200*time.Millisecond,
-		"should enter degraded state first")
+	w1.doneCh <- fmt.Errorf("simulated expiry")
+
+	assert.Eventually(t, mgr.IsDegraded, time.Second, time.Millisecond,
+		"degraded after first re-auth failure")
+
+	close(recoveryGate)
 
 	assert.Eventually(t, func() bool { return !mgr.IsDegraded() },
-		30*time.Second, 500*time.Millisecond,
-		"should recover after successful re-auth")
+		time.Second, time.Millisecond,
+		"recovered after second re-auth success")
 }
 
 func TestTokenLifecycleManager_CloseStopsGoroutine(t *testing.T) {
 	srv := newRenewalServer(t, 300)
 	client := lifecycleClient(t, srv.ts.URL)
 
-	mgr, err := NewTokenLifecycleManager(
+	mgr := NewTokenLifecycleManager(
 		client, &fakeAuthMethod{}, renewableAuthSecret(300),
 		zap.NewNop(), newOTelInstrumentation(nil, nil),
 	)
-	require.NoError(t, err)
 
 	done := make(chan error, 1)
 	go func() { done <- mgr.Close() }()

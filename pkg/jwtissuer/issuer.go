@@ -4,7 +4,6 @@ import (
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
@@ -16,6 +15,10 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 )
+
+// minHMACKeyBytes is the minimum acceptable HS256 key length per RFC 7518 §3.2:
+// HMAC keys must be at least as many bytes as the hash output (256-bit = 32B).
+const minHMACKeyBytes = 32
 
 // Issuer signs JWTs using a pre-loaded private key.
 type Issuer struct {
@@ -53,8 +56,8 @@ func NewIssuer(keyFile string, cfg Config) (*Issuer, error) {
 
 	switch cfg.Algorithm {
 	case "HS256":
-		if len(keyBytes) < 32 {
-			return nil, errors.New("jwtissuer: HS256 key must be at least 32 bytes")
+		if len(keyBytes) < minHMACKeyBytes {
+			return nil, fmt.Errorf("jwtissuer: HS256 key must be at least %d bytes", minHMACKeyBytes)
 		}
 		iss.hmacKey = make([]byte, len(keyBytes))
 		copy(iss.hmacKey, keyBytes)
@@ -124,6 +127,11 @@ func parsePrivateKey(keyBytes []byte) (crypto.PrivateKey, error) {
 	if block == nil {
 		return nil, errors.New("no PEM block found")
 	}
+	// CISO M2 / CWE-316: the DER bytes carry the same secret as the PEM
+	// wrapper. Once x509.Parse* has converted them into strongly-typed
+	// key structs we no longer need the backing buffer, so zero it
+	// deterministically at return.
+	defer zeroBytes(block.Bytes)
 
 	switch block.Type {
 	case "RSA PRIVATE KEY":
@@ -143,30 +151,14 @@ func zeroBytes(b []byte) {
 	}
 }
 
-// GenerateRSAKeyPEM generates an RSA private key in PEM format (for testing).
-func GenerateRSAKeyPEM() ([]byte, error) {
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		return nil, err
+// Close zeroes sensitive key material held by the issuer so a long-running
+// process does not leave the HMAC working-key copy in memory past its
+// useful life (FR-019, H9). For asymmetric keys the private-key material
+// lives inside the crypto.Signer and is not directly reachable here.
+func (i *Issuer) Close() error {
+	if i.hmacKey != nil {
+		zeroBytes(i.hmacKey)
+		i.hmacKey = nil
 	}
-	return pem.EncodeToMemory(&pem.Block{
-		Type:  "RSA PRIVATE KEY",
-		Bytes: x509.MarshalPKCS1PrivateKey(key),
-	}), nil
-}
-
-// GenerateECDSAKeyPEM generates an ECDSA P-256 private key in PEM format (for testing).
-func GenerateECDSAKeyPEM() ([]byte, error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		return nil, err
-	}
-	der, err := x509.MarshalECPrivateKey(key)
-	if err != nil {
-		return nil, err
-	}
-	return pem.EncodeToMemory(&pem.Block{
-		Type:  "EC PRIVATE KEY",
-		Bytes: der,
-	}), nil
+	return nil
 }

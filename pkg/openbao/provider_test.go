@@ -25,6 +25,7 @@ func newTestClient(t *testing.T, handler http.Handler) *api.Client {
 
 	cfg := api.DefaultConfig()
 	cfg.Address = ts.URL
+	cfg.MaxRetries = 0
 	client, err := api.NewClient(cfg)
 	require.NoError(t, err)
 	client.SetToken("test-token")
@@ -34,13 +35,13 @@ func newTestClient(t *testing.T, handler http.Handler) *api.Client {
 func newTestProvider(t *testing.T, client *api.Client, kvVersion int, pathPrefix string) *Provider {
 	t.Helper()
 	return &Provider{
-		client:       client,
-		kvVersion:    kvVersion,
-		mountPath:    "secret",
-		pathPrefix:   pathPrefix,
-		logger:       zap.NewNop(),
-		otel:         newOTelInstrumentation(nil, nil),
-		providerName: "openbao",
+		client:        client,
+		kvVersion:     kvVersion,
+		mountPath:     "secret",
+		pathPrefix:    pathPrefix,
+		logger:        zap.NewNop(),
+		otel:          newOTelInstrumentation(nil, nil),
+		healthTimeout: defaultHealthCheckTimeout,
 	}
 }
 
@@ -170,7 +171,7 @@ func TestGet_KVv2_InternalError(t *testing.T) {
 
 	_, err := p.Get(context.Background(), "broken-secret")
 	require.Error(t, err)
-	assert.ErrorIs(t, err, secret.ErrProviderInternal)
+	assert.ErrorIs(t, err, secret.ErrProviderUnavailable)
 }
 
 func TestGet_KVv1_HappyPath(t *testing.T) {
@@ -474,4 +475,112 @@ func TestHealth_InvalidToken(t *testing.T) {
 	hs := p.Health()
 	assert.False(t, hs.Healthy)
 	assert.Equal(t, "auth token invalid", hs.Reason)
+}
+
+// --- T061: mapError covers every 5xx + timeout + sealed pathway ---
+
+func TestMapError_Matrix(t *testing.T) {
+	p := &Provider{logger: zap.NewNop()}
+
+	statuses := []int{500, 501, 502, 503, 504, 521}
+	for _, s := range statuses {
+		s := s
+		t.Run(http.StatusText(s), func(t *testing.T) {
+			respErr := &api.ResponseError{StatusCode: s, Errors: []string{"upstream"}}
+			mapped := p.mapError(respErr)
+			require.Error(t, mapped)
+			assert.ErrorIs(t, mapped, secret.ErrProviderUnavailable,
+				"status %d must map to ErrProviderUnavailable", s)
+			assert.ErrorIs(t, mapped, respErr, "original upstream error must remain inspectable via errors.Is")
+		})
+	}
+
+	t.Run("Forbidden", func(t *testing.T) {
+		respErr := &api.ResponseError{StatusCode: http.StatusForbidden, Errors: []string{"denied"}}
+		assert.ErrorIs(t, p.mapError(respErr), secret.ErrProviderAccessDenied)
+	})
+	t.Run("Unauthorized", func(t *testing.T) {
+		respErr := &api.ResponseError{StatusCode: http.StatusUnauthorized, Errors: []string{"noauth"}}
+		assert.ErrorIs(t, p.mapError(respErr), secret.ErrProviderAccessDenied)
+	})
+	t.Run("BadRequest", func(t *testing.T) {
+		respErr := &api.ResponseError{StatusCode: http.StatusBadRequest, Errors: []string{"bad"}}
+		assert.ErrorIs(t, p.mapError(respErr), secret.ErrProviderInternal)
+	})
+	t.Run("ContextDeadline", func(t *testing.T) {
+		assert.ErrorIs(t, p.mapError(context.DeadlineExceeded), secret.ErrProviderUnavailable)
+	})
+	t.Run("ContextCanceled", func(t *testing.T) {
+		assert.ErrorIs(t, p.mapError(context.Canceled), secret.ErrProviderUnavailable)
+	})
+	t.Run("NotFound", func(t *testing.T) {
+		assert.ErrorIs(t, p.mapError(api.ErrSecretNotFound), secret.ErrNotFound)
+	})
+}
+
+// --- T058: Degraded lifecycle short-circuits Get() before any network I/O ---
+
+type fakeLifecycle struct {
+	degraded  bool
+	closeErr  error
+	closeCall int
+}
+
+func (f *fakeLifecycle) IsDegraded() bool { return f.degraded }
+func (f *fakeLifecycle) Close() error {
+	f.closeCall++
+	return f.closeErr
+}
+
+func TestGet_DegradedLifecycle_ReturnsUnavailableWithoutCallingServer(t *testing.T) {
+	serverCalled := false
+	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		serverCalled = true
+		w.WriteHeader(http.StatusOK)
+	})
+
+	client := newTestClient(t, handler)
+	p := newTestProvider(t, client, 2, "")
+	p.lifecycle = &fakeLifecycle{degraded: true}
+
+	_, err := p.Get(context.Background(), "some/name")
+	require.Error(t, err)
+	assert.ErrorIs(t, err, secret.ErrProviderUnavailable)
+	assert.False(t, serverCalled, "Get() must not hit the network while lifecycle is degraded")
+}
+
+// --- T073: Provider.Close ---
+
+func TestProviderClose_NilLifecycleNoError(t *testing.T) {
+	p := &Provider{logger: zap.NewNop()}
+	assert.NoError(t, p.Close())
+}
+
+func TestProviderClose_DelegatesToLifecycleAndAuth(t *testing.T) {
+	lc := &fakeLifecycle{}
+	p := &Provider{logger: zap.NewNop(), lifecycle: lc}
+	require.NoError(t, p.Close())
+	assert.Equal(t, 1, lc.closeCall)
+}
+
+// --- T090: Get with a non-nil secret but nil Data map → ErrNotFound ---
+
+func TestGet_KVv2_NilDataMap_ReturnsNotFound(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/data/") {
+			w.Header().Set("Content-Type", "application/json")
+			writeJSON(w, map[string]interface{}{
+				"request_id": "rid",
+				"data":       nil,
+			})
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
+	client := newTestClient(t, handler)
+	p := newTestProvider(t, client, 2, "")
+
+	_, err := p.Get(context.Background(), "ghost")
+	require.Error(t, err)
+	assert.ErrorIs(t, err, secret.ErrNotFound)
 }

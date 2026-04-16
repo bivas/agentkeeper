@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/signal"
@@ -58,11 +59,18 @@ func run(configPath, mode, callerIdentityFlag string) error {
 		return fmt.Errorf("loading config: %w", err)
 	}
 
-	logger, err := buildLogger(cfg.Log, mode)
+	logger, levelWarning, err := buildLogger(cfg.Log, mode)
 	if err != nil {
 		return fmt.Errorf("building logger: %w", err)
 	}
 	defer func() { _ = logger.Sync() }()
+
+	if levelWarning != "" {
+		// T070: surface invalid log level values so operators can catch typos.
+		logger.Warn("log_level.invalid_downgraded_to_info",
+			zap.String("configured_level", levelWarning),
+		)
+	}
 
 	logger.Info("starting secret-broker",
 		zap.String("address", cfg.Server.Address),
@@ -110,19 +118,30 @@ func run(configPath, mode, callerIdentityFlag string) error {
 	case "openbao":
 		op, opErr := openbao.NewProvider(cfg.Provider.OpenBao,
 			openbao.WithLogger(logger),
+			openbao.WithMeterProvider(otelResult.MeterProvider),
+			openbao.WithTracerProvider(otelResult.TracerProvider),
 		)
 		if opErr != nil {
 			return fmt.Errorf("creating openbao provider: %w", opErr)
 		}
-		defer func() {
-			if cErr := op.Close(); cErr != nil {
-				logger.Error("openbao provider close error", zap.Error(cErr))
-			}
-		}()
 		provider = op
 
 	default:
 		return fmt.Errorf("unsupported provider type: %q (supported: file, openbao)", cfg.Provider.Type)
+	}
+
+	// Any provider that holds background resources (token lifecycle, file
+	// watchers, etc.) can opt in via io.Closer; handle it uniformly here
+	// so we do not special-case providers in the switch above (L3 / V2).
+	if closer, ok := provider.(io.Closer); ok {
+		defer func() {
+			if cErr := closer.Close(); cErr != nil {
+				logger.Error("provider close error",
+					zap.String("provider", provider.Name()),
+					zap.Error(cErr),
+				)
+			}
+		}()
 	}
 
 	sessionValidator := sessionclient.NewClient(
@@ -187,7 +206,11 @@ func run(configPath, mode, callerIdentityFlag string) error {
 		if err != nil {
 			return fmt.Errorf("resolving caller identity: %w", err)
 		}
-		defer func() { _ = identitySource.Close() }()
+		defer func() {
+			if cErr := identitySource.Close(); cErr != nil {
+				logger.Error("identity source close error", zap.Error(cErr))
+			}
+		}()
 
 		return runMCP(cfg, brokerSvc, identitySource, auditEmitter, auditor, otelResult, logger)
 	default:
@@ -244,13 +267,15 @@ func runHTTP(cfg *AppConfig, svc domain.BrokerService, emitter *service.AuditEmi
 		}
 	}
 
-	var shutdownErr error
+	// T071: aggregate every shutdown-phase error via errors.Join so operators
+	// see the full picture, not only the last failure.
+	var shutdownErrs []error
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		logger.Error("HTTP server shutdown error", zap.Error(err))
-		shutdownErr = err
+		shutdownErrs = append(shutdownErrs, fmt.Errorf("http server shutdown: %w", err))
 	}
 
 	emitter.Stop()
@@ -259,18 +284,18 @@ func runHTTP(cfg *AppConfig, svc domain.BrokerService, emitter *service.AuditEmi
 	defer drainCancel()
 	if err := auditor.Close(drainCtx); err != nil {
 		logger.Error("auditor close error", zap.Error(err))
-		shutdownErr = err
+		shutdownErrs = append(shutdownErrs, fmt.Errorf("auditor close: %w", err))
 	}
 
 	otelShutdownCtx, otelShutdownCancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
 	defer otelShutdownCancel()
 	if err := otelResult.Shutdown(otelShutdownCtx); err != nil {
 		logger.Error("OTel shutdown error", zap.Error(err))
-		shutdownErr = err
+		shutdownErrs = append(shutdownErrs, fmt.Errorf("otel shutdown: %w", err))
 	}
 
 	logger.Info("shutdown complete")
-	return shutdownErr
+	return errors.Join(shutdownErrs...)
 }
 
 func runMCP(cfg *AppConfig, svc domain.BrokerService, ids domain.IdentitySource, emitter *service.AuditEmitter, auditor audit.Auditor, otelResult *OTelResult, logger *zap.Logger) error {
@@ -298,7 +323,9 @@ func runMCP(cfg *AppConfig, svc domain.BrokerService, ids domain.IdentitySource,
 		}
 	}
 
-	var shutdownErr error
+	// T071: aggregate every shutdown-phase error via errors.Join so operators
+	// see the full picture, not only the last failure.
+	var shutdownErrs []error
 
 	emitter.Stop()
 
@@ -306,24 +333,32 @@ func runMCP(cfg *AppConfig, svc domain.BrokerService, ids domain.IdentitySource,
 	defer drainCancel()
 	if err := auditor.Close(drainCtx); err != nil {
 		logger.Error("auditor close error", zap.Error(err))
-		shutdownErr = err
+		shutdownErrs = append(shutdownErrs, fmt.Errorf("auditor close: %w", err))
 	}
 
 	otelShutdownCtx, otelShutdownCancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
 	defer otelShutdownCancel()
 	if err := otelResult.Shutdown(otelShutdownCtx); err != nil {
 		logger.Error("OTel shutdown error", zap.Error(err))
-		shutdownErr = err
+		shutdownErrs = append(shutdownErrs, fmt.Errorf("otel shutdown: %w", err))
 	}
 
 	logger.Info("MCP shutdown complete")
-	return shutdownErr
+	return errors.Join(shutdownErrs...)
 }
 
-func buildLogger(cfg LogConfig, mode string) (*zap.Logger, error) {
+// buildLogger constructs the application's zap logger from config. When the
+// configured level cannot be parsed it is silently downgraded to Info but the
+// offending value is returned as `levelWarning` so the caller can surface a
+// warning once the logger is live (T070).
+func buildLogger(cfg LogConfig, mode string) (*zap.Logger, string, error) {
+	var levelWarning string
 	level, err := zapcore.ParseLevel(cfg.Level)
 	if err != nil {
 		level = zapcore.InfoLevel
+		if cfg.Level != "" {
+			levelWarning = cfg.Level
+		}
 	}
 
 	encoding := cfg.Encoding
@@ -344,5 +379,9 @@ func buildLogger(cfg LogConfig, mode string) (*zap.Logger, error) {
 		EncoderConfig:    zap.NewProductionEncoderConfig(),
 	}
 
-	return zapCfg.Build()
+	logger, err := zapCfg.Build()
+	if err != nil {
+		return nil, "", err
+	}
+	return logger, levelWarning, nil
 }

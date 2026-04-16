@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bivas/agentkeeper/pkg/jwtissuer/jwtissuertest"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -26,14 +27,14 @@ func writeKeyFile(t *testing.T, data []byte) string {
 
 func rsaKeyFile(t *testing.T) string {
 	t.Helper()
-	pem, err := GenerateRSAKeyPEM()
+	pem, err := jwtissuertest.GenerateRSAKeyPEM()
 	require.NoError(t, err)
 	return writeKeyFile(t, pem)
 }
 
 func ecdsaKeyFile(t *testing.T) string {
 	t.Helper()
-	pem, err := GenerateECDSAKeyPEM()
+	pem, err := jwtissuertest.GenerateECDSAKeyPEM()
 	require.NoError(t, err)
 	return writeKeyFile(t, pem)
 }
@@ -164,7 +165,7 @@ func TestNewIssuer_PKCS8_ECDSA(t *testing.T) {
 }
 
 func TestNewIssuer_KeyBytesZeroed(t *testing.T) {
-	pemData, err := GenerateRSAKeyPEM()
+	pemData, err := jwtissuertest.GenerateRSAKeyPEM()
 	require.NoError(t, err)
 	keyFile := writeKeyFile(t, pemData)
 

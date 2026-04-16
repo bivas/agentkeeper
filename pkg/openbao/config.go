@@ -4,18 +4,34 @@ package openbao
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
+// supportedAuthMethods is the canonical list of auth-method identifiers
+// that both AuthConfig.validate and NewAuthMethod accept. Keeping a single
+// source avoids divergence (ME10) when new methods are added.
+var supportedAuthMethods = []string{"jwt", "approle", "token"}
+
+func isSupportedAuthMethod(method string) bool {
+	for _, m := range supportedAuthMethods {
+		if m == method {
+			return true
+		}
+	}
+	return false
+}
+
 // Config is the top-level configuration for the OpenBao secret provider.
 type Config struct {
-	Address    string        `mapstructure:"address"`
-	KVMount    string        `mapstructure:"kv_mount"`
-	KVVersion  int           `mapstructure:"kv_version"`
-	PathPrefix string        `mapstructure:"path_prefix"`
-	Auth       AuthConfig    `mapstructure:"auth"`
-	TLS        TLSConfig     `mapstructure:"tls"`
-	Timeout    time.Duration `mapstructure:"timeout"`
+	Address       string        `mapstructure:"address"`
+	KVMount       string        `mapstructure:"kv_mount"`
+	KVVersion     int           `mapstructure:"kv_version"`
+	PathPrefix    string        `mapstructure:"path_prefix"`
+	Auth          AuthConfig    `mapstructure:"auth"`
+	TLS           TLSConfig     `mapstructure:"tls"`
+	Timeout       time.Duration `mapstructure:"timeout"`
+	HealthTimeout time.Duration `mapstructure:"health_timeout"`
 }
 
 // AuthConfig holds the authentication method selection and per-method settings.
@@ -71,10 +87,25 @@ func (c *Config) Validate() error {
 	if c.Timeout <= 0 {
 		return errors.New("openbao: timeout must be positive")
 	}
+	if c.HealthTimeout < 0 {
+		return errors.New("openbao: health_timeout must be non-negative")
+	}
+	if err := c.TLS.validate(); err != nil {
+		return err
+	}
 	return c.Auth.validate()
 }
 
 func (c *AuthConfig) validate() error {
+	if c.Method == "" {
+		return errors.New("openbao: auth.method is required")
+	}
+	if !isSupportedAuthMethod(c.Method) {
+		return fmt.Errorf("openbao: unsupported auth method %q", c.Method)
+	}
+	if err := validateMountPath(c.MountPath); err != nil {
+		return err
+	}
 	switch c.Method {
 	case "jwt":
 		return c.JWT.validate()
@@ -82,11 +113,37 @@ func (c *AuthConfig) validate() error {
 		return c.AppRole.validate()
 	case "token":
 		return c.Token.validate()
-	case "":
-		return errors.New("openbao: auth.method is required")
-	default:
-		return fmt.Errorf("openbao: unsupported auth method %q", c.Method)
 	}
+	// Unreachable — isSupportedAuthMethod gated the switch above.
+	return fmt.Errorf("openbao: unsupported auth method %q", c.Method)
+}
+
+// validateMountPath rejects traversal sequences and absolute paths so the
+// configured mount cannot escape the auth namespace (CISO L1 / CWE-22).
+// Empty strings are allowed here because each auth method supplies a
+// default mount when unset.
+func validateMountPath(mountPath string) error {
+	if mountPath == "" {
+		return nil
+	}
+	if strings.HasPrefix(mountPath, "/") {
+		return fmt.Errorf("openbao: auth.mount_path must not be absolute: %q", mountPath)
+	}
+	for _, seg := range strings.Split(mountPath, "/") {
+		if seg == ".." {
+			return fmt.Errorf("openbao: auth.mount_path must not contain '..': %q", mountPath)
+		}
+	}
+	return nil
+}
+
+// validate enforces mTLS consistency — if either half of the client-cert
+// pair is configured, both must be (ME2).
+func (c *TLSConfig) validate() error {
+	if (c.ClientCertFile == "") != (c.ClientKeyFile == "") {
+		return errors.New("openbao: tls.client_cert_file and tls.client_key_file must both be set or both be empty")
+	}
+	return nil
 }
 
 func (c *JWTAuthConfig) validate() error {

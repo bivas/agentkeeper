@@ -63,12 +63,28 @@ type brokerTestEnv struct {
 	brokerAuditor audit.Auditor
 }
 
+// brokerEnvOption configures optional overrides for the broker test
+// environment. Existing callers continue to work because zero options yields
+// the default (file-provider-backed) setup.
+type brokerEnvOption func(*brokerEnvOptions)
+
+type brokerEnvOptions struct {
+	provider secret.SecretProvider
+}
+
+// withSecretProvider injects a caller-supplied secret.SecretProvider (e.g.
+// an OpenBao provider) into the broker environment. When unset the helper
+// falls back to the file provider.
+func withSecretProvider(p secret.SecretProvider) brokerEnvOption {
+	return func(o *brokerEnvOptions) { o.provider = p }
+}
+
 func setupBrokerTestEnv(t *testing.T) *brokerTestEnv {
 	t.Helper()
 	return setupBrokerTestEnvWithTTL(t, time.Hour)
 }
 
-func setupBrokerTestEnvWithTTL(t *testing.T, sessionTTL time.Duration) *brokerTestEnv {
+func setupBrokerTestEnvWithTTL(t *testing.T, sessionTTL time.Duration, opts ...brokerEnvOption) *brokerTestEnv {
 	t.Helper()
 	ctx := context.Background()
 	logger := zap.NewNop()
@@ -201,8 +217,18 @@ func setupBrokerTestEnvWithTTL(t *testing.T, sessionTTL time.Duration) *brokerTe
 	sessionValidator := sessionclient.NewClient(sessionSrv.URL, 5*time.Second, logger, tracer, meter)
 	authzChecker := adminclient.NewClient(adminSrv.URL, 5*time.Second, logger, tracer, meter)
 
-	provider, err := secret.NewFileProvider(secretsDir, secret.WithLogger(logger))
-	require.NoError(t, err)
+	options := brokerEnvOptions{}
+	for _, opt := range opts {
+		opt(&options)
+	}
+	var provider secret.SecretProvider
+	if options.provider != nil {
+		provider = options.provider
+	} else {
+		fileProvider, providerErr := secret.NewFileProvider(secretsDir, secret.WithLogger(logger))
+		require.NoError(t, providerErr)
+		provider = fileProvider
+	}
 
 	brokerService := brokersvc.NewBrokerService(
 		sessionValidator, authzChecker, provider, brokerAuditEmitter,

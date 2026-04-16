@@ -8,3 +8,7 @@ resources:
 
 patches:
   - path: configmap.yaml
+  - path: deployment-patch.yaml
+    target:
+      kind: Deployment
+      name: secret-broker

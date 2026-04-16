@@ -1,0 +1,25 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: secret-broker
+spec:
+  template:
+    spec:
+      containers:
+        - name: secret-broker
+          volumeMounts:
+            - name: openbao-auth
+              mountPath: /etc/agentkeeper/openbao
+              readOnly: true
+            - name: openbao-tls
+              mountPath: /etc/agentkeeper/openbao-tls
+              readOnly: true
+      volumes:
+        - name: openbao-auth
+          secret:
+            secretName: secret-broker-openbao
+            defaultMode: 0400
+        - name: openbao-tls
+          secret:
+            secretName: secret-broker-openbao-tls
+            defaultMode: 0400

@@ -34,7 +34,7 @@ data:
             ttl: "5m"
             role: "broker"
         tls:
-          ca_cert_file: "/etc/agentkeeper/openbao/ca.crt"
+          ca_cert_file: "/etc/agentkeeper/openbao-tls/ca.crt"
           skip_verify: false
 
     audit:

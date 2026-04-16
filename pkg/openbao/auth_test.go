@@ -1,16 +1,27 @@
 package openbao
 
 import (
+	"context"
 	"crypto/rand"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
-	"github.com/bivas/agentkeeper/pkg/jwtissuer"
+	"github.com/bivas/agentkeeper/pkg/jwtissuer/jwtissuertest"
+	api "github.com/openbao/openbao/api/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// jsonNumber returns a json.Number for parseTTL test inputs without forcing
+// callers to import encoding/json at each call site.
+func jsonNumber(s string) json.Number { return json.Number(s) }
 
 func writeFile(t *testing.T, content string) string {
 	t.Helper()
@@ -21,7 +32,7 @@ func writeFile(t *testing.T, content string) string {
 
 func rsaKeyFileForAuth(t *testing.T) string {
 	t.Helper()
-	pem, err := jwtissuer.GenerateRSAKeyPEM()
+	pem, err := jwtissuertest.GenerateRSAKeyPEM()
 	require.NoError(t, err)
 	f := filepath.Join(t.TempDir(), "key.pem")
 	require.NoError(t, os.WriteFile(f, pem, 0o600))
@@ -265,4 +276,231 @@ func TestReadTrimmedFile_WhitespaceOnly(t *testing.T) {
 func TestReadTrimmedFile_NotFound(t *testing.T) {
 	_, err := readTrimmedFile("/nonexistent/file")
 	require.Error(t, err)
+}
+
+// --- T062 / T072: parseTTL coverage for every shape OpenBao's SDK returns ---
+
+func TestParseTTL_Float64(t *testing.T) {
+	v, err := parseTTL(float64(3600))
+	require.NoError(t, err)
+	assert.Equal(t, 3600, v)
+}
+
+func TestParseTTL_Int(t *testing.T) {
+	v, err := parseTTL(int(42))
+	require.NoError(t, err)
+	assert.Equal(t, 42, v)
+}
+
+func TestParseTTL_Int64(t *testing.T) {
+	v, err := parseTTL(int64(99))
+	require.NoError(t, err)
+	assert.Equal(t, 99, v)
+}
+
+func TestParseTTL_JSONNumber(t *testing.T) {
+	v, err := parseTTL(jsonNumber("123"))
+	require.NoError(t, err)
+	assert.Equal(t, 123, v)
+}
+
+func TestParseTTL_JSONNumber_Unparseable(t *testing.T) {
+	_, err := parseTTL(jsonNumber("not-a-number"))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unparseable json.Number")
+}
+
+func TestParseTTL_ZeroValue(t *testing.T) {
+	v, err := parseTTL(int(0))
+	require.NoError(t, err)
+	assert.Equal(t, 0, v)
+}
+
+func TestParseTTL_UnsupportedType(t *testing.T) {
+	_, err := parseTTL("10s")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unsupported ttl type")
+}
+
+// --- T057: AuthMethod.Login() happy-path coverage against a mock OpenBao ---
+
+func TestJWTAuth_Login_HappyPath(t *testing.T) {
+	var gotBody []byte
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/v1/auth/jwt/login") {
+			gotBody, _ = io.ReadAll(r.Body)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{
+				"request_id": "r",
+				"auth": {"client_token":"t","lease_duration":60,"renewable":true}
+			}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
+	ts := httptest.NewServer(handler)
+	defer ts.Close()
+
+	cfg := api.DefaultConfig()
+	cfg.Address = ts.URL
+	cfg.MaxRetries = 0
+	client, err := api.NewClient(cfg)
+	require.NoError(t, err)
+
+	cfgAuth := AuthConfig{
+		Method: "jwt",
+		JWT: JWTAuthConfig{
+			SigningKeyFile: rsaKeyFileForAuth(t),
+			Algorithm:      "RS256",
+			Issuer:         "agentkeeper-broker",
+			Subject:        "secret-broker",
+			Audience:       "openbao",
+			TTL:            5 * time.Minute,
+			Role:           "broker",
+		},
+	}
+	am, err := NewAuthMethod(cfgAuth)
+	require.NoError(t, err)
+	defer func() {
+		if c, ok := am.(io.Closer); ok {
+			_ = c.Close()
+		}
+	}()
+
+	secret, err := am.Login(context.Background(), client)
+	require.NoError(t, err)
+	require.NotNil(t, secret)
+	require.NotNil(t, secret.Auth)
+	assert.Equal(t, "t", secret.Auth.ClientToken)
+	assert.Contains(t, string(gotBody), `"role":"broker"`)
+	assert.Contains(t, string(gotBody), `"jwt":`)
+}
+
+func TestAppRoleAuth_Login_HappyPath_TrimsCreds(t *testing.T) {
+	var gotBody []byte
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/v1/auth/approle/login") {
+			gotBody, _ = io.ReadAll(r.Body)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"auth":{"client_token":"t","lease_duration":60,"renewable":true}}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
+	ts := httptest.NewServer(handler)
+	defer ts.Close()
+
+	cfg := api.DefaultConfig()
+	cfg.Address = ts.URL
+	cfg.MaxRetries = 0
+	client, err := api.NewClient(cfg)
+	require.NoError(t, err)
+
+	am, err := NewAuthMethod(AuthConfig{
+		Method: "approle",
+		AppRole: AppRoleAuthConfig{
+			RoleIDFile:   writeFile(t, "  role-id-value\n"),
+			SecretIDFile: writeFile(t, "secret-id-value\n  "),
+		},
+	})
+	require.NoError(t, err)
+
+	secret, err := am.Login(context.Background(), client)
+	require.NoError(t, err)
+	assert.Equal(t, "t", secret.Auth.ClientToken)
+	assert.Contains(t, string(gotBody), `"role_id":"role-id-value"`)
+	assert.Contains(t, string(gotBody), `"secret_id":"secret-id-value"`)
+}
+
+func TestAppRoleAuth_Login_MissingRoleIDFile(t *testing.T) {
+	client, err := api.NewClient(api.DefaultConfig())
+	require.NoError(t, err)
+
+	am, err := NewAuthMethod(AuthConfig{
+		Method: "approle",
+		AppRole: AppRoleAuthConfig{
+			RoleIDFile:   "/nonexistent/role-id",
+			SecretIDFile: writeFile(t, "secret-id"),
+		},
+	})
+	require.NoError(t, err)
+
+	_, err = am.Login(context.Background(), client)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "role-id")
+}
+
+func TestTokenAuth_Login_HappyPath_WithRenewableTTL(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/v1/auth/token/lookup-self") {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":{"ttl":3600,"renewable":true}}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
+	ts := httptest.NewServer(handler)
+	defer ts.Close()
+
+	cfg := api.DefaultConfig()
+	cfg.Address = ts.URL
+	cfg.MaxRetries = 0
+	client, err := api.NewClient(cfg)
+	require.NoError(t, err)
+
+	am, err := NewAuthMethod(AuthConfig{
+		Method: "token",
+		Token:  TokenAuthConfig{TokenFile: writeFile(t, "s.token-value")},
+	})
+	require.NoError(t, err)
+
+	secret, err := am.Login(context.Background(), client)
+	require.NoError(t, err)
+	assert.Equal(t, "s.token-value", secret.Auth.ClientToken)
+	assert.Equal(t, 3600, secret.Auth.LeaseDuration)
+	assert.True(t, secret.Auth.Renewable)
+}
+
+func TestTokenAuth_Login_UnparseableTTL_Errors(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/v1/auth/token/lookup-self") {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":{"ttl":"not-a-number"}}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
+	ts := httptest.NewServer(handler)
+	defer ts.Close()
+
+	cfg := api.DefaultConfig()
+	cfg.Address = ts.URL
+	cfg.MaxRetries = 0
+	client, err := api.NewClient(cfg)
+	require.NoError(t, err)
+
+	am, err := NewAuthMethod(AuthConfig{
+		Method: "token",
+		Token:  TokenAuthConfig{TokenFile: writeFile(t, "s.token-value")},
+	})
+	require.NoError(t, err)
+
+	_, err = am.Login(context.Background(), client)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "parsing ttl")
+}
+
+func TestTokenAuth_Login_MissingTokenFile(t *testing.T) {
+	client, err := api.NewClient(api.DefaultConfig())
+	require.NoError(t, err)
+
+	am, err := NewAuthMethod(AuthConfig{
+		Method: "token",
+		Token:  TokenAuthConfig{TokenFile: "/nonexistent/token"},
+	})
+	require.NoError(t, err)
+
+	_, err = am.Login(context.Background(), client)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "reading token")
 }

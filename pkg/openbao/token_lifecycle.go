@@ -2,6 +2,8 @@ package openbao
 
 import (
 	"context"
+	"math/rand"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -11,7 +13,37 @@ import (
 	"go.uber.org/zap"
 )
 
-const reauthRetryInterval = 2 * time.Second
+const (
+	// defaultReauthTimeout caps each re-auth attempt to a bounded budget so
+	// a stuck auth server cannot block the lifecycle loop indefinitely.
+	defaultReauthTimeout = 10 * time.Second
+
+	// reauthInitialBackoff is the starting delay between failed re-auth
+	// attempts. It doubles up to reauthMaxBackoff with full jitter so that
+	// multiple brokers recovering simultaneously do not thundering-herd the
+	// auth mount.
+	reauthInitialBackoff = 2 * time.Second
+	reauthMaxBackoff     = 60 * time.Second
+)
+
+// lifetimeWatcher is the minimal surface TokenLifecycleManager needs from a
+// watcher. It mirrors *api.LifetimeWatcher so the production path uses the
+// SDK directly while unit tests can inject a fake that drives RenewCh/DoneCh
+// deterministically (T089).
+type lifetimeWatcher interface {
+	Start()
+	Stop()
+	RenewCh() <-chan *api.RenewOutput
+	DoneCh() <-chan error
+}
+
+// sdkLifetimeWatcher adapts *api.LifetimeWatcher to our internal interface.
+type sdkLifetimeWatcher struct{ w *api.LifetimeWatcher }
+
+func (s sdkLifetimeWatcher) Start()                           { s.w.Start() }
+func (s sdkLifetimeWatcher) Stop()                            { s.w.Stop() }
+func (s sdkLifetimeWatcher) RenewCh() <-chan *api.RenewOutput { return s.w.RenewCh() }
+func (s sdkLifetimeWatcher) DoneCh() <-chan error             { return s.w.DoneCh() }
 
 // TokenLifecycleManager monitors the auth token's TTL, triggers automatic
 // renewal via the SDK's LifetimeWatcher, and manages degraded-state
@@ -22,8 +54,29 @@ type TokenLifecycleManager struct {
 	degraded   atomic.Bool
 	logger     *zap.Logger
 	otel       *otelInstrumentation
+	ctx        context.Context
 	cancel     context.CancelFunc
 	done       chan struct{}
+	// watchers tracks every goroutine we start for watcher.Start so that
+	// Close() can observe their exit before returning. Without this the
+	// goroutine lives on past Close(), leaking into the next test or
+	// process shutdown path.
+	watchers sync.WaitGroup
+
+	// backoffJitter is seeded once per manager. Guarded by backoffMu because
+	// rand.Rand is not safe for concurrent use.
+	backoffJitter *rand.Rand
+	backoffMu     sync.Mutex
+
+	// newWatcher is the factory used to create per-iteration LifetimeWatchers.
+	// The production default wraps api.Client.NewLifetimeWatcher; tests swap
+	// it for a fake that surfaces RenewCh / DoneCh deterministically (T089).
+	newWatcher func(*api.Secret) (lifetimeWatcher, error)
+
+	// initialBackoff overrides reauthInitialBackoff for deterministic tests;
+	// when zero the package default is used. maxBackoff analogously.
+	initialBackoff time.Duration
+	maxBackoff     time.Duration
 }
 
 // NewTokenLifecycleManager creates a lifecycle manager and starts a
@@ -35,26 +88,51 @@ func NewTokenLifecycleManager(
 	authSecret *api.Secret,
 	logger *zap.Logger,
 	otel *otelInstrumentation,
-) (*TokenLifecycleManager, error) {
+) *TokenLifecycleManager {
+	m := newLifecycleManager(client, authMethod, logger, otel)
+	m.start(authSecret)
+	return m
+}
+
+// newLifecycleManager constructs a manager with production seams but does
+// not start the goroutine. Tests call this directly to override seams
+// (newWatcher, initialBackoff, maxBackoff) before calling start().
+func newLifecycleManager(
+	client *api.Client,
+	authMethod AuthMethod,
+	logger *zap.Logger,
+	otel *otelInstrumentation,
+) *TokenLifecycleManager {
 	ctx, cancel := context.WithCancel(context.Background())
-
 	m := &TokenLifecycleManager{
-		client:     client,
-		authMethod: authMethod,
-		logger:     logger,
-		otel:       otel,
-		cancel:     cancel,
-		done:       make(chan struct{}),
+		client:        client,
+		authMethod:    authMethod,
+		logger:        logger,
+		otel:          otel,
+		cancel:        cancel,
+		done:          make(chan struct{}),
+		backoffJitter: rand.New(rand.NewSource(time.Now().UnixNano())),
 	}
+	m.ctx = ctx
+	m.newWatcher = func(secret *api.Secret) (lifetimeWatcher, error) {
+		w, err := client.NewLifetimeWatcher(&api.LifetimeWatcherInput{Secret: secret})
+		if err != nil {
+			return nil, err
+		}
+		return sdkLifetimeWatcher{w: w}, nil
+	}
+	return m
+}
 
+// start launches the background lifecycle loop. For non-renewable tokens
+// the done channel is closed immediately so Close() is a no-op.
+func (m *TokenLifecycleManager) start(authSecret *api.Secret) {
 	if authSecret.Auth != nil && authSecret.Auth.Renewable && authSecret.Auth.LeaseDuration > 0 {
-		go m.run(ctx, authSecret)
+		go m.run(m.ctx, authSecret)
 	} else {
-		logger.Info("openbao.lifecycle.token_not_renewable")
+		m.logger.Info("openbao.lifecycle.token_not_renewable")
 		close(m.done)
 	}
-
-	return m, nil
 }
 
 // IsDegraded returns true when the token has expired and re-authentication
@@ -64,9 +142,12 @@ func (m *TokenLifecycleManager) IsDegraded() bool {
 }
 
 // Close stops the lifecycle goroutine and waits for it to exit.
+// It also waits for every watcher.Start goroutine we spawned so that no
+// background work outlives the provider shutdown path.
 func (m *TokenLifecycleManager) Close() error {
 	m.cancel()
 	<-m.done
+	m.watchers.Wait()
 	return nil
 }
 
@@ -79,9 +160,7 @@ func (m *TokenLifecycleManager) run(ctx context.Context, initialSecret *api.Secr
 			return
 		}
 
-		watcher, err := m.client.NewLifetimeWatcher(&api.LifetimeWatcherInput{
-			Secret: currentSecret,
-		})
+		watcher, err := m.newWatcher(currentSecret)
 		if err != nil {
 			m.logger.Error("openbao.lifecycle.watcher_failed", zap.Error(err))
 			newSecret := m.retryReauth(ctx)
@@ -92,9 +171,15 @@ func (m *TokenLifecycleManager) run(ctx context.Context, initialSecret *api.Secr
 			continue
 		}
 
-		go watcher.Start()
+		m.watchers.Add(1)
+		go func() {
+			defer m.watchers.Done()
+			watcher.Start()
+		}()
+
 		contextCancelled := m.watchLoop(ctx, watcher)
 		watcher.Stop()
+		m.watchers.Wait()
 
 		if contextCancelled {
 			return
@@ -110,7 +195,7 @@ func (m *TokenLifecycleManager) run(ctx context.Context, initialSecret *api.Secr
 
 // watchLoop listens on the watcher's channels until either the context is
 // cancelled (returns true) or the watcher signals done (returns false).
-func (m *TokenLifecycleManager) watchLoop(ctx context.Context, watcher *api.LifetimeWatcher) (contextCancelled bool) {
+func (m *TokenLifecycleManager) watchLoop(ctx context.Context, watcher lifetimeWatcher) (contextCancelled bool) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -131,11 +216,22 @@ func (m *TokenLifecycleManager) watchLoop(ctx context.Context, watcher *api.Life
 	}
 }
 
-// retryReauth attempts re-authentication in a loop with backoff until it
+// retryReauth attempts re-authentication in a loop with exponential
+// backoff + full jitter (2s → 4s → 8s → ... capped at 60s) until it
 // succeeds or the context is cancelled (returns nil).
 func (m *TokenLifecycleManager) retryReauth(ctx context.Context) *api.Secret {
+	attempt := 0
+	backoff := m.initialBackoff
+	if backoff <= 0 {
+		backoff = reauthInitialBackoff
+	}
+	maxBackoff := m.maxBackoff
+	if maxBackoff <= 0 {
+		maxBackoff = reauthMaxBackoff
+	}
 	for {
-		authCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		attempt++
+		authCtx, cancel := context.WithTimeout(ctx, defaultReauthTimeout)
 		authSecret, err := m.authMethod.Login(authCtx, m.client)
 		cancel()
 
@@ -146,7 +242,9 @@ func (m *TokenLifecycleManager) retryReauth(ctx context.Context) *api.Secret {
 				attribute.String("reason", "reauth"),
 			))
 			m.logger.Info("openbao.lifecycle.reauth_success",
-				zap.String("method", m.authMethod.Name()))
+				zap.String("method", m.authMethod.Name()),
+				zap.Int("attempt", attempt),
+			)
 
 			if m.degraded.CompareAndSwap(true, false) {
 				m.otel.degradedTotal.Add(ctx, 1, metric.WithAttributes(resultAttr("recovered")))
@@ -155,17 +253,60 @@ func (m *TokenLifecycleManager) retryReauth(ctx context.Context) *api.Secret {
 			return authSecret
 		}
 
-		m.logger.Error("openbao.lifecycle.reauth_failed", zap.Error(err))
+		// Capture the reason we will retry so operators can distinguish a
+		// transport error from a structurally-empty auth response.
+		reason := "login_error"
+		if err == nil {
+			reason = "empty_auth_response"
+			err = errEmptyAuthResponse
+		}
+
+		m.logger.Error("openbao.lifecycle.reauth_failed",
+			zap.Int("attempt", attempt),
+			zap.String("reason", reason),
+			zap.Duration("next_backoff", backoff),
+			zap.String("method", m.authMethod.Name()),
+			zap.Error(err),
+		)
 		if !m.degraded.Load() {
 			m.degraded.Store(true)
 			m.otel.degradedTotal.Add(ctx, 1, metric.WithAttributes(resultAttr("degraded")))
 			m.logger.Error("openbao.lifecycle.degraded")
 		}
 
+		wait := m.nextBackoff(backoff)
+
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-time.After(reauthRetryInterval):
+		case <-time.After(wait):
+		}
+
+		backoff *= 2
+		if backoff > maxBackoff {
+			backoff = maxBackoff
 		}
 	}
+}
+
+// nextBackoff returns the caller's backoff value with full jitter applied
+// ([0, backoff]). It is safe to call concurrently.
+func (m *TokenLifecycleManager) nextBackoff(backoff time.Duration) time.Duration {
+	if backoff <= 0 {
+		return 0
+	}
+	m.backoffMu.Lock()
+	defer m.backoffMu.Unlock()
+	return time.Duration(m.backoffJitter.Int63n(int64(backoff) + 1))
+}
+
+// errEmptyAuthResponse is logged when the auth method returns no error but
+// also no usable auth payload — a protocol-level bug we still need to
+// surface explicitly rather than as a nil error.
+var errEmptyAuthResponse = errEmptyAuth{}
+
+type errEmptyAuth struct{}
+
+func (errEmptyAuth) Error() string {
+	return "openbao: auth method returned nil error with no auth secret"
 }

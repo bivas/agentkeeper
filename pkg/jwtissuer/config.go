@@ -19,20 +19,39 @@ type Config struct {
 	TTL       time.Duration // Token validity (default 5m)
 }
 
-// Validate checks that the Config is complete and self-consistent.
+// DefaultAlgorithm is the algorithm Validate falls back to when none is
+// specified. Kept as exported symbols so other packages can cross-check
+// the default in tests without redefining the string.
+const (
+	DefaultAlgorithm = "RS256"
+	DefaultIssuer    = "agentkeeper-broker"
+	DefaultTTL       = 5 * time.Minute
+)
+
+// Validate checks that the Config is complete and self-consistent. It also
+// fills in the documented defaults for Algorithm, Issuer, and TTL when
+// those fields are the zero value, so callers constructing a Config
+// directly (outside of viper) see the same behavior (ME9 / V5).
 func (c *Config) Validate() error {
+	if c.Algorithm == "" {
+		c.Algorithm = DefaultAlgorithm
+	}
 	switch c.Algorithm {
 	case "RS256", "ES256", "HS256":
-	case "":
-		return errors.New("jwtissuer: algorithm is required")
 	default:
 		return fmt.Errorf("jwtissuer: unsupported algorithm %q", c.Algorithm)
+	}
+	if c.Issuer == "" {
+		c.Issuer = DefaultIssuer
 	}
 	if c.Subject == "" {
 		return errors.New("jwtissuer: subject is required")
 	}
 	if c.Audience == "" {
 		return errors.New("jwtissuer: audience is required")
+	}
+	if c.TTL == 0 {
+		c.TTL = DefaultTTL
 	}
 	if c.TTL <= 0 {
 		return errors.New("jwtissuer: ttl must be positive")

@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
+	"path"
 	"strings"
 
 	"github.com/bivas/agentkeeper/pkg/jwtissuer"
@@ -35,8 +35,8 @@ func (a *jwtAuth) Login(ctx context.Context, client *api.Client) (*api.Secret, e
 		return nil, fmt.Errorf("openbao: jwt auth: issuing token: %w", err)
 	}
 
-	path := filepath.Join("auth", a.mountPath, "login")
-	secret, err := client.Logical().WriteWithContext(ctx, path, map[string]interface{}{
+	loginPath := path.Join("auth", a.mountPath, "login")
+	secret, err := client.Logical().WriteWithContext(ctx, loginPath, map[string]interface{}{
 		"jwt":  token,
 		"role": a.role,
 	})
@@ -50,6 +50,15 @@ func (a *jwtAuth) Login(ctx context.Context, client *api.Client) (*api.Secret, e
 }
 
 func (a *jwtAuth) Name() string { return "jwt" }
+
+// Close releases the underlying JWT issuer, zeroing any HMAC material it
+// holds. It is safe to call multiple times (T069 / FR-019).
+func (a *jwtAuth) Close() error {
+	if a.issuer == nil {
+		return nil
+	}
+	return a.issuer.Close()
+}
 
 // appRoleAuth authenticates to OpenBao using AppRole credentials from files.
 type appRoleAuth struct {
@@ -68,8 +77,8 @@ func (a *appRoleAuth) Login(ctx context.Context, client *api.Client) (*api.Secre
 		return nil, fmt.Errorf("openbao: approle auth: reading secret-id: %w", err)
 	}
 
-	path := filepath.Join("auth", a.mountPath, "login")
-	secret, err := client.Logical().WriteWithContext(ctx, path, map[string]interface{}{
+	loginPath := path.Join("auth", a.mountPath, "login")
+	secret, err := client.Logical().WriteWithContext(ctx, loginPath, map[string]interface{}{
 		"role_id":   roleID,
 		"secret_id": secretID,
 	})
@@ -110,16 +119,11 @@ func (a *tokenAuth) Login(ctx context.Context, client *api.Client) (*api.Secret,
 	renewable := false
 	if secret != nil && secret.Data != nil {
 		if v, ok := secret.Data["ttl"]; ok {
-			switch n := v.(type) {
-			case float64:
-				ttl = int(n)
-			case int:
-				ttl = n
-			case json.Number:
-				if i, err := n.Int64(); err == nil {
-					ttl = int(i)
-				}
+			parsed, err := parseTTL(v)
+			if err != nil {
+				return nil, fmt.Errorf("openbao: token auth: parsing ttl: %w", err)
 			}
+			ttl = parsed
 		}
 		if v, ok := secret.Data["renewable"]; ok {
 			if b, boolOK := v.(bool); boolOK {
@@ -140,7 +144,12 @@ func (a *tokenAuth) Login(ctx context.Context, client *api.Client) (*api.Secret,
 func (a *tokenAuth) Name() string { return "token" }
 
 // NewAuthMethod creates an AuthMethod based on the auth configuration.
+// The accepted method names are kept in sync with supportedAuthMethods via
+// the AuthConfig.validate path so additions can never diverge (ME10).
 func NewAuthMethod(cfg AuthConfig) (AuthMethod, error) {
+	if !isSupportedAuthMethod(cfg.Method) {
+		return nil, fmt.Errorf("openbao: unsupported auth method %q", cfg.Method)
+	}
 	mountPath := cfg.MountPath
 	switch cfg.Method {
 	case "jwt":
@@ -172,10 +181,8 @@ func NewAuthMethod(cfg AuthConfig) (AuthMethod, error) {
 
 	case "token":
 		return &tokenAuth{tokenFile: cfg.Token.TokenFile}, nil
-
-	default:
-		return nil, fmt.Errorf("openbao: unsupported auth method %q", cfg.Method)
 	}
+	return nil, fmt.Errorf("openbao: unsupported auth method %q", cfg.Method)
 }
 
 func readTrimmedFile(path string) (string, error) {
@@ -183,9 +190,44 @@ func readTrimmedFile(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// CISO M1 / CWE-316: ensure the raw credential bytes do not linger in
+	// the heap past the function return.
+	defer zeroBytes(data)
 	s := strings.TrimSpace(string(data))
 	if s == "" {
 		return "", fmt.Errorf("file %q is empty", path)
 	}
 	return s, nil
+}
+
+// zeroBytes overwrites the slice with zeros. Kept here (not imported from
+// jwtissuer) so pkg/openbao has no cross-package memory-hygiene dependency.
+func zeroBytes(b []byte) {
+	for i := range b {
+		b[i] = 0
+	}
+}
+
+// parseTTL accepts the TTL value shapes OpenBao's SDK returns
+// (float64 from encoding/json, int from typed structs, json.Number when
+// UseNumber() is enabled) and normalizes them to int seconds. It returns
+// an error rather than silently falling back to 0 so misbehaving upstreams
+// surface promptly during login.
+func parseTTL(v interface{}) (int, error) {
+	switch n := v.(type) {
+	case float64:
+		return int(n), nil
+	case int:
+		return n, nil
+	case int64:
+		return int(n), nil
+	case json.Number:
+		i, err := n.Int64()
+		if err != nil {
+			return 0, fmt.Errorf("unparseable json.Number %q: %w", n.String(), err)
+		}
+		return int(i), nil
+	default:
+		return 0, fmt.Errorf("unsupported ttl type %T", v)
+	}
 }
