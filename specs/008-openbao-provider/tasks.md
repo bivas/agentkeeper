@@ -128,11 +128,11 @@ first and at least one Testcontainers-based system test.
 
 ### Tests for User Story 4 ⚠️
 
-- [ ] T032 [P] [US4] Write failing system test: start OpenBao dev container, write root token to file, start broker with token auth, verify end-to-end retrieval in tests/system/us4_openbao_token_test.go
+- [X] T032 [P] [US4] Write failing system test: start OpenBao dev container, write root token to file, start broker with token auth, verify end-to-end retrieval in tests/system/us4_openbao_token_test.go
 
 ### Implementation for User Story 4
 
-- [ ] T033 [US4] Verify static token auth path works with existing tokenAuth implementation and Testcontainers helper (no new production code expected — confirm via system test) in tests/system/us4_openbao_token_test.go
+- [X] T033 [US4] Verify static token auth path works with existing tokenAuth implementation and Testcontainers helper (no new production code expected — confirm via system test) in tests/system/us4_openbao_token_test.go
 
 **Checkpoint**: User Story 4 complete — simplest development path confirmed. System test proves token-file auth end-to-end.
 
