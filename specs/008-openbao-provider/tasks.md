@@ -166,12 +166,12 @@ first and at least one Testcontainers-based system test.
 
 ### Tests for User Story 6 ⚠️
 
-- [ ] T038 [P] [US6] Write failing unit tests for OpenBaoProvider.Health() (healthy, sealed, unreachable, invalid token) in pkg/openbao/provider_test.go
-- [ ] T039 [P] [US6] Write failing system test: start OpenBao container + broker, query health (healthy), seal OpenBao, query health (degraded), unseal, query health (recovered) in tests/system/us6_openbao_health_test.go
+- [X] T038 [P] [US6] Write failing unit tests for OpenBaoProvider.Health() (healthy, sealed, unreachable, invalid token) in pkg/openbao/provider_test.go
+- [X] T039 [P] [US6] Write failing system test: start OpenBao container + broker, query health (healthy), seal OpenBao, query health (degraded), unseal, query health (recovered) in tests/system/us6_openbao_health_test.go
 
 ### Implementation for User Story 6
 
-- [ ] T040 [US6] Implement OpenBaoProvider.Health() combining sys/health and auth/token/lookup-self checks in pkg/openbao/provider.go
+- [X] T040 [US6] Implement OpenBaoProvider.Health() combining sys/health and auth/token/lookup-self checks in pkg/openbao/provider.go
 
 **Checkpoint**: User Story 6 complete — health endpoint reports combined OpenBao server and token status.
 

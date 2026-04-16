@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -355,13 +356,48 @@ func TestGet_WithSessionContext_DoesNotMutateBaseClient(t *testing.T) {
 		"base client must not retain headers from previous session-scoped request")
 }
 
-func TestHealth_DefaultHealthy(t *testing.T) {
+// --- T038: Provider.Health Tests ---
+
+func TestHealth_HealthyServerAndValidToken(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/v1/sys/health") {
-			w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/v1/sys/health"):
 			writeJSON(w, map[string]interface{}{
 				"initialized": true,
 				"sealed":      false,
+				"standby":     false,
+			})
+		case r.URL.Path == "/v1/auth/token/lookup-self":
+			writeJSON(w, map[string]interface{}{
+				"data": map[string]interface{}{
+					"accessor":  "test-accessor",
+					"policies":  []string{"default"},
+					"ttl":       3600,
+					"renewable": true,
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+
+	client := newTestClient(t, handler)
+	p := newTestProvider(t, client, 2, "")
+
+	hs := p.Health()
+	assert.True(t, hs.Healthy)
+	assert.Empty(t, hs.Reason)
+}
+
+func TestHealth_SealedServerViaResponseBody(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasPrefix(r.URL.Path, "/v1/sys/health") {
+			w.WriteHeader(http.StatusOK)
+			writeJSON(w, map[string]interface{}{
+				"initialized": true,
+				"sealed":      true,
 				"standby":     false,
 			})
 			return
@@ -373,5 +409,69 @@ func TestHealth_DefaultHealthy(t *testing.T) {
 	p := newTestProvider(t, client, 2, "")
 
 	hs := p.Health()
-	assert.True(t, hs.Healthy)
+	assert.False(t, hs.Healthy)
+	assert.Equal(t, "server sealed", hs.Reason)
+}
+
+func TestHealth_SealedServerVia503(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasPrefix(r.URL.Path, "/v1/sys/health") {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			writeJSON(w, map[string]interface{}{
+				"initialized": true,
+				"sealed":      true,
+				"standby":     false,
+			})
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
+
+	client := newTestClient(t, handler)
+	p := newTestProvider(t, client, 2, "")
+
+	hs := p.Health()
+	assert.False(t, hs.Healthy)
+	assert.Equal(t, "server sealed", hs.Reason)
+}
+
+func TestHealth_UnreachableServer(t *testing.T) {
+	cfg := api.DefaultConfig()
+	cfg.Address = "http://127.0.0.1:1"
+	cfg.Timeout = 500 * time.Millisecond
+	client, err := api.NewClient(cfg)
+	require.NoError(t, err)
+	client.SetToken("test-token")
+
+	p := newTestProvider(t, client, 2, "")
+
+	hs := p.Health()
+	assert.False(t, hs.Healthy)
+	assert.Contains(t, hs.Reason, "server unreachable")
+}
+
+func TestHealth_InvalidToken(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/v1/sys/health"):
+			writeJSON(w, map[string]interface{}{
+				"initialized": true,
+				"sealed":      false,
+				"standby":     false,
+			})
+		case r.URL.Path == "/v1/auth/token/lookup-self":
+			writeErrorResponse(w, http.StatusForbidden, "permission denied")
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+
+	client := newTestClient(t, handler)
+	p := newTestProvider(t, client, 2, "")
+
+	hs := p.Health()
+	assert.False(t, hs.Healthy)
+	assert.Equal(t, "auth token invalid", hs.Reason)
 }

@@ -241,6 +241,94 @@ func writeKeyFile(t *testing.T, keyPEM []byte, name string) string {
 	return path
 }
 
+// openbaoNonDevTestEnv extends openbaoTestEnv with the unseal key, used for
+// seal/unseal testing. Non-dev mode gives us explicit control over the unseal
+// keys (dev mode does not expose them in the container logs).
+type openbaoNonDevTestEnv struct {
+	*openbaoTestEnv
+	unsealKey string
+}
+
+// newOpenBaoNonDevTestEnv starts an OpenBao container in server mode (non-dev),
+// initializes it with a single unseal key, unseals it, and returns the env.
+func newOpenBaoNonDevTestEnv(t *testing.T) *openbaoNonDevTestEnv {
+	t.Helper()
+
+	ctx := context.Background()
+
+	req := testcontainers.ContainerRequest{
+		Image:        openbaoImage,
+		ExposedPorts: []string{openbaoPort},
+		Env: map[string]string{
+			"BAO_LOCAL_CONFIG": `{"storage":{"inmem":{}},"listener":{"tcp":{"address":"0.0.0.0:8200","tls_disable":"true"}},"disable_mlock":true}`,
+		},
+		Cmd:        []string{"server"},
+		WaitingFor: wait.ForListeningPort("8200"),
+	}
+
+	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+		ContainerRequest: req,
+		Started:          true,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = container.Terminate(context.Background())
+	})
+
+	host, err := container.Host(ctx)
+	require.NoError(t, err)
+
+	mappedPort, err := container.MappedPort(ctx, "8200")
+	require.NoError(t, err)
+
+	address := fmt.Sprintf("http://%s:%s", host, mappedPort.Port())
+
+	cfg := api.DefaultConfig()
+	cfg.Address = address
+	cfg.Timeout = 10 * time.Second
+	client, err := api.NewClient(cfg)
+	require.NoError(t, err)
+
+	initResp, err := client.Sys().InitWithContext(ctx, &api.InitRequest{
+		SecretShares:    1,
+		SecretThreshold: 1,
+	})
+	require.NoError(t, err)
+	require.Len(t, initResp.Keys, 1)
+
+	unsealKey := initResp.Keys[0]
+	_, err = client.Sys().UnsealWithContext(ctx, unsealKey)
+	require.NoError(t, err)
+
+	client.SetToken(initResp.RootToken)
+	waitForOpenBao(t, client)
+
+	err = client.Sys().MountWithContext(ctx, "secret", &api.MountInput{
+		Type:    "kv",
+		Options: map[string]string{"version": "2"},
+	})
+	require.NoError(t, err)
+
+	tokenDir := t.TempDir()
+	tokenFile := filepath.Join(tokenDir, "token")
+	require.NoError(t, os.WriteFile(tokenFile, []byte(initResp.RootToken), 0o600))
+
+	logger, err := zap.NewDevelopment()
+	require.NoError(t, err)
+
+	return &openbaoNonDevTestEnv{
+		openbaoTestEnv: &openbaoTestEnv{
+			address:   address,
+			token:     initResp.RootToken,
+			tokenFile: tokenFile,
+			client:    client,
+			logger:    logger,
+			container: container,
+		},
+		unsealKey: unsealKey,
+	}
+}
+
 // jwtAuthOpts configures the JWT auth mount in OpenBao.
 type jwtAuthOpts struct {
 	MountPath     string

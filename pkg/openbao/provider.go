@@ -252,10 +252,38 @@ func (p *Provider) Name() string {
 	return p.providerName
 }
 
-// Health reports the provider's operational status.
-// Full health checking (sys/health + token lookup) is implemented in Phase 8.
+// Health reports the provider's operational status by combining the OpenBao
+// server's sys/health response with an auth/token/lookup-self check.
 func (p *Provider) Health() secret.HealthStatus {
-	p.otel.healthCheck.Add(context.Background(), 1, metric.WithAttributes(resultAttr("healthy")))
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	resp, err := p.client.Sys().HealthWithContext(ctx)
+	if err != nil {
+		p.otel.healthCheck.Add(ctx, 1, metric.WithAttributes(resultAttr("unhealthy")))
+		p.logger.Warn("openbao.health.server_check_failed", zap.Error(err))
+
+		var respErr *api.ResponseError
+		if errors.As(err, &respErr) && respErr.StatusCode == 503 {
+			return secret.HealthStatus{Healthy: false, Reason: "server sealed"}
+		}
+		return secret.HealthStatus{Healthy: false, Reason: fmt.Sprintf("server unreachable: %v", err)}
+	}
+
+	if resp != nil && resp.Sealed {
+		p.otel.healthCheck.Add(ctx, 1, metric.WithAttributes(resultAttr("unhealthy")))
+		p.logger.Warn("openbao.health.server_sealed")
+		return secret.HealthStatus{Healthy: false, Reason: "server sealed"}
+	}
+
+	_, err = p.client.Auth().Token().LookupSelfWithContext(ctx)
+	if err != nil {
+		p.otel.healthCheck.Add(ctx, 1, metric.WithAttributes(resultAttr("unhealthy")))
+		p.logger.Warn("openbao.health.token_lookup_failed", zap.Error(err))
+		return secret.HealthStatus{Healthy: false, Reason: "auth token invalid"}
+	}
+
+	p.otel.healthCheck.Add(ctx, 1, metric.WithAttributes(resultAttr("healthy")))
 	return secret.HealthStatus{Healthy: true}
 }
 
