@@ -49,6 +49,9 @@ func (r *APIKeyRepository) Create(ctx context.Context, key *domain.APIKey) error
 // inserts the key only if the count is below maxActive. Uses a transaction
 // with an advisory lock to prevent concurrent creations from exceeding the cap.
 func (r *APIKeyRepository) CreateWithLimit(ctx context.Context, key *domain.APIKey, maxActive int) error {
+	if maxActive <= 0 {
+		return fmt.Errorf("maxActive must be positive, got %d", maxActive)
+	}
 	return r.inst.observe(ctx, "INSERT", "api_keys", func(ctx context.Context) error {
 		tx, err := r.pool.Begin(ctx)
 		if err != nil {
