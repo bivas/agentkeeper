@@ -580,7 +580,7 @@ Remediation Addendum (Themes 21–25) for full rationale.
   MUST be fully green (SC-007 + Codex H6 reproducibility). Record the
   two invocations in the commit message or Phase 12 trace matrix.
 - [X] T123 Run `make vulncheck` — MUST report no new vulnerabilities.
-- [ ] T124 Verify every commit from branch base to `HEAD` carries both
+- [X] T124 Verify every commit from branch base to `HEAD` carries both
   the `#ai-powered` tag in the subject AND the
   `Co-Authored-By: Paperclip <noreply@paperclip.ing>` trailer (automated
   check via `git log --format='%H %s' <base>..HEAD | rg -v
