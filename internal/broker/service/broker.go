@@ -216,6 +216,36 @@ func (s *brokerService) Access(ctx context.Context, req domain.AccessRequest) (*
 			span.SetStatus(codes.Error, "invalid secret path")
 			return nil, domain.NewBrokerError(domain.ErrCategoryValidation, err)
 		}
+		if errors.Is(err, secret.ErrProviderUnavailable) {
+			s.logger.Error("broker.access.provider_unavailable",
+				zap.String("correlation_id", req.CorrelationID),
+				zap.Error(err),
+			)
+			s.emitEvent(ctx, "secret.access.error", req.CorrelationID, clientID, req.SecretPath, providerName, "error", "provider unavailable")
+			s.recordResult(ctx, "error")
+			span.SetStatus(codes.Error, "provider unavailable")
+			return nil, domain.NewBrokerError(domain.ErrCategoryDependencyUnavail, err)
+		}
+		if errors.Is(err, secret.ErrProviderAccessDenied) {
+			s.logger.Error("broker.access.provider_access_denied",
+				zap.String("correlation_id", req.CorrelationID),
+				zap.Error(err),
+			)
+			s.emitEvent(ctx, "secret.access.error", req.CorrelationID, clientID, req.SecretPath, providerName, "error", "internal error")
+			s.recordResult(ctx, "error")
+			span.SetStatus(codes.Error, "provider access denied")
+			return nil, domain.NewBrokerError(domain.ErrCategoryInternal, err)
+		}
+		if errors.Is(err, secret.ErrProviderInternal) {
+			s.logger.Error("broker.access.provider_internal",
+				zap.String("correlation_id", req.CorrelationID),
+				zap.Error(err),
+			)
+			s.emitEvent(ctx, "secret.access.error", req.CorrelationID, clientID, req.SecretPath, providerName, "error", "internal error")
+			s.recordResult(ctx, "error")
+			span.SetStatus(codes.Error, "provider internal error")
+			return nil, domain.NewBrokerError(domain.ErrCategoryInternal, err)
+		}
 		s.logger.Error("broker.access.error",
 			zap.String("correlation_id", req.CorrelationID),
 			zap.Error(err),

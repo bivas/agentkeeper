@@ -64,20 +64,20 @@ first and at least one Testcontainers-based system test.
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T016 [P] [US1] Write failing unit tests for path resolution (KV v2, KV v1, prefix, no-prefix, invalid paths) in pkg/openbao/path_resolver_test.go
-- [ ] T017 [P] [US1] Write failing unit tests for OpenBaoProvider.Get (happy path, not-found, error mapping) in pkg/openbao/provider_test.go
-- [ ] T018 [P] [US1] Write failing unit tests for OpenBaoProvider.Name() returning "openbao" in pkg/openbao/provider_test.go
-- [ ] T019 [P] [US1] Write failing system test: start OpenBao dev container, seed KV v2 secret, start broker with static-token auth, retrieve secret through full broker flow, verify value and audit event in tests/system/us1_openbao_read_test.go
+- [X] T016 [P] [US1] Write failing unit tests for path resolution (KV v2, KV v1, prefix, no-prefix, invalid paths) in pkg/openbao/path_resolver_test.go
+- [X] T017 [P] [US1] Write failing unit tests for OpenBaoProvider.Get (happy path, not-found, error mapping) in pkg/openbao/provider_test.go
+- [X] T018 [P] [US1] Write failing unit tests for OpenBaoProvider.Name() returning "openbao" in pkg/openbao/provider_test.go
+- [X] T019 [P] [US1] Write failing system test: start OpenBao dev container, seed KV v2 secret, start broker with static-token auth, retrieve secret through full broker flow, verify value and audit event in tests/system/us1_openbao_read_test.go
 
 ### Implementation for User Story 1
 
-- [ ] T020 [US1] Implement path resolution logic (mount, prefix, v1/v2 conventions, validation) in pkg/openbao/path_resolver.go
-- [ ] T021 [US1] Implement OTel instrumentation helpers (metrics, tracing spans) in pkg/openbao/otel.go
-- [ ] T022 [US1] Implement functional options for provider construction in pkg/openbao/options.go
-- [ ] T023 [US1] Implement OpenBaoProvider struct with NewProvider constructor, Get(), Name() in pkg/openbao/provider.go
-- [ ] T024 [US1] Extend broker error mapping with ErrProviderUnavailable→503, ErrProviderAccessDenied→500, ErrProviderInternal→500 in internal/broker/service/broker.go
-- [ ] T025 [US1] Wire `openbao` case in provider type switch in cmd/secret-broker/main.go (including io.Closer shutdown)
-- [ ] T026 [US1] Implement Testcontainers helper for OpenBao container (dev mode, seeding, cleanup) in tests/system/openbao_helpers_test.go
+- [X] T020 [US1] Implement path resolution logic (mount, prefix, v1/v2 conventions, validation) in pkg/openbao/path_resolver.go
+- [X] T021 [US1] Implement OTel instrumentation helpers (metrics, tracing spans) in pkg/openbao/otel.go
+- [X] T022 [US1] Implement functional options for provider construction in pkg/openbao/options.go
+- [X] T023 [US1] Implement OpenBaoProvider struct with NewProvider constructor, Get(), Name() in pkg/openbao/provider.go
+- [X] T024 [US1] Extend broker error mapping with ErrProviderUnavailable→503, ErrProviderAccessDenied→500, ErrProviderInternal→500 in internal/broker/service/broker.go
+- [X] T025 [US1] Wire `openbao` case in provider type switch in cmd/secret-broker/main.go (including io.Closer shutdown)
+- [X] T026 [US1] Implement Testcontainers helper for OpenBao container (dev mode, seeding, cleanup) in tests/system/openbao_helpers_test.go
 
 **Checkpoint**: User Story 1 complete — broker retrieves secrets from OpenBao KV v2 via static token. All unit and system tests pass.
 

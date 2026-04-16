@@ -21,6 +21,7 @@ import (
 	transporthttp "github.com/bivas/agentkeeper/internal/broker/transport/http"
 	transportmcp "github.com/bivas/agentkeeper/internal/broker/transport/mcp"
 	"github.com/bivas/agentkeeper/pkg/audit"
+	"github.com/bivas/agentkeeper/pkg/openbao"
 	"github.com/bivas/agentkeeper/pkg/secret"
 )
 
@@ -91,18 +92,37 @@ func run(configPath, mode, callerIdentityFlag string) error {
 		return fmt.Errorf("creating auditor: %w", err)
 	}
 
-	if cfg.Provider.Type != "file" {
-		return fmt.Errorf("unsupported provider type: %q (supported: file)", cfg.Provider.Type)
-	}
-	providerOpts := []secret.Option{
-		secret.WithLogger(logger),
-	}
-	if cfg.Provider.EncryptionKeyFile != "" {
-		providerOpts = append(providerOpts, secret.WithEncryptionKeyFile(cfg.Provider.EncryptionKeyFile))
-	}
-	provider, err := secret.NewFileProvider(cfg.Provider.BaseDir, providerOpts...)
-	if err != nil {
-		return fmt.Errorf("creating secret provider: %w", err)
+	var provider secret.SecretProvider
+	switch cfg.Provider.Type {
+	case "file":
+		providerOpts := []secret.Option{
+			secret.WithLogger(logger),
+		}
+		if cfg.Provider.EncryptionKeyFile != "" {
+			providerOpts = append(providerOpts, secret.WithEncryptionKeyFile(cfg.Provider.EncryptionKeyFile))
+		}
+		fp, fpErr := secret.NewFileProvider(cfg.Provider.BaseDir, providerOpts...)
+		if fpErr != nil {
+			return fmt.Errorf("creating secret provider: %w", fpErr)
+		}
+		provider = fp
+
+	case "openbao":
+		op, opErr := openbao.NewProvider(cfg.Provider.OpenBao,
+			openbao.WithLogger(logger),
+		)
+		if opErr != nil {
+			return fmt.Errorf("creating openbao provider: %w", opErr)
+		}
+		defer func() {
+			if cErr := op.Close(); cErr != nil {
+				logger.Error("openbao provider close error", zap.Error(cErr))
+			}
+		}()
+		provider = op
+
+	default:
+		return fmt.Errorf("unsupported provider type: %q (supported: file, openbao)", cfg.Provider.Type)
 	}
 
 	sessionValidator := sessionclient.NewClient(
