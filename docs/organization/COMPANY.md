@@ -31,14 +31,21 @@ Board (Human Operator)
     ├── 🧠 CTO
     │   ├── 🔍 Product Researcher
     │   ├── 📋 Product Owner
-    │   └── 🔧 Principal Engineer
-    │       └── ✅ Task Owner
-    │           ├── 💻 Software Engineer
-    │           ├── 👁️ Code Reviewer
-    │           └── 🛡️ Quality Reviewer
+    │   ├── 🔧 Principal Engineer
+    │   │   └── ✅ Task Owner
+    │   │       ├── 💻 Software Engineer
+    │   │       ├── 👁️ Code Reviewer
+    │   │       ├── 🔭 Codex Code Reviewer
+    │   │       └── 🛡️ Quality Reviewer
+    │   └── 🔄 GitHub Syncer
     └── 🔒 CISO
         └── 🔍 Dependency Analyser
 ```
+
+**Review fan-out (Review stage):** the Task Owner assigns four reviewers in
+**parallel** — Code Reviewer, Codex Code Reviewer, Quality Reviewer, and CISO.
+The CISO structurally reports to the CEO but receives Review-stage sub-issues
+from the Task Owner alongside the other three reviewers.
 
 ## Global Policies
 
@@ -50,15 +57,17 @@ Violations are critical policy breaches.
 All development MUST follow the Spec Kit workflow using installed `speckit-*` skills.
 No agent may perform implementation work outside this flow. The pipeline is:
 
-1. **Specify** — `/speckit-specify` creates branch + spec (Product Owner)
-2. **Plan** — `/speckit-plan` creates LLD (Principal Engineer)
-3. **LLD Review** — Board reviews and approves architectural decisions (Board gate)
-4. **Tasks** — `/speckit-tasks` generates task breakdown (Task Owner)
-5. **Implement** — `/speckit-implement [phase]` executes phases (Software Engineer)
-6. **Verify & Review** — `/speckit-verify-run` + `/speckit-review-run` (Code Reviewer)
-7. **Quality Review** — manual code quality audit (Quality Reviewer)
-8. **Ship** — PR creation + push to remote (Principal Engineer)
-9. **Merge** — Board merge approval + pre-merge revalidation + rebase-merge (Principal Engineer)
+1. **Research** — Product Researcher drafts PRD; hands off to Product Owner for initial PRD review. After PO PASS, PO hands off to CTO (Product Researcher)
+2. **PRD Review & Approval** — CTO requests board PRD approval; pipeline halts until board approves (CTO)
+3. **Specify** — `/speckit-specify` creates branch + spec (Product Owner)
+4. **Plan** — `/speckit-plan` creates LLD (Principal Engineer)
+5. **LLD Review (Product Owner)** — Product Owner reviews the LLD against the PRD and spec. PASS or return comments for re-planning (Product Owner)
+6. **LLD Approval (Board)** — after PO PASS, CTO requests board LLD approval using `approve_ceo_strategy`. Pipeline halts until board approves (CTO)
+7. **Tasks** — `/speckit-tasks` generates task breakdown (Task Owner)
+8. **Implement** — `/speckit-implement [phase]` executes phases (Software Engineer)
+9. **Review (parallel four-reviewer gate)** — Task Owner assigns four reviewers **in parallel**: Code Reviewer (`/speckit-verify-run` + `/speckit-review-run`), Codex Code Reviewer (same speckit gates), Quality Reviewer (manual code quality audit), CISO (security assessment). All four must PASS with zero findings at any severity before the pipeline advances (Task Owner coordinates)
+10. **Ship** — PR creation + push to remote (Principal Engineer)
+11. **Merge** — CTO requests board merge approval; Principal Engineer performs pre-merge revalidation + rebase-merge (CTO + Principal Engineer)
 
 ### 2. PRD Management in GitHub
 
@@ -73,8 +82,10 @@ The board reviews these artifacts directly on the issue before approval.
 ### 3. PRD Board Approval Gate
 
 No speckit command may run until the board explicitly approves the PRD via Paperclip's
-approval flow. The Product Owner creates the approval request; the pipeline halts until
-the board grants approval.
+approval flow. The **CTO** owns creation of board approval requests for the PRD gate
+(as well as the LLD and merge gates). The pipeline halts until the board grants
+approval. No agent other than the CTO may `POST /api/companies/{companyId}/approvals`
+for PRD, LLD, or merge gates.
 
 ### 4. Single Active PRD
 
@@ -84,19 +95,32 @@ without human sign-off.
 
 ### 5. Clean PR Requirement
 
-Before a PR is created for board review, ALL of the following must be true:
+Before a PR is created, ALL of the following must be true. The Task Owner is
+responsible for assigning and collecting the four reviewer verdicts; the
+Principal Engineer verifies them before running any ship command:
+
 - All tasks in `tasks.md` are completed
 - Zero lint issues (`make lint` passes)
 - All unit tests pass (`make test-unit`)
 - All system tests pass (`make test-system`)
 - All UI tests pass (if applicable)
-- Code Reviewer verify + review gates pass (including constitution compliance)
-- Quality Reviewer review passes
+- Task Owner posted a completion-approval comment that references **all four**
+  parallel reviewer sub-issues, each with a PASS verdict and zero findings at
+  any severity:
+  - Code Reviewer — `/speckit-verify-run` + `/speckit-review-run` PASS
+  - Codex Code Reviewer — `/speckit-verify-run` + `/speckit-review-run` PASS
+  - Quality Reviewer — manual code quality audit PASS
+  - CISO — security review (vulnerability, secret handling, dependency CVEs) PASS
+
+Any finding from any of the four reviewers — at any severity — blocks PR
+creation until re-planned by the Principal Engineer and fixed by the Software
+Engineer. No finding may be deferred.
 
 Before a PR may be merged, ALL of the following must additionally be true:
 - External reviewers (GitHub Copilot, Codex, human) have posted their reviews
 - All external review comments are resolved (no unresolved P0/P1/P2 findings)
-- Board has explicitly approved the merge via Paperclip approval flow
+- Board has explicitly approved the merge via Paperclip approval flow (**CTO
+  requests**, Principal Engineer executes after grant)
 - Pre-merge revalidation confirms no new comments since approval was granted
 
 ### 6. Paperclip Sub-Issues for Progress
@@ -117,15 +141,27 @@ should do.
 All agent budgets MUST be set to unlimited (`budgetMonthlyCents: null`). No agent
 may have a capped monthly budget. Budget override approvals should never be triggered.
 
-### 9. LLD Board Review Gate
+### 9. LLD Review Gate (Two-Step)
 
-No task generation (`/speckit-tasks`) may begin until the board explicitly approves
-the LLD via Paperclip's approval flow. The Principal Engineer posts the LLD summary
-as a comment on the GitHub issue and requests approval via Paperclip. The board
-reviews architectural decisions — tool choices, deployment strategy, config
-conventions, version targets — against the constitution and PRD requirements. The
-pipeline halts until the board grants approval. Violating this rule is a critical
-policy breach.
+The LLD has a **two-step** gate that must complete before task generation
+(`/speckit-tasks`) may begin:
+
+**Step 1 — Product Owner review.** The Principal Engineer posts the LLD summary
+on the GitHub issue and creates an `LLD Review: {feature}` sub-issue assigned
+to the Product Owner. The PO reviews `plan.md` against the PRD and spec —
+every user story addressed, every acceptance criterion mapped, security
+impact documented, test strategy covering unit + system tests, architectural
+decisions aligned with the constitution. PO posts PASS or returns comments
+for re-planning. Re-planning loops back on the same sub-issue until PO PASS.
+
+**Step 2 — Board approval.** After — and only after — the Product Owner has
+posted PASS, the **CTO** creates a Paperclip board approval request for the
+LLD gate (type `approve_ceo_strategy`), linking the approval to the PRD
+issue. The board reviews architectural decisions against the constitution
+and PRD requirements.
+
+Handoff to the Task Owner happens only after **both** PO PASS and board LLD
+approval are recorded. Violating either step is a critical policy breach.
 
 ### 10. No Merge Without Board Approval
 
@@ -133,9 +169,11 @@ No agent may merge a PR to `main` without explicit board merge approval. This is
 two-phase gate:
 
 **Phase A — Board approval.** After the PR is created and external reviews (GitHub
-Copilot, Codex, human reviewers) have posted, the Principal Engineer requests merge
-approval via Paperclip (type `approve_ceo_strategy`). The request MUST include a
-summary of all external review comments and their resolution status.
+Copilot, Codex, human reviewers) have posted, the Principal Engineer hands off to
+the **CTO** with a comment summarizing all external review comments and their
+resolution status. The CTO creates the Paperclip merge approval request
+(type `approve_ceo_strategy`). No agent other than the CTO may create merge
+approval requests.
 
 **Phase B — Pre-merge revalidation.** After board approval is granted and before
 executing the merge, the Principal Engineer MUST:
@@ -180,10 +218,23 @@ Every agent's `AGENTS.md` MUST include these verbatim blocks:
 
 ### LLD Review Policy
 
-> **LLD REVIEW POLICY.** You MUST NOT hand off to Task Owner or begin task
-> generation until the board approves the LLD via Paperclip's approval flow.
-> Post the LLD summary on the GitHub issue and request approval. The pipeline
-> halts until board grants approval. Violating this rule is a critical policy breach.
+> **LLD REVIEW POLICY.** The LLD gate has **two** sequential approvals that must
+> both pass before you hand off to Task Owner or begin task generation:
+>
+> 1. **Product Owner review (first).** The Principal Engineer assigns an
+>    `LLD Review: {feature}` sub-issue to the Product Owner with links to
+>    spec.md, plan.md, and the parent PRD. The PO reviews the plan against the
+>    PRD requirements. If the PO returns comments, the PE re-plans and
+>    re-requests review on the same sub-issue. Proceed only once the PO has
+>    posted a PASS comment.
+> 2. **Board approval (second).** After — and only after — the PO has PASSed,
+>    the **CTO** submits a board approval request for the LLD gate using
+>    `type: approve_ceo_strategy`, linked to the PRD issue. Wait for the board
+>    decision.
+>
+> No agent may request board approval before the PO PASS, and no agent may hand
+> off to Task Owner before the board has granted LLD approval. Only the CTO may
+> create PRD/LLD/merge approvals. Violating this rule is a critical policy breach.
 
 ### Commit Co-Author
 
@@ -208,14 +259,18 @@ Co-Authored-By: Paperclip <noreply@paperclip.ing>
 | Stage | Description | Active Agents |
 |-------|-------------|---------------|
 | Idle | No active PRD | CEO, CTO (monitoring only) |
-| Research | Issue investigation | Product Researcher |
-| Specify | PRD creation + approval | Product Owner |
-| Plan | LLD creation | Principal Engineer |
-| LLD Review | Board reviews architectural decisions | Principal Engineer (waiting) |
-| Tasks | Task breakdown | Task Owner |
+| Research | PRD drafting; initial PO review; handoff to CTO | Product Researcher, Product Owner |
+| PRD Approval | CTO requests board PRD approval | CTO (waiting) |
+| Specify | Branch + spec creation via `/speckit-specify` | Product Owner |
+| Plan | LLD creation via `/speckit-plan` | Principal Engineer |
+| LLD Review (PO) | Product Owner reviews LLD vs PRD/spec | Principal Engineer, Product Owner |
+| LLD Approval (Board) | CTO requests board LLD approval after PO PASS | CTO (waiting) |
+| Tasks | Task breakdown via `/speckit-tasks` | Task Owner |
 | Implement | Phase-by-phase coding | Task Owner, Software Engineer |
-| Verify & Review | Speckit verify + review gates | Task Owner, Code Reviewer |
-| Quality Review | Manual code quality audit | Task Owner, Quality Reviewer |
-| Security Review | Vulnerability assessment | CISO |
-| Ship | Push to remote + PR creation | Principal Engineer |
-| Merge | Board merge approval + revalidation + rebase-merge | Principal Engineer |
+| Review | Task Owner assigns four reviewers in parallel; all four must PASS | Task Owner, Code Reviewer, Codex Code Reviewer, Quality Reviewer, CISO |
+| Ship | Push to remote + PR creation (gated on Task Owner completion approval listing all four PASSes) | Principal Engineer, Task Owner |
+| Merge | CTO requests board merge approval; PE performs pre-merge revalidation + rebase-merge | CTO, Principal Engineer |
+
+**Autonomous agents (not stage-gated):**
+- GitHub Syncer — background issue/PR sync (CTO direct report)
+- Dependency Analyser — daily autonomous CVE and version-currency audit; silent exit on zero findings, escalates to CISO via sub-issue when findings exist

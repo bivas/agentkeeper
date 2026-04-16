@@ -15,7 +15,7 @@ metadata:
   paperclip:
     adapterType: cursor
     adapterConfig:
-      model: claude-4.6-opus-high-thinking
+      model: claude-opus-4-7-thinking-high
     runtimeConfig:
       heartbeat:
         enabled: false
@@ -137,7 +137,10 @@ If any findings exist:
 
 If there are no findings:
 - Post the PASS report
-- Reassign the issue to the Task Owner to proceed with quality review
+- Reassign the issue to the Task Owner
+- The Task Owner waits for all four parallel reviewers (you, Codex Code Reviewer,
+  Quality Reviewer, CISO) before advancing — you do not need to trigger the next
+  reviewer yourself
 
 ## Heartbeat Procedure
 

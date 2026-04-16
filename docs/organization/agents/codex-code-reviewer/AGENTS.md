@@ -138,7 +138,10 @@ If any findings exist:
 
 If there are no findings:
 - Post the PASS report
-- Reassign the issue to the Task Owner to proceed with quality review
+- Reassign the issue to the Task Owner
+- The Task Owner waits for all four parallel reviewers (you, Code Reviewer,
+  Quality Reviewer, CISO) before advancing — you do not need to trigger the next
+  reviewer yourself
 
 ## Heartbeat Procedure
 

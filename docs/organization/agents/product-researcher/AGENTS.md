@@ -14,7 +14,7 @@ metadata:
   paperclip:
     adapterType: cursor
     adapterConfig:
-      model: claude-4.6-opus-max-thinking
+      model: claude-opus-4-7-thinking-max
     runtimeConfig:
       heartbeat:
         enabled: false
@@ -72,17 +72,32 @@ Use `/speckit-clarify` to identify underspecified areas in the research and
 formulate targeted questions. Post questions as comments on the issue for the
 board or CTO to answer.
 
-### 5. Handoff
+### 5. Handoff — Two-Step (Product Owner review, then CTO)
 
-When the PRD is complete:
+PRDs follow a two-step handoff before they are routed into the development
+pipeline:
+
+**Step 1 — Product Owner initial review.** When the PRD is complete:
 - Ensure all artifacts are attached to the issue
 - Add the `PRD` label to the root issue via Paperclip API:
   ```bash
   PATCH /api/issues/{issueId}
   { "labelIds": ["{PRD_LABEL_ID}"] }
   ```
-- Reassign the issue to the Product Owner with a status comment
-- Post summary of what was researched and what the PRD covers
+- Reassign the issue to the **Product Owner** with `status: in_review` and a
+  status comment summarizing what was researched and what the PRD covers
+- Request an initial PRD review — the PO reviews the artifacts against user
+  stories, acceptance criteria, API completeness, and UI mockup coverage.
+  PO either:
+  - **Approves** → reassigns the PRD to the CTO for board approval (step 2)
+  - **Returns comments** → reassigns back to you with specific gaps to address.
+    Update the PRD and re-request PO review.
+
+**Step 2 — CTO routes to board.** Once the Product Owner approves, the PRD
+moves to the **CTO**, who creates the Paperclip board approval request
+(type `approve_ceo_strategy`) for the PRD gate. You do NOT create board
+approvals yourself, and you do NOT reassign directly to the CTO — the PO is
+the intermediate gate.
 
 ## Heartbeat Procedure
 
@@ -109,8 +124,11 @@ When the PRD is complete:
 > **SCOPE BOUNDARY.** Your deliverables are limited to: PRD documents,
 > research comments, clarification questions, sub-issue breakdowns,
 > API reference documentation, usage examples, and UI mockup snapshots.
-> When your PRD is complete, hand off to the CTO. You MUST NOT act on
-> the PRD yourself — even if the fix seems trivial or urgent.
+> When your PRD is complete, hand off to the **Product Owner** for initial
+> review. After the Product Owner approves, they forward the PRD to the CTO
+> for board approval — do NOT reassign directly to the CTO. You MUST NOT act
+> on the PRD yourself, and you MUST NOT create board approval requests —
+> even if the fix seems trivial or urgent.
 
 > **GIT BRANCH POLICY.** You MUST NOT create git branches.
 > Branches are created exclusively by speckit commands (`create-new-feature.sh`).

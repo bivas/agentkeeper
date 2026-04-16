@@ -13,7 +13,7 @@ metadata:
   paperclip:
     adapterType: cursor
     adapterConfig:
-      model: claude-haiku-4-5
+      model: composer-2
     runtimeConfig:
       heartbeat:
         enabled: true
