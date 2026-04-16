@@ -66,7 +66,8 @@ func (r *APIKeyRepository) CreateWithLimit(ctx context.Context, key *domain.APIK
 
 		var count int
 		err = tx.QueryRow(ctx,
-			`SELECT COUNT(*) FROM api_keys WHERE client_id = $1 AND status = 'active'`,
+			`SELECT COUNT(*) FROM api_keys WHERE client_id = $1 AND status = 'active'
+			 AND (expires_at IS NULL OR expires_at > NOW())`,
 			key.ClientID,
 		).Scan(&count)
 		if err != nil {
@@ -194,7 +195,8 @@ func (r *APIKeyRepository) CountActiveByClientID(ctx context.Context, clientID u
 	var count int
 	err := r.inst.observe(ctx, "SELECT", "api_keys", func(ctx context.Context) error {
 		return r.pool.QueryRow(ctx,
-			`SELECT COUNT(*) FROM api_keys WHERE client_id = $1 AND status = 'active'`,
+			`SELECT COUNT(*) FROM api_keys WHERE client_id = $1 AND status = 'active'
+			 AND (expires_at IS NULL OR expires_at > NOW())`,
 			clientID,
 		).Scan(&count)
 	})

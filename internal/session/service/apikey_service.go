@@ -117,6 +117,15 @@ func (s *APIKeyServiceImpl) Create(ctx context.Context, clientID uuid.UUID, expi
 		ExpiresAt: expiresAt,
 	}
 
+	if err := key.Validate(); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "api key validation failed")
+		s.opCount.Add(ctx, 1, metric.WithAttributes(
+			attribute.String("operation", "create"), attribute.String("result", "error"),
+		))
+		return nil, "", err
+	}
+
 	if err := s.repo.CreateWithLimit(ctx, key, s.maxKeysPerClient); err != nil {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, "persist api key failed")
