@@ -95,10 +95,9 @@ func SecretGetTool(svc domain.BrokerService, ids domain.IdentitySource, logger *
 			}, nil
 		}
 
-		correlationID := uuid.New().String()
 		accessReq := domain.AccessRequest{
 			SecretPath:    path,
-			CorrelationID: correlationID,
+			CorrelationID: sc.CorrelationID,
 			IdentityMode:  true,
 		}
 
@@ -120,7 +119,7 @@ func SecretGetTool(svc domain.BrokerService, ids domain.IdentitySource, logger *
 				errBody := errorResult{
 					Error:         string(brokerErr.Category),
 					Message:       brokerErr.Message,
-					CorrelationID: correlationID,
+					CorrelationID: sc.CorrelationID,
 				}
 				text := marshalOrFallback(errBody, logger)
 				return &mcp.CallToolResult{
@@ -128,11 +127,11 @@ func SecretGetTool(svc domain.BrokerService, ids domain.IdentitySource, logger *
 					IsError: true,
 				}, nil
 			}
-			logger.Error("mcp.tool.unexpected_error", zap.Error(err), zap.String("correlation_id", correlationID))
+			logger.Error("mcp.tool.unexpected_error", zap.Error(err), zap.String("correlation_id", sc.CorrelationID))
 			errBody := errorResult{
 				Error:         string(domain.ErrCategoryInternal),
 				Message:       "Internal server error",
-				CorrelationID: correlationID,
+				CorrelationID: sc.CorrelationID,
 			}
 			text := marshalOrFallback(errBody, logger)
 			return &mcp.CallToolResult{
