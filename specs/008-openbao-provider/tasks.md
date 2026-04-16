@@ -202,14 +202,14 @@ first and at least one Testcontainers-based system test.
 
 **Purpose**: Deployment overlay, documentation, and final validation
 
-- [ ] T046 [P] Create Kustomize overlay directory deploy/kustomize/secret-broker/openbao/
-- [ ] T047 [P] Create kustomization.yaml extending ../../base and ../base in deploy/kustomize/secret-broker/openbao/kustomization.yaml
-- [ ] T048 [P] Create OpenBao-specific ConfigMap with provider configuration in deploy/kustomize/secret-broker/openbao/configmap.yaml
-- [ ] T049 [P] Create Secret resource placeholders for JWT signing key and TLS certs in deploy/kustomize/secret-broker/openbao/secret.yaml
-- [ ] T050 [P] Create egress NetworkPolicy for OpenBao traffic in deploy/kustomize/secret-broker/openbao/networkpolicy.yaml
-- [ ] T051 Run `govulncheck ./...` to validate new dependencies have no known vulnerabilities
-- [ ] T052 Run `make all` (fmt, lint, test, build) to verify all targets pass
-- [ ] T053 Run quickstart.md validation (if quickstart.md exists)
+- [X] T046 [P] Create Kustomize overlay directory deploy/kustomize/secret-broker/openbao/
+- [X] T047 [P] Create kustomization.yaml extending ../../base and ../base in deploy/kustomize/secret-broker/openbao/kustomization.yaml
+- [X] T048 [P] Create OpenBao-specific ConfigMap with provider configuration in deploy/kustomize/secret-broker/openbao/configmap.yaml
+- [X] T049 [P] Create Secret resource placeholders for JWT signing key and TLS certs in deploy/kustomize/secret-broker/openbao/secret.yaml
+- [X] T050 [P] Create egress NetworkPolicy for OpenBao traffic in deploy/kustomize/secret-broker/openbao/networkpolicy.yaml
+- [X] T051 Run `govulncheck ./...` to validate new dependencies have no known vulnerabilities
+- [X] T052 Run `make all` (fmt, lint, test, build) to verify all targets pass
+- [X] T053 Run quickstart.md validation (if quickstart.md exists)
 
 ---
 
