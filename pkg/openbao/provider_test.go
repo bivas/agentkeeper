@@ -6,11 +6,18 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
+	otelcodes "go.opentelemetry.io/otel/codes"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	"go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.uber.org/zap"
 
 	api "github.com/openbao/openbao/api/v2"
@@ -369,6 +376,10 @@ func TestHealth_HealthyServerAndValidToken(t *testing.T) {
 				"sealed":      false,
 				"standby":     false,
 			})
+		case strings.HasPrefix(r.URL.Path, "/v1/sys/internal/ui/mounts/"):
+			writeJSON(w, map[string]interface{}{
+				"data": map[string]interface{}{"type": "kv"},
+			})
 		case r.URL.Path == "/v1/auth/token/lookup-self":
 			writeJSON(w, map[string]interface{}{
 				"data": map[string]interface{}{
@@ -462,6 +473,8 @@ func TestHealth_InvalidToken(t *testing.T) {
 				"sealed":      false,
 				"standby":     false,
 			})
+		case strings.HasPrefix(r.URL.Path, "/v1/sys/internal/ui/mounts/"):
+			writeErrorResponse(w, http.StatusForbidden, "permission denied")
 		case r.URL.Path == "/v1/auth/token/lookup-self":
 			writeErrorResponse(w, http.StatusForbidden, "permission denied")
 		default:
@@ -564,6 +577,224 @@ func TestProviderClose_DelegatesToLifecycleAndAuth(t *testing.T) {
 }
 
 // --- T090: Get with a non-nil secret but nil Data map → ErrNotFound ---
+
+// --- T110: KV mount mismatch error contract (R2-H5) ---
+
+func TestMapError_KVMountMissing_BodySignature_ReturnsUnavailable(t *testing.T) {
+	p := &Provider{logger: zap.NewNop(), mountPath: "missing-mount"}
+
+	respErr := &api.ResponseError{
+		StatusCode: http.StatusNotFound,
+		Errors:     []string{`no handler for route "missing-mount/data/some/key"`},
+	}
+	mapped := p.mapError(respErr)
+	require.Error(t, mapped)
+
+	assert.ErrorIs(t, mapped, secret.ErrProviderUnavailable,
+		"mount-mismatch 404 must map to ErrProviderUnavailable, not ErrNotFound")
+	assert.NotErrorIs(t, mapped, secret.ErrNotFound,
+		"mount-mismatch 404 must NOT be classified as ErrNotFound")
+	assert.Contains(t, mapped.Error(), "missing-mount",
+		"error must name the misconfigured mount for operator visibility")
+}
+
+func TestMapError_KVMountMissing_PreflightText_ReturnsUnavailable(t *testing.T) {
+	p := &Provider{logger: zap.NewNop(), mountPath: "missing-mount"}
+
+	err := &wrappingErr{msg: "KVv2: preflight capability check returned 404"}
+	mapped := p.mapError(err)
+	require.Error(t, mapped)
+	assert.ErrorIs(t, mapped, secret.ErrProviderUnavailable)
+	assert.Contains(t, mapped.Error(), "missing-mount")
+}
+
+func TestMapError_RegularNotFound_StillMapsToErrNotFound(t *testing.T) {
+	p := &Provider{logger: zap.NewNop(), mountPath: "secret"}
+
+	respErr := &api.ResponseError{
+		StatusCode: http.StatusNotFound,
+		Errors:     []string{`key "missing-key" not found`},
+	}
+	mapped := p.mapError(respErr)
+	require.Error(t, mapped)
+	assert.ErrorIs(t, mapped, secret.ErrNotFound,
+		"regular 404 for missing secret key must remain ErrNotFound (no regression)")
+	assert.NotErrorIs(t, mapped, secret.ErrProviderUnavailable)
+}
+
+func TestHealth_KVMountMissing_ReturnsUnhealthyWithReason(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/v1/sys/health"):
+			writeJSON(w, map[string]interface{}{
+				"initialized": true,
+				"sealed":      false,
+				"standby":     false,
+			})
+		case strings.HasPrefix(r.URL.Path, "/v1/missing-mount/"):
+			// Route-table miss: OpenBao returns 404 with the
+			// "no handler for route" signature when the requested
+			// mount does not exist.
+			w.WriteHeader(http.StatusNotFound)
+			writeJSON(w, map[string]interface{}{
+				"errors": []string{
+					`no handler for route "missing-mount/data/.agentkeeper-health-probe". route entry not found.`,
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+
+	client := newTestClient(t, handler)
+	p := newTestProvider(t, client, 2, "")
+	p.mountPath = "missing-mount"
+
+	hs := p.Health()
+	assert.False(t, hs.Healthy)
+	assert.Equal(t, `kv mount "missing-mount" not found`, hs.Reason)
+}
+
+func TestHealth_KVMountPresent_FallsThroughToTokenLookup(t *testing.T) {
+	var mountProbed bool
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/v1/sys/health"):
+			writeJSON(w, map[string]interface{}{
+				"initialized": true,
+				"sealed":      false,
+				"standby":     false,
+			})
+		case strings.HasPrefix(r.URL.Path, "/v1/secret/data/"):
+			// Mount exists, key does not: 404 with empty errors.
+			// SDK collapses this to api.ErrSecretNotFound, which
+			// checkKVMount must treat as healthy.
+			mountProbed = true
+			w.WriteHeader(http.StatusNotFound)
+			writeJSON(w, map[string]interface{}{"errors": []string{}})
+		case r.URL.Path == "/v1/auth/token/lookup-self":
+			writeJSON(w, map[string]interface{}{
+				"data": map[string]interface{}{
+					"accessor":  "test-accessor",
+					"policies":  []string{"default"},
+					"ttl":       3600,
+					"renewable": true,
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+
+	client := newTestClient(t, handler)
+	p := newTestProvider(t, client, 2, "")
+	p.mountPath = "secret"
+
+	hs := p.Health()
+	assert.True(t, hs.Healthy)
+	assert.True(t, mountProbed, "checkKVMount must probe the KV data path underneath <mount>")
+}
+
+// wrappingErr is a minimal error type used when we need the error body text
+// to trigger the SDK-style "preflight capability check returned 404" path
+// without synthesising a full api.ResponseError.
+type wrappingErr struct{ msg string }
+
+func (e *wrappingErr) Error() string { return e.msg }
+
+// --- T117: Degraded-state observability (R2-M1) ---
+
+func TestGet_DegradedLifecycle_RecordsSpanErrorAndDegradedMetric(t *testing.T) {
+	recorder := tracetest.NewSpanRecorder()
+	tp := trace.NewTracerProvider(trace.WithSpanProcessor(recorder))
+
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("degraded short-circuit must not hit the network")
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	p := &Provider{
+		client:        client,
+		kvVersion:     2,
+		mountPath:     "secret",
+		logger:        zap.NewNop(),
+		otel:          newOTelInstrumentation(mp, tp),
+		healthTimeout: defaultHealthCheckTimeout,
+		lifecycle:     &fakeLifecycle{degraded: true},
+	}
+
+	_, err := p.Get(context.Background(), "anything")
+	require.Error(t, err)
+	assert.ErrorIs(t, err, secret.ErrProviderUnavailable)
+
+	spans := recorder.Ended()
+	require.NotEmpty(t, spans, "expected one ended span from Get()")
+	var found bool
+	for _, s := range spans {
+		if s.Name() != "openbao.get" {
+			continue
+		}
+		found = true
+		assert.Equal(t, otelcodes.Error, s.Status().Code,
+			"span must have Error status when lifecycle is degraded")
+		attrs := s.Attributes()
+		hasDegraded := false
+		hasResult := false
+		for _, a := range attrs {
+			if a.Key == attribute.Key("openbao.degraded") && a.Value.AsBool() {
+				hasDegraded = true
+			}
+			if a.Key == attribute.Key("result") && a.Value.AsString() == "degraded" {
+				hasResult = true
+			}
+		}
+		assert.True(t, hasDegraded, `span must carry openbao.degraded=true`)
+		assert.True(t, hasResult, `span must carry result="degraded"`)
+	}
+	assert.True(t, found, `expected an "openbao.get" span`)
+
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(context.Background(), &rm))
+
+	degradedCount := sumCounterByResult(t, rm, "openbao_get_total", "degraded")
+	assert.Equal(t, int64(1), degradedCount,
+		`openbao_get_total must increment with result="degraded" on the degraded path`)
+}
+
+func sumCounterByResult(t *testing.T, rm metricdata.ResourceMetrics, instrumentName, wantResult string) int64 {
+	t.Helper()
+	var sum int64
+	for _, scope := range rm.ScopeMetrics {
+		for _, m := range scope.Metrics {
+			if m.Name != instrumentName {
+				continue
+			}
+			data, ok := m.Data.(metricdata.Sum[int64])
+			if !ok {
+				continue
+			}
+			for _, dp := range data.DataPoints {
+				got, exists := dp.Attributes.Value(attribute.Key("result"))
+				if !exists {
+					continue
+				}
+				if got.AsString() == wantResult {
+					sum += dp.Value
+				}
+			}
+		}
+	}
+	return sum
+}
+
+// ensureSyncImported silences unused-import warnings when the sync package is
+// only referenced by helpers guarded with `//go:build system`. No behaviour.
+var _ = sync.Mutex{}
 
 func TestGet_KVv2_NilDataMap_ReturnsNotFound(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

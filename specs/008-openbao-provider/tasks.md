@@ -396,7 +396,7 @@ Remediation Addendum (Themes 21–25) for full rationale.
 
 ### Phase 12a: Critical — Commit Trailer Hygiene ⚠️ BLOCKING
 
-- [ ] T102 [POLISH] [R2-C1 + R2-C2] Restore the missing
+- [X] T102 [POLISH] [R2-C1 + R2-C2] Restore the missing
   `Co-Authored-By: Paperclip <noreply@paperclip.ing>` trailer on commits
   `cd15b48` (`docs(org): #ai-powered add reviewer stall policy to task-owner`)
   and `575814a` (`docs(organization): #ai-powered align governance docs with
@@ -414,7 +414,7 @@ Remediation Addendum (Themes 21–25) for full rationale.
 
 ### Phase 12b: High — Broker-Boundary E2E Completeness ⚠️ BLOCKING
 
-- [ ] T103 [US1] [R2-H4a] Extend `tests/system/us_openbao_broker_boundary_test.go`
+- [X] T103 [US1] [R2-H4a] Extend `tests/system/us_openbao_broker_boundary_test.go`
   (or add a `us1_broker_audit_test.go` sibling) so the US1 broker-boundary
   test asserts a broker-side audit record is emitted per successful secret
   read. Capture the broker's audit sink (file writer configured via
@@ -422,7 +422,7 @@ Remediation Addendum (Themes 21–25) for full rationale.
   bootstrap) and assert an audit entry containing the requested secret name,
   the `provider=openbao` metadata, and a `result=success` outcome. Reuse
   the existing broker bootstrap from T059.
-- [ ] T104 [US2] [R2-H4b] Extend the US2 broker-boundary coverage with
+- [X] T104 [US2] [R2-H4b] Extend the US2 broker-boundary coverage with
   end-to-end JWT claim verification. Preferred approach: register a
   recording HTTP transport on the broker's outbound OpenBao client in the
   test fixture; capture the `Authorization: Bearer <jwt>` header on the
@@ -432,7 +432,7 @@ Remediation Addendum (Themes 21–25) for full rationale.
   test start, `exp` > `iat`. Alternative: expose the in-process issuer's
   test hook from `pkg/jwtissuer/jwtissuertest/` to snapshot the last
   issued JWT.
-- [ ] T105 [US5] [R2-H1] Add a broker MCP-mode scenario to
+- [X] T105 [US5] [R2-H1] Add a broker MCP-mode scenario to
   `us_openbao_broker_boundary_test.go` (or a new `us5_broker_mcp_audit_
   test.go` sibling). Start the broker with `--mode mcp`; use the
   project's existing MCP test client (or `mcp-go` directly) to invoke
@@ -442,14 +442,14 @@ Remediation Addendum (Themes 21–25) for full rationale.
   `tests/system/us5_openbao_audit_test.go` remains for finer-grained
   coverage but the spec-level assertion (FR-008, SC-005) must be
   exercised end-to-end at the broker boundary.
-- [ ] T106 [US6] [R2-H2] Add three scenarios to the US6 broker-boundary
+- [X] T106 [US6] [R2-H2] Add three scenarios to the US6 broker-boundary
   coverage: (a) happy `/healthz` → 200 + `openbao: healthy`; (b)
   `bao operator seal` → `/healthz` within the health timeout returns 503
   + reason `"server sealed"`; (c) `bao operator unseal` → `/healthz`
   recovers to 200 within the health timeout + one retry window. These
   exercise the aggregate broker health endpoint that the readiness probe
   hits, not `provider.Health()` directly.
-- [ ] T107 [US7] [R2-H3 + R2-H7] Add a token-revocation + auto-recovery
+- [X] T107 [US7] [R2-H3 + R2-H7] Add a token-revocation + auto-recovery
   scenario to US7 broker-boundary. Start broker with healthy OpenBao;
   capture the broker's current auth token (via `bao auth list` + accessor
   lookup); externally revoke with `bao token revoke-accessor <accessor>`;
@@ -463,7 +463,7 @@ Remediation Addendum (Themes 21–25) for full rationale.
 
 ### Phase 12c: High — KV Mount Mismatch Error Contract ⚠️ BLOCKING
 
-- [ ] T108 [US1] [R2-H5] Refine `pkg/openbao/provider.go:mapError` to
+- [X] T108 [US1] [R2-H5] Refine `pkg/openbao/provider.go:mapError` to
   distinguish KV-mount-not-found from secret-not-found. Add a
   mount-mismatch detector that checks for the OpenBao signature
   `"no handler for route "` (case-insensitive, appearing in the HTTP 404
@@ -472,7 +472,7 @@ Remediation Addendum (Themes 21–25) for full rationale.
   `fmt.Errorf("%w: openbao: mount %q does not exist on server", secret.
   ErrProviderUnavailable, p.mountPath)`. Keep the existing 404 → `Err
   NotFound` mapping for all other 404 cases.
-- [ ] T109 [US1] [R2-H5] Extend `pkg/openbao/provider.go:Health` with a
+- [X] T109 [US1] [R2-H5] Extend `pkg/openbao/provider.go:Health` with a
   `checkKVMount` probe that calls
   `client.Sys().MountConfigWithContext(ctx, p.mountPath)` (or the logical
   equivalent `sys/internal/ui/mounts/<mount>` via `client.Logical().Read
@@ -483,7 +483,7 @@ Remediation Addendum (Themes 21–25) for full rationale.
   to the existing sealed/token-lookup checks. Emit the
   `openbao_health_check_total` metric with `result="unhealthy"` +
   `reason="kv_mount_missing"` attribute on this path.
-- [ ] T110 [US1] [R2-H5] Add unit coverage in
+- [X] T110 [US1] [R2-H5] Add unit coverage in
   `pkg/openbao/provider_test.go` for the new mapping rule and health
   probe: (a) `mapError` on a 404 whose body contains `"no handler for
   route "` returns `ErrProviderUnavailable` wrapped with the mount-path
@@ -491,7 +491,7 @@ Remediation Addendum (Themes 21–25) for full rationale.
   fake OpenBao that returns 404 on the mount metadata path returns
   `Healthy: false` with the expected reason; (c) a regular 404 for a
   missing secret key still returns `ErrNotFound` (no regression).
-- [ ] T111 [US1] [R2-H5] Add a broker-boundary system test to
+- [X] T111 [US1] [R2-H5] Add a broker-boundary system test to
   `us_openbao_broker_boundary_test.go` that starts the broker with an
   intentionally bad `provider.openbao.kv_mount` (e.g., `missing-mount`),
   issues `GET /healthz`, and asserts the aggregate health JSON reports
@@ -501,7 +501,7 @@ Remediation Addendum (Themes 21–25) for full rationale.
 
 ### Phase 12d: High — Build Toolchain & Test Harness Reproducibility ⚠️ BLOCKING
 
-- [ ] T112 [POLISH] [R2-H6a] Add a `make tools` target to the top-level
+- [X] T112 [POLISH] [R2-H6a] Add a `make tools` target to the top-level
   `Makefile` that installs pinned `goimports`, `golangci-lint`, and
   `govulncheck` via `go install`. Use a `.cache/.tools-installed`
   sentinel that captures the pinned versions; rerun only when pins change.
@@ -509,7 +509,7 @@ Remediation Addendum (Themes 21–25) for full rationale.
   `error: run 'make tools' first` if missing). Document the target in
   `specs/008-openbao-provider/quickstart.md` and in the top-level
   `README.md`.
-- [ ] T113 [POLISH] [R2-H6b] Harden Postgres Testcontainers bring-up in
+- [X] T113 [POLISH] [R2-H6b] Harden Postgres Testcontainers bring-up in
   `tests/system/broker_helpers_test.go`. (i) Ensure every Postgres
   container uses
   `wait.ForListeningPort("5432/tcp").WithStartupTimeout(90 * time.
@@ -520,14 +520,14 @@ Remediation Addendum (Themes 21–25) for full rationale.
   "5432/tcp")` call in a single retry with 250 ms back-off on the
   `"port \"5432/tcp\" not found"` error substring. No changes to
   production containers or `deploy/` manifests.
-- [ ] T114 [POLISH] [R2-H6c] Harden OpenBao Testcontainers bring-up in
+- [X] T114 [POLISH] [R2-H6c] Harden OpenBao Testcontainers bring-up in
   `tests/system/openbao_helpers_test.go` using `wait.ForLog("OpenBao
   server started")` (verify actual log line) combined with
   `wait.ForListeningPort("8200/tcp")` and
   `WithStartupTimeout(120 * time.Second)`. Add one retry on the
   `"container did not become ready"` error class before failing the
   test. Ensures US4 no longer flakes with container-startup timeout.
-- [ ] T115 [POLISH] [R2-H6] CI reproducibility verification: after T112–
+- [X] T115 [POLISH] [R2-H6] CI reproducibility verification: after T112–
   T114 land, run `make test-system` TWICE in sequence locally and confirm
   both runs complete green with no flake. Document the verification
   result in the Phase 12 Traceability Matrix below (e.g., "T115: dual
@@ -539,7 +539,7 @@ Remediation Addendum (Themes 21–25) for full rationale.
 
 ### Phase 12e: Medium — Degraded-State Observability ⚠️ BLOCKING
 
-- [ ] T116 [US7] [R2-M1] Move the `lifecycle.IsDegraded()` short-circuit
+- [X] T116 [US7] [R2-M1] Move the `lifecycle.IsDegraded()` short-circuit
   in `pkg/openbao/provider.go:Get` (currently lines 145-148) inside the
   OTel span scope. New order inside `Get`:
   1. `start := time.Now()`
@@ -560,7 +560,7 @@ Remediation Addendum (Themes 21–25) for full rationale.
   `success`, `not_found`, `error`) in the `p.otel.getTotal` emission
   accounting so dashboards can surface the primary failure-mode
   separately.
-- [ ] T117 [US7] [R2-M1] Extend `pkg/openbao/provider_test.go` with a
+- [X] T117 [US7] [R2-M1] Extend `pkg/openbao/provider_test.go` with a
   unit test that (a) configures a fake lifecycle returning
   `IsDegraded() == true`, (b) calls `Get(ctx, "anything")`, (c) asserts
   the error is `ErrProviderUnavailable`, (d) asserts the OTel span
@@ -571,15 +571,15 @@ Remediation Addendum (Themes 21–25) for full rationale.
 
 ### Phase 12f: Final Gate Re-Run ⚠️ BLOCKING
 
-- [ ] T118 Run `make tools` to ensure the reviewer runtime bootstrap is
+- [X] T118 Run `make tools` to ensure the reviewer runtime bootstrap is
   reproducible. MUST succeed; sentinel present.
-- [ ] T119 Run `make fmt` — MUST pass with no diff.
-- [ ] T120 Run `make lint` — MUST report 0 issues.
-- [ ] T121 Run `make test-unit` — MUST be fully green.
-- [ ] T122 Run `make test-system` TWICE in sequence — both invocations
+- [X] T119 Run `make fmt` — MUST pass with no diff.
+- [X] T120 Run `make lint` — MUST report 0 issues.
+- [X] T121 Run `make test-unit` — MUST be fully green.
+- [X] T122 Run `make test-system` TWICE in sequence — both invocations
   MUST be fully green (SC-007 + Codex H6 reproducibility). Record the
   two invocations in the commit message or Phase 12 trace matrix.
-- [ ] T123 Run `make vulncheck` — MUST report no new vulnerabilities.
+- [X] T123 Run `make vulncheck` — MUST report no new vulnerabilities.
 - [ ] T124 Verify every commit from branch base to `HEAD` carries both
   the `#ai-powered` tag in the subject AND the
   `Co-Authored-By: Paperclip <noreply@paperclip.ing>` trailer (automated
@@ -630,6 +630,20 @@ Remediation Addendum (Themes 21–25) for full rationale.
 | R2-H6 (toolchain + test-system flake) | Codex review | T112, T113, T114, T115 |
 | R2-H7 (US7 token-revocation review cross-ref) | Codex review | T107 (same scenario as R2-H3) |
 | R2-M1 (degraded-state observability) | Codex review | T116, T117 |
+
+### Phase 12 Execution Notes (R3)
+
+- **T115: dual test-system run verified 2026-04-17 on darwin/arm64** —
+  both invocations of `make test-system` completed fully green
+  (`tests/system` package at ~503s per run). No flakes observed after
+  hardening Postgres (T113) + OpenBao (T114) Testcontainers bring-up and
+  pinning dev tools via `make tools` (T112). First run: 02:15:16 →
+  02:23:39 IDT. Second run: 02:23:46 → 02:32:10 IDT.
+- **T118–T123 final gate outcomes (R3)**:
+  `make tools` (sentinel present) ✓; `make fmt` no diff ✓;
+  `make lint` 0 issues ✓; `make test-unit` fully green ✓;
+  `make test-system` fully green on both runs (see T115) ✓;
+  `make vulncheck` no callable vulnerabilities ✓.
 
 ---
 

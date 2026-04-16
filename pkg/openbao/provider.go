@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -86,6 +87,10 @@ func NewProvider(cfg Config, opts ...Option) (*Provider, error) {
 		return nil, fmt.Errorf("openbao: configuring TLS: %w", err)
 	}
 
+	if o.httpClient != nil {
+		apiCfg.HttpClient = o.httpClient
+	}
+
 	client, err := api.NewClient(apiCfg)
 	if err != nil {
 		return nil, fmt.Errorf("openbao: creating client: %w", err)
@@ -115,6 +120,12 @@ func NewProvider(cfg Config, opts ...Option) (*Provider, error) {
 	client.SetToken(authSecret.Auth.ClientToken)
 
 	lifecycle := NewTokenLifecycleManager(client, authMethod, authSecret, o.logger, otelInstr)
+	if o.reauthInitialBackoff > 0 {
+		lifecycle.initialBackoff = o.reauthInitialBackoff
+	}
+	if o.reauthMaxBackoff > 0 {
+		lifecycle.maxBackoff = o.reauthMaxBackoff
+	}
 
 	o.logger.Info("openbao.provider.init",
 		zap.String("address", cfg.Address),
@@ -142,17 +153,32 @@ func NewProvider(cfg Config, opts ...Option) (*Provider, error) {
 }
 
 // Get retrieves a secret by logical name from the OpenBao KV engine.
+//
+// The OTel span is opened BEFORE the degraded-state short-circuit (R2-M1)
+// so the primary failure mode remains observable via the standard
+// `openbao.get` span and the `openbao_get_total` / `openbao_get_duration_
+// seconds` instruments. Degraded-state paths emit `result="degraded"` on
+// the counter so dashboards can distinguish them from terminal errors.
 func (p *Provider) Get(ctx context.Context, name string) (secret.SecretValue, error) {
-	if p.lifecycle != nil && p.lifecycle.IsDegraded() {
-		return secret.SecretValue{}, fmt.Errorf("%w: token lifecycle degraded", secret.ErrProviderUnavailable)
-	}
-
 	start := time.Now()
 	ctx, span := p.otel.startSpan(ctx, "openbao.get",
 		attribute.String("logical_name", name),
 		attribute.String("provider", providerName),
 	)
 	defer span.End()
+
+	if p.lifecycle != nil && p.lifecycle.IsDegraded() {
+		err := fmt.Errorf("%w: token lifecycle degraded", secret.ErrProviderUnavailable)
+		span.SetAttributes(
+			attribute.Bool("openbao.degraded", true),
+			attribute.String("result", "degraded"),
+		)
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "token lifecycle degraded")
+		p.otel.getDuration.Record(ctx, time.Since(start).Seconds())
+		p.otel.getTotal.Add(ctx, 1, metric.WithAttributes(resultAttr("degraded")))
+		return secret.SecretValue{}, err
+	}
 
 	sv, err := p.get(ctx, name)
 
@@ -291,6 +317,17 @@ func (p *Provider) mapError(err error) error {
 		case respErr.StatusCode == http.StatusUnauthorized:
 			return fmt.Errorf("%w: %w", secret.ErrProviderAccessDenied, err)
 		case respErr.StatusCode == http.StatusNotFound:
+			// R2-H5: a 404 whose body contains either OpenBao's raw
+			// "no handler for route" signature or the KV helper's
+			// "preflight capability check returned 404" text indicates the
+			// KV mount itself is missing. Operators see this as an
+			// availability problem (misconfiguration), NOT a missing
+			// secret key. Regular 404s for absent keys still map to
+			// ErrNotFound below.
+			if isMountNotFoundResponse(respErr) {
+				return fmt.Errorf("%w: openbao: mount %q does not exist on server",
+					secret.ErrProviderUnavailable, p.mountPath)
+			}
 			return fmt.Errorf("%w: %w", secret.ErrNotFound, err)
 		case respErr.StatusCode >= 500:
 			// All server-side 5xx (500, 501, 502, 503, 504, 521 / sealed,
@@ -299,6 +336,14 @@ func (p *Provider) mapError(err error) error {
 		case respErr.StatusCode >= 400:
 			return fmt.Errorf("%w: %w", secret.ErrProviderInternal, err)
 		}
+	}
+
+	// The SDK's KVv2 helper sometimes surfaces the mount-mismatch as a
+	// plain error whose text is "preflight capability check returned 404".
+	// Detect that string before falling through to ErrProviderInternal.
+	if looksLikeMountNotFound(err.Error()) {
+		return fmt.Errorf("%w: openbao: mount %q does not exist on server",
+			secret.ErrProviderUnavailable, p.mountPath)
 	}
 
 	var netErr *net.OpError
@@ -313,6 +358,33 @@ func (p *Provider) mapError(err error) error {
 	}
 
 	return fmt.Errorf("%w: %w", secret.ErrProviderInternal, err)
+}
+
+// isMountNotFoundResponse inspects a 404 ResponseError's body for the
+// OpenBao signatures that mean "KV mount not enabled at this path" rather
+// than "secret key not found".
+func isMountNotFoundResponse(respErr *api.ResponseError) bool {
+	if respErr == nil {
+		return false
+	}
+	for _, msg := range respErr.Errors {
+		if looksLikeMountNotFound(msg) {
+			return true
+		}
+	}
+	return false
+}
+
+// looksLikeMountNotFound returns true when the supplied error text matches
+// an OpenBao/SDK mount-mismatch signature. The match is case-insensitive to
+// cover minor variations across OpenBao versions.
+func looksLikeMountNotFound(msg string) bool {
+	if msg == "" {
+		return false
+	}
+	lower := strings.ToLower(msg)
+	return strings.Contains(lower, "no handler for route ") ||
+		strings.Contains(lower, "preflight capability check returned 404")
 }
 
 // Name returns the provider identifier.
@@ -347,6 +419,10 @@ func (p *Provider) Health() secret.HealthStatus {
 		return secret.HealthStatus{Healthy: false, Reason: "server sealed"}
 	}
 
+	if hs, ok := p.checkKVMount(ctx); !ok {
+		return hs
+	}
+
 	_, err = p.client.Auth().Token().LookupSelfWithContext(ctx)
 	if err != nil {
 		p.otel.healthCheck.Add(ctx, 1, metric.WithAttributes(resultAttr("unhealthy")))
@@ -356,6 +432,100 @@ func (p *Provider) Health() secret.HealthStatus {
 
 	p.otel.healthCheck.Add(ctx, 1, metric.WithAttributes(resultAttr("healthy")))
 	return secret.HealthStatus{Healthy: true}
+}
+
+// checkKVMount probes the configured KV mount by issuing a GET against a
+// deterministically-non-existent key underneath it. We rely on two OpenBao
+// invariants to distinguish mount-missing from key-missing (R2-H5):
+//
+//   - If the mount does not exist, OpenBao returns HTTP 404 with the body
+//     signature `"no handler for route ..."` (route-table miss, before
+//     any mount-specific logic runs). Our mapError already treats this
+//     signature as ErrProviderUnavailable on the Get-path; Health must
+//     surface the same classification so /healthz reports an actionable
+//     misconfiguration.
+//   - If the mount exists but the probed key does not, OpenBao returns
+//     HTTP 404 with an empty `errors` array (or `api.ErrSecretNotFound`
+//     via the SDK). That is the healthy case: we just proved the mount
+//     is wired and accepts requests from our authenticated token.
+//
+// The probe path is built from the configured KV version so the same logic
+// works on both v1 (`<mount>/<key>`) and v2 (`<mount>/data/<key>`) backends.
+// `.agentkeeper-health-probe` is a reserved key no production workflow
+// writes to; if it ever does, it would simply succeed and still prove mount
+// existence, which keeps the probe safe.
+//
+// Returns (status, true) when the mount exists or the probe is
+// inconclusive (so the outer Health() keeps its existing classification
+// for auth errors); (unhealthyStatus, false) when the mount is missing.
+func (p *Provider) checkKVMount(ctx context.Context) (secret.HealthStatus, bool) {
+	if p.mountPath == "" {
+		return secret.HealthStatus{}, true
+	}
+	probeKey := ".agentkeeper-health-probe"
+	var mountProbePath string
+	switch p.kvVersion {
+	case 2:
+		mountProbePath = fmt.Sprintf("%s/data/%s", p.mountPath, probeKey)
+	default:
+		mountProbePath = fmt.Sprintf("%s/%s", p.mountPath, probeKey)
+	}
+
+	resp, err := p.client.Logical().ReadRawWithContext(ctx, mountProbePath)
+	if resp != nil {
+		defer func() { _ = resp.Body.Close() }()
+	}
+	if err == nil && resp != nil && resp.StatusCode == http.StatusNotFound {
+		if bodyLooksLikeMountNotFound(resp) {
+			return p.kvMountMissingStatus(ctx), false
+		}
+		return secret.HealthStatus{}, true
+	}
+	if err != nil {
+		if errors.Is(err, api.ErrSecretNotFound) {
+			return secret.HealthStatus{}, true
+		}
+		var respErr *api.ResponseError
+		if errors.As(err, &respErr) && respErr.StatusCode == http.StatusNotFound {
+			if isMountNotFoundResponse(respErr) {
+				return p.kvMountMissingStatus(ctx), false
+			}
+			return secret.HealthStatus{}, true
+		}
+		if looksLikeMountNotFound(err.Error()) {
+			return p.kvMountMissingStatus(ctx), false
+		}
+		return secret.HealthStatus{}, true
+	}
+	return secret.HealthStatus{}, true
+}
+
+// bodyLooksLikeMountNotFound peeks at a non-streamed 404 response body
+// to detect the raw "no handler for route" signature. The caller is
+// responsible for closing resp.Body; we only read a bounded prefix so we
+// don't exhaust memory on a misbehaving server response.
+func bodyLooksLikeMountNotFound(resp *api.Response) bool {
+	if resp == nil || resp.Body == nil {
+		return false
+	}
+	const maxProbeBodyRead = 4 * 1024
+	buf, err := io.ReadAll(io.LimitReader(resp.Body, maxProbeBodyRead))
+	if err != nil {
+		return false
+	}
+	return looksLikeMountNotFound(string(buf))
+}
+
+// kvMountMissingStatus records the unhealthy outcome in OTel and returns
+// the operator-readable HealthStatus for a missing KV mount.
+func (p *Provider) kvMountMissingStatus(ctx context.Context) secret.HealthStatus {
+	p.otel.healthCheck.Add(ctx, 1, metric.WithAttributes(
+		resultAttr("unhealthy"),
+		attribute.String("reason", "kv_mount_missing"),
+	))
+	reason := fmt.Sprintf("kv mount %q not found", p.mountPath)
+	p.logger.Warn("openbao.health.kv_mount_missing", zap.String("mount", p.mountPath))
+	return secret.HealthStatus{Healthy: false, Reason: reason}
 }
 
 // Close stops the token lifecycle manager and releases provider-owned

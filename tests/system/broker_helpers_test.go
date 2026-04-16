@@ -21,9 +21,6 @@ import (
 	"github.com/mark3labs/mcp-go/mcptest"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 	"github.com/stretchr/testify/require"
-	"github.com/testcontainers/testcontainers-go"
-	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
-	"github.com/testcontainers/testcontainers-go/wait"
 	metricNoop "go.opentelemetry.io/otel/metric/noop"
 	traceNoop "go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
@@ -91,23 +88,8 @@ func setupBrokerTestEnvWithTTL(t *testing.T, sessionTTL time.Duration, opts ...b
 	meter := metricNoop.Meter{}
 	tracer := traceNoop.Tracer{}
 
-	// --- Client-admin PostgreSQL ---
-	adminPG, err := tcpostgres.Run(ctx,
-		"postgres:16-alpine",
-		tcpostgres.WithDatabase("agentkeeper_admin_broker_test"),
-		tcpostgres.WithUsername("testuser"),
-		tcpostgres.WithPassword("testpass"),
-		testcontainers.WithWaitStrategy(
-			wait.ForLog("database system is ready to accept connections").
-				WithOccurrence(2).
-				WithStartupTimeout(30*time.Second),
-		),
-	)
-	require.NoError(t, err)
+	adminPG, adminConnStr := startPostgresContainer(t, ctx, "agentkeeper_admin_broker_test")
 	t.Cleanup(func() { _ = adminPG.Terminate(ctx) })
-
-	adminConnStr, err := adminPG.ConnectionString(ctx, "sslmode=disable")
-	require.NoError(t, err)
 
 	adminMigrateURL := "pgx5" + adminConnStr[len("postgres"):]
 	require.NoError(t, adminpg.RunMigrations(adminMigrateURL))
@@ -116,23 +98,8 @@ func setupBrokerTestEnvWithTTL(t *testing.T, sessionTTL time.Duration, opts ...b
 	require.NoError(t, err)
 	t.Cleanup(func() { adminPool.Close() })
 
-	// --- Session-manager PostgreSQL ---
-	sessionPG, err := tcpostgres.Run(ctx,
-		"postgres:16-alpine",
-		tcpostgres.WithDatabase("agentkeeper_session_broker_test"),
-		tcpostgres.WithUsername("testuser"),
-		tcpostgres.WithPassword("testpass"),
-		testcontainers.WithWaitStrategy(
-			wait.ForLog("database system is ready to accept connections").
-				WithOccurrence(2).
-				WithStartupTimeout(30*time.Second),
-		),
-	)
-	require.NoError(t, err)
+	sessionPG, sessionConnStr := startPostgresContainer(t, ctx, "agentkeeper_session_broker_test")
 	t.Cleanup(func() { _ = sessionPG.Terminate(ctx) })
-
-	sessionConnStr, err := sessionPG.ConnectionString(ctx, "sslmode=disable")
-	require.NoError(t, err)
 	require.NoError(t, sessionpg.RunMigrations(sessionConnStr))
 
 	sessionPool, err := pgxpool.New(ctx, sessionConnStr)
@@ -419,30 +386,38 @@ func setupBrokerMCPTestEnv(t *testing.T) *brokerMCPTestEnv {
 	return setupBrokerMCPTestEnvWithTTL(t, time.Hour)
 }
 
-func setupBrokerMCPTestEnvWithTTL(t *testing.T, sessionTTL time.Duration) *brokerMCPTestEnv {
+// brokerMCPEnvOption mirrors brokerEnvOption for the MCP variant of the
+// broker test env. Today it only supports a custom secret provider; the
+// zero options set preserves the existing file-provider default.
+type brokerMCPEnvOption func(*brokerMCPEnvOptions)
+
+type brokerMCPEnvOptions struct {
+	provider secret.SecretProvider
+	session  *secret.SessionContext
+}
+
+// withMCPSecretProvider swaps the file provider for a caller-supplied one
+// (e.g. the OpenBao provider under test at the broker boundary).
+func withMCPSecretProvider(p secret.SecretProvider) brokerMCPEnvOption {
+	return func(o *brokerMCPEnvOptions) { o.provider = p }
+}
+
+// withMCPSessionContext overrides the default systemTestIdentitySource
+// SessionContext so tests can force specific ClientID/SessionID/
+// CorrelationID values into the propagated MCP-mode headers.
+func withMCPSessionContext(sc secret.SessionContext) brokerMCPEnvOption {
+	return func(o *brokerMCPEnvOptions) { o.session = &sc }
+}
+
+func setupBrokerMCPTestEnvWithTTL(t *testing.T, sessionTTL time.Duration, opts ...brokerMCPEnvOption) *brokerMCPTestEnv {
 	t.Helper()
 	ctx := context.Background()
 	logger := zap.NewNop()
 	meter := metricNoop.Meter{}
 	tracer := traceNoop.Tracer{}
 
-	// --- Client-admin PostgreSQL ---
-	adminPG, err := tcpostgres.Run(ctx,
-		"postgres:16-alpine",
-		tcpostgres.WithDatabase("agentkeeper_admin_mcp_test"),
-		tcpostgres.WithUsername("testuser"),
-		tcpostgres.WithPassword("testpass"),
-		testcontainers.WithWaitStrategy(
-			wait.ForLog("database system is ready to accept connections").
-				WithOccurrence(2).
-				WithStartupTimeout(30*time.Second),
-		),
-	)
-	require.NoError(t, err)
+	adminPG, adminConnStr := startPostgresContainer(t, ctx, "agentkeeper_admin_mcp_test")
 	t.Cleanup(func() { _ = adminPG.Terminate(ctx) })
-
-	adminConnStr, err := adminPG.ConnectionString(ctx, "sslmode=disable")
-	require.NoError(t, err)
 
 	adminMigrateURL := "pgx5" + adminConnStr[len("postgres"):]
 	require.NoError(t, adminpg.RunMigrations(adminMigrateURL))
@@ -451,23 +426,8 @@ func setupBrokerMCPTestEnvWithTTL(t *testing.T, sessionTTL time.Duration) *broke
 	require.NoError(t, err)
 	t.Cleanup(func() { adminPool.Close() })
 
-	// --- Session-manager PostgreSQL ---
-	sessionPG, err := tcpostgres.Run(ctx,
-		"postgres:16-alpine",
-		tcpostgres.WithDatabase("agentkeeper_session_mcp_test"),
-		tcpostgres.WithUsername("testuser"),
-		tcpostgres.WithPassword("testpass"),
-		testcontainers.WithWaitStrategy(
-			wait.ForLog("database system is ready to accept connections").
-				WithOccurrence(2).
-				WithStartupTimeout(30*time.Second),
-		),
-	)
-	require.NoError(t, err)
+	sessionPG, sessionConnStr := startPostgresContainer(t, ctx, "agentkeeper_session_mcp_test")
 	t.Cleanup(func() { _ = sessionPG.Terminate(ctx) })
-
-	sessionConnStr, err := sessionPG.ConnectionString(ctx, "sslmode=disable")
-	require.NoError(t, err)
 	require.NoError(t, sessionpg.RunMigrations(sessionConnStr))
 
 	sessionPool, err := pgxpool.New(ctx, sessionConnStr)
@@ -548,12 +508,23 @@ func setupBrokerMCPTestEnvWithTTL(t *testing.T, sessionTTL time.Duration) *broke
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = brokerAuditor.Close(ctx) })
 
+	mcpOpts := &brokerMCPEnvOptions{}
+	for _, opt := range opts {
+		opt(mcpOpts)
+	}
+
 	brokerAuditEmitter := brokersvc.NewAuditEmitter(brokerAuditor, logger, meter)
 	sessionValidator := sessionclient.NewClient(sessionSrv.URL, 5*time.Second, logger, tracer, meter)
 	authzChecker := adminclient.NewClient(adminSrv.URL, 5*time.Second, logger, tracer, meter)
 
-	provider, err := secret.NewFileProvider(secretsDir, secret.WithLogger(logger))
-	require.NoError(t, err)
+	var provider secret.SecretProvider
+	if mcpOpts.provider != nil {
+		provider = mcpOpts.provider
+	} else {
+		fp, fperr := secret.NewFileProvider(secretsDir, secret.WithLogger(logger))
+		require.NoError(t, fperr)
+		provider = fp
+	}
 
 	brokerService := brokersvc.NewBrokerService(
 		sessionValidator, authzChecker, provider, brokerAuditEmitter,
@@ -564,14 +535,21 @@ func setupBrokerMCPTestEnvWithTTL(t *testing.T, sessionTTL time.Duration) *broke
 	defaultClientID := adminCreateClient(t, adminSrv.URL, "mcp-identity-client")
 
 	// --- MCP server via mcptest ---
+	session := secret.SessionContext{
+		ClientID:      defaultClientID,
+		SessionID:     "system-test-session",
+		CorrelationID: "system-test-corr",
+	}
+	if mcpOpts.session != nil {
+		session = *mcpOpts.session
+		if session.ClientID == "" {
+			session.ClientID = defaultClientID
+		}
+	}
 	testIDS := &systemTestIdentitySource{
-		session: secret.SessionContext{
-			ClientID:      defaultClientID,
-			SessionID:     "system-test-session",
-			CorrelationID: "system-test-corr",
-		},
+		session: session,
 		identity: brokerdom.CallerIdentity{
-			ClientID:  defaultClientID,
+			ClientID:  session.ClientID,
 			KeyID:     "system-test-key",
 			KeyPrefix: "abcd1234",
 		},
@@ -646,22 +624,8 @@ func setupBrokerIdentityMCPTestEnvWithTTL(t *testing.T, sessionTTL, revalidation
 	tracer := traceNoop.Tracer{}
 
 	// --- Client-admin PostgreSQL ---
-	adminPG, err := tcpostgres.Run(ctx,
-		"postgres:16-alpine",
-		tcpostgres.WithDatabase("agentkeeper_admin_id_test"),
-		tcpostgres.WithUsername("testuser"),
-		tcpostgres.WithPassword("testpass"),
-		testcontainers.WithWaitStrategy(
-			wait.ForLog("database system is ready to accept connections").
-				WithOccurrence(2).
-				WithStartupTimeout(30*time.Second),
-		),
-	)
-	require.NoError(t, err)
+	adminPG, adminConnStr := startPostgresContainer(t, ctx, "agentkeeper_admin_id_test")
 	t.Cleanup(func() { _ = adminPG.Terminate(ctx) })
-
-	adminConnStr, err := adminPG.ConnectionString(ctx, "sslmode=disable")
-	require.NoError(t, err)
 
 	adminMigrateURL := "pgx5" + adminConnStr[len("postgres"):]
 	require.NoError(t, adminpg.RunMigrations(adminMigrateURL))
@@ -671,22 +635,8 @@ func setupBrokerIdentityMCPTestEnvWithTTL(t *testing.T, sessionTTL, revalidation
 	t.Cleanup(func() { adminPool.Close() })
 
 	// --- Session-manager PostgreSQL ---
-	sessionPG, err := tcpostgres.Run(ctx,
-		"postgres:16-alpine",
-		tcpostgres.WithDatabase("agentkeeper_session_id_test"),
-		tcpostgres.WithUsername("testuser"),
-		tcpostgres.WithPassword("testpass"),
-		testcontainers.WithWaitStrategy(
-			wait.ForLog("database system is ready to accept connections").
-				WithOccurrence(2).
-				WithStartupTimeout(30*time.Second),
-		),
-	)
-	require.NoError(t, err)
+	sessionPG, sessionConnStr := startPostgresContainer(t, ctx, "agentkeeper_session_id_test")
 	t.Cleanup(func() { _ = sessionPG.Terminate(ctx) })
-
-	sessionConnStr, err := sessionPG.ConnectionString(ctx, "sslmode=disable")
-	require.NoError(t, err)
 	require.NoError(t, sessionpg.RunMigrations(sessionConnStr))
 
 	sessionPool, err := pgxpool.New(ctx, sessionConnStr)
@@ -854,22 +804,8 @@ func setupSessionAPIKeyTestEnv(t *testing.T) *sessionAPIKeyTestEnv {
 	tracer := traceNoop.Tracer{}
 
 	// --- Client-admin PostgreSQL ---
-	adminPG, err := tcpostgres.Run(ctx,
-		"postgres:16-alpine",
-		tcpostgres.WithDatabase("agentkeeper_admin_ak_test"),
-		tcpostgres.WithUsername("testuser"),
-		tcpostgres.WithPassword("testpass"),
-		testcontainers.WithWaitStrategy(
-			wait.ForLog("database system is ready to accept connections").
-				WithOccurrence(2).
-				WithStartupTimeout(30*time.Second),
-		),
-	)
-	require.NoError(t, err)
+	adminPG, adminConnStr := startPostgresContainer(t, ctx, "agentkeeper_admin_ak_test")
 	t.Cleanup(func() { _ = adminPG.Terminate(ctx) })
-
-	adminConnStr, err := adminPG.ConnectionString(ctx, "sslmode=disable")
-	require.NoError(t, err)
 
 	adminMigrateURL := "pgx5" + adminConnStr[len("postgres"):]
 	require.NoError(t, adminpg.RunMigrations(adminMigrateURL))
@@ -879,22 +815,8 @@ func setupSessionAPIKeyTestEnv(t *testing.T) *sessionAPIKeyTestEnv {
 	t.Cleanup(func() { adminPool.Close() })
 
 	// --- Session-manager PostgreSQL ---
-	sessionPG, err := tcpostgres.Run(ctx,
-		"postgres:16-alpine",
-		tcpostgres.WithDatabase("agentkeeper_session_ak_test"),
-		tcpostgres.WithUsername("testuser"),
-		tcpostgres.WithPassword("testpass"),
-		testcontainers.WithWaitStrategy(
-			wait.ForLog("database system is ready to accept connections").
-				WithOccurrence(2).
-				WithStartupTimeout(30*time.Second),
-		),
-	)
-	require.NoError(t, err)
+	sessionPG, sessionConnStr := startPostgresContainer(t, ctx, "agentkeeper_session_ak_test")
 	t.Cleanup(func() { _ = sessionPG.Terminate(ctx) })
-
-	sessionConnStr, err := sessionPG.ConnectionString(ctx, "sslmode=disable")
-	require.NoError(t, err)
 	require.NoError(t, sessionpg.RunMigrations(sessionConnStr))
 
 	sessionPool, err := pgxpool.New(ctx, sessionConnStr)

@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -34,7 +33,61 @@ const (
 	openbaoImage    = "quay.io/openbao/openbao:latest"
 	openbaoPort     = "8200/tcp"
 	openbaoDevToken = "test-root-token"
+
+	// R2-H6c / T114 — bring-up hardening constants.
+	//
+	// `openbaoStartupTimeout` is deliberately 120s (not the 30s we used
+	// pre-remediation) because the first container of a cold-pull run can
+	// take 60–90s on shared CI runners; shorter budgets flaked US4.
+	openbaoStartupTimeout = 120 * time.Second
+	// `openbaoReadyLogLine` is the exact substring OpenBao 2.x prints right
+	// before the listener starts. Verified against
+	// `docker run quay.io/openbao/openbao:latest server -dev` on 2026-04-17:
+	//   "==> OpenBao server started! Log data will stream in below:"
+	openbaoReadyLogLine = "OpenBao server started"
+	// `openbaoContainerNotReadyHint` is the error substring testcontainers
+	// surfaces when the wait strategy times out; we retry once on this class
+	// before failing the test (Codex H6c — OpenBao flake retry).
+	openbaoContainerNotReadyHint = "container did not become ready"
 )
+
+// openbaoStartupWaitStrategy returns the hardened dev-mode wait strategy:
+// ForAll(log line, listening port), capped by the 120s startup budget.
+func openbaoStartupWaitStrategy() wait.Strategy {
+	return wait.ForAll(
+		wait.ForLog(openbaoReadyLogLine),
+		wait.ForListeningPort(openbaoPort),
+	).WithStartupTimeout(openbaoStartupTimeout)
+}
+
+// startOpenBaoContainer wraps testcontainers.GenericContainer with one retry
+// on the `"container did not become ready"` error class. The retry rebuilds
+// the container from scratch — the pre-existing container's Terminate is
+// best-effort because on the not-ready path the container may already be in
+// an unrecoverable state. Any other error is returned as-is so real failures
+// aren't masked.
+func startOpenBaoContainer(
+	ctx context.Context,
+	req testcontainers.ContainerRequest,
+) (testcontainers.Container, error) {
+	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+		ContainerRequest: req,
+		Started:          true,
+	})
+	if err == nil {
+		return container, nil
+	}
+	if !strings.Contains(err.Error(), openbaoContainerNotReadyHint) {
+		return nil, err
+	}
+	if container != nil {
+		_ = container.Terminate(context.Background())
+	}
+	return testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+		ContainerRequest: req,
+		Started:          true,
+	})
+}
 
 // openbaoTestEnv holds the infrastructure for OpenBao system tests.
 type openbaoTestEnv struct {
@@ -60,16 +113,11 @@ func newOpenBaoTestEnv(t *testing.T) *openbaoTestEnv {
 			"BAO_DEV_ROOT_TOKEN_ID":  openbaoDevToken,
 			"BAO_DEV_LISTEN_ADDRESS": "0.0.0.0:8200",
 		},
-		Cmd: []string{"server", "-dev"},
-		WaitingFor: wait.ForHTTP("/v1/sys/health").WithPort("8200").WithStatusCodeMatcher(func(status int) bool {
-			return status == http.StatusOK
-		}),
+		Cmd:        []string{"server", "-dev"},
+		WaitingFor: openbaoStartupWaitStrategy(),
 	}
 
-	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-		ContainerRequest: req,
-		Started:          true,
-	})
+	container, err := startOpenBaoContainer(ctx, req)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		_ = container.Terminate(context.Background())
@@ -225,15 +273,10 @@ func newOpenBaoTestEnvWithFileAudit(t *testing.T, containerAuditPath string) *op
 				FileMode:          0o644,
 			},
 		},
-		WaitingFor: wait.ForHTTP("/v1/sys/health").WithPort("8200").WithStatusCodeMatcher(func(status int) bool {
-			return status == http.StatusOK
-		}),
+		WaitingFor: openbaoStartupWaitStrategy(),
 	}
 
-	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-		ContainerRequest: req,
-		Started:          true,
-	})
+	container, err := startOpenBaoContainer(ctx, req)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		_ = container.Terminate(context.Background())
@@ -389,14 +432,14 @@ func newOpenBaoNonDevTestEnv(t *testing.T) *openbaoNonDevTestEnv {
 		Env: map[string]string{
 			"BAO_LOCAL_CONFIG": `{"storage":{"inmem":{}},"listener":{"tcp":{"address":"0.0.0.0:8200","tls_disable":"true"}},"disable_mlock":true}`,
 		},
-		Cmd:        []string{"server"},
-		WaitingFor: wait.ForListeningPort("8200"),
+		Cmd: []string{"server"},
+		WaitingFor: wait.ForAll(
+			wait.ForLog(openbaoReadyLogLine),
+			wait.ForListeningPort(openbaoPort),
+		).WithStartupTimeout(openbaoStartupTimeout),
 	}
 
-	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-		ContainerRequest: req,
-		Started:          true,
-	})
+	container, err := startOpenBaoContainer(ctx, req)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		_ = container.Terminate(context.Background())
