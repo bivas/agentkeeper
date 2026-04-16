@@ -15,10 +15,12 @@ const instrumentationName = "github.com/bivas/agentkeeper/pkg/openbao"
 type otelInstrumentation struct {
 	tracer trace.Tracer
 
-	getTotal    metric.Int64Counter
-	getDuration metric.Float64Histogram
-	authTotal   metric.Int64Counter
-	healthCheck metric.Int64Counter
+	getTotal      metric.Int64Counter
+	getDuration   metric.Float64Histogram
+	authTotal     metric.Int64Counter
+	healthCheck   metric.Int64Counter
+	renewalTotal  metric.Int64Counter
+	degradedTotal metric.Int64Counter
 }
 
 func newOTelInstrumentation(mp metric.MeterProvider, tp trace.TracerProvider) *otelInstrumentation {
@@ -41,13 +43,19 @@ func newOTelInstrumentation(mp metric.MeterProvider, tp trace.TracerProvider) *o
 		metric.WithDescription("Total number of OpenBao authentication attempts"))
 	healthCheck, _ := meter.Int64Counter("openbao_health_check_total",
 		metric.WithDescription("Total number of OpenBao health check operations"))
+	renewalTotal, _ := meter.Int64Counter("openbao_token_renewal_total",
+		metric.WithDescription("Total token renewal attempts"))
+	degradedTotal, _ := meter.Int64Counter("openbao_degraded_transitions_total",
+		metric.WithDescription("Total degraded-state transitions"))
 
 	return &otelInstrumentation{
-		tracer:      tracer,
-		getTotal:    getTotal,
-		getDuration: getDuration,
-		authTotal:   authTotal,
-		healthCheck: healthCheck,
+		tracer:        tracer,
+		getTotal:      getTotal,
+		getDuration:   getDuration,
+		authTotal:     authTotal,
+		healthCheck:   healthCheck,
+		renewalTotal:  renewalTotal,
+		degradedTotal: degradedTotal,
 	}
 }
 

@@ -2,6 +2,7 @@ package openbao
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -114,6 +115,10 @@ func (a *tokenAuth) Login(ctx context.Context, client *api.Client) (*api.Secret,
 				ttl = int(n)
 			case int:
 				ttl = n
+			case json.Number:
+				if i, err := n.Int64(); err == nil {
+					ttl = int(i)
+				}
 			}
 		}
 		if v, ok := secret.Data["renewable"]; ok {

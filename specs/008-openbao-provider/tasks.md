@@ -185,14 +185,14 @@ first and at least one Testcontainers-based system test.
 
 ### Tests for User Story 7 ⚠️
 
-- [ ] T041 [P] [US7] Write failing unit tests for TokenLifecycleManager (renewal success, renewal failure→degraded, re-auth success→healthy, shutdown) in pkg/openbao/token_lifecycle_test.go
-- [ ] T042 [P] [US7] Write failing system test: start OpenBao container + broker with short-TTL token, revoke token, verify 503 responses, re-authenticate, verify recovery in tests/system/us7_openbao_degraded_test.go
+- [X] T041 [P] [US7] Write failing unit tests for TokenLifecycleManager (renewal success, renewal failure→degraded, re-auth success→healthy, shutdown) in pkg/openbao/token_lifecycle_test.go
+- [X] T042 [P] [US7] Write failing system test: start OpenBao container + broker with short-TTL token, revoke token, verify 503 responses, re-authenticate, verify recovery in tests/system/us7_openbao_degraded_test.go
 
 ### Implementation for User Story 7
 
-- [ ] T043 [US7] Implement TokenLifecycleManager (background goroutine, LifetimeWatcher, degraded state, re-auth, metrics) in pkg/openbao/token_lifecycle.go
-- [ ] T044 [US7] Wire TokenLifecycleManager into OpenBaoProvider construction and Close() in pkg/openbao/provider.go
-- [ ] T045 [US7] Add degraded-state check at top of OpenBaoProvider.Get() (return ErrProviderUnavailable when degraded) in pkg/openbao/provider.go
+- [X] T043 [US7] Implement TokenLifecycleManager (background goroutine, LifetimeWatcher, degraded state, re-auth, metrics) in pkg/openbao/token_lifecycle.go
+- [X] T044 [US7] Wire TokenLifecycleManager into OpenBaoProvider construction and Close() in pkg/openbao/provider.go
+- [X] T045 [US7] Add degraded-state check at top of OpenBaoProvider.Get() (return ErrProviderUnavailable when degraded) in pkg/openbao/provider.go
 
 **Checkpoint**: User Story 7 complete — broker gracefully degrades and auto-recovers. System test proves full lifecycle.
 

@@ -28,6 +28,7 @@ const (
 type Provider struct {
 	client       *api.Client
 	authMethod   AuthMethod
+	lifecycle    *TokenLifecycleManager
 	kvVersion    int
 	mountPath    string
 	pathPrefix   string
@@ -89,6 +90,11 @@ func NewProvider(cfg Config, opts ...Option) (*Provider, error) {
 	}
 	client.SetToken(authSecret.Auth.ClientToken)
 
+	lifecycle, err := NewTokenLifecycleManager(client, authMethod, authSecret, o.logger, otelInstr)
+	if err != nil {
+		return nil, fmt.Errorf("openbao: starting token lifecycle: %w", err)
+	}
+
 	o.logger.Info("openbao.provider.init",
 		zap.String("address", cfg.Address),
 		zap.Int("kv_version", cfg.KVVersion),
@@ -99,6 +105,7 @@ func NewProvider(cfg Config, opts ...Option) (*Provider, error) {
 	return &Provider{
 		client:       client,
 		authMethod:   authMethod,
+		lifecycle:    lifecycle,
 		kvVersion:    cfg.KVVersion,
 		mountPath:    cfg.KVMount,
 		pathPrefix:   cfg.PathPrefix,
@@ -110,6 +117,10 @@ func NewProvider(cfg Config, opts ...Option) (*Provider, error) {
 
 // Get retrieves a secret by logical name from the OpenBao KV engine.
 func (p *Provider) Get(ctx context.Context, name string) (secret.SecretValue, error) {
+	if p.lifecycle != nil && p.lifecycle.IsDegraded() {
+		return secret.SecretValue{}, fmt.Errorf("%w: token lifecycle degraded", secret.ErrProviderUnavailable)
+	}
+
 	start := time.Now()
 	ctx, span := p.otel.startSpan(ctx, "openbao.get",
 		attribute.String("logical_name", name),
@@ -288,7 +299,9 @@ func (p *Provider) Health() secret.HealthStatus {
 }
 
 // Close stops the token lifecycle manager and releases resources.
-// Full lifecycle management is implemented in Phase 9.
 func (p *Provider) Close() error {
+	if p.lifecycle != nil {
+		return p.lifecycle.Close()
+	}
 	return nil
 }
