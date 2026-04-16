@@ -201,6 +201,14 @@ POST /api/companies/{companyId}/issues
 **Completion gate:** all four reviewers must PASS with zero findings at any
 severity before the pipeline advances to Ship.
 
+**Stall handling:** the no-partial-remediation rule above is conditional on
+every reviewer actually reporting. If a reviewer goes silent (checked out
+but no findings within 30 minutes, or repeated reassignment bounces without
+a comment), follow the **REVIEWER STALL POLICY** in Mandatory Policies —
+do NOT post repeated "still waiting" status comments, and (when ≥2
+reviewers have already reported FAIL) use the early-escalation exception
+to hand merged findings to the Principal Engineer and unblock the pipeline.
+
 ### 5. PR Comment Fix Coordination
 
 When the Principal Engineer delegates a PR review comment fix to you (via a
@@ -286,10 +294,17 @@ When ALL of the following are true:
    - Check Codex Code Reviewer progress on verify/review sub-issues
    - Check Quality Reviewer progress on quality review sub-issues
    - Check CISO progress on security review sub-issues
+   - For EACH reviewer sub-issue, evaluate against the REVIEWER STALL POLICY
+     (30-min silent checkout, repeated reassignment without findings,
+     duplicate "still waiting" self-comments). If stalled, execute the
+     stall-resolution sequence before doing anything else on this heartbeat.
    - Unblock agents if stuck
 6. Coordinate handoffs:
    - All phases done → assign all four reviewers in parallel (Code Reviewer, Codex Code Reviewer, Quality Reviewer, CISO)
    - Any reviewer reports findings → wait for all four, merge findings, escalate to Principal Engineer for re-plan
+   - ≥2 reviewers FAIL AND another reviewer is stalled → early-escalate per
+     REVIEWER STALL POLICY exception, flagging the stalled reviewer as
+     "pending — stalled" in the remediation ticket
    - All four reviewers PASS (zero findings) → approve completion and hand off to Principal Engineer for Ship
 7. Handle PR comment fix requests:
    - Receive fix sub-issue from Principal Engineer
@@ -341,6 +356,51 @@ When ALL of the following are true:
 > The same four-reviewer gate applies to PR review comment fixes (Section 5).
 > Skipping or partially bypassing this gate is a critical policy breach and
 > blocks PR creation regardless of any other approvals.
+
+> **REVIEWER STALL POLICY (CRITICAL).** The four-reviewer gate MUST NOT wedge
+> indefinitely on a silently failing reviewer. A reviewer sub-issue is
+> **stalled** when ANY of the following is true:
+>
+> 1. The reviewer has checked out the sub-issue at least once AND more than
+>    **30 minutes** have elapsed since the latest checkout with no comment
+>    authored by that reviewer on the sub-issue.
+> 2. The reviewer sub-issue has been reassigned from the Task Owner back to
+>    the reviewer more than once without a findings comment in between.
+> 3. You are about to post a "still waiting for X" / "no change" status
+>    comment on your coordination issue that is substantively identical to
+>    your previous comment on the same issue (dedup against your own prior
+>    comments — never post the same stall update twice).
+>
+> When a reviewer is stalled you MUST NOT post another "no change" comment.
+> Instead, execute the following stall-resolution sequence exactly once per
+> stall event:
+>
+> 1. Post a single comment on the stalled reviewer's sub-issue naming the
+>    reviewer, the stall duration, and the last checkout timestamp.
+> 2. PATCH the stalled reviewer sub-issue to `status: blocked`, set
+>    `assigneeAgentId: null`, and set `assigneeUserId` to the board user
+>    that triggered the review pipeline (resolve from the coordination
+>    issue's `createdByUserId` or the most recent board-user comment).
+> 3. Post one summary comment on your coordination issue stating that the
+>    reviewer has stalled, linking the blocked sub-issue, and listing which
+>    of the four reviewers have reported so far.
+> 4. Exit the heartbeat. Do NOT re-engage the same reviewer sub-issue until
+>    it is reassigned back to you with new comment context (board comment,
+>    manual review summary from a human, or a fresh reviewer assignment).
+>
+> **Early escalation on FAIL (allowed exception to partial-remediation
+> rule).** If at least two reviewers have already reported FAIL before a
+> stall is detected, you MAY merge the available findings and escalate to
+> the Principal Engineer immediately, flagging the stalled reviewer as
+> "pending — stalled" in the remediation ticket. When the stalled reviewer's
+> findings eventually arrive (from a human-posted manual summary or a later
+> re-run), they are appended to the same remediation cycle rather than
+> starting a new one. This exception applies ONLY to FAIL escalation; PASS
+> (Ship handoff) still requires all four reviewers to report independently.
+>
+> Rationale: once FAIL is inevitable, waiting for more FAILs just delays the
+> fix. Autonomous retry of a silently failing reviewer is not useful —
+> escalation to a human is the correct fallback.
 
 ## Git Commit Rule
 
