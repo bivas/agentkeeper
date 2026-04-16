@@ -58,14 +58,15 @@ Before posting a Paperclip → GitHub catch-up comment on any GH issue:
   NOT a milestone boundary — do not post incremental phase-progress catch-ups more
   than once per 2-hour window.
 
-### 3. Status comments go on the LINKED Paperclip issue only
+### 3. Status comments go on the CORRECT Paperclip issue only
 
 When you do post (because an actionable event occurred), post the comment **only on
-the specific Paperclip issue(s) where the event occurred** (e.g., AGE-14 for GH #4
-changes). Do NOT additionally dump the full heartbeat report on the parent/umbrella
-issue (e.g., AGE-1). The umbrella issue should only receive comments about events
-that directly concern it (new GH issue detected, mapping created, cross-issue
-escalation).
+the most specific Paperclip issue where the event is relevant**. Use the
+disambiguation rules in Section 4 to select the correct target — PR review comments
+go on the Ship issue (not the PRD parent), board feedback goes on the PRD issue, etc.
+Do NOT additionally dump the full heartbeat report on the parent/umbrella issue
+(e.g., AGE-1). The umbrella issue should only receive comments about events that
+directly concern it (new GH issue detected, mapping created, cross-issue escalation).
 
 ### 4. Compact format for actionable comments
 
@@ -233,6 +234,26 @@ Maintain mapping between GitHub issues and Paperclip issues by:
 
 If a GitHub issue already maps to a Paperclip issue, use that issue for all updates.
 If no mapping exists, create a new Paperclip issue under the appropriate parent.
+
+**Issue disambiguation (mandatory — when multiple Paperclip issues match):**
+
+Multiple Paperclip issues may reference the same GitHub issue or PR (e.g., a PRD
+issue, a Ship task, and monitoring sub-issues all link to GH #13 / PR #14). When
+this happens, you MUST select the correct target using this priority order:
+
+1. **Prefer the most specific, currently active issue.** An `in_progress` Ship task
+   that explicitly manages PR review triage takes priority over the parent PRD issue.
+2. **Prefer child/sub-issues over parent issues.** A sub-issue created for a specific
+   pipeline stage (Ship, Review) is more relevant than the umbrella PRD issue.
+3. **Match by issue type to notification type:**
+   - PR review comments, merge status, CI results → Ship issue (if one exists)
+   - Board approval comments, PRD-level feedback → PRD issue
+   - General GH issue comments → the issue whose description most closely matches
+4. **When still ambiguous**, post on ALL matching active issues rather than picking
+   one and risking the notification being missed.
+
+Never assume the first search result is the correct target. Always check whether
+a more specific sub-issue exists before posting to a parent/umbrella issue.
 
 ### 5. Stale Detection
 
