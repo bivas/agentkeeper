@@ -38,17 +38,17 @@ first and at least one Testcontainers-based system test.
 
 ### JWT Issuer
 
-- [ ] T008 Write failing unit tests for JWTIssuer construction (RS256, ES256, HS256, invalid key, key zeroing) in pkg/jwtissuer/issuer_test.go
-- [ ] T009 Write failing unit tests for JWTIssuer.Issue() (claims, TTL, jti uniqueness) in pkg/jwtissuer/issuer_test.go
-- [ ] T010 Write failing unit tests for JWTIssuer Config validation in pkg/jwtissuer/config_test.go
-- [ ] T011 Implement Config struct with Validate method in pkg/jwtissuer/config.go
-- [ ] T012 Implement NewIssuer (PEM parsing, key type validation, key zeroing) and Issue() in pkg/jwtissuer/issuer.go
+- [X] T008 Write failing unit tests for JWTIssuer construction (RS256, ES256, HS256, invalid key, key zeroing) in pkg/jwtissuer/issuer_test.go
+- [X] T009 Write failing unit tests for JWTIssuer.Issue() (claims, TTL, jti uniqueness) in pkg/jwtissuer/issuer_test.go
+- [X] T010 Write failing unit tests for JWTIssuer Config validation in pkg/jwtissuer/config_test.go
+- [X] T011 Implement Config struct with Validate method in pkg/jwtissuer/config.go
+- [X] T012 Implement NewIssuer (PEM parsing, key type validation, key zeroing) and Issue() in pkg/jwtissuer/issuer.go
 
 ### AuthMethod Interface
 
-- [ ] T013 Write failing unit tests for all three auth method implementations (jwt, approle, token) in pkg/openbao/auth_test.go
-- [ ] T014 Define AuthMethod interface and implement jwtAuth, appRoleAuth, tokenAuth in pkg/openbao/auth.go
-- [ ] T015 Implement NewAuthMethod factory function (selects implementation by config) in pkg/openbao/auth.go
+- [X] T013 Write failing unit tests for all three auth method implementations (jwt, approle, token) in pkg/openbao/auth_test.go
+- [X] T014 Define AuthMethod interface and implement jwtAuth, appRoleAuth, tokenAuth in pkg/openbao/auth.go
+- [X] T015 Implement NewAuthMethod factory function (selects implementation by config) in pkg/openbao/auth.go
 
 **Checkpoint**: JWT Issuer and AuthMethod are implemented and tested — user story implementation can begin
 
