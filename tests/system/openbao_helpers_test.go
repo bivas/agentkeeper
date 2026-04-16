@@ -39,6 +39,7 @@ type openbaoTestEnv struct {
 	tokenFile string
 	client    *api.Client
 	logger    *zap.Logger
+	container testcontainers.Container
 }
 
 // newOpenBaoTestEnv starts an OpenBao dev container and returns a test
@@ -100,6 +101,7 @@ func newOpenBaoTestEnv(t *testing.T) *openbaoTestEnv {
 		tokenFile: tokenFile,
 		client:    client,
 		logger:    logger,
+		container: container,
 	}
 }
 

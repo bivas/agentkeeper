@@ -229,6 +229,132 @@ func TestName_ReturnsOpenBao(t *testing.T) {
 	assert.Equal(t, "openbao", p.Name())
 }
 
+// --- T034: Per-Request Client Cloning with SessionContext Headers ---
+
+func TestGet_WithSessionContext_SetsHeaders(t *testing.T) {
+	var capturedHeaders http.Header
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/secret/data/db/password" && r.Method == http.MethodGet {
+			capturedHeaders = r.Header.Clone()
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(kvv2ResponseJSON(map[string]interface{}{
+				"password": "secret-val",
+			}))
+			return
+		}
+		writeErrorResponse(w, http.StatusNotFound)
+	})
+
+	client := newTestClient(t, handler)
+	p := newTestProvider(t, client, 2, "")
+
+	ctx := secret.WithSessionContext(context.Background(), secret.SessionContext{
+		ClientID:      "client-abc",
+		SessionID:     "session-xyz",
+		CorrelationID: "corr-123",
+	})
+
+	_, err := p.Get(ctx, "db/password")
+	require.NoError(t, err)
+
+	assert.Equal(t, "client-abc", capturedHeaders.Get("X-Agentkeeper-Client-ID"))
+	assert.Equal(t, "session-xyz", capturedHeaders.Get("X-Agentkeeper-Session-ID"))
+	assert.Equal(t, "corr-123", capturedHeaders.Get("X-Agentkeeper-Correlation-ID"))
+}
+
+func TestGet_WithoutSessionContext_NoHeaders(t *testing.T) {
+	var capturedHeaders http.Header
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/secret/data/db/password" && r.Method == http.MethodGet {
+			capturedHeaders = r.Header.Clone()
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(kvv2ResponseJSON(map[string]interface{}{
+				"password": "secret-val",
+			}))
+			return
+		}
+		writeErrorResponse(w, http.StatusNotFound)
+	})
+
+	client := newTestClient(t, handler)
+	p := newTestProvider(t, client, 2, "")
+
+	_, err := p.Get(context.Background(), "db/password")
+	require.NoError(t, err)
+
+	assert.Empty(t, capturedHeaders.Get("X-Agentkeeper-Client-ID"))
+	assert.Empty(t, capturedHeaders.Get("X-Agentkeeper-Session-ID"))
+	assert.Empty(t, capturedHeaders.Get("X-Agentkeeper-Correlation-ID"))
+}
+
+func TestGet_WithPartialSessionContext_SetsOnlyNonEmpty(t *testing.T) {
+	var capturedHeaders http.Header
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/secret/data/db/password" && r.Method == http.MethodGet {
+			capturedHeaders = r.Header.Clone()
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(kvv2ResponseJSON(map[string]interface{}{
+				"password": "secret-val",
+			}))
+			return
+		}
+		writeErrorResponse(w, http.StatusNotFound)
+	})
+
+	client := newTestClient(t, handler)
+	p := newTestProvider(t, client, 2, "")
+
+	ctx := secret.WithSessionContext(context.Background(), secret.SessionContext{
+		ClientID: "client-only",
+	})
+
+	_, err := p.Get(ctx, "db/password")
+	require.NoError(t, err)
+
+	assert.Equal(t, "client-only", capturedHeaders.Get("X-Agentkeeper-Client-ID"))
+	assert.Empty(t, capturedHeaders.Get("X-Agentkeeper-Session-ID"))
+	assert.Empty(t, capturedHeaders.Get("X-Agentkeeper-Correlation-ID"))
+}
+
+func TestGet_WithSessionContext_DoesNotMutateBaseClient(t *testing.T) {
+	callCount := 0
+	var firstCallHeaders, secondCallHeaders http.Header
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/secret/data/db/password" && r.Method == http.MethodGet {
+			callCount++
+			if callCount == 1 {
+				firstCallHeaders = r.Header.Clone()
+			} else {
+				secondCallHeaders = r.Header.Clone()
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(kvv2ResponseJSON(map[string]interface{}{
+				"password": "secret-val",
+			}))
+			return
+		}
+		writeErrorResponse(w, http.StatusNotFound)
+	})
+
+	client := newTestClient(t, handler)
+	p := newTestProvider(t, client, 2, "")
+
+	ctxWithSC := secret.WithSessionContext(context.Background(), secret.SessionContext{
+		ClientID:      "client-abc",
+		SessionID:     "session-xyz",
+		CorrelationID: "corr-123",
+	})
+	_, err := p.Get(ctxWithSC, "db/password")
+	require.NoError(t, err)
+
+	_, err = p.Get(context.Background(), "db/password")
+	require.NoError(t, err)
+
+	assert.Equal(t, "client-abc", firstCallHeaders.Get("X-Agentkeeper-Client-ID"))
+	assert.Empty(t, secondCallHeaders.Get("X-Agentkeeper-Client-ID"),
+		"base client must not retain headers from previous session-scoped request")
+}
+
 func TestHealth_DefaultHealthy(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/v1/sys/health") {

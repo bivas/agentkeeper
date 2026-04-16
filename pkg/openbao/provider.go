@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -15,6 +16,12 @@ import (
 	api "github.com/openbao/openbao/api/v2"
 
 	"github.com/bivas/agentkeeper/pkg/secret"
+)
+
+const (
+	headerClientID      = "X-Agentkeeper-Client-ID"
+	headerSessionID     = "X-Agentkeeper-Session-ID"
+	headerCorrelationID = "X-Agentkeeper-Correlation-ID"
 )
 
 // Provider implements secret.SecretProvider backed by an OpenBao KV engine.
@@ -134,11 +141,16 @@ func (p *Provider) get(ctx context.Context, name string) (secret.SecretValue, er
 		return secret.SecretValue{}, err
 	}
 
+	client, err := p.clientForContext(ctx)
+	if err != nil {
+		return secret.SecretValue{}, fmt.Errorf("openbao: cloning client for session context: %w", err)
+	}
+
 	var kvData map[string]interface{}
 
 	switch p.kvVersion {
 	case 2:
-		kvSecret, err := p.client.KVv2(p.mountPath).Get(ctx, resolved)
+		kvSecret, err := client.KVv2(p.mountPath).Get(ctx, resolved)
 		if err != nil {
 			return secret.SecretValue{}, p.mapError(err)
 		}
@@ -148,7 +160,7 @@ func (p *Provider) get(ctx context.Context, name string) (secret.SecretValue, er
 		kvData = kvSecret.Data
 
 	case 1:
-		kvSecret, err := p.client.KVv1(p.mountPath).Get(ctx, resolved)
+		kvSecret, err := client.KVv1(p.mountPath).Get(ctx, resolved)
 		if err != nil {
 			return secret.SecretValue{}, p.mapError(err)
 		}
@@ -175,6 +187,36 @@ func (p *Provider) get(ctx context.Context, name string) (secret.SecretValue, er
 		Data:     data,
 		Metadata: map[string]string{"provider": p.providerName},
 	}, nil
+}
+
+// clientForContext returns a client with SessionContext headers set when
+// SessionContext is present in ctx. When absent, the base client is returned
+// directly (zero allocation path for non-MCP requests).
+func (p *Provider) clientForContext(ctx context.Context) (*api.Client, error) {
+	sc, ok := secret.SessionContextFromContext(ctx)
+	if !ok {
+		return p.client, nil
+	}
+
+	cloned, err := p.client.Clone()
+	if err != nil {
+		return nil, err
+	}
+	cloned.SetToken(p.client.Token())
+
+	hdrs := make(http.Header)
+	if sc.ClientID != "" {
+		hdrs.Set(headerClientID, sc.ClientID)
+	}
+	if sc.SessionID != "" {
+		hdrs.Set(headerSessionID, sc.SessionID)
+	}
+	if sc.CorrelationID != "" {
+		hdrs.Set(headerCorrelationID, sc.CorrelationID)
+	}
+
+	cloned.SetHeaders(hdrs)
+	return cloned, nil
 }
 
 // mapError translates OpenBao SDK errors to pkg/secret sentinel errors.

@@ -146,13 +146,13 @@ first and at least one Testcontainers-based system test.
 
 ### Tests for User Story 5 ⚠️
 
-- [ ] T034 [P] [US5] Write failing unit tests for per-request client cloning with SessionContext headers (with/without context) in pkg/openbao/provider_test.go
-- [ ] T035 [P] [US5] Write failing system test: start OpenBao container with file audit enabled, send request with SessionContext, verify X-Agentkeeper-* headers in audit log; send request without SessionContext, verify no headers in tests/system/us5_openbao_audit_test.go
+- [X] T034 [P] [US5] Write failing unit tests for per-request client cloning with SessionContext headers (with/without context) in pkg/openbao/provider_test.go
+- [X] T035 [P] [US5] Write failing system test: start OpenBao container with file audit enabled, send request with SessionContext, verify X-Agentkeeper-* headers in audit log; send request without SessionContext, verify no headers in tests/system/us5_openbao_audit_test.go
 
 ### Implementation for User Story 5
 
-- [ ] T036 [US5] Implement per-request client cloning with SessionContext header injection in OpenBaoProvider.Get() in pkg/openbao/provider.go
-- [ ] T037 [US5] Enable file audit device in Testcontainers helper for audit correlation tests in tests/system/openbao_helpers_test.go
+- [X] T036 [US5] Implement per-request client cloning with SessionContext header injection in OpenBaoProvider.Get() in pkg/openbao/provider.go
+- [X] T037 [US5] Enable file audit device in Testcontainers helper for audit correlation tests in tests/system/openbao_helpers_test.go
 
 **Checkpoint**: User Story 5 complete — SessionContext headers propagate to OpenBao. Audit log forensic trail verified.
 
