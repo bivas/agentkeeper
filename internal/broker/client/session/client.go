@@ -265,7 +265,8 @@ func (c *Client) ResolveKey(ctx context.Context, rawKey string) (*identity.Resol
 		c.logger.Warn("broker.apikey.resolve.failed", zap.Int("status_code", resp.StatusCode))
 		switch resp.StatusCode {
 		case http.StatusUnauthorized, http.StatusForbidden,
-			http.StatusNotFound, http.StatusGone:
+			http.StatusNotFound, http.StatusGone,
+			http.StatusUnprocessableEntity:
 			return nil, fmt.Errorf("%w: status %d", domain.ErrKeyRejected, resp.StatusCode)
 		default:
 			return nil, fmt.Errorf("%w: resolve returned %d", domain.ErrSessionManagerUnavailable, resp.StatusCode)
