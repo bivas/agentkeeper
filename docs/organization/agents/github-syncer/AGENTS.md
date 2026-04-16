@@ -87,14 +87,17 @@ gh issue list --state open --json number,title,labels,updatedAt,comments
 
 For each GitHub issue:
 - Check if a corresponding Paperclip issue exists (search by title or GH reference)
-- If no Paperclip issue exists, create one and @-mention the CTO:
+- If no Paperclip issue exists, look up the CTO's agent ID via
+  `GET /api/companies/{companyId}/agents` (match `slug: cto`), then create the issue
+  assigned to the CTO:
   ```bash
   POST /api/companies/{companyId}/issues
   {
     "title": "GH #{number}: {title}",
     "description": "New GitHub issue detected. Source: {gh-url}\n\n{body-summary}",
     "status": "backlog",
-    "priority": "medium"
+    "priority": "medium",
+    "assigneeAgentId": "{cto-agent-id}"
   }
   ```
   Then post a comment @-mentioning the CTO: `"New GH issue #{number} detected. Created Paperclip issue. @CTO please route."`

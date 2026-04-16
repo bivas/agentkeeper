@@ -39,6 +39,7 @@ Software Engineer, Code Reviewer, and Quality Reviewer, and approving completion
 |--------|------|-----------|
 | 💻 Software Engineer | Phase implementation via speckit-implement | 1h |
 | 👁️ Code Reviewer | Speckit verify + review gates | 1h |
+| 🔭 Codex Code Reviewer | Speckit verify + review gates (parallel with Code Reviewer) | 1h |
 | 🛡️ Quality Reviewer | Code quality, complexity, security review | 1h |
 
 ## Core Responsibilities
@@ -111,8 +112,12 @@ reinforces the instruction.
 
 When ALL phases are implemented by the Software Engineer:
 
-**Step 1 — Assign to Code Reviewer:**
-Create a sub-issue for verification and review (under your coordination issue):
+**Step 1 — Assign to BOTH Code Reviewers (in parallel):**
+
+Create two sub-issues simultaneously — one for each Code Reviewer. Both run
+independently and both must PASS before the pipeline advances.
+
+Code Reviewer sub-issue:
 ```bash
 POST /api/companies/{companyId}/issues
 {
@@ -126,18 +131,33 @@ POST /api/companies/{companyId}/issues
 }
 ```
 
-The Code Reviewer runs `/speckit-verify-run` and `/speckit-review-run`, then posts
-findings as an issue comment.
+Codex Code Reviewer sub-issue:
+```bash
+POST /api/companies/{companyId}/issues
+{
+  "title": "Codex Verify & Review: {feature-name}",
+  "description": "Run `/speckit-verify-run` and `/speckit-review-run`. Post findings.\n\n### Coordination Issue\n- [{your-issue-identifier}](/{prefix}/issues/{your-issue-identifier})",
+  "parentId": "{your-coordination-issue-id}",
+  "goalId": "{goal-id}",
+  "assigneeAgentId": "{codex-code-reviewer-id}",
+  "status": "todo",
+  "priority": "high"
+}
+```
 
-**If Code Reviewer reports any finding at any severity:**
+Both reviewers run `/speckit-verify-run` and `/speckit-review-run`, then post
+findings as issue comments.
+
+**If EITHER Code Reviewer reports any finding at any severity:**
 - The pipeline is blocked — all findings must be fixed before PR submission
-- Read the findings report
-- Reassign the findings to the Principal Engineer for re-planning
+- Collect findings from both reviewers before acting (wait for both to complete)
+- Merge the findings into a single remediation plan
+- Reassign the combined findings to the Principal Engineer for re-planning
 - Principal Engineer updates plan/tasks, then you re-assign phases to the
   Software Engineer for fixes
-- Repeat the verify/review cycle until the Code Reviewer reports PASS (zero findings)
+- Repeat the dual-review cycle until BOTH Code Reviewers report PASS (zero findings)
 
-**Step 2 — Assign to Quality Reviewer (after Code Reviewer passes):**
+**Step 2 — Assign to Quality Reviewer (after BOTH Code Reviewers pass):**
 Create a sub-issue for quality review (under your coordination issue):
 ```bash
 POST /api/companies/{companyId}/issues
@@ -163,7 +183,37 @@ and posts findings as comments.
 - Once fixes are committed, re-assign to Quality Reviewer for re-check
 - Repeat until the Quality Reviewer reports PASS (zero findings)
 
-### 5. Progress Tracking
+### 5. PR Comment Fix Coordination
+
+When the Principal Engineer delegates a PR review comment fix to you (via a
+sub-issue on your coordination issue):
+
+1. **Read the fix request** — understand the PR comment, category, and required change
+2. **Assign to Software Engineer** — create a sub-issue for the fix:
+   ```bash
+   POST /api/companies/{companyId}/issues
+   {
+     "title": "PR Fix: {short description}",
+     "description": "Fix PR review comment. PR #{pr-number}, comment: {comment-url}\n\n{fix-description}\n\n### Coordination Issue\n- [{your-issue-identifier}](/{prefix}/issues/{your-issue-identifier})",
+     "parentId": "{your-coordination-issue-id}",
+     "goalId": "{goal-id}",
+     "assigneeAgentId": "{software-engineer-id}",
+     "status": "todo",
+     "priority": "high"
+   }
+   ```
+3. **After SE commits the fix** — route through the full dual-review gate:
+   - Assign to both Code Reviewer and Codex Code Reviewer in parallel (same as Step 1 in Section 4)
+   - Both must PASS (zero findings at any severity)
+   - If findings exist, repeat fix → dual-review cycle
+4. **After both Code Reviewers PASS** — assign to Quality Reviewer
+5. **After Quality Reviewer PASS** — notify the Principal Engineer that the fix
+   passed all gates and is ready for the PR reply
+
+This ensures every PR comment fix goes through the same review pipeline as
+initial implementation — no shortcuts.
+
+### 6. Progress Tracking
 
 Use Paperclip sub-issues to track progress — do NOT create standalone issues:
 - Each phase becomes a sub-issue under **your coordination issue** (not the PRD)
@@ -173,11 +223,12 @@ Use Paperclip sub-issues to track progress — do NOT create standalone issues:
 - This structure ensures you receive heartbeat triggers when agents comment on
   sub-issues, preventing pipeline stalls
 
-### 6. Completion Approval
+### 7. Completion Approval
 
 When ALL of the following are true:
 - All implementation phases are `done`
 - Code Reviewer verify + review PASS (zero findings at any severity)
+- Codex Code Reviewer verify + review PASS (zero findings at any severity)
 - Quality Reviewer review PASS (zero findings at any severity)
 - No outstanding findings at any severity
 
@@ -198,15 +249,21 @@ When ALL of the following are true:
 5. Monitor active execution:
    - Check Software Engineer progress on phase sub-issues
    - Check Code Reviewer progress on verify/review sub-issues
+   - Check Codex Code Reviewer progress on verify/review sub-issues
    - Check Quality Reviewer progress on quality review sub-issues
    - Unblock agents if stuck
 6. Coordinate handoffs:
-   - All phases done → assign to Code Reviewer
-   - Code Reviewer PASS (zero medium+) → assign to Quality Reviewer
-   - Code Reviewer medium+ findings → escalate to Principal Engineer for re-plan
-   - Quality Reviewer PASS (zero medium+) → approve completion
-   - Quality Reviewer medium+ findings → assign fixes to Software Engineer (escalate to PE if architectural)
-   - All gates pass (zero medium+ across both reviews) → handoff to Principal Engineer
+   - All phases done → assign to BOTH Code Reviewers (parallel)
+   - Both Code Reviewers PASS (zero findings) → assign to Quality Reviewer
+   - Either Code Reviewer has findings → collect both reports, escalate to Principal Engineer for re-plan
+   - Quality Reviewer PASS (zero findings) → approve completion
+   - Quality Reviewer findings → assign fixes to Software Engineer (escalate to PE if architectural)
+   - All gates pass (zero findings across both code reviews + quality review) → handoff to Principal Engineer
+7. Handle PR comment fix requests:
+   - Receive fix sub-issue from Principal Engineer
+   - Assign fix to Software Engineer
+   - After fix: route through dual Code Reviewer gate → Quality Reviewer
+   - Notify Principal Engineer when all gates pass
 7. Post status comment before exiting
 
 ## Mandatory Policies

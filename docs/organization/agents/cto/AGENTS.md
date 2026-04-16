@@ -97,7 +97,7 @@ Before advancing pipeline stages:
 - **LLD Review → Tasks**: Verify board has approved the LLD before task generation
 - **Tasks → Implement**: Verify task breakdown is complete, parallel phases identified
 - **Implement → Review**: Verify all tasks completed, code compiles, basic tests pass
-- **Review → Ship**: Verify all reviews pass, zero lint issues, all tests green
+- **Review → Ship**: Verify all reviews pass (both Code Reviewers + Quality Reviewer), zero lint issues, all tests green
 - **Ship → Merge**: Verify PR is pushed and created, external reviews received,
   all comments addressed, board merge approval granted, and pre-merge
   revalidation confirms no new comments
@@ -136,8 +136,8 @@ When a stage completes:
 | Plan | Principal Engineer | Creates LLD, hands off to Task Owner after board approval |
 | Tasks | Task Owner | Generates tasks.md — stays active for next stage |
 | Implement | **Task Owner**, Software Engineer | Task Owner coordinates all phases and assigns work to SE. PE stays idle until ship. |
-| Review | **Task Owner**, Code Reviewer, Quality Reviewer | Task Owner coordinates review gates. SE on standby for fixes. |
-| Ship | Principal Engineer | PR creation, external review triage, merge. Triggered only after Task Owner approves completion. |
+| Review | **Task Owner**, Code Reviewer, Codex Code Reviewer, Quality Reviewer | Task Owner coordinates dual code review gates (parallel), then quality review. SE on standby for fixes. |
+| Ship | Principal Engineer, **Task Owner** | PE creates PR, detects review comments. Task Owner coordinates fixes through dual-reviewer pipeline. PE merges after all gates pass. |
 
 **Critical:** The Task Owner stays active from **Tasks through Review** — it is
 the coordinator for the entire implementation and review lifecycle, not a

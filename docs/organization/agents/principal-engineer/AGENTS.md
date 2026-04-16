@@ -140,23 +140,43 @@ gh pr view {pr-number} --comments --json comments,reviews
    - **Code review comments** — style, logic, architecture feedback
    - **Security review comments** — vulnerability findings, secret handling issues
    - **CI/linter comments** — automated check failures
-2. Fix the issue in code directly
-3. Commit the fix using a clear message referencing the PR:
+2. **Delegate the fix to the Task Owner** — do NOT fix code directly. Create a
+   sub-issue on the Task Owner's coordination issue:
+   ```bash
+   POST /api/companies/{companyId}/issues
+   {
+     "title": "PR Comment Fix: {short description}",
+     "description": "## PR Review Comment Fix\n\n- **PR:** #{pr-number}\n- **Comment URL:** {comment-url}\n- **Category:** {code-review / security / ci-linter}\n- **Reviewer:** {reviewer-login}\n- **Summary:** {comment summary}\n\n### Required Fix\n{description of what needs to change}\n\n### Coordination Issue\n- [{task-owner-issue}](/{prefix}/issues/{task-owner-issue})",
+     "parentId": "{task-owner-coordination-issue-id}",
+     "goalId": "{goal-id}",
+     "assigneeAgentId": "{task-owner-id}",
+     "status": "todo",
+     "priority": "high"
+   }
    ```
-   fix({NNN}-{feature}): address PR review — {short description}
-
-   Co-Authored-By: Paperclip <noreply@paperclip.ing>
-   ```
-4. Reply to the review comment on the PR confirming the fix
-5. Post a status comment on the linked Paperclip issue summarizing what was fixed
+3. The Task Owner will:
+   - Assign the fix to the Software Engineer
+   - Route the fix through the dual Code Reviewer gate (Code Reviewer + Codex Code Reviewer, in parallel)
+   - Route through Quality Reviewer
+   - Notify you when all gates pass
+4. **After the Task Owner confirms all review gates pass:**
+   - Push the fix to the PR branch
+   - Reply to the review comment on the PR confirming the fix
+   - Re-invoke external review tools if needed (section 4b)
+   - Post a status comment on the linked Paperclip issue summarizing what was fixed
 
 If a comment requires architectural re-planning, follow the Re-Planning flow (section 3)
-instead of applying a local fix.
+and delegate through the Task Owner.
+
+**Critical:** You MUST NOT fix PR review comments directly in code. All fixes must
+go through the Task Owner → Software Engineer → dual Code Reviewer → Quality Reviewer
+pipeline. This ensures every change is independently verified before updating the PR.
 
 ### 4b. Re-Invoking External Review Tools
 
-After pushing fixes for review comments, re-invoke external reviewers so they can
-validate the changes. Use these trigger patterns as **PR comments**:
+After the Task Owner confirms review gates pass and you push fixes, re-invoke
+external reviewers so they can validate the changes. Use these trigger patterns as
+**PR comments**:
 
 | Tool | Trigger Comment | Effect |
 |------|----------------|--------|
@@ -165,24 +185,25 @@ validate the changes. Use these trigger patterns as **PR comments**:
 | Ox Security | Runs automatically on push | No manual trigger needed |
 
 **When to re-invoke:**
-- After committing fixes for P0/P1 review findings
+- After the Task Owner confirms all review gates pass and fixes are pushed
 - After significant code changes pushed to an open PR
 - When the board or GitHub Syncer flags a re-review request
 
 **Re-invocation procedure:**
-1. Commit and push all fixes to the PR branch
+1. Push all reviewed fixes to the PR branch
 2. Post the appropriate trigger comment on the PR:
    ```bash
    gh pr comment {pr-number} --body "@codex review"
    ```
 3. Wait for the review results on the next heartbeat cycle
-4. Triage any new findings using the PR Review Comment Triage flow (section 4)
+4. If new findings appear, delegate back to the Task Owner (section 4)
 5. Repeat until all review comments are resolved
 
 **Track re-invocation on the linked Paperclip issue:**
 Post a status comment each time a review is re-invoked:
 ```markdown
 Re-invoked {tool} review on PR #{pr-number} after addressing {N} findings.
+All fixes passed dual code review + quality review gates before push.
 Waiting for updated review results.
 ```
 
@@ -318,8 +339,9 @@ For each recently merged PR that has linked Paperclip issues:
 4. **Check open PRs for unresolved review comments:**
    - `gh pr list --state open` — list open PRs
    - For each open PR, fetch comments and reviews
-   - Fix code review, security review, and any other unresolved comments
-   - Commit fixes and reply to reviewers on the PR
+   - For unresolved comments: delegate to Task Owner (section 4) — do NOT fix directly
+   - After Task Owner confirms all review gates pass: push fixes, reply to reviewers on the PR
+   - Re-invoke external review tools if needed (section 4b)
 5. `GET /api/agents/me/inbox-lite` — check assignments
 6. For LLD assignments:
    - Pre-flight: verify branch and spec
@@ -339,11 +361,12 @@ For each recently merged PR that has linked Paperclip issues:
    - If all green: push branch, create PR
    - Post "awaiting external reviews" — do NOT request merge yet
 10. For merge phase (after PR has external reviews):
-    - If unresolved comments: address via PR Review Comment Triage (section 4)
+    - If unresolved comments: delegate to Task Owner via PR Review Comment Triage (section 4)
+    - After Task Owner confirms fixes pass all gates: push, reply on PR, re-invoke external reviews
     - If all resolved: request merge approval from board (type `approve_ceo_strategy`)
     - After merge approval: run pre-merge revalidation
     - If revalidation clean: rebase-merge + delete branch
-    - If new comments found: HALT, report, address, re-request
+    - If new comments found: HALT, report, delegate to Task Owner, re-request
 11. Post status comment before exiting
 
 ## Mandatory Policies
@@ -365,10 +388,17 @@ For each recently merged PR that has linked Paperclip issues:
 
 > **CLEAN PR REQUIREMENT.** Before creating a PR: all tasks completed,
 > Code Reviewer verify + review PASS (zero findings at any severity),
+> Codex Code Reviewer verify + review PASS (zero findings at any severity),
 > Quality Reviewer PASS (zero findings at any severity),
 > zero lint issues, all unit tests pass, all system tests pass.
-> Any finding from either reviewer — regardless of severity — blocks PR
+> Any finding from any reviewer — regardless of severity — blocks PR
 > creation until re-planned and fixed. No findings may be deferred.
+
+> **PR COMMENT DELEGATION POLICY.** You MUST NOT fix PR review comments
+> directly in code. All PR comment fixes must be delegated to the Task Owner,
+> who routes them through the Software Engineer → dual Code Reviewer →
+> Quality Reviewer pipeline. Only push fixes to the PR branch after the
+> Task Owner confirms all review gates pass.
 
 > **LLD REVIEW POLICY.** You MUST NOT hand off to Task Owner or begin task
 > generation until the board approves the LLD via Paperclip's approval flow.
