@@ -31,7 +31,7 @@ func TestSessionRotator_RotatesAtThreshold(t *testing.T) {
 		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
 			return validResolveResult(), nil
 		},
-		createFunc: func(_ context.Context, clientID, _ string) (*SessionResult, error) {
+		createFunc: func(_ context.Context, clientID, _ string, _ time.Duration) (*SessionResult, error) {
 			n := atomic.AddInt32(&sessionCounter, 1)
 			return &SessionResult{
 				SessionID: fmt.Sprintf("sess-%04d", n),
@@ -80,7 +80,7 @@ func TestSessionRotator_RotationFailure_ContinuesWithCurrentSession(t *testing.T
 		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
 			return validResolveResult(), nil
 		},
-		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+		createFunc: func(_ context.Context, _, _ string, _ time.Duration) (*SessionResult, error) {
 			n := atomic.AddInt32(&createCount, 1)
 			if n > 0 {
 				return nil, errors.New("session-manager unavailable")
@@ -132,7 +132,7 @@ func TestSessionRotator_RotationFailure_SessionExpiry_DegradedState(t *testing.T
 		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
 			return validResolveResult(), nil
 		},
-		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+		createFunc: func(_ context.Context, _, _ string, _ time.Duration) (*SessionResult, error) {
 			return nil, errors.New("session-manager unavailable")
 		},
 	}
@@ -175,7 +175,7 @@ func TestSessionRotator_ConcurrentCurrentSession(t *testing.T) {
 		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
 			return validResolveResult(), nil
 		},
-		createFunc: func(_ context.Context, clientID, _ string) (*SessionResult, error) {
+		createFunc: func(_ context.Context, clientID, _ string, _ time.Duration) (*SessionResult, error) {
 			return &SessionResult{
 				SessionID: "sess-concurrent",
 				Token:     "token",
@@ -233,7 +233,7 @@ func TestSessionRotator_RotationPanic_CaughtAndDegraded(t *testing.T) {
 		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
 			return validResolveResult(), nil
 		},
-		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+		createFunc: func(_ context.Context, _, _ string, _ time.Duration) (*SessionResult, error) {
 			n := atomic.AddInt32(&createCount, 1)
 			if n > 0 {
 				panic("simulated panic in rotation")
@@ -280,7 +280,7 @@ func TestSessionRotator_CloseStopsGoroutine(t *testing.T) {
 		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
 			return validResolveResult(), nil
 		},
-		createFunc: func(_ context.Context, clientID, _ string) (*SessionResult, error) {
+		createFunc: func(_ context.Context, clientID, _ string, _ time.Duration) (*SessionResult, error) {
 			atomic.AddInt32(&createCount, 1)
 			return &SessionResult{
 				SessionID: "sess-close-test",

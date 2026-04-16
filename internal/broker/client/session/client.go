@@ -140,8 +140,9 @@ func (c *Client) Validate(ctx context.Context, token string) (*domain.SessionInf
 }
 
 type createSessionRequest struct {
-	ClientID string `json:"clientId"`
-	Secret   string `json:"secret"`
+	ClientID   string `json:"clientId"`
+	Secret     string `json:"secret"`
+	TTLSeconds *int   `json:"ttlSeconds,omitempty"`
 }
 
 type createSessionResponse struct {
@@ -152,11 +153,17 @@ type createSessionResponse struct {
 }
 
 // CreateSession calls POST /v1/sessions to create a new session for the given client.
-func (c *Client) CreateSession(ctx context.Context, clientID, secret string) (*identity.SessionResult, error) {
+// A zero ttl means "use server default".
+func (c *Client) CreateSession(ctx context.Context, clientID, secret string, ttl time.Duration) (*identity.SessionResult, error) {
 	ctx, span := c.tracer.Start(ctx, "broker.session.create")
 	defer span.End()
 
-	body, err := json.Marshal(createSessionRequest{ClientID: clientID, Secret: secret})
+	csReq := createSessionRequest{ClientID: clientID, Secret: secret}
+	if ttl > 0 {
+		secs := int(ttl.Seconds())
+		csReq.TTLSeconds = &secs
+	}
+	body, err := json.Marshal(csReq)
 	if err != nil {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, "marshal request failed")
@@ -256,7 +263,13 @@ func (c *Client) ResolveKey(ctx context.Context, rawKey string) (*identity.Resol
 	if resp.StatusCode != http.StatusOK {
 		span.SetStatus(codes.Error, "resolve returned non-200")
 		c.logger.Warn("broker.apikey.resolve.failed", zap.Int("status_code", resp.StatusCode))
-		return nil, fmt.Errorf("api key resolve failed: status %d", resp.StatusCode)
+		switch resp.StatusCode {
+		case http.StatusUnauthorized, http.StatusForbidden,
+			http.StatusNotFound, http.StatusGone:
+			return nil, fmt.Errorf("%w: status %d", domain.ErrKeyRejected, resp.StatusCode)
+		default:
+			return nil, fmt.Errorf("%w: resolve returned %d", domain.ErrSessionManagerUnavailable, resp.StatusCode)
+		}
 	}
 
 	const maxResponseBytes = 1 << 20

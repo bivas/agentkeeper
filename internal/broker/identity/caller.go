@@ -81,7 +81,7 @@ func NewCallerIdentitySource(
 		return nil, err
 	}
 
-	sess, err := client.CreateSession(ctx, resolved.ClientID, credentialSecret)
+	sess, err := client.CreateSession(ctx, resolved.ClientID, credentialSecret, cfg.SessionTTL)
 	if err != nil {
 		logger.Error("identity.session.create.failed",
 			zap.String("client_id", resolved.ClientID),
@@ -277,12 +277,12 @@ func (s *CallerIdentitySource) revalidate(ctx context.Context) {
 						"key_id":     s.identity.KeyID,
 					},
 				}
-				if errors.Is(err, domain.ErrSessionManagerUnavailable) {
-					evt.EventType = "mcp.identity.revalidation_failed"
-					evt.Result = "transient_error"
-				} else {
+				if errors.Is(err, domain.ErrKeyRejected) {
 					evt.EventType = "mcp.identity.revoked"
 					evt.Result = "revoked"
+				} else {
+					evt.EventType = "mcp.identity.revalidation_failed"
+					evt.Result = "transient_error"
 				}
 				s.audit.Emit(ctx, evt)
 			}

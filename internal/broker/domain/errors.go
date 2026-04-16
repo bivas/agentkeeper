@@ -88,3 +88,8 @@ var (
 	ErrSessionManagerUnavailable = errors.New("session-manager unavailable")
 	ErrClientAdminUnavailable    = errors.New("client-admin unavailable")
 )
+
+// ErrKeyRejected indicates the session-manager definitively rejected
+// the API key (HTTP 401/403/404/410). Distinguished from transient
+// infrastructure errors so callers can audit revocation vs. retryable failures.
+var ErrKeyRejected = errors.New("api key rejected")

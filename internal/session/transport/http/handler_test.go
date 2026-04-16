@@ -34,7 +34,7 @@ func TestHandler_CreateSession_Success(t *testing.T) {
 
 	h := newTestHandler()
 	h.sessions = &mockSessionService{
-		createFn: func(_ context.Context, cID uuid.UUID, secret string) (*domain.Session, string, error) {
+		createFn: func(_ context.Context, cID uuid.UUID, secret string, _ time.Duration) (*domain.Session, string, error) {
 			assert.Equal(t, clientID, cID)
 			assert.Equal(t, "my-secret", secret)
 			return &domain.Session{
@@ -110,7 +110,7 @@ func TestHandler_CreateSession_MissingSecret(t *testing.T) {
 func TestHandler_CreateSession_Unauthorized(t *testing.T) {
 	h := newTestHandler()
 	h.sessions = &mockSessionService{
-		createFn: func(_ context.Context, _ uuid.UUID, _ string) (*domain.Session, string, error) {
+		createFn: func(_ context.Context, _ uuid.UUID, _ string, _ time.Duration) (*domain.Session, string, error) {
 			return nil, "", domain.ErrUnauthorized
 		},
 	}
@@ -132,7 +132,7 @@ func TestHandler_CreateSession_Unauthorized(t *testing.T) {
 func TestHandler_CreateSession_ClientNotActive(t *testing.T) {
 	h := newTestHandler()
 	h.sessions = &mockSessionService{
-		createFn: func(_ context.Context, _ uuid.UUID, _ string) (*domain.Session, string, error) {
+		createFn: func(_ context.Context, _ uuid.UUID, _ string, _ time.Duration) (*domain.Session, string, error) {
 			return nil, "", domain.ErrClientNotActive
 		},
 	}

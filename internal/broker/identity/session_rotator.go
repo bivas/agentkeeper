@@ -157,7 +157,7 @@ func (r *sessionRotator) rotate(ctx context.Context) {
 	)
 	defer span.End()
 
-	newSess, err := r.client.CreateSession(ctx, r.clientID, r.credentialSecret)
+	newSess, err := r.client.CreateSession(ctx, r.clientID, r.credentialSecret, r.cfg.SessionTTL)
 
 	if r.rotationTotal != nil {
 		result := "success"

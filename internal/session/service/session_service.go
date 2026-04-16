@@ -134,7 +134,8 @@ func WithLogSuccessfulValidations(enabled bool) Option {
 }
 
 // Create authenticates the client, issues a new session, persists it, and returns the raw bearer token.
-func (s *SessionServiceImpl) Create(ctx context.Context, clientID uuid.UUID, secret string) (*domain.Session, string, error) {
+// A zero ttl means "use server default".
+func (s *SessionServiceImpl) Create(ctx context.Context, clientID uuid.UUID, secret string, ttl time.Duration) (*domain.Session, string, error) {
 	ctx, span := s.tracer.Start(ctx, "session.create", trace.WithAttributes(attribute.String("client_id", clientID.String())))
 	defer span.End()
 
@@ -193,6 +194,11 @@ func (s *SessionServiceImpl) Create(ctx context.Context, clientID uuid.UUID, sec
 	hash := sha256.Sum256([]byte(rawToken))
 	tokenHash := hex.EncodeToString(hash[:])
 
+	effectiveTTL := s.ttl
+	if ttl > 0 && ttl < s.ttl {
+		effectiveTTL = ttl
+	}
+
 	now := time.Now().UTC()
 	session := &domain.Session{
 		ID:             uuid.New(),
@@ -200,7 +206,7 @@ func (s *SessionServiceImpl) Create(ctx context.Context, clientID uuid.UUID, sec
 		TokenHash:      tokenHash,
 		Status:         domain.SessionStatusActive,
 		CreatedAt:      now,
-		ExpiresAt:      now.Add(s.ttl),
+		ExpiresAt:      now.Add(effectiveTTL),
 		LastActivityAt: now,
 	}
 

@@ -21,7 +21,7 @@ type ValidationResult struct {
 
 // SessionService defines business operations for session lifecycle management.
 type SessionService interface {
-	Create(ctx context.Context, clientID uuid.UUID, secret string) (*Session, string, error)
+	Create(ctx context.Context, clientID uuid.UUID, secret string, ttl time.Duration) (*Session, string, error)
 	Validate(ctx context.Context, token string) (*ValidationResult, error)
 	Refresh(ctx context.Context, sessionID uuid.UUID) (*Session, error)
 	RevokeByClient(ctx context.Context, clientID uuid.UUID) (int, error)
