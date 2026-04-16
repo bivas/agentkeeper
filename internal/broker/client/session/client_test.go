@@ -47,6 +47,7 @@ func TestCreateSession_HappyPath(t *testing.T) {
 		context.Background(),
 		"550e8400-e29b-41d4-a716-446655440000",
 		"test-secret",
+		0,
 	)
 	require.NoError(t, err)
 	assert.Equal(t, "a1b2c3d4-0000-0000-0000-000000000001", resp.SessionID)
@@ -57,7 +58,7 @@ func TestCreateSession_HappyPath(t *testing.T) {
 
 func TestCreateSession_ServerUnavailable(t *testing.T) {
 	_, err := newTestClient("http://127.0.0.1:1").CreateSession(
-		context.Background(), "any-id", "any-secret",
+		context.Background(), "any-id", "any-secret", 0,
 	)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, domain.ErrSessionManagerUnavailable)
@@ -70,7 +71,7 @@ func TestCreateSession_ServerError(t *testing.T) {
 	defer srv.Close()
 
 	_, err := newTestClient(srv.URL).CreateSession(
-		context.Background(), "any-id", "any-secret",
+		context.Background(), "any-id", "any-secret", 0,
 	)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, domain.ErrSessionManagerUnavailable)
@@ -84,7 +85,7 @@ func TestCreateSession_Timeout(t *testing.T) {
 	defer srv.Close()
 
 	c := NewClient(srv.URL, 100*time.Millisecond, zap.NewNop(), noop.Tracer{}, metricNoop.Meter{})
-	_, err := c.CreateSession(context.Background(), "any-id", "any-secret")
+	_, err := c.CreateSession(context.Background(), "any-id", "any-secret", 0)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, domain.ErrSessionManagerUnavailable)
 }
@@ -131,6 +132,18 @@ func TestResolveKey_InvalidKey(t *testing.T) {
 
 	_, err := newTestClient(srv.URL).ResolveKey(context.Background(), "agk_invalid")
 	require.Error(t, err)
+	assert.ErrorIs(t, err, domain.ErrKeyRejected)
+}
+
+func TestResolveKey_ServerError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	_, err := newTestClient(srv.URL).ResolveKey(context.Background(), "agk_anything")
+	require.Error(t, err)
+	assert.ErrorIs(t, err, domain.ErrSessionManagerUnavailable)
 }
 
 func TestResolveKey_ServerUnavailable(t *testing.T) {

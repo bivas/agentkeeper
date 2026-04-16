@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -22,7 +23,7 @@ import (
 type mockSessionClient struct {
 	mu           sync.Mutex
 	resolveFunc  func(ctx context.Context, rawKey string) (*ResolvedKeyResult, error)
-	createFunc   func(ctx context.Context, clientID, secret string) (*SessionResult, error)
+	createFunc   func(ctx context.Context, clientID, secret string, ttl time.Duration) (*SessionResult, error)
 	resolveCalls int
 	createCalls  int
 }
@@ -34,11 +35,11 @@ func (m *mockSessionClient) ResolveKey(ctx context.Context, rawKey string) (*Res
 	return m.resolveFunc(ctx, rawKey)
 }
 
-func (m *mockSessionClient) CreateSession(ctx context.Context, clientID, secret string) (*SessionResult, error) {
+func (m *mockSessionClient) CreateSession(ctx context.Context, clientID, secret string, ttl time.Duration) (*SessionResult, error) {
 	m.mu.Lock()
 	m.createCalls++
 	m.mu.Unlock()
-	return m.createFunc(ctx, clientID, secret)
+	return m.createFunc(ctx, clientID, secret, ttl)
 }
 
 func (m *mockSessionClient) getResolveCalls() int {
@@ -104,7 +105,7 @@ func TestNewCallerIdentitySource_ResolvesKeyAndCreatesSession(t *testing.T) {
 			assert.Equal(t, "agk_testkey123", rawKey)
 			return validResolveResult(), nil
 		},
-		createFunc: func(_ context.Context, clientID, sec string) (*SessionResult, error) {
+		createFunc: func(_ context.Context, clientID, sec string, _ time.Duration) (*SessionResult, error) {
 			assert.Equal(t, "550e8400-e29b-41d4-a716-446655440000", clientID)
 			assert.Equal(t, "cred-secret", sec)
 			return validSessionResult(), nil
@@ -127,7 +128,7 @@ func TestNewCallerIdentitySource_ResolveFailure(t *testing.T) {
 		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
 			return nil, errors.New("resolve failed")
 		},
-		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+		createFunc: func(_ context.Context, _, _ string, _ time.Duration) (*SessionResult, error) {
 			return nil, errors.New("should not be called")
 		},
 	}
@@ -145,7 +146,7 @@ func TestNewCallerIdentitySource_SessionCreateFailure(t *testing.T) {
 		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
 			return validResolveResult(), nil
 		},
-		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+		createFunc: func(_ context.Context, _, _ string, _ time.Duration) (*SessionResult, error) {
 			return nil, errors.New("session create failed")
 		},
 	}
@@ -162,7 +163,7 @@ func TestCallerIdentitySource_CurrentSession(t *testing.T) {
 		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
 			return validResolveResult(), nil
 		},
-		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+		createFunc: func(_ context.Context, _, _ string, _ time.Duration) (*SessionResult, error) {
 			return validSessionResult(), nil
 		},
 	}
@@ -186,7 +187,7 @@ func TestCallerIdentitySource_CallerIdentity(t *testing.T) {
 		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
 			return validResolveResult(), nil
 		},
-		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+		createFunc: func(_ context.Context, _, _ string, _ time.Duration) (*SessionResult, error) {
 			return validSessionResult(), nil
 		},
 	}
@@ -210,7 +211,7 @@ func TestCallerIdentitySource_RevalidationSuccess(t *testing.T) {
 		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
 			return validResolveResult(), nil
 		},
-		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+		createFunc: func(_ context.Context, _, _ string, _ time.Duration) (*SessionResult, error) {
 			return validSessionResult(), nil
 		},
 	}
@@ -240,7 +241,7 @@ func TestCallerIdentitySource_RevalidationFailure_DegradedState(t *testing.T) {
 			}
 			return nil, errors.New("key revoked")
 		},
-		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+		createFunc: func(_ context.Context, _, _ string, _ time.Duration) (*SessionResult, error) {
 			return validSessionResult(), nil
 		},
 	}
@@ -276,7 +277,7 @@ func TestCallerIdentitySource_RecoveryFromDegraded(t *testing.T) {
 			}
 			return validResolveResult(), nil
 		},
-		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+		createFunc: func(_ context.Context, _, _ string, _ time.Duration) (*SessionResult, error) {
 			return validSessionResult(), nil
 		},
 	}
@@ -300,7 +301,7 @@ func TestCallerIdentitySource_Close(t *testing.T) {
 		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
 			return validResolveResult(), nil
 		},
-		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+		createFunc: func(_ context.Context, _, _ string, _ time.Duration) (*SessionResult, error) {
 			return validSessionResult(), nil
 		},
 	}
@@ -325,7 +326,7 @@ func TestCallerIdentitySource_ConcurrentCurrentSession(t *testing.T) {
 		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
 			return validResolveResult(), nil
 		},
-		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+		createFunc: func(_ context.Context, _, _ string, _ time.Duration) (*SessionResult, error) {
 			return validSessionResult(), nil
 		},
 	}
@@ -364,7 +365,7 @@ func TestCallerIdentitySource_KeyRedactedInLogs(t *testing.T) {
 		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
 			return validResolveResult(), nil
 		},
-		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+		createFunc: func(_ context.Context, _, _ string, _ time.Duration) (*SessionResult, error) {
 			return validSessionResult(), nil
 		},
 	}
@@ -406,7 +407,7 @@ func TestCallerIdentitySource_FailedStartup_KeyRedactedInLogs(t *testing.T) {
 		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
 			return nil, errors.New("resolve failed")
 		},
-		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+		createFunc: func(_ context.Context, _, _ string, _ time.Duration) (*SessionResult, error) {
 			return nil, errors.New("should not be called")
 		},
 	}
@@ -460,7 +461,7 @@ func TestCallerIdentitySource_RevalidationFailure_KeyRedactedInLogs(t *testing.T
 			}
 			return nil, errors.New("key revoked")
 		},
-		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+		createFunc: func(_ context.Context, _, _ string, _ time.Duration) (*SessionResult, error) {
 			return validSessionResult(), nil
 		},
 	}
@@ -493,7 +494,7 @@ func TestCallerIdentitySource_Startup_EmitsResolvedAuditEvent(t *testing.T) {
 		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
 			return validResolveResult(), nil
 		},
-		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+		createFunc: func(_ context.Context, _, _ string, _ time.Duration) (*SessionResult, error) {
 			return validSessionResult(), nil
 		},
 	}
@@ -521,7 +522,7 @@ func TestCallerIdentitySource_StartupFailure_EmitsFailedAuditEvent(t *testing.T)
 		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
 			return nil, errors.New("key invalid")
 		},
-		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+		createFunc: func(_ context.Context, _, _ string, _ time.Duration) (*SessionResult, error) {
 			return nil, errors.New("should not be called")
 		},
 	}
@@ -554,9 +555,9 @@ func TestCallerIdentitySource_RevalidationRevoked_EmitsRevokedAuditEvent(t *test
 			if c == 1 {
 				return validResolveResult(), nil
 			}
-			return nil, errors.New("key revoked")
+			return nil, fmt.Errorf("%w: key revoked", domain.ErrKeyRejected)
 		},
-		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+		createFunc: func(_ context.Context, _, _ string, _ time.Duration) (*SessionResult, error) {
 			return validSessionResult(), nil
 		},
 	}
@@ -599,7 +600,7 @@ func TestCallerIdentitySource_SessionCreated_LogEmitted(t *testing.T) {
 		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
 			return validResolveResult(), nil
 		},
-		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+		createFunc: func(_ context.Context, _, _ string, _ time.Duration) (*SessionResult, error) {
 			return validSessionResult(), nil
 		},
 	}
@@ -633,7 +634,7 @@ func TestCallerIdentitySource_RevalidationSuccess_DebugLogEmitted(t *testing.T) 
 		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
 			return validResolveResult(), nil
 		},
-		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+		createFunc: func(_ context.Context, _, _ string, _ time.Duration) (*SessionResult, error) {
 			return validSessionResult(), nil
 		},
 	}
@@ -678,7 +679,7 @@ func TestCallerIdentitySource_RevalidationSuccess_NotEmittedOnRecovery(t *testin
 			}
 			return validResolveResult(), nil
 		},
-		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+		createFunc: func(_ context.Context, _, _ string, _ time.Duration) (*SessionResult, error) {
 			return validSessionResult(), nil
 		},
 	}
@@ -717,7 +718,7 @@ func TestCallerIdentitySource_RevalidationPanic_CaughtAndDegraded(t *testing.T) 
 			}
 			return validResolveResult(), nil
 		},
-		createFunc: func(_ context.Context, _, _ string) (*SessionResult, error) {
+		createFunc: func(_ context.Context, _, _ string, _ time.Duration) (*SessionResult, error) {
 			return validSessionResult(), nil
 		},
 	}

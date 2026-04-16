@@ -103,8 +103,10 @@ func TestUS5_ResolveExpiredKey_SameError(t *testing.T) {
 	env := setupSessionAPIKeyTestEnv(t)
 	clientID := adminCreateClient(t, env.adminURL, "us5-expired-error")
 
-	pastExpiry := "2020-01-01T00:00:00Z"
-	keyResp := sessionCreateAPIKeyWithExpiry(t, env.sessionURL, clientID, &pastExpiry)
+	shortExpiry := time.Now().UTC().Add(2 * time.Second).Format(time.RFC3339)
+	keyResp := sessionCreateAPIKeyWithExpiry(t, env.sessionURL, clientID, &shortExpiry)
+
+	time.Sleep(3 * time.Second)
 
 	expiredResp := sessionResolveAPIKeyExpectStatus(t, env.sessionURL, keyResp.Key, http.StatusNotFound)
 	expiredErr := decodeAPIKeyError(t, expiredResp)

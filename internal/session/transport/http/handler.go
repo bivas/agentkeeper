@@ -36,8 +36,9 @@ func NewHandler(
 }
 
 type createSessionRequest struct {
-	ClientID string `json:"clientId"`
-	Secret   string `json:"secret"`
+	ClientID   string `json:"clientId"`
+	Secret     string `json:"secret"`
+	TTLSeconds *int   `json:"ttlSeconds,omitempty"`
 }
 
 type createSessionResponse struct {
@@ -75,7 +76,12 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	session, token, err := h.sessions.Create(r.Context(), clientID, req.Secret)
+	var ttl time.Duration
+	if req.TTLSeconds != nil && *req.TTLSeconds > 0 {
+		ttl = time.Duration(*req.TTLSeconds) * time.Second
+	}
+
+	session, token, err := h.sessions.Create(r.Context(), clientID, req.Secret, ttl)
 	if err != nil {
 		writeServiceError(w, err)
 		return

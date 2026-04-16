@@ -156,7 +156,7 @@ func TestSessionService_Create_Success(t *testing.T) {
 
 	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, registry, &mockCache{}, emitter, time.Hour)
 
-	session, token, err := svc.Create(context.Background(), clientID, "my-secret")
+	session, token, err := svc.Create(context.Background(), clientID, "my-secret", 0)
 	require.NoError(t, err)
 	require.NotNil(t, session)
 	assert.NotEmpty(t, token)
@@ -188,7 +188,7 @@ func TestSessionService_Create_AuthenticationFails(t *testing.T) {
 		&mockRegistryClient{}, &mockCache{}, emitter, time.Hour,
 	)
 
-	_, _, err := svc.Create(context.Background(), uuid.New(), "bad-secret")
+	_, _, err := svc.Create(context.Background(), uuid.New(), "bad-secret", 0)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, domain.ErrUnauthorized)
 
@@ -209,7 +209,7 @@ func TestSessionService_Create_ClientNotActive(t *testing.T) {
 		&mockCache{}, emitter, time.Hour,
 	)
 
-	_, _, err := svc.Create(context.Background(), uuid.New(), "secret")
+	_, _, err := svc.Create(context.Background(), uuid.New(), "secret", 0)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, domain.ErrClientNotActive)
 
@@ -228,7 +228,7 @@ func TestSessionService_Create_RegistryInfraFailure(t *testing.T) {
 		&mockCache{}, &mockEmitter{}, time.Hour,
 	)
 
-	_, _, err := svc.Create(context.Background(), uuid.New(), "secret")
+	_, _, err := svc.Create(context.Background(), uuid.New(), "secret", 0)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, domain.ErrInfrastructure)
 }
@@ -779,7 +779,7 @@ func TestSessionService_Create_SessionTTLApplied(t *testing.T) {
 
 	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, ttl)
 
-	session, _, err := svc.Create(context.Background(), uuid.New(), "secret")
+	session, _, err := svc.Create(context.Background(), uuid.New(), "secret", 0)
 	require.NoError(t, err)
 
 	expectedExpiry := session.CreatedAt.Add(ttl)
@@ -800,7 +800,7 @@ func TestSessionService_Create_WrappedInfraError_NoFalseDeniedAudit(t *testing.T
 		&mockCache{}, emitter, time.Hour,
 	)
 
-	_, _, err := svc.Create(context.Background(), uuid.New(), "secret")
+	_, _, err := svc.Create(context.Background(), uuid.New(), "secret", 0)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, domain.ErrInfrastructure)
 
@@ -876,7 +876,7 @@ func TestSessionService_Create_RejectsInvalidSession(t *testing.T) {
 		&mockCache{}, &mockEmitter{}, -time.Hour,
 	)
 
-	_, _, err := svc.Create(context.Background(), uuid.New(), "secret")
+	_, _, err := svc.Create(context.Background(), uuid.New(), "secret", 0)
 	require.Error(t, err)
 	assert.True(t, domain.IsValidationError(err),
 		"expected ValidationError when session fails domain validation, got: %v", err)
