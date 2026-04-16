@@ -12,4 +12,8 @@ var (
 	ErrCorruptedFile       = errors.New("corrupted or truncated file")
 	ErrKeyFileInvalid      = errors.New("encryption key file invalid")
 	ErrBaseDirInaccessible = errors.New("base directory inaccessible")
+
+	ErrProviderUnavailable  = errors.New("provider unavailable")
+	ErrProviderAccessDenied = errors.New("provider access denied")
+	ErrProviderInternal     = errors.New("provider internal error")
 )

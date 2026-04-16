@@ -20,13 +20,13 @@ first and at least one Testcontainers-based system test.
 
 **Purpose**: Add new dependencies, create package directories, and extend shared error/config types
 
-- [ ] T001 Add `github.com/openbao/openbao/api/v2` and `github.com/golang-jwt/jwt/v5` dependencies via `go get` and run `go mod tidy`
-- [ ] T002 [P] Create `pkg/jwtissuer/` package directory structure
-- [ ] T003 [P] Create `pkg/openbao/` package directory structure
-- [ ] T004 [P] Add sentinel errors `ErrProviderUnavailable`, `ErrProviderAccessDenied`, `ErrProviderInternal` in pkg/secret/errors.go
-- [ ] T005 [P] Add OpenBaoConfig, AuthConfig, JWTAuthConfig, AppRoleAuthConfig, TokenAuthConfig, TLSConfig structs in pkg/openbao/config.go
-- [ ] T006 [P] Add config validation (Validate method) with tests in pkg/openbao/config_test.go
-- [ ] T007 Add `OpenBao OpenBaoConfig` field to ProviderConfig in cmd/secret-broker/config.go and register viper defaults
+- [X] T001 Add `github.com/openbao/openbao/api/v2` and `github.com/golang-jwt/jwt/v5` dependencies via `go get` and run `go mod tidy`
+- [X] T002 [P] Create `pkg/jwtissuer/` package directory structure
+- [X] T003 [P] Create `pkg/openbao/` package directory structure
+- [X] T004 [P] Add sentinel errors `ErrProviderUnavailable`, `ErrProviderAccessDenied`, `ErrProviderInternal` in pkg/secret/errors.go
+- [X] T005 [P] Add OpenBaoConfig, AuthConfig, JWTAuthConfig, AppRoleAuthConfig, TokenAuthConfig, TLSConfig structs in pkg/openbao/config.go
+- [X] T006 [P] Add config validation (Validate method) with tests in pkg/openbao/config_test.go
+- [X] T007 Add `OpenBao OpenBaoConfig` field to ProviderConfig in cmd/secret-broker/config.go and register viper defaults
 
 ---
 

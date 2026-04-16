@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/bivas/agentkeeper/pkg/audit"
+	"github.com/bivas/agentkeeper/pkg/openbao"
 	"github.com/spf13/viper"
 )
 
@@ -24,9 +25,10 @@ type ClientAdminConfig struct {
 
 // ProviderConfig holds secret provider settings.
 type ProviderConfig struct {
-	Type              string `mapstructure:"type"`
-	BaseDir           string `mapstructure:"base_dir"`
-	EncryptionKeyFile string `mapstructure:"encryption_key_file"`
+	Type              string         `mapstructure:"type"`
+	BaseDir           string         `mapstructure:"base_dir"`
+	EncryptionKeyFile string         `mapstructure:"encryption_key_file"`
+	OpenBao           openbao.Config `mapstructure:"openbao"`
 }
 
 // AuditConfig wraps the shared audit.Config.
@@ -118,6 +120,21 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("provider.type", "file")
 	v.SetDefault("provider.base_dir", "/var/lib/agentkeeper/secrets")
 	v.SetDefault("provider.encryption_key_file", "")
+
+	v.SetDefault("provider.openbao.address", "http://127.0.0.1:8200")
+	v.SetDefault("provider.openbao.kv_mount", "secret")
+	v.SetDefault("provider.openbao.kv_version", 2)
+	v.SetDefault("provider.openbao.path_prefix", "")
+	v.SetDefault("provider.openbao.timeout", "10s")
+	v.SetDefault("provider.openbao.auth.method", "")
+	v.SetDefault("provider.openbao.auth.mount_path", "")
+	v.SetDefault("provider.openbao.auth.jwt.algorithm", "RS256")
+	v.SetDefault("provider.openbao.auth.jwt.issuer", "agentkeeper-broker")
+	v.SetDefault("provider.openbao.auth.jwt.subject", "secret-broker")
+	v.SetDefault("provider.openbao.auth.jwt.audience", "openbao")
+	v.SetDefault("provider.openbao.auth.jwt.ttl", "5m")
+	v.SetDefault("provider.openbao.auth.jwt.role", "broker")
+	v.SetDefault("provider.openbao.tls.skip_verify", false)
 
 	v.SetDefault("audit.output_dir", "/var/lib/agentkeeper/audit")
 	v.SetDefault("audit.max_file_size", 1<<30)
