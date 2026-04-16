@@ -82,12 +82,13 @@ func (r *sessionRotator) start(ctx context.Context) {
 }
 
 // rotationInterval computes the next rotation delay from the session's actual
-// expiry time, falling back to config-based TTL if the session is already
-// expired or the computed interval is non-positive.
+// expiry time. When the session is already expired it uses a short retry
+// backoff so the broker recovers promptly after a transient outage rather
+// than waiting the full config TTL.
 func (r *sessionRotator) rotationInterval(expiresAt time.Time) time.Duration {
 	ttl := time.Until(expiresAt)
 	if ttl <= 0 {
-		ttl = r.cfg.SessionTTL
+		return rotationRetryBackoff
 	}
 	interval := time.Duration(float64(ttl) * r.cfg.RotationThreshold)
 	if interval <= 0 {
@@ -95,6 +96,8 @@ func (r *sessionRotator) rotationInterval(expiresAt time.Time) time.Duration {
 	}
 	return interval
 }
+
+const rotationRetryBackoff = 5 * time.Second
 
 func (r *sessionRotator) stop() {
 	if r.cancel != nil {
