@@ -213,6 +213,171 @@ first and at least one Testcontainers-based system test.
 
 ---
 
+## Phase 11: Review Remediation (Four-Reviewer Gate — R2)
+
+**Purpose**: Address every finding (7 Critical, 14 High, 21 Medium, 5 Low)
+from the parallel four-reviewer gate ([AGE-300](/AGE/issues/AGE-300),
+[AGE-301](/AGE/issues/AGE-301), [AGE-302](/AGE/issues/AGE-302),
+[AGE-303](/AGE/issues/AGE-303)). Per CTO policy, no finding may be deferred —
+every severity must be resolved in a single remediation pass.
+
+Each task is keyed to its finding ID (C*, H*, M*, L*) for traceability during
+the four-reviewer re-run. See `plan.md` **Remediation Addendum (R2)** for the
+grouped rationale.
+
+**Scope classification: FIX-LEVEL — same architecture, no new components, no
+changed contracts, no new threat surface.** The two-step LLD gate is not
+re-triggered.
+
+### Phase 11a: Critical Correctness Fixes ⚠️ BLOCKING
+
+- [ ] T054 [US1+US2+US3] [C1 + L1 + Q-L1] Replace `filepath.Join` with `path.Join` for OpenBao API paths in `pkg/openbao/auth.go` (`jwtAuth.Login` line 38, `appRoleAuth.Login` line 71); add unit coverage in `pkg/openbao/auth_test.go` verifying resulting API path strings
+- [ ] T055 [US5] [C2] Fix `clientForContext` in `pkg/openbao/provider.go` (lines 218-229) to **merge** session headers with existing client headers instead of replacing via `SetHeaders(hdrs)`; add unit test asserting that a non-empty base-client header survives the clone
+- [ ] T056 [US7] [C3] Fix watcher goroutine join in `pkg/openbao/token_lifecycle.go` (lines 95-97) — after `watcher.Stop()`, wait on the goroutine exit signal (use `sync.WaitGroup` or a done channel) before returning from the manager's stop/close path; add unit test that verifies no leaked goroutines after `Close()` using `goleak` or by observing counts
+
+### Phase 11b: Critical Test Coverage ⚠️ BLOCKING
+
+- [ ] T057 [US1+US2+US3+US4] [C4] Add unit tests for `Login()` on all three auth methods in `pkg/openbao/auth_test.go`:
+  - `jwtAuth.Login`: happy path with mock OpenBao client, wrong-key failure, missing signing key file, bad mount path
+  - `appRoleAuth.Login`: happy path, missing role-id file, missing secret-id file, trimmed credentials
+  - `tokenAuth.Login`: happy path with TTL and renewable extraction (int, float64, json.Number, missing), missing token file
+- [ ] T058 [US7] [C5] Add unit test for the degraded-lifecycle guard in `pkg/openbao/provider_test.go` — construct a `Provider` with a fake lifecycle that returns `IsDegraded() == true`, call `Get()`, and assert `errors.Is(err, secret.ErrProviderUnavailable)` without any network call
+- [ ] T059 [US1+US2+US3+US4+US6+US7] [C6] Refactor system tests to exercise the broker HTTP boundary:
+  - `tests/system/us1_openbao_read_test.go`: boot the broker via an in-process start or the packaged binary, issue an HTTP GET against `/secrets/{name}`, assert the broker's JSON response
+  - Apply the same pattern to `us2_*`, `us3_*`, `us4_*`, `us6_*` (health endpoint), `us7_*` (degraded-state 503 response)
+  - Reuse the existing OpenBao Testcontainers helper; add a broker-start helper if none exists
+  - Each user story's E2E test MUST produce a broker-level HTTP response assertion (covering SC-006, T019, T027, T030, T032, T035, T039, T042)
+- [ ] T060 [US5] [C7] Rework `tests/system/us5_openbao_audit_test.go` to verify OpenBao audit log entries:
+  - Enable OpenBao file audit device inside the Testcontainers helper (`bao audit enable file file_path=/tmp/bao_audit.log`)
+  - Send a request with `SessionContext` through the broker
+  - `exec` into the container and read the audit log; assert the JSON log contains the `X-Agentkeeper-*` header fields (request_id, session_id, agent_id)
+  - Send a request without `SessionContext` and assert no `X-Agentkeeper-*` fields appear in the corresponding audit entry
+  - Satisfies FR-008, SC-005, T035, T037
+
+### Phase 11c: High — Error Handling & Mapping ⚠️ BLOCKING
+
+- [ ] T061 [US1] [H1] Fix `pkg/openbao/provider.go:mapError` (lines 234-258) so every 5xx, sealed, and timeout condition maps to `ErrProviderUnavailable` per FR-011; retain 4xx mapping to `ErrProviderAccessDenied`/`ErrProviderInternal` per FR-013; add unit test covering 500, 501, 502, 503, 504, 521, sealed, context-deadline-exceeded
+- [ ] T062 [US1] [H5] Fix `tokenAuth.Login` in `pkg/openbao/auth.go` (lines 113-121) — when TTL is present but unparseable, return an error instead of silently leaving TTL at 0; add unit coverage in `auth_test.go`
+- [ ] T063 [US7] [H6] Fix `retryReauth` in `pkg/openbao/token_lifecycle.go` (lines 142-158) — log attempt number + reason-for-retry context instead of `zap.Error(nil)` when the previous call returned `nil, nil-authSecret`; add unit coverage asserting the logged fields
+- [ ] T064 [US1] [H7] Wrap `cfg.Validate()` error in `pkg/openbao/provider.go:NewProvider` (lines 44-46) with `fmt.Errorf("openbao: %w", err)` to match the error-wrapping convention used elsewhere in `NewProvider`
+
+### Phase 11d: High — Observability & Deployment ⚠️ BLOCKING
+
+- [ ] T065 [US1] [H2] Wire OpenBao OTel providers in `cmd/secret-broker/main.go` (lines 110-113) — pass `openbao.WithMeterProvider(otel.GetMeterProvider())` and `openbao.WithTracerProvider(otel.GetTracerProvider())` when constructing the provider so the six meters (`openbao_get_total`, `openbao_get_duration_seconds`, `openbao_auth_total`, `openbao_health_check_total`, `openbao_token_renewal_total`, `openbao_degraded_transitions_total`) and tracing spans emit real telemetry; satisfies FR-016 and Constitution V
+- [ ] T066 [POLISH] [H3] Complete Kustomize overlay so base Deployment actually mounts the OpenBao secrets — add a Deployment patch (`deployment-patch.yaml`) that:
+  - Adds `volumes` entries for `secret-broker-openbao` (JWT signing key, AppRole creds, token) and `secret-broker-openbao-tls` (CA cert)
+  - Adds corresponding `volumeMounts` to the broker container at paths the ConfigMap expects (e.g., `/etc/secret-broker/openbao/signing-key.pem`, `/etc/secret-broker/openbao/ca.crt`)
+  - Reference the patch from `kustomization.yaml`
+  - Satisfies FR-021
+- [ ] T067 [POLISH] [H4] Repair the three failing system tests so `make test-system` is fully green — diagnose and fix:
+  - `TestUS5_NoSessionContext_NoHeaders`
+  - `TestUS5_SessionExpiry_SweepNoopWhenNoneExpired`
+  - `TestUS7_HealthEndpoint_ProviderBaseDirInaccessible`
+  - These may be related to the broker-boundary refactor in T059 — coordinate test fixes; no test may be skipped or deferred per SC-007 and T052
+
+### Phase 11e: High — Security & Code Quality ⚠️ BLOCKING
+
+- [ ] T068 [US2] [H8] Move `GenerateRSAKeyPEM` and `GenerateECDSAKeyPEM` out of production `pkg/jwtissuer/issuer.go` — either to `pkg/jwtissuer/issuer_test.go` (with `_test.go` suffix so they do not appear in the public API) or to a separate `pkg/jwtissuer/jwtissuertest/` subpackage; update all test consumers
+- [ ] T069 [US1] [H9] Zero the HMAC working-key copy in `pkg/jwtissuer/issuer.go` — add a `Close()` method on `Issuer` that zeroes `iss.hmacKey`; call it from `main.go` shutdown; document the lifecycle in the issuer contract; satisfies FR-019
+- [ ] T070 [US1] [H10] Log a warning in `cmd/secret-broker/main.go` (lines 324-326) when the configured log level is invalid and the process downgrades to Info — include the offending value so operators can catch typos
+- [ ] T071 [US1] [H11] Use `errors.Join` for shutdown error aggregation in `cmd/secret-broker/main.go` (lines 247-273) so every shutdown-phase error is preserved, not only the last one
+
+### Phase 11f: High — Additional Test Coverage ⚠️ BLOCKING
+
+- [ ] T072 [US1] [H12] Add unit tests for `tokenAuth.Login()` TTL/renewable parsing branches in `pkg/openbao/auth_test.go` — cover `float64`, `int`, `json.Number`, missing, and zero-TTL input cases
+- [ ] T073 [US1] [H13] Add unit test for `Provider.Close()` in `pkg/openbao/provider_test.go` — nil-lifecycle path (no lifecycle configured) and delegation path (lifecycle's `Close()` is called and its error is returned)
+- [ ] T074 [US1] [H14] Add unit test for path traversal within prefix in `pkg/openbao/path_resolver_test.go` — configure a `prefix` and assert `ResolvePath("../../etc/passwd")`-style inputs are rejected or produce a sanitized path
+
+### Phase 11g: Medium Fixes ⚠️ BLOCKING (per CTO zero-deferral policy)
+
+- [ ] T075 [US6] [M1] Make OpenBao provider health timeout configurable in `pkg/openbao/config.go` and plumb it through `pkg/openbao/options.go` so it can be set to fit the broker's `2s` aggregate health budget (default reduced accordingly); update `pkg/openbao/provider.go:Health` to consume it
+- [ ] T076 [US7] [M2] Replace the fixed 2-second retry interval in `pkg/openbao/token_lifecycle.go:retryReauth` with exponential backoff + jitter (2s → 4s → 8s → ... capped at 60s); add unit coverage with a mocked retry source
+- [ ] T077 [US3+US4] [M3] [CISO M1 / CWE-316] Add `defer zeroBytes(data)` in `pkg/openbao/auth.go:readTrimmedFile` (lines 181-191) before the `strings.TrimSpace(string(data))` conversion; verify via unit test that the buffer is zeroed after return
+- [ ] T078 [US1] [M4] [CISO M2 / CWE-316] Add `defer zeroBytes(block.Bytes)` in `pkg/jwtissuer/issuer.go:parsePrivateKey` (lines 122-138) after the `block == nil` check so the PEM DER buffer is zeroed after `x509.Parse*`
+- [ ] T079 [US1] [ME1] Log OTel meter creation errors in `pkg/openbao/otel.go` (lines 37-49) instead of silently discarding with `_ =`; use zap with operator-readable field names
+- [ ] T080 [US1] [ME2] Enforce mTLS cert/key consistency in `pkg/openbao/config.go:TLSConfig.Validate()` (lines 52-58) — reject config that sets `ClientCertFile` without `ClientKeyFile` or vice versa; add unit coverage
+- [ ] T081 [US1] [ME3] Call `span.RecordError(err)` and `span.SetStatus(codes.Error, err.Error())` in `pkg/openbao/provider.go:Get` on error paths so trace backends surface failures; apply the same pattern to `Health` if missing
+- [ ] T082 [US1] [ME4] Extract `providerName` to a package-level constant in `pkg/openbao/provider.go` and replace the two hardcoded `"openbao"` sites (lines 37, 114)
+- [ ] T083 [US7] [ME5] Remove the dead error return from `NewTokenLifecycleManager` in `pkg/openbao/token_lifecycle.go` (lines 32-57) — update all callers
+- [ ] T084 [US1] [ME6] Extract magic numbers to named constants in `pkg/openbao/`: `defaultHealthCheckTimeout`, `defaultReauthTimeout`, `minHMACKeyBytes`, etc.
+- [ ] T085 [US1] [ME7] Preserve upstream SDK error in `pkg/openbao/provider.go:mapError` (lines 234-258) — wrap with `%w` (not `%v`) so `errors.Is`/`errors.As` can still inspect upstream; ensure clients never receive the wrapped upstream via the transport layer (check `internal/broker/transport/http/` for proper scrubbing)
+- [ ] T086 [US1] [ME8] Log `identitySource.Close()` errors in `cmd/secret-broker/main.go` (line 190) instead of discarding with `_ =`
+- [ ] T087 [US1] [ME9 + V5] Apply jwtissuer defaults (`RS256`, `agentkeeper-broker`, `5m`) in `pkg/jwtissuer/config.go:Config.Validate()` so a zero-value config produces the documented defaults at the package layer (rather than only at the Viper layer in `cmd/secret-broker/config.go`); preserve Viper behavior
+- [ ] T088 [US1+US2+US3+US4] [ME10] Centralize the supported auth-methods list — expose a slice/constant shared between `pkg/openbao/config.go:Validate()` and `pkg/openbao/auth.go:NewAuthMethod()` so additions can never diverge
+- [ ] T089 [US7] [ME11] Refactor `pkg/openbao/token_lifecycle_test.go` to eliminate wall-clock `time.Sleep` (6s, 30s) — inject a `clock.Clock` fake or use channel-driven synchronization to keep tests sub-100ms and deterministic
+- [ ] T090 [US1] [ME12] Add unit test in `pkg/openbao/provider_test.go` for `Get` when KV returns a non-nil secret with a nil `data` map — assert the expected behavior (likely `ErrSecretNotFound` or `ErrProviderInternal`)
+
+### Phase 11h: Low Advisory Fixes ⚠️ BLOCKING (per CTO zero-deferral policy)
+
+- [ ] T091 [US1+US5] [L1] [CISO L1 / CWE-22] Validate `MountPath` for traversal characters in `pkg/openbao/config.go:AuthConfig.validate` — reject values containing `..` or absolute-path prefixes; add unit coverage
+- [ ] T092 [US5] [L2] Fix the stale comment in `tests/system/openbao_helpers_test.go` (lines 159-163) — update `verifyAuditEvent is a placeholder...` to match the actual `verifySecretMetadata` function name and purpose
+- [ ] T093 [US1] [L3] Move the `io.Closer` type assertion in `cmd/secret-broker/main.go` (lines 117-121) out of the provider switch case and onto the `provider` variable directly so it works for any provider that implements `io.Closer` (preserves D-2 extensibility)
+- [ ] T094 [US7] [L4] Add a deterministic unit test for US7 AC-3 (proactive renewal before expiry) in `pkg/openbao/token_lifecycle_test.go` using the fake clock from T089 — or, if determinism remains infeasible, document the gap explicitly in `tasks.md` and a test-file comment with the rationale
+
+### Phase 11i: Additional Verification Observations (cleanup)
+
+- [ ] T095 [US6] [V3] Add a system test for US6 AC-3 — health response when the auth token has been revoked/expired — using the Testcontainers helper with `bao token revoke`
+
+### Phase 11j: Final Gate Re-Run ⚠️ BLOCKING
+
+- [ ] T096 Run `make fmt` — MUST pass with no diff
+- [ ] T097 Run `make lint` — MUST report 0 issues
+- [ ] T098 Run `make test-unit` — MUST be fully green
+- [ ] T099 Run `make test-system` — MUST be fully green (no skips, no flaky fallbacks); every user story's broker-boundary E2E test passes
+- [ ] T100 Run `make vulncheck` — MUST report no new vulnerabilities from existing OpenBao and JWT dependencies
+- [ ] T101 Task Owner: re-trigger the parallel four-reviewer gate (Code Reviewer + Codex Code Reviewer + Quality Reviewer + CISO). All four MUST PASS with zero findings at any severity before the Ship phase resumes. Any new finding re-enters the remediation loop.
+
+### Dependencies & Parallelization (Phase 11)
+
+- **Critical first (11a, 11b)**: Must land before any other phase 11 work so downstream tests (T059, T060) have a correct provider to exercise. T054, T055, T056 can run in parallel (different files).
+- **High parallel streams (11c–11f)**: Once 11a–11b land, H* tasks fan out:
+  - Stream A (11c — error handling): T061, T062, T063, T064
+  - Stream B (11d — observability + deploy): T065, T066, T067
+  - Stream C (11e — security + hygiene): T068, T069, T070, T071
+  - Stream D (11f — test coverage): T072, T073, T074
+- **Medium (11g)**: Can start in parallel with High streams where file-level conflicts permit; T084 (constants) should land before T081 (span error) and T085 (mapError wrap) to keep naming consistent.
+- **Low (11h) + extras (11i)**: After Medium; cosmetic and non-blocking in isolation but still mandatory under the zero-deferral policy.
+- **Final gate (11j)**: Only after every Phase 11 task is `[X]`.
+
+### Traceability Matrix (finding → task)
+
+| Finding | Task(s) |
+|---------|---------|
+| C1 | T054 |
+| C2 | T055 |
+| C3 | T056 |
+| C4 | T057 |
+| C5 | T058 |
+| C6 | T059 |
+| C7 | T060 |
+| H1 | T061 |
+| H2 | T065 |
+| H3 | T066 |
+| H4 | T067 |
+| H5 | T062 |
+| H6 | T063 |
+| H7 | T064 |
+| H8 | T068 |
+| H9 | T069 |
+| H10 | T070 |
+| H11 | T071 |
+| H12 | T072 |
+| H13 | T073 |
+| H14 | T074 |
+| M1 (Codex health timeout) | T075 |
+| M2 (Quality — retry backoff) | T076 |
+| M3 (CISO M1 — readTrimmedFile) | T077 |
+| M4 (CISO M2 — PEM block.Bytes) | T078 |
+| ME1–ME12 (Code Reviewer M*) | T079–T090 |
+| L1 (CISO L1) | T091 |
+| L2 (Quality L2) | T092 |
+| L3 (V2) | T093 |
+| L4 (V4) | T094 |
+| L5 (V5) | T087 (bundled with ME9) |
+| V3 | T095 |
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
@@ -302,7 +467,19 @@ first and at least one Testcontainers-based system test.
 | 8. US6 — Health | T038–T040 (3) | 2 test tasks parallel |
 | 9. US7 — Degradation | T041–T045 (5) | 2 test tasks parallel |
 | 10. Polish | T046–T053 (8) | 5 Kustomize parallel |
-| **Total** | **53 tasks** | |
+| 11a. Critical — Correctness | T054–T056 (3) | All parallel |
+| 11b. Critical — Test Coverage | T057–T060 (4) | T057+T058 parallel; T059 and T060 touch many files |
+| 11c. High — Error Handling | T061–T064 (4) | T062–T064 parallel after T061 |
+| 11d. High — Observability & Deploy | T065–T067 (3) | T065+T066 parallel |
+| 11e. High — Security & Quality | T068–T071 (4) | All parallel |
+| 11f. High — Additional Tests | T072–T074 (3) | All parallel |
+| 11g. Medium Fixes | T075–T090 (16) | File-scoped parallelization |
+| 11h. Low Advisory | T091–T094 (4) | All parallel |
+| 11i. Verification Obs | T095 (1) | — |
+| 11j. Final Gate Re-Run | T096–T101 (6) | Sequential |
+| **Initial (R1)** | **53 tasks** | |
+| **Remediation (R2)** | **48 tasks (T054–T101)** | |
+| **Total** | **101 tasks** | |
 
 ---
 

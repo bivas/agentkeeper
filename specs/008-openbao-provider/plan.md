@@ -5,6 +5,57 @@
 
 **Note**: This template is filled in by the `/speckit.plan` command. See `.specify/templates/plan-template.md` for the execution workflow.
 
+## Revision History
+
+### R2 — Four-Reviewer Gate Remediation (2026-04-16)
+
+The parallel four-reviewer gate (Code Reviewer [AGE-300], Codex Code Reviewer
+[AGE-301], Quality Reviewer [AGE-302], CISO [AGE-303]) reported **FAIL** on the
+initial implementation. Consolidated finding counts:
+
+| Severity | Count | Source |
+|----------|-------|--------|
+| Critical | 7 | Code: 5 (CR1–CR5), Codex: 2 (broker-boundary E2E, US5 audit verification) |
+| High | 14 | Code: 10 (HI1–HI10), Codex: 4 (5xx map, OTel wiring, Kustomize mounts, test-system RED) |
+| Medium | 21 | Code: 12 (ME1–ME12), Codex: 1, Quality: 1, CISO: 2 |
+| Low | 5 | Code verify-obs: 2 (V2, V5), Quality: 2, CISO: 1 |
+
+Per CTO policy, **no finding may be deferred** — a single remediation pass must
+address every finding at every severity level.
+
+**Revision scope classification: FIX-LEVEL (no material architecture change).**
+
+Rationale:
+
+- No new packages, public types, or interfaces are introduced. All fixes live in
+  the existing `pkg/openbao/`, `pkg/jwtissuer/`, `cmd/secret-broker/`,
+  `internal/broker/`, `deploy/kustomize/secret-broker/openbao/`, and
+  `tests/system/` trees.
+- The `SecretProvider` and `AuthMethod` contracts remain unchanged.
+- The OpenBao API contract is unchanged (path construction bug fix uses
+  `path.Join` which produces the same HTTP paths on Linux/macOS).
+- No new threat surface. All security fixes (CWE-316 memory hygiene,
+  mount-path traversal validation, HMAC key zeroing) harden existing
+  boundaries rather than expand them.
+- Test strategy strengthens existing Testcontainers-based system tests to
+  exercise the **broker HTTP boundary** (as the spec already requires) instead
+  of stopping at the provider boundary — this is a spec-compliance fix rather
+  than a test-architecture change.
+- All nine architectural decisions (D-1 through D-9) remain intact and do not
+  require board re-approval. The CTO's two-step LLD gate (PO re-review + board
+  LLD approval) is **not** re-triggered; remediation flows straight through
+  Implement → Review → Ship → Merge with only the merge-board approval needed.
+
+Full remediation tasks are enumerated in `tasks.md` **Phase 11: Review
+Remediation**. Each task is keyed to its originating finding ID (e.g., C1, H2,
+M3, L1) for end-to-end traceability during the re-run of the four-reviewer gate.
+
+### R1 — Initial LLD (2026-04-16)
+
+Original plan (see sections below). PO PASS and board LLD approval
+[a795173b](/AGE/approvals/a795173b-ed13-43d2-802d-c8c8ed93f99a) granted on
+2026-04-16.
+
 ## Summary
 
 Implement an OpenBao-backed `SecretProvider` that plugs into the existing broker
@@ -236,3 +287,205 @@ The `degraded` flag is checked at the top of every `Get()` call. When true,
 - **Security**: ✅ Key zeroing, file-only credentials, audit headers, explicit error mapping, no credential leakage to clients.
 - **TDD**: ✅ Test order follows dependency graph. Every user story has a system test. Unit tests precede implementation.
 - **Toolchain**: ✅ All make targets pass. `govulncheck` validates new dependency.
+
+---
+
+## Remediation Addendum (R2)
+
+The four-reviewer gate produced 7 Critical, 14 High, 21 Medium, and 5 Low
+findings. They are grouped below by remediation theme. Each theme lists the
+originating finding IDs; the actionable per-finding tasks are enumerated in
+`tasks.md` Phase 11.
+
+### Theme 1 — API Path Correctness
+
+OpenBao login paths are built with `filepath.Join`, which produces OS-native
+separators. Fix: use `path.Join` and add `MountPath` traversal validation.
+
+- Findings: **C1**, **L1** (CISO), Quality **L1**
+
+### Theme 2 — HTTP Header Propagation for SessionContext
+
+`clientForContext` currently replaces headers via `SetHeaders(hdrs)`. Fix:
+merge existing client headers with session headers so future base-client
+headers are not silently dropped.
+
+- Findings: **C2**
+
+### Theme 3 — Token Lifecycle Safety
+
+Watcher goroutine is not joined after `Stop()`; `retryReauth` logs
+`zap.Error(nil)` with no context; the fixed 2-second retry interval creates
+thundering-herd pressure on a recovering server. Fix: wait for goroutine
+completion, provide meaningful retry-context logs, switch to exponential
+backoff with jitter (cap 60s), and remove the dead error return from
+`NewTokenLifecycleManager`.
+
+- Findings: **C3**, **H6**, **M2** (Quality M1), **ME5**
+
+### Theme 4 — Auth Method Unit Coverage (Security-Critical)
+
+`Login()` on `jwtAuth`, `appRoleAuth`, and `tokenAuth` currently has **zero**
+unit test coverage — these are the primary credential flows. Fix: add
+comprehensive `Login()` tests per method including TTL/renewable JSON parsing
+branches, credential-file I/O errors, and failure modes.
+
+- Findings: **C4**, **H12**
+
+### Theme 5 — Degraded-Lifecycle Unit Coverage
+
+The `IsDegraded()` → `ErrProviderUnavailable` short-circuit in `Get()` is
+untested; `Provider.Close()` has no unit test; path traversal within prefix is
+not covered. Fix: add unit tests for all three paths.
+
+- Findings: **C5**, **H13**, **H14**
+
+### Theme 6 — Broker-Boundary End-to-End System Tests
+
+Current system tests for US1, US2, US3, US4, US6, and US7 stop at the
+provider boundary. The spec (US1 AC, SC-006, T019 etc.) requires end-to-end
+tests that start the broker HTTP server, issue requests against the broker's
+endpoints, and assert broker-level responses. Fix: refactor the six affected
+system-test files to boot the broker, hit its HTTP API, and assert on the
+broker response payloads. Reuse the existing Testcontainers OpenBao helper.
+
+- Findings: **C6**
+
+### Theme 7 — US5 Audit Log Verification
+
+Current US5 system test proxies header injection via a fake OpenBao handler.
+Spec (FR-008, SC-005) requires verifying the `X-Agentkeeper-*` headers appear
+in the OpenBao audit log. Fix: enable OpenBao file audit device in the
+Testcontainers helper, exec `bao audit enable`, then grep the in-container
+audit log for the expected header fields.
+
+- Findings: **C7**
+
+### Theme 8 — Error Mapping Compliance
+
+`mapError` maps only HTTP 503 → `ErrProviderUnavailable`; other 5xx and
+"sealed"/timeout conditions fall through to `ErrProviderInternal`. FR-011 and
+FR-013 require: `5xx / sealed / timeout → ErrProviderUnavailable`, and
+`4xx → ErrProviderAccessDenied` or `ErrProviderInternal` (never exposing raw
+upstream errors). Fix: expand the mapping and wrap upstream SDK errors via
+`%w` (not `%v`) for inspectable debugging without leaking to clients.
+
+- Findings: **H1**, **ME7**
+
+### Theme 9 — OTel Wiring
+
+`main.go` constructs the OpenBao provider with only `WithLogger`; the six
+OpenBao metrics and tracing spans fall back to no-op. Fix: pass
+`openbao.WithMeterProvider(otel.GetMeterProvider())` and
+`openbao.WithTracerProvider(otel.GetTracerProvider())`; log OTel meter
+creation errors in `pkg/openbao/otel.go`; record errors and set span status
+in `provider.Get`.
+
+- Findings: **H2**, **ME1**, **ME3**
+
+### Theme 10 — Kustomize Overlay Completeness
+
+`deploy/kustomize/secret-broker/openbao/` declares the ConfigMap, Secret, and
+NetworkPolicy resources but never mounts the JWT signing key and TLS CA
+secrets into the base Deployment. Fix: extend the kustomization with a
+Deployment patch that adds `spec.template.spec.volumes` and
+`containers[*].volumeMounts` for `secret-broker-openbao-tls` and
+`secret-broker-openbao` Secrets at the paths the broker config expects
+(`/etc/secret-broker/openbao/signing-key.pem`,
+`/etc/secret-broker/openbao/ca.crt`).
+
+- Findings: **H3**
+
+### Theme 11 — Red Make Gates
+
+`make test-system` currently fails on three tests in other feature areas
+(`TestUS5_NoSessionContext_NoHeaders`, `TestUS5_SessionExpiry_SweepNoopWhenNoneExpired`,
+`TestUS7_HealthEndpoint_ProviderBaseDirInaccessible`). SC-007 and T052
+require all system tests to pass. Fix: diagnose and repair these three
+tests; `make test-system` must be fully green before four-reviewer re-run.
+
+- Findings: **H4**
+
+### Theme 12 — Logging & Shutdown Hygiene
+
+- Silent TTL parse failure in `tokenAuth.Login` causes the lifecycle manager
+  to skip renewal (**H5**)
+- `cfg.Validate()` error not wrapped with `openbao:` prefix (**H7**)
+- Invalid log level downgrades silently to Info without operator warning
+  (**H10**)
+- Shutdown error aggregation overwrites earlier errors instead of using
+  `errors.Join` (**H11**)
+- `identitySource.Close()` error discarded silently (**ME8**)
+
+Fix: surface all operator errors; aggregate via `errors.Join`.
+
+### Theme 13 — JWT Issuer Hygiene
+
+- Test-only `GenerateRSAKeyPEM`/`GenerateECDSAKeyPEM` exported from
+  production `pkg/jwtissuer/issuer.go` (**H8**) — move to a `testing`
+  subpackage or `_test.go` helper
+- HMAC working-key copy (`iss.hmacKey`) persists for the Issuer lifetime
+  (**H9**) — zero on Close
+- `pem.Decode`'s `block.Bytes` DER buffer not zeroed after `x509.Parse*`
+  (**M4** / CISO M2, CWE-316) — add `defer zeroBytes(block.Bytes)`
+- Config defaults documented in comments but not applied in package
+  `Validate()` (**ME9**, **V5**) — apply defaults in the package, not only at
+  the Viper layer
+
+### Theme 14 — Credential Memory Hygiene
+
+`readTrimmedFile` reads AppRole `role_id`, `secret_id`, and static `token`
+from disk but never zeros the `[]byte` buffer (**M3** / CISO M1, CWE-316).
+Fix: `defer zeroBytes(data)` before the trimmed-string conversion.
+
+### Theme 15 — Health Timeout Configurability
+
+Provider health hardcodes a 5-second timeout while the broker operates a
+2-second aggregate health budget (**M1** — Codex). Fix: accept the health
+timeout from broker-provided config or reduce the default to fit the 2s
+budget.
+
+### Theme 16 — mTLS Consistency
+
+TLS config accepts `ClientCertFile` without `ClientKeyFile` at config time,
+failing only at TLS handshake (**ME2**). Fix: enforce mTLS consistency in
+`Validate()` — require both or neither.
+
+### Theme 17 — Constants & Canonicalization
+
+- Provider name hardcoded as `"openbao"` in multiple sites (**ME4**)
+- Magic timeouts (health 5s, reauth 10s, HMAC min 32 bytes) scattered across
+  files (**ME6**)
+- Supported auth methods duplicated in `config.Validate()` and
+  `NewAuthMethod()` (**ME10**)
+
+Fix: centralize to package-level constants; deduplicate auth-method list.
+
+### Theme 18 — Test Flake Reduction
+
+`token_lifecycle_test.go` uses `time.Sleep` and wall-clock timing (6s, 30s)
+(**ME11**). Fix: inject a fake clock or use channel-driven synchronization.
+
+### Theme 19 — Missing Edge-Case Tests
+
+- `Get` when KV returns nil data map (**ME12**)
+- US6 AC-3 health with revoked/expired token (**V3**)
+- US7 AC-3 proactive renewal before expiry (**V4** / **L4**) — add
+  deterministic test via fake clock or document explicit deferral rationale
+
+### Theme 20 — Code-Placement Polish
+
+- `io.Closer` type assertion currently inside a case block instead of on the
+  `provider` variable (**L3** / **V2**)
+- Stale `verifyAuditEvent` comment in `tests/system/openbao_helpers_test.go`
+  describes a function that is actually `verifySecretMetadata`
+  (**L2** / Quality L2)
+
+### Post-Remediation Gate
+
+After all Phase 11 tasks complete, the local gate must be fully green
+(`make fmt && make lint && make test-unit && make test-system &&
+make vulncheck`) before the Task Owner re-runs the parallel four-reviewer
+gate. A single finding at any severity from any of the four reviewers on the
+re-run blocks the pipeline again and triggers a further `/speckit-plan`
+revision per CTO policy.
