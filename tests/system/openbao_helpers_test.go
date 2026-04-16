@@ -265,6 +265,96 @@ path "secret/metadata/*" { capabilities = ["read", "list"] }`
 	require.NoError(t, err, "failed to create policy %s", policyName)
 }
 
+// appRoleAuthOpts configures the AppRole auth mount in OpenBao.
+type appRoleAuthOpts struct {
+	MountPath     string
+	RoleName      string
+	TokenPolicies []string
+	TokenTTL      string
+}
+
+// appRoleCreds holds the file paths for AppRole credentials written to temp files.
+type appRoleCreds struct {
+	RoleIDFile   string
+	SecretIDFile string
+}
+
+// enableAppRoleAuth enables the AppRole auth method on the OpenBao test container,
+// creates a role with the "secret-reader" policy, fetches the role-id and
+// generates a secret-id, and writes both to temp files.
+func (e *openbaoTestEnv) enableAppRoleAuth(t *testing.T, opts appRoleAuthOpts) appRoleCreds {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	mountPath := opts.MountPath
+	if mountPath == "" {
+		mountPath = "approle"
+	}
+
+	err := e.client.Sys().EnableAuthWithOptionsWithContext(ctx, mountPath, &api.MountInput{
+		Type: "approle",
+	})
+	require.NoError(t, err, "failed to enable AppRole auth at %s", mountPath)
+
+	e.createSecretReadPolicy(t, "secret-reader")
+
+	policies := opts.TokenPolicies
+	if len(policies) == 0 {
+		policies = []string{"default"}
+	}
+	policies = append(policies, "secret-reader")
+
+	tokenTTL := opts.TokenTTL
+	if tokenTTL == "" {
+		tokenTTL = "1h"
+	}
+
+	roleName := opts.RoleName
+	if roleName == "" {
+		roleName = "test-role"
+	}
+
+	_, err = e.client.Logical().WriteWithContext(ctx,
+		fmt.Sprintf("auth/%s/role/%s", mountPath, roleName),
+		map[string]interface{}{
+			"token_policies": policies,
+			"token_ttl":      tokenTTL,
+		},
+	)
+	require.NoError(t, err, "failed to create AppRole role %s", roleName)
+
+	roleIDResp, err := e.client.Logical().ReadWithContext(ctx,
+		fmt.Sprintf("auth/%s/role/%s/role-id", mountPath, roleName),
+	)
+	require.NoError(t, err, "failed to read role-id for %s", roleName)
+	require.NotNil(t, roleIDResp)
+	roleID, ok := roleIDResp.Data["role_id"].(string)
+	require.True(t, ok, "role_id is not a string")
+
+	secretIDResp, err := e.client.Logical().WriteWithContext(ctx,
+		fmt.Sprintf("auth/%s/role/%s/secret-id", mountPath, roleName),
+		nil,
+	)
+	require.NoError(t, err, "failed to generate secret-id for %s", roleName)
+	require.NotNil(t, secretIDResp)
+	secretID, ok := secretIDResp.Data["secret_id"].(string)
+	require.True(t, ok, "secret_id is not a string")
+
+	dir := t.TempDir()
+	roleIDFile := filepath.Join(dir, "role-id")
+	require.NoError(t, os.WriteFile(roleIDFile, []byte(roleID), 0o600))
+
+	secretIDFile := filepath.Join(dir, "secret-id")
+	require.NoError(t, os.WriteFile(secretIDFile, []byte(secretID), 0o600))
+
+	return appRoleCreds{
+		RoleIDFile:   roleIDFile,
+		SecretIDFile: secretIDFile,
+	}
+}
+
 // enableJWTAuth enables the JWT auth method on the OpenBao test container,
 // configures it with the provided public key, and creates a role.
 // It also creates a "secret-reader" policy granting KV read access

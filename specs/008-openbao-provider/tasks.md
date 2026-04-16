@@ -110,11 +110,11 @@ first and at least one Testcontainers-based system test.
 
 ### Tests for User Story 3 ⚠️
 
-- [ ] T030 [P] [US3] Write failing system test: start OpenBao container, enable AppRole auth, create role, write role-id/secret-id to files, verify broker auth + retrieval in tests/system/us3_openbao_approle_test.go
+- [X] T030 [P] [US3] Write failing system test: start OpenBao container, enable AppRole auth, create role, write role-id/secret-id to files, verify broker auth + retrieval in tests/system/us3_openbao_approle_test.go
 
 ### Implementation for User Story 3
 
-- [ ] T031 [US3] Configure OpenBao AppRole auth mount inside Testcontainers helper (enable auth/approle, create role, get credentials) in tests/system/openbao_helpers_test.go
+- [X] T031 [US3] Configure OpenBao AppRole auth mount inside Testcontainers helper (enable auth/approle, create role, get credentials) in tests/system/openbao_helpers_test.go
 
 **Checkpoint**: User Story 3 complete — broker authenticates to OpenBao via AppRole. System test verifies file-based credential loading.
 
