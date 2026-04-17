@@ -7,7 +7,9 @@
 > added. Public `timeout` / `health_timeout` knobs are removed and
 > promoted to hard-coded internal defaults. The only two PRD field
 > additions permitted under this closure are `auth.jwt.audience` and
-> `auth.jwt.role` — both justified in `data-model.md` (JWTAuthConfig
+> `auth.jwt.role` — `audience` is **required**; `role` is **optional
+> with a Viper default of `"broker"`** (R5.2 PO-fidelity fix,
+> 2026-04-17). Both are justified in `data-model.md` (JWTAuthConfig
 > section) because FR-010 / R-2 require them end-to-end and they cannot
 > be inferred by the broker.
 
@@ -48,7 +50,7 @@ provider:
         issuer: "agentkeeper-broker"
         audience: "openbao"     # PRD edit (FR-090) — required
         ttl: "5m"
-        role: "broker"          # PRD edit (FR-090) — required
+        role: "broker"          # PRD edit (FR-090) — OPTIONAL, Viper default "broker" (R5.2)
       # approle:
       #   mount_path: "approle"
       #   role_id_file: "/etc/agentkeeper/openbao/role_id"
@@ -125,7 +127,7 @@ v.SetDefault("provider.openbao.auth.jwt.algorithm", "RS256")
 v.SetDefault("provider.openbao.auth.jwt.issuer", "agentkeeper-broker")
 v.SetDefault("provider.openbao.auth.jwt.audience", "openbao")
 v.SetDefault("provider.openbao.auth.jwt.ttl", "5m")
-// No default for `auth.jwt.role` — required; must fail fast if missing.
+viper.SetDefault("provider.openbao.auth.jwt.role", "broker") // R5.2 PO-fidelity fix (2026-04-17) — role is OPTIONAL, defaulted to "broker".
 // No default for `auth.jwt.key_file` — required; must fail fast if missing.
 // No `subject` — removed under FR-090.
 
@@ -166,8 +168,12 @@ Tests added in `pkg/openbao/config_test.go` and
    and the new nested replacement path.
 2. **`TestConfig_Validate_RejectsIntVersion`** — `kv.version: 2`
    (integer) is rejected with a message pointing at `"v1"` / `"v2"`.
-3. **`TestConfig_Validate_RequiresJWTRoleAndAudience`** — when
-   `auth.method: "jwt"`, missing `auth.jwt.role` or `auth.jwt.audience`
+3. **`TestConfig_Validate_RequiresJWTAudience`** — when
+   `auth.method: "jwt"`, missing `auth.jwt.audience` fails validation;
+   missing `auth.jwt.role` is **not** an error because Viper defaults
+   it to `"broker"` (R5.2 PO-fidelity fix, 2026-04-17). A companion
+   test `TestConfig_Validate_DefaultsJWTRoleToBroker` asserts the
+   Viper default is applied when `role` is omitted.
    fails with a clear message.
 4. **`TestConfig_NamespaceDefaultEmpty`** — when unset, `namespace: ""`
    and the provider does *not* call `client.SetNamespace` (verified via

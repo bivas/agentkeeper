@@ -1,6 +1,6 @@
 # Tasks: OpenBao Secret Provider
 
-> **Closure (AGE-341 / AGE-342) Override Block — R5.1 Re-plan (2026-04-17).**
+> **Closure (AGE-341 / AGE-342) Override Block — R5.2 Re-plan (2026-04-17).**
 >
 > This tasks file pre-dates the closure cycle that produced the
 > six-FR plan addendum in `plan.md` §Closure (AGE-341 / AGE-342).
@@ -36,6 +36,25 @@
 >    health-reason table are canonical; any prior task description
 >    that cites a 5-bucket enum or `{error}`-suffixed reason is
 >    superseded.
+> 6. **FR-090 `auth.jwt.role` optional with default (R5.2, 2026-04-17).**
+>    Per the CTO-sanctioned PRD addendum on AGE-275 and the Product
+>    Owner's PO-fidelity finding on AGE-343 (`ff3a4b62`),
+>    `auth.jwt.audience` is **REQUIRED** but `auth.jwt.role` is
+>    **OPTIONAL** with a Viper default of `"broker"`. Any
+>    implementation task or test description below that treats
+>    missing `role` as a validation error is superseded:
+>    - `Validate()` MUST NOT reject missing `role` — Viper's
+>      `SetDefault("provider.openbao.auth.jwt.role", "broker")` fills
+>      it before `Validate()` runs. `Validate()` rejects only when
+>      `role == ""` after defaults (i.e., explicit empty override).
+>    - Any test named `TestValidate_MissingRole_RejectsJWT` (or
+>      analogue) MUST be renamed to
+>      `TestValidate_MissingRole_UsesDefault` and flip the
+>      assertion from error-expected to `cfg.Auth.JWT.Role ==
+>      "broker"` after load.
+>    - Operator docs (`quickstart.md`, `contracts/auth-method.md`,
+>      `contracts/broker-config.md`, `data-model.md`) label `role` as
+>      **OPTIONAL** with the documented default.
 >
 > **Binding precedence for implementation.** When a pre-closure
 > task description conflicts with `plan.md` §Closure (AGE-341 /

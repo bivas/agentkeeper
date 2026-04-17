@@ -4,9 +4,10 @@
 > its own `mount_path` (previously a shared `auth.mount_path` key that
 > collapsed AppRole and JWT onto the same mount). The JWT issuer no
 > longer takes a `subject` — `sub` is derived at issue time from
-> `issuer` and the configured role name. `audience` and `role` are now
-> required JWT fields (the only two PRD additions this closure
-> permits).
+> `issuer` and the configured role name. `audience` is a **required**
+> JWT field; `role` is **optional with a Viper default of `"broker"`**
+> (per R5.2 PO-fidelity fix on AGE-343, 2026-04-17). These are the only
+> two PRD additions this closure permits.
 
 Internal interface within `pkg/openbao/` for authentication strategy abstraction.
 
@@ -28,7 +29,7 @@ type AuthMethod interface {
 type jwtAuth struct {
     issuer    *jwtissuer.Issuer
     mountPath string // sourced from cfg.Auth.JWT.MountPath; default "jwt"
-    role      string // OpenBao JWT auth role name; required (FR-090 PRD addition)
+    role      string // OpenBao JWT auth role name; OPTIONAL, Viper default "broker" (FR-090 PRD addition; R5.2 PO-fidelity fix)
 }
 
 func (a *jwtAuth) Login(ctx context.Context, client *api.Client) (*api.Secret, error)
@@ -51,9 +52,12 @@ func (a *jwtAuth) Name() string // returns "jwt"
 3. Return the auth secret (contains `ClientToken`, `LeaseDuration`,
    `Renewable`).
 
-**Error cases**: Missing `auth.jwt.role`, missing `auth.jwt.audience`,
-missing `auth.jwt.key_file`, signer load failure, OpenBao 400
-(mismatched `bound_audiences` / `bound_subject` / role).
+**Error cases**: Missing `auth.jwt.audience`, missing
+`auth.jwt.key_file`, signer load failure, OpenBao 400 (mismatched
+`bound_audiences` / `bound_subject` / role). Note: **missing
+`auth.jwt.role` is NOT an error** — Viper defaults it to `"broker"`
+(R5.2 PO-fidelity fix, 2026-04-17). Operators get a validation error
+only if they explicitly set `role: ""` (empty override).
 
 ## AppRole Auth Implementation
 

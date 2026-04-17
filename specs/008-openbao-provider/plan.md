@@ -7,6 +7,60 @@
 
 ## Revision History
 
+### R5.2 — PO-Fidelity Re-plan (AGE-343) (2026-04-17)
+
+> **Re-plan trigger.** Product Owner LLD review on sub-issue
+> AGE-343 returned **FAIL** with verdict id `ff3a4b62`: 1 High
+> PRD-fidelity finding on FR-090 JWT block — `auth.jwt.role` was
+> documented as **REQUIRED** across every closure artifact, but
+> the CTO-sanctioned PRD addendum on AGE-275 specifies only
+> `audience` as REQUIRED and `role` as OPTIONAL with a documented
+> broker-side default. This revision reverses the role-REQUIRED
+> claim everywhere it appeared and introduces a canonical
+> broker-side default (`"broker"`, seeded via Viper
+> `SetDefault`) so that single-tenant deployments can continue to
+> omit the key entirely.
+
+**Finding addressed (PO review `ff3a4b62`, AGE-343).**
+
+| # | Severity | Finding summary                                                                                                                                                                                                                                                       | Fix surface                                                                                                                                                                                                                                                                                                                            |
+|---|----------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 1 | High     | FR-090 JWT role-optionality drift: every closure artifact (`plan.md`, `contracts/broker-config.md`, `contracts/auth-method.md`, `data-model.md`, `quickstart.md`, `tasks.md`) marked `auth.jwt.role` as REQUIRED. CTO-sanctioned PRD addendum on AGE-275 specifies `role` as OPTIONAL with a documented broker default. | Role-optionality canonicalised to **OPTIONAL, Viper default `"broker"`** across all six artifacts in this single revision. `pkg/openbao/config.go` Validate() bullet updated so missing `role` is not an error (Viper default applied pre-Validate) but explicit empty override (`role: ""`) is rejected. Test `TestValidate_MissingRole_RejectsJWT` renamed to `TestValidate_MissingRole_UsesDefault`; new companion `TestValidate_ExplicitEmptyRole_Rejected` pins the explicit-empty behaviour. `cmd/secret-broker/config.go` Viper defaults add `SetDefault("provider.openbao.auth.jwt.role", "broker")`. Cross-artifact Matrix 8 row for JWT audience/role updated accordingly; Reviewer Self-Check Matrix 9 row 7 rewritten to grep-verify the new wording + Viper default. |
+
+**No PRD mutation.** The FR-090 JWT `audience` (REQUIRED) +
+`role` (OPTIONAL, default `"broker"`) addendum remains the sole
+PRD delta. R5.2 only corrects the *statement* of that addendum
+inside closure artifacts — the PRD itself (AGE-275) already
+carried the correct wording.
+
+**No scope drift.** All fixes land inside the FR-090 row of the
+closure boundary declared in the Closure (AGE-341 / AGE-342)
+Addendum; no new files are added outside that boundary and no
+other FR rows are reopened.
+
+**No code change.** Consistent with AGE-341 NO-CODE lock, the
+changes in this revision are strictly documentation + spec
+artifacts. `pkg/openbao/config.go` and `cmd/secret-broker/config.go`
+are called out in the implementation-surface tables so that the
+downstream `$speckit-implement` run picks up the Viper-default +
+Validate() semantics described here — the code edits themselves do
+not land until board approval unblocks AGE-289.
+
+**Review gate impact.** Per the CTO's gate-procedure clarification
+on AGE-341, **any `plan.md` modification re-triggers BOTH review
+tracks** even if only one reviewer returned findings. This re-plan
+therefore:
+
+1. Re-requests PO review on AGE-343 (Track A) with the canonical
+   role-optional wording.
+2. Re-requests Codex LLD audit on AGE-344 (Track B) — mandatory
+   because `plan.md` mutated — pointing at the R5.2 diff and the
+   updated Matrix 8 / Matrix 9 rows.
+3. Posts a combined status update on AGE-341 enumerating the two
+   FAIL verdicts (R5.1 Codex + R5.2 PO) and the two re-triggered
+   review tracks — this is a *loop status* update, not a
+   board-approval readiness ping.
+
 ### R5.1 — Codex LLD Audit Re-plan (AGE-344) (2026-04-17)
 
 > **Re-plan trigger.** Codex LLD Reviewer audit on sub-issue
@@ -76,7 +130,7 @@ touched. No architectural re-plan is required.
 |-------|----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | FR-041 | High    | Add OTel `metric.Int64Counter` `openbao_token_renewal_errors_total` with `reason` attribute; increment from every `retryReauth` error branch.                                                                                    | `pkg/openbao/otel.go`, `pkg/openbao/token_lifecycle.go`, `pkg/openbao/token_lifecycle_test.go`.                                                               |
 | FR-060 | High    | Replace generic "unhealthy" reason in `Provider.HealthWithContext` with granular `"server uninitialized"` / `"server standby"` / `"server sealed"` / `"server unreachable"` derived from `*api.ResponseError.StatusCode`.       | `pkg/openbao/provider.go`, `pkg/openbao/provider_test.go`, `tests/system/us6_openbao_health_test.go`.                                                         |
-| FR-090 | High    | Reshape `OpenBaoConfig` to the nested PRD schema (Option A): top-level `namespace`, `kv.mount`/`kv.version`/`kv.path_prefix`, per-method `auth.{jwt,approle,token}.mount_path`; drop `mount`/`kv_version`/`path`/shared `auth.mount_path`/`subject`; promote `timeout`/`health_timeout` to hard-coded defaults; permit **only** JWT `audience` + `role` as new PRD fields. | `pkg/openbao/config.go`, `cmd/secret-broker/config.go`, `deploy/kustomize/secret-broker/overlays/openbao/configmap.yaml`, `specs/008-openbao-provider/*`, regression tests. |
+| FR-090 | High    | Reshape `OpenBaoConfig` to the nested PRD schema (Option A): top-level `namespace`, `kv.mount`/`kv.version`/`kv.path_prefix`, per-method `auth.{jwt,approle,token}.mount_path`; drop `mount`/`kv_version`/`path`/shared `auth.mount_path`/`subject`; promote `timeout`/`health_timeout` to hard-coded defaults; permit **only** JWT `audience` (REQUIRED) + `role` (OPTIONAL, Viper default `"broker"` — R5.2) as new PRD fields. | `pkg/openbao/config.go`, `cmd/secret-broker/config.go`, `deploy/kustomize/secret-broker/overlays/openbao/configmap.yaml`, `specs/008-openbao-provider/*`, regression tests. |
 | FR-101 | Medium  | Swap Testcontainers image pin from `quay.io/openbao/openbao:latest` to `ghcr.io/openbao/openbao:latest`.                                                                                                                           | `tests/system/openbao_helpers_test.go`, `specs/008-openbao-provider/quickstart.md`, `specs/008-openbao-provider/research.md` (R-5 revise).                    |
 | FR-103 | Medium  | `git mv deploy/kustomize/secret-broker/openbao → deploy/kustomize/secret-broker/overlays/openbao/`; update every in-repo reference.                                                                                              | `deploy/kustomize/secret-broker/overlays/openbao/**`, `Makefile`, `specs/008-openbao-provider/{plan,quickstart,tasks}.md`.                                    |
 | FR-104 + FR-105 | Medium | Add cert-manager `Certificate` manifests for (a) JWT RS256 signing key and (b) OpenBao mTLS client cert under the new overlay path; document prerequisites + `Secret`→ConfigMap path mapping in overlay README and quickstart.                 | `deploy/kustomize/secret-broker/overlays/openbao/certmanager.yaml` (new), `deploy/kustomize/secret-broker/overlays/openbao/README.md` (new), `specs/008-openbao-provider/quickstart.md`. |
@@ -3130,8 +3184,14 @@ is no backward-compat aliasing layer. `timeout` and
 `defaultHealthTimeout = 2 * time.Second`) and removed from the
 public YAML surface — operators cannot override them under this
 schema. The only new public PRD fields permitted are `audience`
-and `role` inside `auth.jwt` (both REQUIRED when `auth.method ==
-"jwt"`).
+and `role` inside `auth.jwt`: `audience` is **REQUIRED** when
+`auth.method == "jwt"`, and `role` is **OPTIONAL** with a Viper
+default of `"broker"` (R5.2 PO-fidelity fix, 2026-04-17 — per CTO
+addendum on AGE-275 and PO finding `ff3a4b62` on AGE-343).
+Single-tenant deployments therefore configure zero JWT fields
+beyond `key_file` + `audience`; multi-tenant deployments override
+`role` when OpenBao's role name diverges from the broker's
+default.
 
 **Final schema.** See `specs/008-openbao-provider/data-model.md`
 and `specs/008-openbao-provider/contracts/broker-config.md` for
@@ -3155,7 +3215,7 @@ provider:
         algorithm: "RS256"
         issuer: "agentkeeper-broker"
         audience: "openbao"       # REQUIRED (PRD addition)
-        role: "broker"            # REQUIRED (PRD addition)
+        role: "broker"            # OPTIONAL — Viper default "broker" (R5.2)
         ttl: "5m"
       approle:
         mount_path: "approle"
@@ -3207,8 +3267,15 @@ reviewer-blocking drift. In particular:
     `"/"`, NO `"//"`, NO `".."`. Empty string is valid (no prefix).
     These rules are the same ones applied to file-provider path
     prefixes, inherited unchanged from M1 remediation.
-  - When `Auth.Method == "jwt"`, require `Auth.JWT.KeyFile`,
-    `Auth.JWT.Audience`, and `Auth.JWT.Role` non-empty.
+  - When `Auth.Method == "jwt"`, require `Auth.JWT.KeyFile` and
+    `Auth.JWT.Audience` non-empty. `Auth.JWT.Role` is **optional**
+    and defaulted to `"broker"` via
+    `viper.SetDefault("provider.openbao.auth.jwt.role", "broker")`
+    in `cmd/secret-broker/config.go`; `Validate()` rejects only an
+    *explicit* empty override (`role: ""` in YAML) with
+    `"openbao: auth.jwt.role must be non-empty when explicitly set"`.
+    Operators omitting the key entirely get the default and pass
+    validation (R5.2 PO-fidelity fix, 2026-04-17).
   - When `Auth.Method == "approle"`, require
     `RoleIDFile` + `SecretIDFile`.
   - When `Auth.Method == "token"`, require `TokenFile`.
@@ -3227,9 +3294,12 @@ reviewer-blocking drift. In particular:
   bindings for the nested keys (e.g.
   `AGENTKEEPER_PROVIDER_OPENBAO_KV_MOUNT`,
   `_AUTH_JWT_MOUNT_PATH`, `_AUTH_JWT_AUDIENCE`,
-  `_AUTH_JWT_ROLE`, `_NAMESPACE`). The migration table in
+  `_AUTH_JWT_ROLE`, `_NAMESPACE`). Must include
+  `viper.SetDefault("provider.openbao.auth.jwt.role", "broker")`
+  so that missing `role` is resolved to `"broker"` before
+  `Validate()` runs (R5.2 PO-fidelity fix). The migration table in
   `contracts/broker-config.md` is the source of truth for the
-  rename map.
+  rename map and Viper default table.
 - `pkg/openbao/auth.go` — drop the shared `auth.mount_path` read;
   each `*Auth` struct pulls its own `MountPath` from its config
   block. `jwtAuth` additionally reads `Audience` and `Role` and
@@ -3247,8 +3317,14 @@ reviewer-blocking drift. In particular:
      every field populated.
   2. `TestValidate_MissingAudience_RejectsJWT` — missing
      `auth.jwt.audience` returns error mentioning `audience`.
-  3. `TestValidate_MissingRole_RejectsJWT` — missing
-     `auth.jwt.role` returns error mentioning `role`.
+  3. `TestValidate_MissingRole_UsesDefault` — missing
+     `auth.jwt.role` resolves to the Viper default `"broker"` and
+     passes validation; asserts `cfg.Auth.JWT.Role == "broker"`
+     after load. Companion case
+     `TestValidate_ExplicitEmptyRole_Rejected` — YAML with
+     `auth.jwt.role: ""` (explicit empty) still fails validation
+     with `"openbao: auth.jwt.role must be non-empty when explicitly set"`
+     (R5.2 PO-fidelity fix, 2026-04-17).
   4. `TestValidate_LegacyFlatKey_Rejected` — YAML with top-level
      `mount:` (pre-closure flat key) either fails strict decode
      or surfaces a validation error that names `kv.mount` as the
@@ -3389,7 +3465,7 @@ All other test files remain untouched.
 |-------|------|-----------------------|----|-------------|
 | Unit | `pkg/openbao/token_lifecycle_test.go` | `TestRetryReauth_RenewSelfFailure_RecordsCounter`, `TestRetryReauth_ReauthLoginFailure_RecordsCounter`, `TestRetryReauth_BackoffExhausted_RecordsCounter`, `TestRetryReauth_Success_NoErrorCounter` | FR-041 | `make test-unit` / `go test ./pkg/openbao/...` |
 | Unit | `pkg/openbao/provider_test.go` | `TestMapHealthReason_*` (table; 8 rows — 6 canonical reasons + nil-error/nil-SealStatus + non-ResponseError-wrapped error) | FR-060 | `make test-unit` / `go test ./pkg/openbao/...` |
-| Unit | `pkg/openbao/config_test.go` | `TestLoad_NestedSchema_HappyPath`, `TestValidate_MissingAudience_RejectsJWT`, `TestValidate_MissingRole_RejectsJWT`, `TestValidate_LegacyFlatKey_Rejected`, `TestValidate_NamespacePassThrough` | FR-090 | `make test-unit` / `go test ./pkg/openbao/...` |
+| Unit | `pkg/openbao/config_test.go` | `TestLoad_NestedSchema_HappyPath`, `TestValidate_MissingAudience_RejectsJWT`, `TestValidate_MissingRole_UsesDefault`, `TestValidate_ExplicitEmptyRole_Rejected`, `TestValidate_LegacyFlatKey_Rejected`, `TestValidate_NamespacePassThrough` | FR-090 | `make test-unit` / `go test ./pkg/openbao/...` |
 | System | `tests/system/us6_openbao_health_test.go` | `TestHealth_Uninitialized_ReportsReason`, `TestHealth_Sealed_ReportsReason` (standby skipped via `t.Skipf`) | FR-060 | `make test-system` / `go test -tags=system ./tests/system/...` |
 | System | `tests/system/us1_openbao_jwt_test.go` | Fixture YAML updated to nested shape; `aud` + `role` asserted in login body | FR-090 | `make test-system` |
 | System | `tests/system/us4_openbao_approle_test.go` | Fixture YAML updated to nested shape (per-method `mount_path`) | FR-090 | `make test-system` |
@@ -3478,8 +3554,12 @@ only (per Company Policy; the override from AGE-341 relaxes the
 > Closure addendum auditable by pointing each claim to a specific
 > artifact + line-range or test file. They are the proof backing
 > the Codex LLD audit checklist. All `plan.md` line numbers cited
-> reference the file post-R5.1; `rg` regressions rely on the
-> literal file paths and regexes listed.
+> reference the file post-R5.1 (Codex re-plan) and post-R5.2
+> (PO-fidelity re-plan); `rg` regressions rely on the literal
+> file paths and regexes listed. R5.2 specifically updated the
+> FR-090 `auth.jwt.role` invariant from REQUIRED to OPTIONAL
+> (Viper default `"broker"`) — see Matrix 8 row 3 and Matrix 9
+> row 7 for the grep-anchored proofs.
 
 #### Matrix 1 — Constitution Check (proof-backed)
 
@@ -3488,7 +3568,7 @@ only (per Company Policy; the override from AGE-341 relaxes the
 | I. Test-First Development | Every runtime FR ships unit tests BEFORE or IN THE SAME COMMIT as the runtime change (C/D/E in §Execution Ordering). Execution ordering forbids interim red trees. | `plan.md` §Execution Ordering commits C, D, E; §Test Coverage Summary table rows for `pkg/openbao/{config,provider,token_lifecycle}_test.go`.                                         |
 | II. Contract-Driven Integration | FR-090 nested schema, FR-060 reason taxonomy, and FR-041 `reason` enum each have a contract document updated in lockstep with the runtime plan. | `contracts/broker-config.md` (FR-090 YAML canonical), `contracts/provider-interface.md` §Health (FR-060 bare-token table + reason-taxonomy rules), `contracts/auth-method.md` (FR-090 JWT `audience`/`role`). |
 | III. Observability-First | FR-041 adds the token-renewal error counter with a 6-bucket enum documented BEFORE implementation; FR-060 health reasons documented as stable API. | `plan.md` §FR-041 (taxonomy + `pkg/openbao/doc.go` discoverability note) + §FR-060 (Reason field as "stable API"); `research.md` R-11; `contracts/provider-interface.md` §Health.       |
-| IV. Explicit Security Boundaries | No new credentials exposed in logs; JWT `audience`/`role` constrain token scope; cert-manager manifests document `agentkeeper-ca` as pre-existing cluster trust. | `plan.md` §FR-090 Validate() rules (audience+role REQUIRED), §FR-104/FR-105 (cert-manager manifests not bundled, operator picks Issuer), §Matrix 4 (Security Hygiene).                 |
+| IV. Explicit Security Boundaries | No new credentials exposed in logs; JWT `audience` (REQUIRED) and `role` (OPTIONAL, default `"broker"`, R5.2) constrain token scope; cert-manager manifests document `agentkeeper-ca` as pre-existing cluster trust. | `plan.md` §FR-090 Validate() rules (audience REQUIRED; role defaulted to `"broker"` via Viper — R5.2 PO-fidelity fix), §FR-104/FR-105 (cert-manager manifests not bundled, operator picks Issuer), §Matrix 4 (Security Hygiene).                 |
 | V. Idempotent Operations | Theme 43/44 guards (empty `ClientToken`, `lookup-self` proof) already landed in R5-v2 remain unchanged; FR-041 records counter exactly once per failure point (no double-counting). | `plan.md` §FR-041 "Zero-spam guarantee" + Theme 42–44 references; unit test `TestRetryReauth_Success_NoErrorCounter`.                                                                   |
 | VI. No Hidden State | All FR-090 config is viper-decoded with a legacy-flat-key deny-list; `timeout`/`health_timeout` explicitly removed from YAML surface and replaced with unexported constants. | `plan.md` §FR-090 Validate() deny-list + `defaultRequestTimeout`/`defaultHealthTimeout` constants.                                                                                       |
 | VII. Structured Errors | `Health.Reason` is a stable-API lowercase bare token; `*api.ResponseError.StatusCode` is the authoritative signal per `contracts/provider-interface.md`. | `plan.md` §FR-060 table; `contracts/provider-interface.md` §Health "Reason-taxonomy rules (binding)".                                                                                   |
@@ -3533,7 +3613,7 @@ Result: **PASS** — every observability commitment has a cited plan/research/co
 | Area                              | Rule under this closure                                                                 | Proof                                                                                                                                                                                 |
 |-----------------------------------|-----------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | JWT key material                  | Read from `auth.jwt.key_file` (PEM); **never** logged; never embedded in YAML.          | `plan.md` §FR-090 schema block (`key_file: "/var/run/broker/jwt/tls.key"`); Theme 14 "Credential Memory Hygiene" (pre-existing, unchanged).                                           |
-| JWT claims                        | `aud = audience` (REQUIRED), `role = role` (REQUIRED), `sub = "<issuer>/<role>"` derived at sign time. No shared pre-closure `auth.jwt.subject`. | `plan.md` §FR-090 (pkg/openbao/auth.go file-level edit); `contracts/auth-method.md` §JWT login body (post-FR-090).                                                                    |
+| JWT claims                        | `aud = audience` (REQUIRED), `role = role` (OPTIONAL, defaulted to `"broker"` via Viper — R5.2), `sub = "<issuer>/<role>"` derived at sign time using the resolved role value. No shared pre-closure `auth.jwt.subject`. | `plan.md` §FR-090 (pkg/openbao/auth.go file-level edit); `contracts/auth-method.md` §JWT login body (post-FR-090, R5.2 PO-fidelity fix).                                                                    |
 | mTLS client cert / key            | Read from `tls.client.cert_file` + `tls.client.key_file`; issued by cert-manager (`broker-openbao-client`). | `plan.md` §FR-090 (TLS paths in canonical YAML); §FR-104/FR-105 (cert-manager manifest `broker-openbao-client`).                                                                       |
 | CA trust material                 | Read from `tls.ca.file`; `skip_verify: false` by default.                                 | `plan.md` §FR-090 schema block.                                                                                                                                                        |
 | Cert rotation                     | cert-manager auto-renews at 2/3 TTL; broker picks up new PEMs on next token re-auth (no hot reload).     | `plan.md` §FR-104/FR-105 overlay `README.md` "Rotation semantics" bullet.                                                                                                              |
@@ -3565,7 +3645,7 @@ Result: **PASS** — all deploy-level invariants map to either a file-level edit
 | `Address` non-empty                                                                                          | `plan.md` §FR-090 Validate() bullet 1.                                                                                                     |
 | `KV.Mount` non-empty and `KV.Version ∈ {"v1", "v2"}`                                                          | `plan.md` §FR-090 Validate() bullet 2.                                                                                                     |
 | `KV.PathPrefix` satisfies `validatePathPrefix()` (no leading `/`, no trailing `/`, no `//`, no `..`)           | `plan.md` §FR-090 Validate() bullet 3 + canonical-form reminders bullet 1.                                                                 |
-| `Auth.Method == "jwt"` ⇒ `Auth.JWT.KeyFile` + `Auth.JWT.Audience` + `Auth.JWT.Role` all non-empty              | `plan.md` §FR-090 Validate() bullet 4; tests `TestValidate_MissingAudience_RejectsJWT` / `TestValidate_MissingRole_RejectsJWT`.             |
+| `Auth.Method == "jwt"` ⇒ `Auth.JWT.KeyFile` + `Auth.JWT.Audience` non-empty; `Auth.JWT.Role` non-empty after Viper default `"broker"` is applied (explicit empty override rejected) | `plan.md` §FR-090 Validate() bullet 4; tests `TestValidate_MissingAudience_RejectsJWT` / `TestValidate_MissingRole_UsesDefault` / `TestValidate_ExplicitEmptyRole_Rejected` (R5.2). |
 | `Auth.Method == "approle"` ⇒ `RoleIDFile` + `SecretIDFile` non-empty                                          | `plan.md` §FR-090 Validate() bullet 5.                                                                                                      |
 | `Auth.Method == "token"` ⇒ `TokenFile` non-empty                                                              | `plan.md` §FR-090 Validate() bullet 6.                                                                                                      |
 | `Namespace` optional + uninterpreted pass-through                                                             | `plan.md` §FR-090 Validate() bullet 7.                                                                                                      |
@@ -3597,7 +3677,7 @@ Result: **PASS** — lifecycle guarantees are explicit and test-backed.
 | FR-090 nested YAML top shape                                                                              | `plan.md` §FR-090 block; `contracts/broker-config.md` §YAML Example; `quickstart.md` §Step 3. | `plan.md` closure §FR-090 (example lines ~`provider: type: openbao …`); `contracts/broker-config.md` ~lines 30–65; `quickstart.md` §Step 3 Broker YAML.                                                                         |
 | `kv.path_prefix: "agentkeeper"` — no trailing slash                                                       | `plan.md`, `data-model.md`, `contracts/broker-config.md`, `quickstart.md`.        | `plan.md` closure §FR-090 canonical-form reminders bullet 1; `data-model.md` §KVConfig.PathPrefix validation; `contracts/broker-config.md` YAML example; `quickstart.md` Step 3.                                                |
 | Nested TLS keys (`tls.ca.file`, `tls.client.cert_file`, `tls.client.key_file`)                            | `plan.md`, `data-model.md`, `contracts/broker-config.md`, `quickstart.md`.        | `plan.md` closure §FR-090 canonical-form reminders bullet 2; `data-model.md` §TLSConfig; `contracts/broker-config.md` YAML example; `quickstart.md` Step 3.                                                                     |
-| JWT adds REQUIRED `audience` + `role`; drops shared `subject`                                             | `plan.md`, `contracts/auth-method.md`, `quickstart.md` §Auth Method Quick Reference. | `plan.md` §FR-090 YAML block (`audience: "openbao"` / `role: "broker"` REQUIRED); `contracts/auth-method.md` §JWT login body; `quickstart.md` post-closure Auth Method Quick Reference.                                        |
+| JWT adds REQUIRED `audience` + OPTIONAL `role` (Viper default `"broker"` — R5.2); drops shared `subject`                                             | `plan.md`, `contracts/auth-method.md`, `contracts/broker-config.md`, `quickstart.md` §Auth Method Quick Reference, `data-model.md` §JWTAuthConfig. | `plan.md` §FR-090 YAML block (`audience: "openbao"` REQUIRED / `role: "broker"` OPTIONAL via Viper default); `contracts/auth-method.md` §JWT login body (R5.2 error-cases note); `contracts/broker-config.md` §Viper defaults table (`SetDefault("...role", "broker")`); `quickstart.md` post-closure Auth Method Quick Reference; `data-model.md` §JWTAuthConfig Role row (default `"broker"`). |
 | FR-041 6-bucket `reason` enum                                                                             | `plan.md` §FR-041 taxonomy table; `research.md` R-11.                             | `plan.md` lines ~2957–2991; `research.md` R-11 block (post-R5.1).                                                                                                                                                                |
 | FR-060 bare-token Health reasons (6 rows)                                                                 | `plan.md` §FR-060 table; `contracts/provider-interface.md` §Health Result.        | `plan.md` lines ~3036–3043; `contracts/provider-interface.md` §Health Result table + reason-taxonomy rules (post-R5.1).                                                                                                          |
 | FR-101 image pin: `ghcr.io/openbao/openbao:latest`                                                        | `plan.md` (Technical Context, D-5, §FR-101), `quickstart.md`, `research.md` R-5, `tasks.md` line ~5394. | `plan.md` lines 326, 488–492, §FR-101; `quickstart.md` §7 compose + dev-server invocation; `research.md` R-5; `tasks.md` line ~5394 (post-override-block insertion).                                                           |
@@ -3610,9 +3690,12 @@ Result: **PASS** — every cross-artifact claim has a concrete line/range anchor
 
 #### Matrix 9 — Reviewer Self-Check Playbook
 
-> For the Codex LLD Reviewer (AGE-344) re-audit after R5.1. Each
-> row is a yes/no check the reviewer can run with a single grep or
-> one-line glance.
+> For the Codex LLD Reviewer (AGE-344) re-audit after R5.1 and
+> the Product Owner (AGE-343) re-review after R5.2. Each row is a
+> yes/no check the reviewer can run with a single grep or
+> one-line glance. Row 7 tracks the R5.2 PO-fidelity fix
+> (role-optional + Viper default `"broker"`) and row 9 tracks
+> both revision entries.
 
 | # | Check                                                                                                                        | Expected result                                                                                                                | One-liner to verify                                                                                                        |
 |---|------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------|
@@ -3622,9 +3705,9 @@ Result: **PASS** — every cross-artifact claim has a concrete line/range anchor
 | 4 | Nested TLS keys used consistently; flat `tls.ca_file`/`tls.client_cert_file`/`tls.client_key_file` appear ONLY in the deny-list. | Flat keys appear only in `plan.md` §FR-090 Validate() deny-list paragraph.                                                     | `rg -n 'tls\.(ca_file|client_cert_file|client_key_file)' specs/008-openbao-provider/`                                      |
 | 5 | FR-041 reason enum is identical between `plan.md` and `research.md` (6 buckets byte-for-byte).                                | The six strings `"renew_self_failed"`, `"reauth_login_failed"`, `"empty_client_token"`, `"lookup_self_failed"`, `"context_cancelled"`, `"backoff_exhausted"` appear in both files. | `rg -n '"(renew_self_failed|reauth_login_failed|empty_client_token|lookup_self_failed|context_cancelled|backoff_exhausted)"' specs/008-openbao-provider/plan.md specs/008-openbao-provider/research.md` |
 | 6 | FR-060 Health reason enum is bare-token and identical between `plan.md` and `contracts/provider-interface.md` (6 rows).       | Both files mention exactly `"server uninitialized"`, `"server standby"`, `"server sealed"`, `"server unreachable"` (plus healthy empty string). | `rg -n '"server (uninitialized\|standby\|sealed\|unreachable)"' specs/008-openbao-provider/plan.md specs/008-openbao-provider/contracts/provider-interface.md` |
-| 7 | JWT `audience` + `role` are REQUIRED when method is `jwt`; shared `subject` is NOT present.                                   | `audience` + `role` appear in canonical YAML; `subject` does not appear anywhere in `plan.md` §FR-090 or `contracts/auth-method.md` post-closure. | `rg -n '(audience\|role):' specs/008-openbao-provider/plan.md` and `rg -n 'subject' specs/008-openbao-provider/contracts/auth-method.md`   |
+| 7 | JWT `audience` is REQUIRED when method is `jwt`; `role` is OPTIONAL with Viper default `"broker"` (R5.2 PO-fidelity fix); shared `subject` is NOT present. | `audience` + `role` appear in canonical YAML with the R5.2 wording (`audience REQUIRED` / `role OPTIONAL — Viper default "broker"`); `subject` does not appear anywhere in `plan.md` §FR-090 or `contracts/auth-method.md` post-closure; `viper.SetDefault(".../role", "broker")` appears in `contracts/broker-config.md` §Viper defaults. | `rg -n '(audience\|role):' specs/008-openbao-provider/plan.md`, `rg -n 'subject' specs/008-openbao-provider/contracts/auth-method.md`, and `rg -n 'SetDefault.*role' specs/008-openbao-provider/contracts/broker-config.md` |
 | 8 | Test Coverage Summary lists all FR-041/FR-060/FR-090 tests by name.                                                           | 10 test rows present (see §Test Coverage Summary table).                                                                       | Read `plan.md` §Test Coverage Summary; count rows.                                                                         |
-| 9 | R5.1 revision history entry exists with AGE-344 citation.                                                                     | Entry present, begins with `### R5.1 — Codex LLD Audit Re-plan`.                                                               | `grep -n '^### R5\.1 ' specs/008-openbao-provider/plan.md`                                                                 |
+| 9 | R5.1 revision history entry exists with AGE-344 citation AND R5.2 revision history entry exists with AGE-343 citation.         | Both entries present; R5.2 appears above R5.1 (newest-first); R5.2 begins with `### R5.2 — PO-Fidelity Re-plan`; R5.1 begins with `### R5.1 — Codex LLD Audit Re-plan`. | `grep -n '^### R5\.[12] ' specs/008-openbao-provider/plan.md` → exactly two hits, R5.2 first.                                |
 | 10 | §Audit Checklist Proof Matrices section exists and contains exactly 9 matrices.                                              | 9 `#### Matrix N — ...` subheadings under this section.                                                                        | `grep -nE '^#### Matrix [1-9]' specs/008-openbao-provider/plan.md \| wc -l` → `9`                                            |
 | 11 | Post-Closure Gate items 6 + 7 name the two regression tripwires (overlay path + `quay.io`).                                   | Both tripwires explicitly listed.                                                                                              | Read `plan.md` §Post-Closure Gate items 6–7.                                                                                |
 

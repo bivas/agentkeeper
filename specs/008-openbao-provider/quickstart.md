@@ -7,8 +7,10 @@
 >   nested (Option A). Flat keys (`kv_mount`, `kv_version`,
 >   `path_prefix`, `timeout`, shared `auth.mount_path`, flat TLS
 >   `*_file` keys, `signing_key_file`, `subject`) are removed. A new
->   top-level `namespace` field is opt-in. `auth.jwt.audience` and
->   `auth.jwt.role` are required.
+>   top-level `namespace` field is opt-in. `auth.jwt.audience` is
+>   **required**; `auth.jwt.role` is **optional with a Viper default
+>   of `"broker"`** (R5.2 PO-fidelity fix — see `plan.md` Revision
+>   History).
 > - **FR-101** — every OpenBao container reference in this document
 >   now pulls `ghcr.io/openbao/openbao:latest` (GHCR is the canonical
 >   distribution channel; `quay.io` is deprecated for OpenBao).
@@ -717,9 +719,10 @@ docker compose -f docker-compose.quickstart.yml down -v
 > (AGE-341 closure): each method owns its own `mount_path`
 > (defaulted when omitted — `jwt` / `approle`; token auth is
 > mount-less). The pre-closure shared `auth.mount_path` key has been
-> removed. For JWT, `audience` and `role` are required — there is no
-> `subject` field (the JWT's `sub` claim is derived at issue time as
-> `"<issuer>/<role>"`; see
+> removed. For JWT, `audience` is **required**; `role` is **optional
+> with a Viper default of `"broker"`** (R5.2 PO-fidelity fix, 2026-04-17).
+> There is no `subject` field (the JWT's `sub` claim is derived at issue
+> time as `"<issuer>/<role>"`; see
 > `specs/008-openbao-provider/contracts/auth-method.md`).
 
 ### JWT Auth (Production)
@@ -733,7 +736,7 @@ auth:
     algorithm: "RS256"
     issuer: "agentkeeper-broker"         # optional; default shown
     audience: "openbao"                  # REQUIRED (FR-090 PRD addition)
-    role: "broker"                       # REQUIRED; OpenBao JWT role name
+    role: "broker"                       # OPTIONAL; Viper default "broker" (R5.2)
     ttl: "5m"                             # optional; default 5m
 ```
 

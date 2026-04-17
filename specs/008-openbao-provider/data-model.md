@@ -128,10 +128,18 @@ Transitions emit structured logs and OTel metrics.
 > their own `mount_path` so the flat shared `auth.mount_path` disappears.
 > The only PRD edits allowed under this closure are two additions to the
 > JWT block — `audience` (string, required; mapped to the OpenBao JWT auth
-> role's `bound_audiences`) and `role` (string, required; the OpenBao JWT
-> auth role name). Both additions are justified because FR-010 / R-2
-> already require them end-to-end and they cannot be inferred by the
-> broker.
+> role's `bound_audiences`) and `role` (string, **optional with default
+> `"broker"`**; the OpenBao JWT auth role name). Both additions are
+> justified because FR-010 / R-2 already require them end-to-end and
+> they cannot be inferred by the broker.
+>
+> **PO-fidelity clarification (R5.2, 2026-04-17).** The earlier closure
+> draft mis-stated `role` as REQUIRED. Per CTO-sanctioned PRD addendum on
+> AGE-275, only `audience` is REQUIRED. `role` is OPTIONAL with a
+> documented default of `"broker"` — the broker picks up the default via
+> Viper when the operator omits the key, so single-tenant deployments
+> configure zero JWT fields beyond `key_file` + `audience`. See
+> Revision History entry R5.2 in `plan.md`.
 
 Top-level configuration struct for the OpenBao provider.
 
@@ -183,7 +191,7 @@ ambiguously point the flat key at the wrong method block.
 | Issuer | `issuer` | `string` | `"agentkeeper-broker"` | JWT `iss` claim |
 | Audience | `audience` | `string` | `"openbao"` | **(PRD edit, FR-090)** JWT `aud` claim; must match role's `bound_audiences` |
 | TTL | `ttl` | `time.Duration` | `"5m"` | JWT validity period |
-| Role | `role` | `string` | — | **(PRD edit, FR-090)** OpenBao JWT auth role name (required) |
+| Role | `role` | `string` | `"broker"` | **(PRD edit, FR-090)** OpenBao JWT auth role name. **Optional — defaults to `"broker"` via Viper (R5.2, 2026-04-17).** Operators override only for multi-tenant deployments or when OpenBao's role name diverges from the broker's default. |
 
 **Removed in FR-090:** `signing_key_file` (renamed to `key_file` under
 the nested JWT block to match PRD wording), `subject` (not needed — the
@@ -200,9 +208,12 @@ JWT schema permitted under this closure. Both are required end-to-end:
   Without it, login returns `400 bound_audiences` and the provider is
   unusable.
 - `role` — the JWT login path is `auth/{mount}/login` with a `role`
-  parameter identifying which auth role to use. With no way to set it,
-  the broker would need to hard-code a role name, which breaks
-  multi-tenant deployments.
+  parameter identifying which auth role to use. The broker defaults
+  `role` to `"broker"` via Viper so single-tenant deployments configure
+  zero JWT fields beyond `key_file` + `audience`; multi-tenant
+  deployments override `role` when OpenBao's role name diverges from
+  the broker's default. **Per R5.2 (2026-04-17), `role` is OPTIONAL,
+  not REQUIRED — this resolves the PO-fidelity finding on AGE-343.**
 
 No other PRD fields are added, reshaped, or renamed.
 
