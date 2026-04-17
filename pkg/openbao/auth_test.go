@@ -570,12 +570,13 @@ func TestTokenAuth_Login_RejectsEmptyLookupPayload(t *testing.T) {
 }
 
 // TestTokenAuth_Login_RejectsTokenMismatch pins plan.md Theme 44 point 2:
-// when the lookup-self payload returns an `id` that neither equals the
-// supplied token nor is a prefix of it (the hashed-service-token form
-// OpenBao/Vault Agent emit for some token types), tokenAuth.Login must
-// fail with errLookupSelfTokenMismatch rather than trust the response.
-// A genuine mismatch typically indicates a client-pool confusion or a
-// compromised-token path and MUST NOT silently succeed. (Phase 15 / T191)
+// when the lookup-self payload returns an `id` that is neither byte-equal
+// to the caller-supplied token nor a literal string prefix of it (the
+// tolerance branch OpenBao / Vault deployments rely on when they return
+// a truncated literal prefix as `id`), tokenAuth.Login must fail with
+// errLookupSelfTokenMismatch rather than trust the response. A genuine
+// mismatch signals client-pool confusion or a compromised-token path
+// and MUST NOT silently succeed. (Phase 15 / T191 / R5-v3 F2)
 func TestTokenAuth_Login_RejectsTokenMismatch(t *testing.T) {
 	ts := tokenLookupServer(t, `{"data":{"id":"totally-different-token","accessor":"acc-1","ttl":60,"renewable":true}}`)
 

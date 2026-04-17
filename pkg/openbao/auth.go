@@ -35,13 +35,13 @@ var errEmptyClientToken = errors.New("empty client token returned by auth method
 var errLookupSelfEmpty = errors.New("lookup-self returned empty payload")
 
 // errLookupSelfTokenMismatch is returned by tokenAuth.Login when the
-// `id` field in the lookup-self response does not match (and is not a
-// prefix of) the token the caller supplied. Vault/OpenBao can return
-// the SHA-256 prefix of a service token as `id`, so we tolerate the
-// hashed-prefix form before flagging a mismatch. A genuine mismatch
-// typically indicates a client-pool confusion or a compromised token
-// path and MUST NOT be silently accepted. (plan.md Theme 44 point 2 /
-// T189)
+// `id` field in the lookup-self response is neither byte-equal to,
+// nor a literal string prefix of, the caller-supplied token. OpenBao
+// / Vault deployments are permitted to return a truncated literal
+// prefix of the caller-supplied token as `id`, so Login accepts that
+// branch (see the authoritative check at `pkg/openbao/auth.go:193`).
+// A genuine mismatch signals client-pool confusion or a compromised
+// token path and MUST NOT be silently accepted. (Theme 44.2 / T189)
 var errLookupSelfTokenMismatch = errors.New("lookup-self id does not match supplied token")
 
 // errLookupSelfMissingAccessor is returned by tokenAuth.Login when the
@@ -169,13 +169,13 @@ func (a *tokenAuth) Login(ctx context.Context, client *api.Client) (*api.Secret,
 	// start a renew watcher", so a degraded or spoofed lookup-self
 	// response would permanently disable token renewal without any
 	// signal. We now require the lookup to positively confirm the
-	// token (1) exists, (2) matches the supplied string (with the
-	// hashed-service-token prefix tolerance Vault Agent uses), and
-	// (3) has an accessor — then populate SecretAuth from the live
-	// data instead of fabricating a fallback. See T192 structural
-	// sanity check (rg 'Renewable:\s*false' pkg/openbao/auth.go must
-	// return empty) for the post-condition pinned by plan.md
-	// Post-R5-v2 Gate item 12.
+	// token (1) exists, (2) matches the caller-supplied string —
+	// accepting the byte-equal case, or a literal string prefix
+	// relationship in which the server-returned `id` is a literal
+	// prefix of the caller-supplied token (authoritative check at
+	// `pkg/openbao/auth.go:193`) — and (3) has an accessor, then
+	// populates SecretAuth from the live data. See T192 structural
+	// sanity check (pinned by Post-R5-v2 Gate item 12).
 	if secret == nil || secret.Data == nil {
 		requestID := ""
 		if secret != nil {
