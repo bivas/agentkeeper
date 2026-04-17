@@ -833,14 +833,14 @@ than silently absorbed. See `plan.md` Theme 26 "Acceptance extension
 
 ### Phase 13e: Low — Code Hygiene ⚠️ BLOCKING (L1, L2, L3 — zero-deferral)
 
-- [ ] T140 [US1] [L1] Delete the `"sync"` import at
+- [X] T140 [US1] [L1] Delete the `"sync"` import at
   `pkg/openbao/provider_test.go:9` AND the
   `var _ = sync.Mutex{}` sentinel at line ~797. Verify beforehand that
   no other `sync.` reference exists in the file; the file has no
   `//go:build` tag so no conditional-compile caveat applies. Re-run
   `go build ./...` and `go test ./pkg/openbao/...` to confirm the
   cleanup is regression-free.
-- [ ] T141 [US7] [L2] Add an `if maxBackoff < initialBackoff {
+- [X] T141 [US7] [L2] Add an `if maxBackoff < initialBackoff {
   maxBackoff = initialBackoff }` clamp at the top of
   `pkg/openbao/token_lifecycle.go:retryReauth` (lines ~222-290) so the
   implementation matches the `WithReauthBackoff` doc-comment at
@@ -849,7 +849,7 @@ than silently absorbed. See `plan.md` Theme 26 "Acceptance extension
   scenario using the existing `fakeWatcher` and assert the backoff
   sequence stays clamped at `initialBackoff` across every retry
   attempt (no value exceeds `initialBackoff`).
-- [ ] T142 [US5] [L3] Replace `time.Sleep(250 * time.Millisecond)` at
+- [X] T142 [US5] [L3] Replace `time.Sleep(250 * time.Millisecond)` at
   `tests/system/us5_openbao_broker_mcp_test.go:91` with
   `require.Eventually(t, func() bool { /* poll for audit entry */ },
   2*time.Second, 25*time.Millisecond, "audit entry not observed")`.
@@ -1189,7 +1189,9 @@ on `008-openbao-provider`):**
 - **Phase 13d (T137–T139, Config Validation + Helper Cleanup)** —
   `651dabd` (`feat(008): centralized path_prefix validator + postgres
   helper cleanup #ai-powered`).
-- **Phase 13e (T140–T142, Code Hygiene)** — `<pending>`.
+- **Phase 13e (T140–T142, Code Hygiene)** — `eb236ce` (`feat(008):
+  Phase 13e code hygiene (sync cleanup, backoff clamp, Eventually)
+  #ai-powered`).
 - **Phase 13f (T143–T145, Broker-Boundary Completeness)** —
   `<pending>`.
 - **Phase 13g (T146–T154, Final Gate Re-Run R4)** — `<pending>`.
