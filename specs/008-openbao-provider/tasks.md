@@ -665,10 +665,25 @@ Phase-12 commit train (`aa94be2`, `e79daf5`, `e7a4be2`). R3 result: 2 PASS
   — Codex JWT-claims via broker boundary; V-F3 — Codex `/healthz`
   revoked-token at broker boundary)
 
-**Scope classification:** FIX-LEVEL. No material architecture change, no
-new packages/interfaces/contracts, no new threat surface. LLD gate (two-
-step PO + board) NOT re-triggered. See `plan.md` Revision History entry
-R4 and R4 Remediation Addendum (Themes 26–32) for full rationale.
+**R4-Late append (2026-04-17):** Codex re-engaged 3 minutes after the R4
+plan handoff with four additional findings on the same Phase-12 commit
+train. Per the REVIEWER STALL POLICY late-arrival clause and the
+zero-deferral rule, they are absorbed into Phase 13 in-place rather than
+triggering an R5 four-reviewer gate (Software Engineer execution had not
+started yet). Late-append totals: **1 Critical (NEW-C1) / 2 High
+(NEW-H1, NEW-H2) / 1 Medium (NEW-M1)**. Combined R4 + R4-Late running
+totals: **2 Critical / 4 High / 3 Medium / 3 Low + 3 Verification
+failures**. Routing: NEW-C1 → Theme 33 → Phase 13h; NEW-H1 → Theme 34 →
+Phase 13i; NEW-H2 → Theme 26 acceptance extension at Phase 13a (no new
+T-ID); NEW-M1 → Theme 35 → Phase 13j. See `plan.md` Revision History
+entry R4-Late and Themes 33–35 for the per-theme breakdown.
+
+**Scope classification:** FIX-LEVEL (unchanged by the R4-Late append).
+No material architecture change, no new packages/interfaces/contracts,
+no new threat surface. LLD gate (two-step PO + board) NOT re-triggered.
+See `plan.md` Revision History entries R4 and R4-Late, plus R4
+Remediation Addendum Themes 26–32 and R4-Late Append Themes 33–35, for
+full rationale.
 
 ### Phase 13a: Critical — Make Gate Self-Consistency ⚠️ BLOCKING (C1)
 
@@ -705,6 +720,18 @@ R4 and R4 Remediation Addendum (Themes 26–32) for full rationale.
   first recipe invocation auto-bootstraps into `.cache/tools/bin`. Keep
   the `make tools` one-liner as an explicit option for CI caches and
   for reviewers who want to pre-populate the tool bin.
+
+**R4-Late acceptance extension (NEW-H2, Theme 26).** Phase 13a closes
+NEW-H2 by acceptance only — no new task. In the fresh-shell sticky
+re-run under T152, plain `make fmt`, `make lint`, `make test-unit`,
+`make test-system`, and `make vulncheck` MUST succeed without any
+manual `PATH` prefix manipulation (e.g. no
+`PATH="$(go env GOPATH)/bin:$PATH" make ...`). The T126–T128
+implementation already encodes this (workspace-local
+`.cache/tools/bin` cache + explicit-path recipe invocations); this
+note formalizes the gate so NEW-H2 is closed by acceptance rather
+than silently absorbed. See `plan.md` Theme 26 "Acceptance extension
+(R4-Late, NEW-H2)".
 
 ### Phase 13b: High — Lifecycle Cleanup on Server Exit ⚠️ BLOCKING (H1)
 
@@ -871,6 +898,128 @@ R4 and R4 Remediation Addendum (Themes 26–32) for full rationale.
   `openbao.*(unauth|forbidden|revoked)`. Uses existing helpers
   only — no new infrastructure.
 
+### Phase 13h: R4-Late Critical — Overlay Self-Containment ⚠️ BLOCKING (NEW-C1)
+
+- [ ] T155 [POLISH] [NEW-C1] Update
+  `deploy/kustomize/secret-broker/openbao/deployment-patch.yaml` to
+  REMOVE the file-provider `secrets` PVC volume + mount and the
+  `encryption-key` Secret volume + mount inherited from
+  `deploy/kustomize/secret-broker/base/deployment.yaml:61-85`. Use
+  Kustomize strategic-merge `$patch: delete` entries for the volumes
+  named `secrets` and `encryption-key` AND for the matching
+  `volumeMounts` entries on the `secret-broker` container. The OpenBao
+  volumes (`openbao-auth`, `openbao-tls`) MUST remain intact in the
+  rendered output. Keep the existing `kustomization.yaml` `patches:`
+  entry targeted at `kind: Deployment, name: secret-broker`; rename
+  the patch file or switch to a `target.patches` invocation only if
+  needed to get `$patch: delete` to work. Preserve all existing
+  OpenBao env-var injections (`BROKER_SECRET_BACKEND=openbao`,
+  `OPENBAO_ADDR`, etc.) from the patch.
+- [ ] T156 [POLISH] [NEW-C1] Pin the OpenBao overlay rendered output
+  with a golden manifest + verification gate. (a) Capture
+  `kubectl kustomize deploy/kustomize/secret-broker/openbao` output
+  AFTER T155 lands into
+  `deploy/kustomize/secret-broker/openbao/overlay-rendered.golden.yaml`.
+  (b) Wire a verification mechanism — EITHER a new
+  `kustomize-check` target in `Makefile` that runs
+  `kubectl kustomize deploy/kustomize/secret-broker/openbao | diff -u
+  deploy/kustomize/secret-broker/openbao/overlay-rendered.golden.yaml -`
+  and exits non-zero on drift, OR a system-tagged Go test at
+  `tests/system/secret_broker_overlay_test.go` that does the same
+  comparison via `os/exec` + `testdata/overlay-rendered.golden.yaml`
+  (pick whichever path keeps CI simplest; kubectl is already a
+  constitutional dev prerequisite). (c) If a Make target, also wire
+  it as a prerequisite of `test-system` so the check runs inside the
+  existing gate. Golden file MUST contain zero file-provider volume
+  or mount lines (searchable by `rg -n 'name: secrets|name:
+  encryption-key' overlay-rendered.golden.yaml` → empty).
+
+### Phase 13i: R4-Late High — Postgres Helper Hardening Migration ⚠️ BLOCKING (NEW-H1)
+
+- [ ] T157 [POLISH] [NEW-H1] Extract the hardened Postgres
+  Testcontainers helper into a shared importable package at
+  `internal/testutil/pgcontainer/pgcontainer.go` (NO `//go:build
+  system` tag — must be importable from `_test.go` files in any
+  package). Public API: `func Start(t *testing.T, ctx context.Context,
+  dbName string) (*tcpostgres.PostgresContainer, string)` returning
+  `(container, connStr)`. Body preserves the existing hardened logic
+  from `tests/system/postgres_helpers_test.go`:
+  `wait.ForAll(wait.ForLog("database system is ready to accept
+  connections"), wait.ForListeningPort("5432/tcp"))
+  .WithStartupTimeout(90*time.Second)` + `postgresConnectionStringWith
+  Retry` performing a 250 ms single-retry on `port "5432/tcp" not
+  found` substring. Exports package-level `isMappedPortMissingErr`,
+  `postgresMappedPortRetryHint`, and `postgresStartupTimeout`
+  constants/helpers as needed for test readability. T139 (Theme 30
+  sync-primitive deletion) should land BEFORE T157 so the extracted
+  helper is already free of the `postgresFirstStartupOnce` / `Mu`
+  machinery; if landing order flips, T157 inherits the cleanup.
+- [ ] T158 [POLISH] [NEW-H1] Migrate
+  `internal/admin/postgres/testhelper_test.go:setupTestDB` (lines
+  37-58) to call `pgcontainer.Start(t, ctx, "admin_test")` instead of
+  spelling `tcpostgres.Run(...)` + inline `wait.ForLog(...)` 30 s
+  strategy. Drop unused imports (`tcpostgres`, `testcontainers`,
+  `wait`). Keep `RunMigrations(ctx, connStr)` and `pgxpool.New(ctx,
+  connStr)` construction unchanged. Verify `go test ./internal/admin/
+  postgres/...` still compiles AND — once the sticky-shell gate
+  lands — passes `TestPathRuleRepository_Grant_Wildcard`.
+- [ ] T159 [POLISH] [NEW-H1] Migrate
+  `internal/session/postgres/testhelper_test.go:setupTestDB` (lines
+  37-58) to `pgcontainer.Start(t, ctx, "session_test")` with the
+  same edit pattern as T158. Drop unused imports; keep
+  `RunMigrations` + `pgxpool.New` untouched. Verify
+  `TestSessionRepository_Create` (the currently flaking test)
+  passes.
+- [ ] T160 [POLISH] [NEW-H1] In the SAME fresh shell used for the
+  Phase 13g gate, run `make test-system` TWICE in sequence after
+  T157–T159 have landed. Both invocations MUST be fully green with
+  ZERO `port "5432/tcp" not found` surface across
+  `TestUS1_BrokerMCP_NoKey_ErrorIdentityRequired`,
+  `TestPathRuleRepository_Grant_Wildcard`, and
+  `TestSessionRepository_Create`. This is the in-phase sanity check
+  for Theme 34 — T150 (Phase 13g) is the official double-run final
+  gate, but T160 exists to surface Postgres-specific regressions
+  early during Theme 34 implementation (before the rest of 13h/13j
+  have landed) without having to wait for the full gate.
+
+### Phase 13j: R4-Late Medium — Quickstart Contract Alignment ⚠️ BLOCKING (NEW-M1)
+
+- [ ] T161 [DOC] [NEW-M1] Rewrite
+  `specs/008-openbao-provider/quickstart.md` to close NEW-M1 in a
+  single commit:
+  (a) **Step 5 (Retrieve a Secret).** Replace the
+  `curl -H "Authorization: Bearer ..."
+  http://localhost:8080/v1/secrets/db-password` example with a
+  `curl -X POST -H "Authorization: Bearer <token>" -H "Content-Type:
+  application/json" -d <request body>
+  http://localhost:8080/v1/secrets/access` example matching the
+  actual broker contract at
+  `internal/broker/transport/http/routes.go:26-30`. Consult
+  `internal/broker/transport/http/handler.go` for the exact JSON
+  request-body field names (e.g. `name`, `identity`, etc.) and show
+  both the request and the expected response schema. Cross-reference
+  `internal/broker/transport/http/routes.go` as the contract
+  authority.
+  (b) **New "0. Install Dev Tools (optional)" block at the top of
+  Prerequisites.** State that `make tools` is self-bootstrapping per
+  Theme 26 / T126–T128 — running `make fmt` / `make lint` /
+  `make test-unit` / `make test-system` / `make vulncheck` on a fresh
+  checkout auto-installs pinned dev tools into `.cache/tools/bin`.
+  Keep the `make tools` one-liner as an explicit option for CI caches
+  and reviewers pre-populating the tool bin. This supersedes /
+  upgrades the T129 doc note (T129 already mentioned self-bootstrap;
+  T161 formalizes the prerequisite block and expands the detail).
+  (c) **Step 3 (Configure the Broker) alignment.** Align the example
+  config block fields (`address`, `kv_mount`, `kv_version`,
+  `path_prefix`, `auth.method`, etc.) with the rendered OpenBao
+  overlay from Theme 33 / T155–T156. Cross-reference Theme 33
+  (overlay self-containment) and D-8 (Kustomize Overlay) in the body
+  so future overlay changes and quickstart changes stay linked.
+  No production code or test changes — pure documentation
+  alignment. Verification at the four-reviewer gate (visual
+  review); the broker HTTP handler unit/system tests already
+  regression-protect the `/v1/secrets/access` POST contract.
+
 ### Phase 13g: Final Gate Re-Run (R4) ⚠️ BLOCKING
 
 - [ ] T146 Run `make tools` in a fresh shell (no custom `GOBIN` /
@@ -903,8 +1052,14 @@ R4 and R4 Remediation Addendum (Themes 26–32) for full rationale.
 - [ ] T154 Task Owner: re-trigger the parallel four-reviewer gate R4
   (Code Reviewer + Codex Code Reviewer + Quality Reviewer + CISO). All
   four MUST PASS with zero findings at any severity before the Ship
-  phase resumes. Any new finding at any severity re-enters the
-  remediation loop (R5) per CTO zero-deferral policy.
+  phase resumes. The re-gate covers BOTH the original R4 themes
+  (Themes 26–32) AND the R4-Late append themes (Themes 33–35): NEW-C1
+  (overlay self-containment, Phase 13h), NEW-H1 (Postgres helper
+  hardening, Phase 13i), NEW-H2 (Theme 26 acceptance extension at
+  Phase 13a), and NEW-M1 (quickstart contract alignment, Phase 13j)
+  MUST all be verified closed alongside the original R4 findings.
+  Any new finding at any severity re-enters the remediation loop (R5)
+  per CTO zero-deferral policy.
 
 ### Dependencies & Parallelization (Phase 13)
 
@@ -912,6 +1067,8 @@ R4 and R4 Remediation Addendum (Themes 26–32) for full rationale.
   `.cache/tools/bin`; T127 wires recipes to explicit-path invocation;
   T128 extends `test-unit`; T129 documents. T126 → T127 → {T128, T129}
   parallel (T128 touches the test recipe, T129 touches markdown only).
+  The R4-Late NEW-H2 acceptance extension is closed by T152 and needs
+  no new task — T126–T128 already encode the fix.
 - **13b (T130–T133)** is a single-file refactor stream: T130 (extract
   `shutdownAll`) → T131 (`runHTTP`) and T132 (`runMCP`) in parallel →
   T133 (unit tests).
@@ -920,7 +1077,9 @@ R4 and R4 Remediation Addendum (Themes 26–32) for full rationale.
   the assertion target exists, then T135 and T136 in parallel.
 - **13d (T137–T139)**: T137 (extract validator + wire into
   `Config.Validate`) → T138 (tests); T139 (postgres helpers) is
-  independent of T137/T138 and can run in parallel with either.
+  independent of T137/T138 and can run in parallel with either. T139
+  SHOULD land before T157 (Phase 13i) so the extracted helper is
+  sync-primitive-free; if order flips, T157 absorbs the cleanup.
 - **13e (T140–T142)**: All three are single-file narrow fixes and fully
   parallelizable; each still MUST land before the final gate so the
   zero-deferral policy is satisfied.
@@ -929,10 +1088,29 @@ R4 and R4 Remediation Addendum (Themes 26–32) for full rationale.
   can rely on the hardened container bring-up. T144 and T145 touch
   different `TestUS*` functions in the same file; parallelize across
   different branches or land sequentially to avoid merge conflicts.
-- **Final gate (13g, T146–T154)** runs ONLY after every 13a–13f task is
-  `[X]`. T146 must run first so `fmt`/`lint`/`vulncheck`/`test-unit`
-  bootstrap the `.tools-ok` sentinel. T150 MUST run twice; T152 MUST
-  run after T150 without an intervening `make tools` invocation.
+- **13h (T155–T156, R4-Late NEW-C1)**: T155 (delete file-provider
+  volumes/mounts in the OpenBao overlay patch) MUST land before T156
+  (golden file + verification gate), because the golden manifest is
+  captured from the post-T155 rendered output. 13h is independent of
+  all other sub-phases (kustomize-only) and can run in parallel with
+  13a–13f and 13i/13j.
+- **13i (T157–T160, R4-Late NEW-H1)**: T157 (extract
+  `internal/testutil/pgcontainer`) MUST land first so T158 (admin) and
+  T159 (session) can import it; T158 and T159 can parallelize. T160
+  (in-phase `make test-system` ×2) runs after T157–T159. 13i is
+  ideally sequenced AFTER T139 (Phase 13d sync-primitive deletion) so
+  the extracted helper starts clean; if T139 lands later, T157
+  inherits the primitive deletion inline.
+- **13j (T161, R4-Late NEW-M1)**: Single-file documentation rewrite.
+  SHOULD land after T155–T156 (so the Theme 33 overlay contract is
+  stable when the quickstart config block is aligned to it) and after
+  T126–T128 (so the `make tools` self-bootstrap behavior it documents
+  is present). Independent of 13b–13f and 13i otherwise.
+- **Final gate (13g, T146–T154)** runs ONLY after every 13a–13f AND
+  13h–13j task is `[X]`. T146 must run first so
+  `fmt`/`lint`/`vulncheck`/`test-unit` bootstrap the `.tools-ok`
+  sentinel. T150 MUST run twice; T152 MUST run after T150 without an
+  intervening `make tools` invocation (closes NEW-H2 acceptance).
 
 ### Traceability Matrix (Phase 13 finding → task)
 
@@ -949,6 +1127,10 @@ R4 and R4 Remediation Addendum (Themes 26–32) for full rationale.
 | V-F1 (OpenBao port-mapping flake) | Codex verify | T143 |
 | V-F2 (US2 JWT claims at broker boundary) | Codex verify | T144 |
 | V-F3 (US6 revoked-token `/healthz` at broker) | Codex verify | T145 |
+| NEW-C1 (OpenBao overlay not self-contained — file-provider volumes/mounts still rendered) | Codex review (R4-Late) | T155, T156 |
+| NEW-H1 (Postgres test helpers bypass hardened startup) | Codex review (R4-Late) | T157, T158, T159, T160 |
+| NEW-H2 (plain `make` broken in fresh shell without manual `PATH` override) | Codex review (R4-Late) | T126, T127, T128, T152 (acceptance) |
+| NEW-M1 (quickstart documents wrong endpoint + misses `make tools` prerequisite) | Codex review (R4-Late) | T161 |
 
 ### Phase 13 Execution Notes (R4)
 
@@ -959,14 +1141,38 @@ Populate after Phase 13 closes. Template entries to fill:
   the new port-mapping retry + broker-boundary coverage. First run:
   `<hh:mm:ss>` → `<hh:mm:ss>` `<tz>`; second run: `<hh:mm:ss>` →
   `<hh:mm:ss>` `<tz>`.
-- **T152: tool-cache stickiness verified** — re-running the full gate
-  in the same shell without `make tools` succeeded, proving the
-  `.cache/tools/bin/.tools-ok` sentinel blocks redundant installs.
+- **T152: tool-cache stickiness verified (also closes NEW-H2)** —
+  re-running the full gate in the same shell without `make tools` AND
+  without any manual `PATH` prefix manipulation succeeded, proving the
+  `.cache/tools/bin/.tools-ok` sentinel blocks redundant installs AND
+  that explicit-path recipe invocations in the Makefile resolve
+  `goimports` / `golangci-lint` / `govulncheck` without relying on
+  `PATH`.
 - **T146–T151 final gate outcomes (R4)**:
   `make tools` (sentinel present) ✓; `make fmt` no diff ✓;
   `make lint` 0 issues ✓; `make test-unit` fully green (includes
   `./cmd/...`) ✓; `make test-system` fully green on both runs (see
   T150) ✓; `make vulncheck` no callable vulnerabilities ✓.
+- **T156: kustomize render-assertion verified (R4-Late, closes
+  NEW-C1)** — `kubectl kustomize
+  deploy/kustomize/secret-broker/openbao` output matches
+  `deploy/kustomize/secret-broker/openbao/overlay-rendered.golden.yaml`
+  exactly (zero-diff). Golden manifest contains no `name: secrets`
+  PVC volume/mount and no `name: encryption-key` Secret volume/mount.
+- **T160: postgres helper migration verified (R4-Late, closes
+  NEW-H1)** — `make test-system` ran twice in the same fresh shell
+  with zero `port "5432/tcp" not found` surface across
+  `TestUS1_BrokerMCP_NoKey_ErrorIdentityRequired`,
+  `TestPathRuleRepository_Grant_Wildcard`, and
+  `TestSessionRepository_Create`. `internal/admin/postgres/
+  testhelper_test.go` and `internal/session/postgres/
+  testhelper_test.go` both delegate to
+  `internal/testutil/pgcontainer.Start`.
+- **T161: quickstart contract verified (R4-Late, closes NEW-M1)** —
+  `specs/008-openbao-provider/quickstart.md` step 5 references
+  `POST /v1/secrets/access`; prerequisites document `make tools`
+  self-bootstrap; step 3 config block matches the Theme 33 overlay
+  contract.
 
 ---
 

@@ -100,6 +100,49 @@ Remediation**. Each task is keyed to its originating finding ID (C1, H1, H2,
 M1, M2, L1, L2, L3, V-F1, V-F2, V-F3) for end-to-end traceability during the
 R4 gate re-run.
 
+### R4-Late — Late Codex Findings Append (2026-04-17)
+
+After the R4 re-plan was committed (`2c0eef9`, posted at 2026-04-17T00:47:01Z),
+the [Codex Code Reviewer](/AGE/agents/codex-code-reviewer) re-engaged on the
+cancelled-duplicate R3 sub-issue [AGE-316](/AGE/issues/AGE-316) at
+2026-04-17T00:49:52Z and posted a second-pass R3 FAIL report carrying four
+new findings against the same Phase-12 commit train. Per the **REVIEWER STALL
+POLICY** late-arrival clause and the **zero-deferral rule**, late-arriving
+reviewer findings append to the same remediation cycle (R4) rather than
+triggering a new R5 four-reviewer gate. Software Engineer execution of
+Phase 13 had not started yet, so the extension lands on the existing R4 plan
+in-place.
+
+| ID | Sev | Location | Finding | Plan slot |
+|---|---|---|---|---|
+| NEW-C1 | Critical | `deploy/kustomize/secret-broker/openbao/kustomization.yaml:4-15`, `deploy/kustomize/secret-broker/openbao/deployment-patch.yaml:8-25`, `deploy/kustomize/secret-broker/base/deployment.yaml:61-85` | `kubectl kustomize deploy/kustomize/secret-broker/openbao` still emits the file-provider `secrets` PVC volume + mount AND the `encryption-key` Secret volume + mount alongside the OpenBao mounts. Overlay must REMOVE the file-provider-specific volumes/mounts (FR-021 / D-8 self-containment violation), not merely ADD the OpenBao ones. | NEW Theme 33 / Phase 13h |
+| NEW-H1 | High | `internal/admin/postgres/testhelper_test.go:37-58`, `internal/session/postgres/testhelper_test.go:37-58`, failure surfaces in `tests/system/us1_identity_mcp_test.go:72-89` (via `setupSessionAPIKeyTestEnv`, which itself already goes through the hardened helper) | Two Postgres-backed `_test.go` files in `internal/admin/postgres` and `internal/session/postgres` still spell their own inline `tcpostgres.Run` + 30 s log-only `wait.ForLog` block instead of going through the hardened helper added for R2-H6 / T113 / T115. `make test-system` reproducibly fails with `port "5432/tcp" not found` in `TestUS1_BrokerMCP_NoKey_ErrorIdentityRequired`, `TestPathRuleRepository_Grant_Wildcard`, `TestSessionRepository_Create`. Distinct from V-F1 (OpenBao port-map retry, `tests/system/openbao_helpers_test.go`) — this is Postgres helper hardening. | NEW Theme 34 / Phase 13i |
+| NEW-H2 | High | `Makefile:54-61`, `Makefile:106-114` | Default validation path still broken in a fresh reviewer runtime. `.cache/.tools-installed` sentinel lets `make tools` no-op, but plain `make fmt` / `make lint` cannot resolve `goimports` / `golangci-lint` until `PATH` is manually prefixed with `$(go env GOPATH)/bin`. With the explicit `PATH` override both targets pass cleanly. **Overlap with R4 C1 / Theme 26** — addressed by extending Theme 26 acceptance criteria; no new theme. | Theme 26 acceptance extension at Phase 13a |
+| NEW-M1 | Medium | `specs/008-openbao-provider/quickstart.md:31-82`, `internal/broker/transport/http/routes.go:26-30` | Quickstart still tells operators to run the broker with a root-level `config.yaml` and smoke-test `GET /v1/secrets/db-password`, while the actual broker contract is `POST /v1/secrets/access`. Quickstart also omits the `make tools` prerequisite that the branch now depends on. | NEW Theme 35 / Phase 13j |
+
+Late-append finding totals (R4-Late, additive to the R4 ledger): **1 Critical
+/ 2 High / 1 Medium**. Combined R4 + R4-Late running totals (zero-deferral
+policy): **2 Critical / 4 High / 3 Medium / 3 Low + 3 Verification failures**.
+
+Re-classification check (FIX-LEVEL gate): NEW-C1, NEW-H1, NEW-H2, and NEW-M1
+are infrastructure / test-harness / doc fixes only. No new interfaces, no new
+threat surface, no contract change to `secret.SecretProvider` or any other
+public type. **Scope remains FIX-LEVEL — the LLD two-step gate (PO re-review
++ board LLD approval) is NOT re-triggered, and no new R5 four-reviewer
+fan-out is required.** Findings are absorbed into the existing R4
+remediation cycle as new themes 33–35 plus an acceptance extension to
+theme 26. See the R4-Late section of the R4 Remediation Addendum below for
+the per-theme breakdown and the corresponding Phase 13h–13j tasks in
+`tasks.md`.
+
+Source provenance: cancelled-duplicate R3 sub-issue [AGE-316](/AGE/issues/AGE-316)
+comment `fd3a600d` (Codex Code Reviewer second-pass R3 FAIL); coordinated
+through [AGE-289](/AGE/issues/AGE-289); fanned into this re-plan via wake
+[AGE-320](/AGE/issues/AGE-320). The original R4 re-plan handoff
+[AGE-319](/AGE/issues/AGE-319) carries a stale `executionRunId` and is
+superseded by AGE-320 for routing purposes; the plan content from AGE-319
+remains authoritative for R4 themes 26–32.
+
 ### R3 — Second Four-Reviewer Gate Remediation (2026-04-16)
 
 After R2 remediation landed as commit `4198c88`, the four-reviewer gate re-ran
@@ -893,7 +936,17 @@ step. Quickstart documentation in `specs/008-openbao-provider/quickstart.md`
 gets a one-sentence note that the local gate is self-bootstrapping — no
 manual `make tools` call needed.
 
-- Findings: **C1**
+**Acceptance extension (R4-Late, NEW-H2).** In a fresh shell with no
+`$PATH`, `$GOBIN`, or `$GOPATH` exports, plain `make fmt`, `make lint`,
+and `make test-system` MUST succeed without any manual `PATH` prefix
+manipulation. The Theme 26 implementation (workspace-local
+`.cache/tools/bin` cache + explicit-path recipe invocations) already
+encodes this, but the extension formalizes the gate so the late-arriving
+NEW-H2 finding from Codex is closed by acceptance — not silently absorbed.
+Verified by Phase 13g T152 (sticky re-run without an intervening
+`make tools`).
+
+- Findings: **C1** (R4) + **NEW-H2** (R4-Late append, acceptance only)
 
 ### Theme 27 — Lifecycle Cleanup on Server Exit (R4-High)
 
@@ -1108,19 +1161,245 @@ startup.
 
 - Findings: **V-F1, V-F2, V-F3**
 
+---
+
+## R4-Late Append (2026-04-17)
+
+The themes below correspond to the late-arriving Codex findings cataloged
+in the **R4-Late — Late Codex Findings Append** entry of the Revision
+History (NEW-C1, NEW-H1, NEW-H2, NEW-M1). Per CTO zero-deferral and the
+REVIEWER STALL POLICY late-arrival clause, they extend the existing R4
+remediation cycle in-place rather than triggering an R5 four-reviewer
+gate. NEW-H2 is absorbed by extending the Theme 26 acceptance criteria
+above (no new theme); NEW-C1, NEW-H1, and NEW-M1 each get a dedicated
+new theme (33, 34, 35) and a corresponding new sub-phase in `tasks.md`
+(13h, 13i, 13j).
+
+All four findings are FIX-LEVEL: no interface changes, no new threat
+surface, no contract change. The two-step LLD gate (PO re-review +
+board LLD approval) is **not** re-triggered. The nine architectural
+decisions (D-1 through D-9) remain unchanged.
+
+### Theme 33 — Overlay Self-Containment (R4-Late-Critical)
+
+`kubectl kustomize deploy/kustomize/secret-broker/openbao` currently
+emits both the OpenBao volumes/mounts (added by `deployment-patch.yaml`)
+AND the file-provider `secrets` PVC volume + mount and `encryption-key`
+Secret volume + mount inherited from
+`deploy/kustomize/secret-broker/base/deployment.yaml:61-85`. The OpenBao
+overlay's deployment patch ADDS OpenBao mounts but does not REMOVE the
+file-provider ones, so a deployed broker pod tries to mount a
+`secret-broker-secrets` PVC and a `secret-broker-encryption-key` Secret
+that the OpenBao deployment never provisions — which violates `FR-021`
+(Kustomize overlay) and architectural decision `D-8: Kustomize Overlay`
+(overlay rendered manifest must be self-contained for the chosen
+provider).
+
+Fix:
+
+1. **Patch the deployment to delete file-provider volumes and mounts.**
+   Update `deploy/kustomize/secret-broker/openbao/deployment-patch.yaml`
+   to declare `$patch: delete` entries (or an explicit overlay rewrite
+   via `replace` patch semantics — pick whichever Kustomize idiom yields
+   the cleanest rendered diff) for the `secrets` volume + mount and the
+   `encryption-key` volume + mount inherited from the base. The OpenBao
+   mounts (`openbao-auth`, `openbao-tls`) MUST remain. Renaming the
+   patch to `strategic-merge` style if needed for `$patch: delete`
+   support is acceptable; the kustomization.yaml `patches:` entry stays
+   targeted at `kind: Deployment, name: secret-broker`.
+2. **Pin the rendered output with a render-assertion.** Capture a
+   golden manifest at
+   `deploy/kustomize/secret-broker/openbao/overlay-rendered.golden.yaml`
+   produced by `kubectl kustomize deploy/kustomize/secret-broker/openbao`
+   AFTER the patch lands. Add a verification mechanism — recommended
+   options:
+   - (a) a `kustomize-check` Make target that runs
+     `kubectl kustomize deploy/kustomize/secret-broker/openbao | diff -u
+     deploy/kustomize/secret-broker/openbao/overlay-rendered.golden.yaml -`
+     and exits non-zero on drift, OR
+   - (b) a system-tagged Go test in
+     `tests/system/secret_broker_overlay_test.go` that does the same
+     comparison via `os/exec`.
+
+   Pick whichever is cleanest for the existing CI surface (kubectl is
+   already a dev prerequisite per Constitution: "Runtime behavior MUST
+   be deployable on Kubernetes"). The verification gate is wired into
+   the Post-R4 Gate (item 5 below) AND the corresponding Phase 13h task
+   in `tasks.md` (T156).
+
+Theme 33 leaves all production code paths and the
+`secret.SecretProvider` interface untouched. It is an overlay-only
+correctness fix with a render-time gate.
+
+- Findings: **NEW-C1** (R4-Late append)
+
+### Theme 34 — Postgres Helper Hardening Migration (R4-Late-High)
+
+`internal/admin/postgres/testhelper_test.go:setupTestDB` (lines 37-58)
+and `internal/session/postgres/testhelper_test.go:setupTestDB` (lines
+37-58) both still spell their own inline
+`tcpostgres.Run(...)` + log-only
+`wait.ForLog("database system is ready to accept connections")` 30 s
+strategy from the pre-R2 era, while
+`tests/system/postgres_helpers_test.go` already defines a hardened
+`startPostgresContainer` helper (R2-H6 / T113) that combines
+`wait.ForAll(log + listening port)`, a 90 s startup timeout, and a
+`postgresConnectionStringWithRetry` to absorb the
+`port "5432/tcp" not found` race window during cold-pull container
+starts. Because the two `_test.go` files live in different Go packages
+(`internal/admin/postgres_test`, `internal/session/postgres_test`) than
+the hardened helper (`package system` under
+`tests/system/`), they cannot import it directly today — the
+`tests/system/` directory is effectively a sibling tree, and the
+helper file carries the `//go:build system` tag.
+
+The current bypass causes `make test-system` to flake reproducibly on:
+
+- `TestUS1_BrokerMCP_NoKey_ErrorIdentityRequired` — goes through
+  `setupSessionAPIKeyTestEnv` (already hardened) but races the
+  unhardened internal helpers for the Docker port pool and surfaces the
+  same `port "5432/tcp" not found` symptom.
+- `TestPathRuleRepository_Grant_Wildcard` (`internal/admin/postgres/`).
+- `TestSessionRepository_Create` (`internal/session/postgres/`).
+
+Fix:
+
+1. **Extract the hardened helper into a shared, importable package.**
+   Move `startPostgresContainer`, `postgresConnectionStringWithRetry`,
+   `isMappedPortMissingErr`, `postgresMappedPortRetryHint`, and
+   `postgresStartupTimeout` (currently in
+   `tests/system/postgres_helpers_test.go`) into a new shared internal
+   helper package — recommended path:
+   `internal/testutil/pgcontainer/pgcontainer.go` — WITHOUT a
+   `//go:build system` tag so the helpers can be imported by
+   `_test.go` files in `internal/admin/postgres` and
+   `internal/session/postgres` (which currently spell their own
+   `tcpostgres.Run` block) AND by the existing `tests/system/`
+   helpers.
+
+   Public API (proposed):
+
+   ```go
+   package pgcontainer
+
+   func Start(t *testing.T, ctx context.Context, dbName string)
+       (*tcpostgres.PostgresContainer, string)
+   ```
+
+   returning the same `(container, connStr)` tuple the existing helper
+   produces. Internal logic preserved unchanged: `wait.ForAll(
+   wait.ForLog(...), wait.ForListeningPort("5432/tcp")).
+   WithStartupTimeout(90s)` + 250 ms single-retry on the
+   `port "5432/tcp" not found` substring class. The
+   `postgresFirstStartupOnce`/`Mu` machinery is dropped per Theme 30 /
+   T139 (already scheduled — coordinate with T139 to avoid duplicate
+   work; if T139 lands first, T157 inherits the cleaner code).
+
+2. **Re-implement the existing call-sites against the shared helper.**
+   `tests/system/postgres_helpers_test.go` becomes a thin wrapper that
+   re-exports the helper or directly delegates; the seven existing
+   call-sites in `broker_helpers_test.go`, `admin_helpers_test.go`,
+   `session_helpers_test.go` (already on the hardened path via
+   `startPostgresContainer`) keep their current API.
+
+3. **Migrate the two unhardened helpers.** Rewrite
+   `internal/admin/postgres/testhelper_test.go:setupTestDB` and
+   `internal/session/postgres/testhelper_test.go:setupTestDB` to call
+   the shared helper instead of spelling `tcpostgres.Run(...)` inline.
+   Migration order: shared helper lands first (T157), then admin
+   (T158), then session (T159) — landing order keeps each commit
+   bisect-friendly. Each migration is mechanical: drop the
+   `tcpostgres`, `testcontainers`, and `wait` imports if they become
+   unused, keep `RunMigrations(...)` and `pgxpool.New(...)`
+   construction unchanged.
+
+4. **Verify reproducibility.** In the SAME fresh shell, run
+   `make test-system` twice in sequence (T160). Both invocations MUST
+   be fully green. Specifically `TestUS1_BrokerMCP_NoKey_ErrorIdentityRequired`,
+   `TestPathRuleRepository_Grant_Wildcard`, and
+   `TestSessionRepository_Create` MUST pass on both runs without any
+   `port "5432/tcp" not found` surface. T160 is the in-phase sanity
+   check; T150 (existing 13g gate) is the official `make test-system`
+   × 2 final-gate task that re-runs the same check after every
+   13a–13j task is complete.
+
+Theme 34 leaves the `secret.SecretProvider` interface, broker layer,
+and production code paths unchanged — it is purely test-harness
+consolidation. Constitution Principle I (Test-First Delivery) is
+reinforced: every Postgres-backed system test now goes through one
+container-bring-up contract, eliminating the silent divergence in test
+reliability between `tests/system` and `internal/.../postgres`.
+
+- Findings: **NEW-H1** (R4-Late append)
+
+### Theme 35 — Quickstart Doc Alignment (R4-Late-Medium)
+
+`specs/008-openbao-provider/quickstart.md` step 5 documents
+`curl -H "Authorization: Bearer ..." http://localhost:8080/v1/secrets/db-password`
+as the smoke test for retrieving a secret, but the actual broker
+contract exposed by `internal/broker/transport/http/routes.go:26` is
+`r.Post("/v1/secrets/access", handler.SecretAccess)` — a `POST` to
+`/v1/secrets/access` with the requested secret name in the JSON request
+body. The quickstart's worked example would always 404 against a real
+broker. Quickstart also omits the `make tools` prerequisite (resolved by
+Theme 26's self-bootstrap, but the reader needs an explicit pointer)
+and the OpenBao overlay's deployment contract from Theme 33.
+
+Fix (single doc rewrite, single commit):
+
+1. **Step 5 (Retrieve a Secret) — switch to `POST /v1/secrets/access`.**
+   Replace the existing `curl GET /v1/secrets/db-password` with a
+   `curl -X POST -H "Authorization: Bearer <token>" -H "Content-Type:
+   application/json" -d '<request body>'
+   http://localhost:8080/v1/secrets/access` example. Show both the
+   request body (matching the broker handler's request schema — consult
+   `internal/broker/transport/http/handler.go` for the exact field
+   names) and the expected JSON response. Cross-reference
+   `internal/broker/transport/http/routes.go:26-30` as the contract
+   authority so future route changes propagate to the doc.
+2. **Add a "0. Install Dev Tools (optional)" prerequisite block** at
+   the top of the Prerequisites section noting that `make tools` is now
+   self-bootstrapping per Theme 26 / T126–T128 — running `make fmt` /
+   `make lint` / `make test-unit` / `make test-system` /
+   `make vulncheck` on a fresh checkout auto-installs the pinned dev
+   tools into `.cache/tools/bin`. Keep the `make tools` one-liner as
+   an explicit option for CI caches and reviewers pre-populating the
+   tool bin.
+3. **Align step 3 (Configure the Broker) config block with the Theme
+   33 overlay contract.** Same field set (`address`, `kv_mount`,
+   `kv_version`, `path_prefix`, `auth.method`, etc.) as the rendered
+   OpenBao overlay so the local quickstart and the deployed manifest
+   stay congruent. Cross-reference Theme 33 (overlay self-containment)
+   and D-8 (Kustomize Overlay) in the body.
+
+No production code, no test changes — pure documentation alignment.
+Verification at the four-reviewer gate (visual review). The broker
+HTTP handler tests (existing) already assert the
+`/v1/secrets/access` POST contract, so the quickstart's example
+request body is regression-protected at the API layer.
+
+- Findings: **NEW-M1** (R4-Late append)
+
+---
+
 ### Post-R4 Gate
 
-After all Phase 13 tasks complete:
+After all Phase 13 tasks (13a–13j, including the R4-Late append themes
+33–35) complete:
 
-1. **Clean-shell reproducibility check.** In a fresh shell with no custom
-   `$PATH`, `$GOBIN`, or `$GOPATH` export, run
+1. **Clean-shell reproducibility check.** In a fresh shell with no
+   custom `$PATH`, `$GOBIN`, or `$GOPATH` export, run
    `make tools && make fmt && make lint && make test-unit &&
    make test-system && make vulncheck` — green.
 2. **Immediately repeat.** In the same shell, re-run
    `make fmt && make lint && make test-unit && make test-system &&
-   make vulncheck` (skipping `make tools` — proves tool cache is sticky)
-   — green again. This double-run catches both the V-F1 container flake
-   and any residual non-idempotent gate behaviour.
+   make vulncheck` (skipping `make tools` — proves tool cache is sticky
+   AND closes NEW-H2 acceptance: plain `make` without any manual
+   `PATH` prefix manipulation must succeed) — green again. This
+   double-run catches both the V-F1 container flake AND the NEW-H1
+   Postgres helper migration: `TestUS1_BrokerMCP_NoKey_ErrorIdentityRequired`,
+   `TestPathRuleRepository_Grant_Wildcard`, and
+   `TestSessionRepository_Create` must pass on both runs.
 3. **Branch hygiene** verify: every new commit added during Phase 13
    carries both `#ai-powered` tag and
    `Co-Authored-By: Paperclip <noreply@paperclip.ing>` trailer.
@@ -1128,3 +1407,23 @@ After all Phase 13 tasks complete:
    reviewers must PASS with zero findings at any severity before Ship
    resumes. Any new finding at any severity re-enters remediation (R5)
    per CTO zero-deferral policy.
+5. **R4-Late acceptance — Overlay self-containment check (NEW-C1).**
+   Run `kubectl kustomize deploy/kustomize/secret-broker/openbao` and
+   `diff` the output against the golden manifest checked in by Theme
+   33 / T156. Zero-diff is required — any drift means the OpenBao
+   overlay has regressed away from D-8 self-containment (file-provider
+   `secrets` PVC volume + mount or `encryption-key` Secret volume +
+   mount have re-appeared in the rendered manifest).
+6. **R4-Late acceptance — Quickstart contract walkthrough (NEW-M1).**
+   Visually confirm that `specs/008-openbao-provider/quickstart.md`
+   step 5 references `POST /v1/secrets/access` (not `GET
+   /v1/secrets/<name>`) and that the prerequisite block points to
+   `make tools` self-bootstrap. Theme 35 / T161.
+7. **R4-Late acceptance — Postgres helper migration sanity (NEW-H1).**
+   Verify `internal/admin/postgres/testhelper_test.go` and
+   `internal/session/postgres/testhelper_test.go` no longer spell
+   `tcpostgres.Run` inline — both delegate to the shared hardened
+   helper introduced by Theme 34 / T157. The sticky-shell
+   `make test-system × 2` from item 2 above already covers the runtime
+   stability claim; this item is the static check that the migration
+   is structurally complete.
