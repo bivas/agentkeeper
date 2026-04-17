@@ -1183,7 +1183,9 @@ on `008-openbao-provider`):**
 - **Phase 13b (T130–T133, Lifecycle Cleanup on Server Exit)** —
   `7ce6c34` (`feat(008): lifecycle cleanup on server exit —
   shutdownAll helper + errors.Join #ai-powered`).
-- **Phase 13c (T134–T136, Health Context Budget)** — `<pending>`.
+- **Phase 13c (T134–T136, Health Context Budget)** — `1c40281`
+  (`feat(008): health context budget — HealthWithContext + broker
+  aggregation timeout #ai-powered`).
 - **Phase 13d (T137–T139, Config Validation + Helper Cleanup)** —
   `<pending>`.
 - **Phase 13e (T140–T142, Code Hygiene)** — `<pending>`.
