@@ -160,6 +160,26 @@ func NewProvider(cfg Config, opts ...Option) (*Provider, error) {
 	}, nil
 }
 
+// isOperational reports whether the provider is in a serviceable state or
+// whether callers should short-circuit without issuing any network I/O.
+//
+// A (false, reason) result means the token lifecycle manager has given up
+// retrying reauthentication (see TokenLifecycleManager.IsDegraded) and every
+// outbound call MUST fail fast with secret.ErrProviderUnavailable. Callers
+// SHOULD surface the returned reason through their observability signals so
+// operators can distinguish a wedged lifecycle from downstream auth or
+// network failures.
+//
+// This predicate is the single source of truth shared between Get() and
+// HealthWithContext() and closes the F6 split-brain finding documented in
+// specs/008-openbao-provider/tasks.md (R5-v3 remediation / Theme 49.3).
+func (p *Provider) isOperational() (ok bool, reason string) {
+	if p.lifecycle != nil && p.lifecycle.IsDegraded() {
+		return false, "lifecycle degraded"
+	}
+	return true, ""
+}
+
 // Get retrieves a secret by logical name from the OpenBao KV engine.
 //
 // The OTel span is opened BEFORE the degraded-state short-circuit (R2-M1)
@@ -175,7 +195,7 @@ func (p *Provider) Get(ctx context.Context, name string) (secret.SecretValue, er
 	)
 	defer span.End()
 
-	if p.lifecycle != nil && p.lifecycle.IsDegraded() {
+	if ok, _ := p.isOperational(); !ok {
 		err := fmt.Errorf("%w: token lifecycle degraded", secret.ErrProviderUnavailable)
 		span.SetAttributes(
 			attribute.Bool("openbao.degraded", true),
