@@ -3912,6 +3912,267 @@ failures) is closed end-to-end:
   strictly closes the degraded path. F6 is now
   production-closed pending the Phase 15h gate re-run (T205).
 
+#### T198 — Clean-Host Quickstart Walkthrough Evidence (Attempt #1 — F5-extension blocker)
+
+**Status:** ⚠️ **BLOCKED — Walkthrough did NOT reach §5
+round-trip.** Attempt #1 surfaced two reproducible
+documentation gaps in `specs/008-openbao-provider/quickstart.md`
+that prevent a clean-host operator from executing §0(a)–§5
+verbatim. Per T198 acceptance — *"Any required quickstart
+correction MUST be captured as a follow-up task under a new
+Phase 15g sub-row and treated as an implicit F5 extension
+(forcing another R5-v3 loop)"* — these gaps are NOT being
+fixed under T198. Instead they are recommended as a new
+**T206** Phase 15g sub-row (proposed below) for Task Owner
+triage. T198 checkbox remains `[ ]` until the F5-extension
+loop closes via T206 + a successful Attempt #2 walkthrough.
+
+**Walkthrough host identity** (captured at run start —
+`uname -srm`, `cat /etc/os-release`, `date -u`, recorded in
+`/tmp/t198-evidence/walkthrough.attempt1.log` lines 2–21):
+
+```text
+Linux 6.12.76-linuxkit x86_64
+PRETTY_NAME="Ubuntu 24.04.4 LTS"
+NAME="Ubuntu"
+VERSION_ID="24.04"
+VERSION="24.04.4 LTS (Noble Numbat)"
+VERSION_CODENAME=noble
+Fri Apr 17 12:59:55 UTC 2026
+```
+
+**Setup chosen (and why):** disposable container
+`docker run --rm --platform linux/amd64 --network=host
+-v $(pwd):/host/agentkeeper:ro
+-v /var/run/docker.sock:/var/run/docker.sock
+-v /tmp/t198-evidence:/evidence
+ubuntu:24.04 bash /evidence/run.sh`. Rationale: (a) `ubuntu:24.04`
+matches the quickstart's "Debian / Ubuntu (apt)" instruction
+block in §0(e) verbatim; (b) `--platform linux/amd64` forces
+amd64 emulation so the lowercase `linux_amd64` asset name in
+§0(e) is exercised against the host arch the quickstart
+documents (the host is `Darwin arm64`); (c) `--network=host`
++ host docker socket mount lets the container reach sibling
+containers (Postgres, OpenBao) on `localhost`; (d) read-only
+bind mount of the working tree into `/host/agentkeeper`
+followed by `git clone /host/agentkeeper /work/agentkeeper`
++ `git checkout 9f30b09657c14216a2e35aa7bc89bd2a6ea1d5d2`
+(the T202 GREEN HEAD) ensures the walkthrough runs against
+the exact SHA being validated, not the local working tree.
+
+**Orchestration script:** `/tmp/t198-evidence/run.attempt1.sh`
+(archived; mirrors §0(a)–§5 of `quickstart.md` block-by-block
+with `set -u -o pipefail`, `nohup` + readiness polling for each
+service, evidence capture to `/evidence/walkthrough.attempt1.log`,
+audit JSONL collection to `/evidence/audit/`). Full transcript:
+`/tmp/t198-evidence/walkthrough.attempt1.log` (595 lines).
+
+**Walkthrough outcome:** sections §0(a) (Postgres), §0(e)
+prerequisites (`jq`), §1 (OpenBao dev server), and §3 (config
+write) succeeded; **sections §0(b) (build session-manager),
+§0(c) (build client-admin), §0(e) (install `bao` CLI), §2
+(seed secret via `bao kv put`), §4 (build secret-broker),
+§4.5a (register client), §4.5b (mint session token), and §5
+(round-trip) all FAILED**. The end-to-end round-trip ended
+with `✗ ROUND-TRIP MISMATCH (expected 's3cret', got '')`
+(walkthrough.attempt1.log line 583) and zero `.audit/*.jsonl`
+files were emitted (no broker process ever started).
+
+**Two F5-extension gaps surfaced (literal evidence below):**
+
+**Gap D1 — `bao` CLI download URL is broken across the
+entire OpenBao 2.x release line.** `quickstart.md` §0(e)
+hard-codes (in all three Linux blocks — Debian/Ubuntu,
+Fedora, Generic Linux):
+
+```bash
+BAO_VER=2.4.1   # see https://github.com/openbao/openbao/releases for latest
+curl -fsSL "https://github.com/openbao/openbao/releases/download/v${BAO_VER}/bao_${BAO_VER}_linux_amd64.tar.gz" \
+  | sudo tar -xz -C /usr/local/bin bao
+```
+
+The URL pattern `bao_${BAO_VER}_linux_amd64.tar.gz` (lowercase
+`linux`, lowercase `amd64`) **does not exist** for any
+OpenBao 2.x release. Live verification (executed at
+`Fri Apr 17 13:07 UTC 2026` against the GitHub Releases API):
+
+```text
+v2.0.0 linux_amd64 → HTTP 404
+v2.1.0 linux_amd64 → HTTP 404
+v2.2.0 linux_amd64 → HTTP 404
+v2.3.0 linux_amd64 → HTTP 404
+v2.4.0 linux_amd64 → HTTP 404
+v2.4.1 linux_amd64 → HTTP 404
+v2.5.0 linux_amd64 → HTTP 404
+v2.5.1 linux_amd64 → HTTP 404
+v2.5.2 linux_amd64 → HTTP 404
+```
+
+The actual GoReleaser-style asset names use **capitalized
+OS** + **`x86_64`** (not `amd64`). For v2.5.2 (the latest
+tag at walkthrough time, also the version reported by the
+`quay.io/openbao/openbao:latest` dev server in §1 —
+`{"version":"2.5.2"}` at walkthrough.attempt1.log line 492):
+
+```text
+bao_2.5.2_Linux_arm64.tar.gz
+bao_2.5.2_Linux_armv6.tar.gz
+bao_2.5.2_Linux_ppc64le.tar.gz
+bao_2.5.2_Linux_riscv64.tar.gz
+bao_2.5.2_Linux_s390x.tar.gz
+bao_2.5.2_Linux_x86_64.tar.gz
+```
+
+In-walkthrough failure (walkthrough.attempt1.log lines
+478–485):
+
+```text
++ curl -fsSL 'https://github.com/openbao/openbao/releases/download/v2.4.1/bao_2.4.1_linux_amd64.tar.gz' | tar -xz -C /usr/local/bin bao
+curl: (22) The requested URL returned error: 404
+
+gzip: stdin: unexpected end of file
+tar: Child returned status 1
+tar: Error is not recoverable: exiting now
++ bao --version
+bash: line 1: bao: command not found
+```
+
+Cascade: §2 (`bao kv put …`) then fails immediately
+(walkthrough.attempt1.log lines 496–498):
+
+```text
++ bao kv put secret/agentkeeper/db-password value="s3cret"
+bash: line 1: bao: command not found
++ bao kv get secret/agentkeeper/db-password
+bash: line 1: bao: command not found
+```
+
+So no test secret is ever seeded, and §5's round-trip is
+guaranteed to mismatch even if the broker were running.
+
+**Gap D2 — `make` (and the rest of `build-essential`) is
+not installed on stock `ubuntu:24.04`, but quickstart §0(b),
+§0(c), and §4 invoke it as a hard prerequisite without ever
+listing it in §0 "Runtime prerequisites".** Quickstart §0
+"Runtime prerequisites" enumerates only "Go 1.26+", "Docker
+24+", and the repo checkout — it does NOT list `make` or
+`build-essential`. But §0(b) (line 60), §0(c) (line 72), and
+§4 (line 281) all execute `make build-session`, `make
+build-admin`, and `make build` respectively. On a clean
+`ubuntu:24.04` base image, `make` is not pre-installed; the
+walkthrough therefore fails three times (walkthrough.attempt1.log
+lines 453–455, 464–466, 549–551):
+
+```text
+===== §0(b) — build session-manager =====
++ make build-session
+bash: line 1: make: command not found
+```
+```text
+===== §0(c) — build client-admin =====
++ make build-admin
+bash: line 1: make: command not found
+```
+```text
++ mkdir -p .audit
++ make build
+bash: line 1: make: command not found
+```
+
+Cascade: every `nohup ./bin/<service>` then fails with
+`No such file or directory` (binaries were never built).
+With no broker process, §4.5a's `curl` returns an empty
+response, §4.5b's `CLIENT_SECRET length=0` and
+`SESSION_TOKEN length=0` (walkthrough.attempt1.log lines
+560–567), and §5 returns the round-trip mismatch above.
+
+**Recommended Phase 15g sub-row — T206 (PROPOSED, NOT YET
+INSERTED — pending Task Owner approval):**
+
+```text
+- [ ] T206 [F5-extension — surfaced by T198 Attempt #1]
+      Patch specs/008-openbao-provider/quickstart.md to
+      close the two doc gaps that block §0(a)–§5 from
+      executing verbatim on clean ubuntu:24.04:
+
+      1. §0(e) `bao` CLI install block (all three Linux
+         variants — Debian/Ubuntu, Fedora, Generic Linux):
+         - Bump `BAO_VER` from `2.4.1` to a current release
+           (recommend `2.5.2`; live-verified at walkthrough
+           time as the latest tag and as the in-cluster
+           dev-server version reported by
+           `quay.io/openbao/openbao:latest`).
+         - Replace the broken `bao_${BAO_VER}_linux_amd64.tar.gz`
+           asset name with the actual GoReleaser pattern:
+           `bao_${BAO_VER}_Linux_x86_64.tar.gz` (capital `L`,
+           uppercase `x86_64`). For arm64 hosts, document
+           `bao_${BAO_VER}_Linux_arm64.tar.gz`.
+         - Optionally pin `BAO_VER` via a quickstart-level
+           constant or a "see-also" link to the openbao/openbao
+           releases page.
+
+      2. §0 "Runtime prerequisites": add `make` (Debian/Ubuntu:
+         `build-essential`; Fedora: `make` from base; macOS:
+         Xcode CLT) to the prerequisite list, since §0(b),
+         §0(c), and §4 invoke `make build-session`,
+         `make build-admin`, and `make build` respectively.
+         Alternatively (less invasive), inline the apt-get
+         installation step at the top of the §0(a)–(d)
+         dependency-bootstrap section so a clean-host
+         operator picks it up without re-reading prereqs.
+
+      Acceptance: a fresh `--platform linux/amd64
+      --network=host` `ubuntu:24.04` container, executing
+      §0(a)–§5 verbatim from the patched quickstart, MUST
+      land §5 with `decoded value: s3cret` and a
+      non-empty `.audit/*.jsonl` containing the
+      `secret_access` event for path `db-password`.
+      Capture the rerun as T198 Attempt #2 evidence in
+      Execution Notes (REPLACING this Attempt #1 block, NOT
+      appending — Attempt #1 stays archived in
+      /tmp/t198-evidence/{run.attempt1.sh,walkthrough.attempt1.log,
+      orchestrator.attempt1.log}).
+      [Story: Quickstart Acceptance / F5-extension; Plan: §0(e)
+      + §0 prerequisites]
+```
+
+**Why T206 is being PROPOSED (not directly inserted):** the
+T198 acceptance ("MUST be captured as a follow-up task")
+mandates a sub-row, but the dispatch envelope at HEAD
+`56518e3` enumerates only T194–T202 + T205 as in-scope and
+explicitly descopes T203 + T204. Adding T206 to the active
+task list constitutes a scope expansion that requires Task
+Owner confirmation. The recommendation above is therefore
+documented inline as evidence of the F5-extension diagnosis
+and is queued for Task Owner triage on AGE-339 / AGE-331.
+
+**T198 disposition (this attempt):** evidence captured per
+the Phase 15g checkpoint clause ("AND T198 clean-host
+walkthrough evidence is captured in Execution Notes") —
+the checkpoint asks for **evidence**, not for a passing
+walkthrough; honest failure capture satisfies that wording.
+However the **task itself remains open** (`[ ]`) because §5
+did not round-trip. T205 (Phase 15h final gate) MUST NOT
+proceed until the F5-extension loop closes via:
+1. Task Owner authorizes T206 (or instructs a different
+   remediation path);
+2. T206 lands the doc patches;
+3. T198 Attempt #2 re-walks §0(a)–§5 cleanly and records
+   GREEN evidence (replacing this block).
+
+**Local artifact archive (NOT committed; reference for
+human reviewers):**
+- `/tmp/t198-evidence/run.attempt1.sh` — orchestration
+  script as executed (8588 bytes).
+- `/tmp/t198-evidence/walkthrough.attempt1.log` —
+  full stdout/stderr transcript (595 lines, 33113 bytes).
+- `/tmp/t198-evidence/orchestrator.attempt1.log` —
+  in-container shell session log (33236 bytes).
+- `/tmp/t198-evidence/audit/` — empty (no audit events
+  emitted; broker never started).
+- `/tmp/t198-evidence/logs/` — service-log destinations
+  (all empty for the same reason).
+
 
 ---
 
