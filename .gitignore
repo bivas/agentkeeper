@@ -44,3 +44,6 @@ dist/
 
 # Tool cache (Makefile pinned-tools sentinel)
 .cache/
+
+# Quickstart demo audit directory (specs/008-openbao-provider/quickstart.md §4)
+.audit/

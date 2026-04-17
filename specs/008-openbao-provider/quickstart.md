@@ -82,6 +82,65 @@ See `deploy/client-admin-config.yaml`.
 Covered by §1 below — kept unchanged so the OpenBao-specific
 walkthrough stays contiguous with §2 (seed a secret).
 
+#### (e) `bao` CLI + `jq` (required for §2 seeding and §4.5 bootstrap)
+
+§2 (secret seeding) invokes `bao kv put`, and §4.5a / §4.5b pipe
+`curl` output through `jq -r` to capture the client-admin UUID and
+session-manager session token. Both binaries live outside the
+self-bootstrapping Go-toolchain cache (§Install Dev Tools below) and
+must be installed separately before running those sections. Pick the
+block that matches your host:
+
+**macOS (Homebrew):**
+
+```bash
+brew install openbao jq
+```
+
+**Debian / Ubuntu (apt):**
+
+```bash
+sudo apt update && sudo apt install -y jq
+# OpenBao has no official apt package yet — install from release tarball:
+BAO_VER=2.4.1   # see https://github.com/openbao/openbao/releases for latest
+curl -fsSL "https://github.com/openbao/openbao/releases/download/v${BAO_VER}/bao_${BAO_VER}_linux_amd64.tar.gz" \
+  | sudo tar -xz -C /usr/local/bin bao
+```
+
+**Fedora (dnf):**
+
+```bash
+sudo dnf install -y jq
+BAO_VER=2.4.1   # see https://github.com/openbao/openbao/releases for latest
+curl -fsSL "https://github.com/openbao/openbao/releases/download/v${BAO_VER}/bao_${BAO_VER}_linux_amd64.tar.gz" \
+  | sudo tar -xz -C /usr/local/bin bao
+```
+
+**Generic Linux (`curl | tar -xz`, no package manager):**
+
+```bash
+BAO_VER=2.4.1
+curl -fsSL "https://github.com/openbao/openbao/releases/download/v${BAO_VER}/bao_${BAO_VER}_linux_amd64.tar.gz" \
+  | sudo tar -xz -C /usr/local/bin bao
+# jq: install via your distro's package manager or:
+curl -fsSL https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-amd64 \
+  -o /usr/local/bin/jq && chmod +x /usr/local/bin/jq
+```
+
+**Verification (must succeed before proceeding to §1):**
+
+```bash
+bao --version && jq --version
+```
+
+**Zero-install alternative — use the OpenBao container's `bao`:**
+every `bao …` invocation below (e.g. `bao kv put …` in §2) can be
+run without a host-installed CLI by prefixing with
+`docker exec -e BAO_ADDR=http://127.0.0.1:8200 -e BAO_TOKEN=dev-root-token openbao-dev`
+(the container name from §1). `jq` has no equivalent container
+shortcut — the Compose variant in §7 still depends on host `jq` for
+the bootstrap `curl | jq -r` pipelines.
+
 ---
 
 ### Install Dev Tools (optional)
@@ -184,7 +243,12 @@ server:
   shutdown_timeout: "30s"
 
 audit:
-  output_dir: "/var/lib/agentkeeper/audit"
+  # Repo-relative throwaway demo directory — created by `mkdir -p
+  # .audit` in §4 below. Production deployments use the Kustomize
+  # overlay (deploy/kustomize/secret-broker/openbao/) which renders
+  # output_dir: /var/lib/agentkeeper/audit backed by a PVC — see
+  # deploy/kustomize/base/ for the durable mount contract.
+  output_dir: "./.audit"
   max_file_size: 1073741824
   rotate_day_boundary: true
   fsync_per_event: true
@@ -208,10 +272,22 @@ echo -n "dev-root-token" > /tmp/openbao-token
 
 ## 4. Build and Run
 
+The broker writes audit events to the `audit.output_dir` configured in
+§3; create the repo-relative throwaway directory before starting the
+binary (the path is already listed in the root `.gitignore`):
+
 ```bash
+mkdir -p .audit
 make build
 ./bin/secret-broker --config config.yaml
 ```
+
+> **Production note.** The repo-relative `./.audit` path is a
+> demo-only convenience. Production deployments use the Kustomize
+> overlay at `deploy/kustomize/secret-broker/openbao/` which renders
+> `output_dir: /var/lib/agentkeeper/audit` backed by a PVC. See
+> `deploy/kustomize/base/` for the durable mount contract and D-8
+> *Kustomize Overlay* in `plan.md` for the rationale.
 
 ## 4.5. Bootstrap a Test Client + Session Token
 
@@ -372,6 +448,165 @@ make test-unit          # unit tests across ./pkg/..., ./internal/..., ./cmd/...
 make test-system        # system tests (requires Docker; has kustomize-check as a prerequisite)
 make all                # full validation: fmt, lint, test, build
 ```
+
+## 7. Minimal-Host Compose Variant (optional)
+
+If you prefer not to run four separate `docker run` / `./bin/…`
+invocations to stand up §0's platform prerequisites, the Compose
+snippet below brings up all four long-lived dependencies (Postgres
+16, OpenBao dev-server, `client-admin`, `session-manager`) with a
+single command. The broker itself is intentionally **not** in this
+file — you still build and run it on the host as in §4, because §3's
+broker `config.yaml` references the published host ports
+(`localhost:8080/8081/8082/8200`), and that IS the shape the
+`tests/system/` boundary suite exercises. Only §0(a)–(d) are
+replaced; §1 still works unchanged (`container_name: openbao-dev` is
+preserved, so the `docker exec openbao-dev …` pattern from §0(e) and
+§2 keeps working), as do §3–§5.
+
+**Requirements.** Docker Engine 20.10+ / Docker Desktop 4.x with
+Compose v2 (`docker compose …`, space-separated). Legacy Compose v1
+(`docker-compose …`, hyphenated) also works with this file — only the
+CLI name differs.
+
+Save the following as `docker-compose.quickstart.yml` at the repo
+root (same directory as `Makefile` / `Dockerfile`):
+
+```yaml
+# Minimal-host platform for specs/008-openbao-provider/quickstart.md §7.
+# Replaces §0(a)-(d); everything from §1 onward is unchanged.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: agentkeeper
+      POSTGRES_PASSWORD: agentkeeper
+      POSTGRES_DB: agentkeeper
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentkeeper -d agentkeeper"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  openbao:
+    # Name MUST be openbao-dev so §1 / §2 / §0(e)'s
+    # `docker exec openbao-dev …` references keep working against
+    # the Compose-managed server.
+    image: quay.io/openbao/openbao:latest
+    container_name: openbao-dev
+    command: server -dev
+    environment:
+      BAO_DEV_ROOT_TOKEN_ID: dev-root-token
+    ports: ["8200:8200"]
+    cap_add: [IPC_LOCK]
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - "BAO_ADDR=http://127.0.0.1:8200 bao status"
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  client-admin:
+    # Builds the client-admin stage of the repo's multi-stage Dockerfile.
+    build:
+      context: .
+      target: client-admin
+    ports: ["8081:8081"]
+    volumes:
+      - ./deploy/client-admin-config.yaml:/etc/agentkeeper/config.yaml:ro
+    environment:
+      # Viper binds AGENTKEEPER_<KEY_WITH_DOTS_REPLACED_BY_UNDERSCORES>
+      # → config fields (cmd/client-admin/config.go: v.AutomaticEnv() +
+      # SetEnvPrefix("AGENTKEEPER") + SetEnvKeyReplacer(...)). The
+      # override below points client-admin at the in-compose Postgres
+      # instead of the mounted config file's `localhost:5432` default.
+      AGENTKEEPER_DATABASE_URL: "postgres://agentkeeper:agentkeeper@postgres:5432/agentkeeper?sslmode=disable"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  session-manager:
+    build:
+      context: .
+      target: session-manager
+    ports: ["8082:8082"]
+    volumes:
+      - ./deploy/session-manager-config.yaml:/etc/agentkeeper/config.yaml:ro
+    environment:
+      AGENTKEEPER_DATABASE_URL: "postgres://agentkeeper:agentkeeper@postgres:5432/agentkeeper?sslmode=disable"
+      AGENTKEEPER_CLIENT_REGISTRY_BASE_URL: "http://client-admin:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      client-admin:
+        condition: service_started
+```
+
+**Bring up the platform:**
+
+```bash
+docker compose -f docker-compose.quickstart.yml up -d --build
+docker compose -f docker-compose.quickstart.yml ps
+# All four services should report (healthy) / Up within ~10–15 s.
+```
+
+**Continue the walkthrough** starting at §2 (seed the secret — use
+`docker exec openbao-dev bao …` if you skipped the host `bao`
+install in §0(e)), then §3 (broker `config.yaml` — unchanged), §4
+(`mkdir -p .audit && make build && ./bin/secret-broker …`, still on
+the host), §4.5 (bootstrap client + session token), and §5 (retrieve
+the secret).
+
+**Tear down when done (removes the anonymous Postgres volume):**
+
+```bash
+docker compose -f docker-compose.quickstart.yml down -v
+```
+
+**Limitations & caveats.**
+
+- **Shared-DB migration race.** `session-manager` and `client-admin`
+  both run `migrate_on_start: true` against the same `agentkeeper`
+  database using `golang-migrate`'s default `schema_migrations` table
+  — identical to the native §0 flow. Concurrent first-startup can
+  produce a transient `Dirty database` error from whichever migrator
+  loses the race; on Compose's default restart policy the second
+  service's migrator re-runs, sees the applied schema, and proceeds.
+  This is a pre-existing native-flow artefact, not introduced by §7,
+  and is explicitly out of scope for the V1 remediation.
+- **Ephemeral state.** Postgres data lives in an anonymous volume
+  that `docker compose down -v` wipes. Container-local audit output
+  (`/tmp/agentkeeper/audit` inside each service — see the `audit`
+  stanzas in `deploy/*-config.yaml`) disappears on container removal.
+  The broker's host-side `./.audit/` from §4 survives.
+- **Not a production topology.** Dev-mode OpenBao boots unsealed with
+  the root token in memory, and `migrate_on_start: true` is a
+  dev-convenience. Production deployments use the Kustomize overlays
+  under `deploy/kustomize/` (see Theme 33 / D-8 *Kustomize Overlay*
+  in `plan.md`).
+
+**Troubleshooting.**
+
+- `build target "session-manager" does not exist` — Compose
+  <v2.20 may not parse the multi-stage `target:` keyword. Upgrade
+  Docker Desktop / Engine, or pre-build manually with
+  `docker build --target session-manager -t agentkeeper/session-manager:quickstart .`
+  (and equivalent for `client-admin`), then swap `build: …` for
+  `image: agentkeeper/session-manager:quickstart` in the file above.
+- `connection refused` on 8081/8082 from the host-side broker — wait
+  for the `depends_on.condition: service_healthy` gates to clear;
+  Postgres first-start takes 5–10 s and session-manager / client-admin
+  apply migrations before binding their listeners.
+- `Error response from daemon: Conflict. The container name
+  "/openbao-dev" is already in use` — a §1 OpenBao dev-server from an
+  earlier run is still around. `docker rm -f openbao-dev` and retry.
+- `address already in use` (5432/8081/8082/8200) — a previous
+  `docker run` from §0(a)–(d) or a broker process is still bound.
+  Stop it first (`docker rm -f agentkeeper-pg openbao-dev` plus
+  `pkill -f '^./bin/(session-manager|client-admin|secret-broker)'`),
+  then re-run `docker compose up -d`.
 
 ## Auth Method Quick Reference
 

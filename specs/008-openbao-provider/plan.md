@@ -1834,3 +1834,402 @@ After all Phase 14 tasks (14a–14e) complete:
    return" — the rewritten comment MUST distinguish raw buffer
    zeroing from string-heap immutability. Cross-check
    `zeroBytes`'s own comment for consistency.
+
+---
+
+## R5 Remediation Addendum #2 (2026-04-17) — Phase 15 (Re-Plan)
+
+The themes below (41–45) close the four findings surfaced by the R5
+four-reviewer re-gate that ran after Phase 14 landed green locally:
+**V1** (High — Verifier), **V2/T175** (High per Codex, Low per
+Quality — two reviewers, one reclassification; see §Decision below),
+**R1-new** (High — Verifier), **R2-new** (Medium — Verifier). Per
+CTO zero-deferral policy and the REVIEWER STALL POLICY, every finding
+is remediated before Ship resumes — no severity is deferred, and the
+V2/T175 Codex verdict is honoured as the binding classification
+because AGENTS.md requires a **canonically parseable** `Co-Authored-By`
+trailer, not a text-grep-equivalent one.
+
+All four findings are FIX-LEVEL: no `secret.SecretProvider` interface
+changes, no new threat surface, no contract change, no migration. The
+two-step LLD gate (PO re-review + board LLD approval) is **not**
+re-triggered. The nine architectural decisions (D-1 through D-9)
+remain unchanged. The five code-level architectural decisions made
+during Phase 14 remediation (R1 quickstart bootstrap, L1 auditor
+unwind, L2 `math/rand/v2`, L3 memory-hygiene comment, V1 docstring)
+all stand as-is — Phase 15 only strengthens the remaining seams.
+
+Each theme gets a dedicated sub-phase in `tasks.md` Phase 15 (15a–15e)
+and a final re-gate sub-phase (15f). Tasks are numbered T176–T193.
+
+### Decision — V2/T175 classification (binding)
+
+Two R5 reviewers reported the same observation with different
+severities:
+
+- **Codex Code Reviewer (AGE-329) — HIGH:** the post-rewrite Phase 14
+  commits carry `Co-Authored-By: Paperclip <noreply@paperclip.ing>`
+  textually in `%B`, but `git log --format='%(trailers:key=Co-Authored-By,valueonly,only)'`
+  returns an empty value for five commits (`4abe2da`, `c0b3fc0`,
+  `c861506`, `2c20df7`, `438cff8`). The trailer therefore is **not**
+  canonically parseable by any machine-readable consumer (GitHub co-
+  author attribution, release-tooling, audit automation, policy
+  bots). Pre-commit hooks and CI that rely on the canonical parser
+  would report these commits as missing the trailer.
+- **Quality Reviewer (AGE-330) — LOW:** same evidence, reclassified
+  as cosmetic because the textual `Co-Authored-By` is present and the
+  Phase 14 audit script (text-grep over `%B`) passes.
+
+**Binding decision (Principal Engineer):** AGENTS.md §Commit
+Hygiene / Make-with-Paperclip Policy mandates a **canonically
+parseable** `Co-Authored-By` trailer. Text-presence is necessary but
+not sufficient; the canonical `git-interpret-trailers` view is the
+policy oracle. Therefore V2/T175 is treated as **HIGH** for Phase 15
+purposes, the Phase 14 text-grep audit is retired in favour of a
+`%(trailers:…)`-based gate (Theme 42), and the five non-canonical
+Phase 14 commits are rewritten in place (tree-diff-neutral) so that
+the audit passes for the canonical parser on every commit in the R5
+range. This is the same tree-diff-neutral technique Phase 14 already
+used (see §Phase 14 Execution Notes: `git filter-branch --msg-filter`
+for 14c/14d/14e), extended to five more commits and hardened with a
+canonical-parser audit rather than a text-grep.
+
+### Root cause — why the Phase 14 trailer rewrite landed non-canonical
+
+The five non-canonical commits were authored via a code-assistant
+workflow that inserted blank lines between every paragraph of the
+commit message body, including between adjacent trailers. Git's
+trailer parser only recognises the *final contiguous* paragraph as
+the trailer block, so when the body ended with (for example):
+
+```
+JIRA: AGE-326
+                            ← blank line inside the trailer block
+Co-Authored-By: Paperclip <noreply@paperclip.ing>
+                            ← blank line inside the trailer block
+Made-with: Cursor
+```
+
+git sees three separate paragraphs and only parses the last one
+(`Made-with: Cursor`) as a trailer. The other two lines are treated
+as body prose. `git cat-file -p <sha>` on each of the five stranded
+commits confirms this layout (verified during Phase 15 re-plan: every
+body line is followed by a blank, including the trailer lines).
+
+The two Phase 14 commits that *did* pass the canonical parser
+(`efb880b`, `0e41870`) happen to end with a contiguous two-line
+paragraph `Co-Authored-By: …` + `Made-with: …`, so the parser picks
+up `Co-Authored-By` — `JIRA:` is still classified as body in those
+two commits, but the Phase 14 / Phase 15 audit only enforces
+`Co-Authored-By`, so they satisfy the gate.
+
+The minimal-diff, tree-diff-neutral rewrite for the five stranded
+commits collapses only their final-three-line trailer paragraph into
+a contiguous block (body paragraphs above the trailer block remain
+untouched). Theme 42 below specifies the exact procedure.
+
+### Theme 41 — Runnable Quickstart, End-to-End (R5-v2 High — V1)
+
+`specs/008-openbao-provider/quickstart.md` closed Phase 14 theme 37
+(bootstrap commands added) but the Verifier (AGE-327) re-ran the
+walkthrough on a clean machine and hit three hard stops before a
+secret could be retrieved:
+
+1. **Missing `bao` CLI.** Sections 2 and 4 invoke `bao` as the root
+   token-holder to enable KV v2 and write a secret. A fresh host has
+   no `bao` binary; the quickstart assumes its presence. Running the
+   server command `bao server -dev …` (Section 2) also fails for the
+   same reason.
+2. **Missing `jq`.** The client-admin + session-manager bootstrap
+   block (Section 0, post-Theme 37) pipes `curl` output through `jq
+   -r .clientId` / `jq -r .token`. A fresh host has no `jq`.
+3. **Docker permission denied on `/var/lib/agentkeeper`.** The broker
+   spawn example mounts `/var/lib/agentkeeper/audit` as a bind
+   volume. Docker Desktop on macOS (and rootless docker on Linux)
+   cannot write to absolute paths under `/var/lib/` owned by `root`
+   without prior `sudo mkdir` + `sudo chown`. The quickstart omits
+   both steps and the broker crashes on auditor startup.
+
+Fix (three coordinated quickstart edits, no code change):
+
+1. **Expand Section 0 "Platform Prerequisites" with a runnable
+   "Install Dev Tools" sub-block.** For each supported host (macOS
+   with Homebrew, Debian/Ubuntu with apt, Fedora with dnf, generic
+   Linux with `curl | tar -xz`), document the exact one-liner to
+   install `bao` (latest release from `github.com/openbao/openbao`)
+   and `jq` (distro package). Include a verification line: `bao
+   --version && jq --version` must succeed before proceeding. Keep
+   the existing Postgres-16 / session-manager / client-admin / OpenBao
+   dev-server guidance intact.
+2. **Replace the absolute audit-directory mount with a
+   repo-relative path.** Change the broker-run snippet from `-v
+   /var/lib/agentkeeper/audit:/var/lib/agentkeeper/audit` to `-v
+   "$(pwd)/.audit:/var/lib/agentkeeper/audit"` and add one-line
+   preamble `mkdir -p .audit`. Cross-reference `deploy/broker-
+   config.yaml`: the *container-internal* audit path remains
+   `/var/lib/agentkeeper/audit` (no config change), only the host-
+   side bind source moves. Note in the quickstart that `.audit/` is
+   gitignored (already handled by the repo-root `.gitignore` entry
+   for runtime outputs) and is intended as a throwaway
+   demonstration directory — production deployments continue to use
+   a PVC or a durable host path per `deploy/kustomize/base/`.
+3. **Add a "Minimal-Host Compose Variant" appendix** (new Section
+   7). Ship a copy-pasteable `docker-compose.yml` that brings up
+   the four long-lived dependencies (postgres:16, openbao dev-
+   server, session-manager, client-admin) with the same ports and
+   configs referenced in Sections 0–4, so a reviewer who does not
+   want to install four binaries locally can run `docker compose
+   up -d` + the existing `curl` blocks. This variant is
+   documentation-only; no production asset is introduced (the
+   Kustomize overlay under `deploy/kustomize/` remains the
+   canonical production deployment).
+
+### Theme 42 — Canonical `Co-Authored-By` Trailer Gate (R5-v2 High — V2 / T175)
+
+Retire the Phase 14 text-grep audit. The R5 re-gate MUST be passed
+by `git`'s canonical trailer parser (`%(trailers:key=Co-Authored-By,valueonly,only)`)
+for every commit in the remediation range. Two coordinated changes:
+
+1. **Rewrite the five non-canonical Phase 14 commits in place.** The
+   offending SHAs are `4abe2da`, `c0b3fc0`, `c861506`, `2c20df7`,
+   `438cff8` on `008-openbao-provider`. For each, the pre-rewrite
+   trailer paragraph mixes blank lines between `JIRA:`,
+   `Co-Authored-By:`, `Made-with:`. The rewrite is a
+   **tree-diff-neutral** message rewrite (same technique as Phase
+   14 14c/14d/14e): run `git filter-branch --msg-filter` (or an
+   equivalent `git rebase -i` with `reword` in `GIT_SEQUENCE_EDITOR`-
+   automated mode) scoped to the five commits, passing each message
+   through a filter that:
+   - Leaves the subject line and every body paragraph **above** the
+     trailer block byte-identical (no reflow, no whitespace
+     normalisation);
+   - Collapses the trailing sequence `JIRA: …\n\nCo-Authored-By:
+     …\n\nMade-with: …` into a single contiguous three-line
+     paragraph `JIRA: …\nCo-Authored-By: …\nMade-with: …` (no
+     intervening blank lines) — implemented as a fixed awk/sed
+     transform that matches on the three trailer keys in order;
+   - Guarantees the message ends with exactly one trailing newline
+     (git's canonical form).
+
+   Capture a backup ref `phase15-pre-trailer-fix-v2` at the pre-
+   rewrite tip of `008-openbao-provider` before running the filter,
+   delete it only after the Phase 15 re-gate lands green. After the
+   rewrite, `git diff phase15-pre-trailer-fix-v2..HEAD -- ':(exclude,
+   top).gitkeep'` (or equivalently a tree-only comparison) MUST be
+   empty on content — only commit metadata changed. The four Phase
+   14 commits that already passed the canonical parser (`efb880b`,
+   `0e41870`, plus the two earlier Phase 14 commits whose trailer
+   paragraphs were already contiguous) stay untouched.
+
+2. **Replace the Phase 14 text-grep audit with a canonical audit
+   (T175 supersession).** The new audit command, pinned as the
+   Phase 15 T193 gate, is:
+
+   ```bash
+   fail=0
+   for sha in $(git log --format='%H' "<R5-base>..HEAD"); do
+     v=$(git log -1 --format='%(trailers:key=Co-Authored-By,valueonly,only)' "$sha" | head -n1)
+     if [ "$v" != "Paperclip <noreply@paperclip.ing>" ]; then
+       echo "MISSING canonical Co-Authored-By: $sha" >&2
+       fail=1
+     fi
+   done
+   [ "$fail" = 0 ]
+   ```
+
+   `<R5-base>` is the SHA of the R5 pre-remediation tip on
+   `008-openbao-provider` (captured as `phase15-pre-trailer-fix-v2`
+   pre-rewrite, re-resolved post-rewrite to the first parent of the
+   first Phase 15 commit). The audit is expected to print nothing
+   and exit `0` when Phase 15 closes. This command supersedes the
+   Phase 14 text-grep in tasks.md T175 (the Phase 14 evidence
+   remains in the Execution Notes for traceability but is no longer
+   the gating oracle).
+
+3. **Update pre-commit hook documentation.** `specs/008-openbao-
+   provider/plan.md` and `tasks.md` Phase 14 notes describe a
+   text-grep pre-commit check; Theme 45 below (regression tests +
+   pre-commit hook update) upgrades the hook to use the canonical
+   parser too, so future commits cannot land in the stranded shape
+   again.
+
+### Theme 43 — Reject Empty `ClientToken` at All Auth Call Sites (R5-v2 High — R1-new)
+
+`pkg/openbao/auth.go` contains three `Login` implementations
+(`jwtAuth.Login`, `appRoleAuth.Login`, `tokenAuth.Login`). The
+OpenBao Go client's `authMethod.Login(ctx, client)` contract returns
+`(*api.Secret, error)`, and a successful auth is indicated by a
+non-nil `secret.Auth` with a non-empty `ClientToken`. Today's
+implementations check only `secret != nil && secret.Auth != nil`;
+they accept a non-nil `secret.Auth` with an empty `ClientToken` as
+success, and the caller (`NewProvider` at `pkg/openbao/provider.go`
+line ~120 and `retryReauth` at `pkg/openbao/token_lifecycle.go` line
+~226) then invokes `client.SetToken("")`, which leaves the client
+in an unauthenticated-but-appears-authenticated state. Every
+downstream KV call returns 403/permission-denied, and — worse — the
+provider reports itself as authenticated in health checks until the
+first request hits the 403.
+
+Fix (four coordinated code edits, no contract change):
+
+1. **`pkg/openbao/auth.go` — `jwtAuth.Login`:** add a post-`secret.Auth != nil`
+   guard that returns a typed error (`errEmptyClientToken`, new
+   package-level sentinel wrapped as `fmt.Errorf("jwt auth: %w: role=%q",
+   errEmptyClientToken, m.role)`) when `secret.Auth.ClientToken == ""`.
+   Preserve the existing `secret.Auth == nil` arm verbatim.
+2. **`pkg/openbao/auth.go` — `appRoleAuth.Login`:** same guard, same
+   sentinel, with the AppRole role-id in the wrapped context
+   (`fmt.Errorf("approle auth: %w: role_id=%q", errEmptyClientToken, ...)`).
+3. **`pkg/openbao/provider.go` — `NewProvider`:** immediately after
+   `authMethod.Login` (line ~113), validate
+   `authSecret.Auth != nil && authSecret.Auth.ClientToken != ""`
+   before calling `client.SetToken`. Return a wrapped error without
+   calling `client.SetToken`, so the provider fails fast on the
+   auth path and the caller's auditor unwind (Phase 14 L1) runs
+   exactly as before. This is a belt-and-braces check that catches
+   a future `authMethod` implementation that accidentally forgets
+   the guard in auth.go.
+4. **`pkg/openbao/token_lifecycle.go` — `retryReauth`:** same belt-
+   and-braces guard immediately before `m.client.SetToken(authSecret.Auth.ClientToken)`
+   (line ~226). On an empty token, return the same sentinel; the
+   existing retry-with-backoff loop treats this as a non-transient
+   failure and escalates (same path as any other auth failure
+   today).
+
+Sentinel placement: `errEmptyClientToken = errors.New("empty client
+token returned by auth method")` in `pkg/openbao/auth.go` alongside
+the existing `errCredentialsFileEmpty` and similar sentinels. No
+export (lowercase first letter), reserved for internal wrapping.
+
+Regression-test companion: Theme 45 adds a dedicated
+`TestAuthMethods_RejectEmptyClientToken` unit test in
+`pkg/openbao/auth_test.go` plus a provider-level
+`TestNewProvider_RejectsEmptyClientToken` and
+`TestRetryReauth_RejectsEmptyClientToken` so all three call sites
+are independently covered.
+
+### Theme 44 — `tokenAuth.Login` Requires Positive `lookup-self` Proof (R5-v2 Medium — R2-new)
+
+`pkg/openbao/auth.go` — `tokenAuth.Login` calls
+`client.Auth().Token().LookupSelfWithContext(ctx)` to confirm the
+supplied root/static token is valid. Today a 200-OK with a nil or
+empty `secret` / `secret.Data` body is treated as "valid": the
+method synthesises an `*api.Secret` with `Auth: &api.SecretAuth{
+ClientToken: token, Renewable: false, LeaseDuration: 0 }` and
+returns it as success. This is wrong for two reasons:
+
+- A degraded OpenBao instance (or an intercepting proxy / misconfigured
+  auth mount) that returns `{"data": null}` with HTTP 200 is treated
+  as a valid authentication — downstream KV calls then fail with
+  403 but the provider has reported "auth OK".
+- The synthesised `Renewable: false, LeaseDuration: 0` is a lie
+  when the server-side token actually has a TTL and is renewable;
+  the lifecycle manager then gives up on renewal on a token that
+  could have been kept alive, which makes the R2-new path and the
+  Phase 14 `retryReauth` ladder interact poorly for operators
+  relying on static-token auth.
+
+Fix (one file, one function):
+
+1. **Require `secret != nil && secret.Data != nil`** after
+   `LookupSelfWithContext`. A nil/empty response body is a typed
+   error (`errLookupSelfEmpty = errors.New("lookup-self returned
+   empty payload")`, wrapped with the token-auth context and the
+   request id from `secret.RequestID` if available).
+2. **Require the `id` field of `secret.Data` to be present and
+   match the token the caller supplied** (modulo OpenBao's documented
+   hashed-id behaviour for service tokens: the comparison is
+   `strings.HasPrefix(trimToken, trimID) || trimID == trimToken`,
+   same approach `vault agent` uses). A mismatch is a
+   typed error (`errLookupSelfTokenMismatch`).
+3. **Require `accessor` to be a non-empty string.** A missing
+   accessor is a typed error (`errLookupSelfMissingAccessor`).
+4. **Populate `SecretAuth` from the lookup response instead of
+   synthesising.** Copy `ttl` (int-cast from `secret.Data["ttl"]`),
+   `renewable` (bool from `secret.Data["renewable"]`), and the
+   verified `id` into a fresh `*api.Secret{Auth: &api.SecretAuth{
+   ClientToken: id, Accessor: accessor, LeaseDuration: ttl,
+   Renewable: renewable }}`. The caller path (`NewProvider`,
+   `retryReauth`) then sees truthful lifecycle data and — with
+   Theme 43's belt-and-braces guard — rejects the empty-token
+   corner case that cannot happen here by construction, but is
+   defended anyway.
+
+Field-access pattern: reuse the helper style already present in
+`pkg/openbao/auth.go` for field coercion (`ifaceString`,
+`ifaceBool`, `ifaceInt` — or add them if absent; these are single-
+line helpers that tolerate `json.Number` vs `float64` vs `int64`
+from the OpenBao Go client's untyped `map[string]interface{}`
+decode). Regression-test companion: Theme 45 adds
+`TestTokenAuth_Login_RejectsEmptyLookupPayload`,
+`TestTokenAuth_Login_RejectsTokenMismatch`,
+`TestTokenAuth_Login_RejectsMissingAccessor`, and
+`TestTokenAuth_Login_PopulatesSecretAuthFromLookup` in
+`pkg/openbao/auth_test.go`.
+
+### Theme 45 — Regression Tests, CI, and Pre-Commit Hook Hardening (R5-v2 scaffolding)
+
+Phase 15 adds six regression tests (one per Theme-43 call site ×
+three, plus four Theme-44 lookup-self cases — collapsed where they
+share a fake auth client, see §Phase 15 in tasks.md). All live in
+`pkg/openbao/` and `cmd/secret-broker/` — the same packages touched
+by Phase 14 themes L1/L2 — so no new package boundary is
+introduced. Fakes reuse the existing `pkg/openbao/authfake_test.go`
+style (a `fakeAuthMethod` with programmable `Login` return).
+
+CI + pre-commit hook:
+
+1. **Pre-commit hook upgrade.** The existing repo-local pre-commit
+   that verified `Co-Authored-By` via `rg` over the staged
+   `COMMIT_EDITMSG` is upgraded to also run `git interpret-trailers
+   --parse` on the staged message and fail if
+   `Co-Authored-By: Paperclip <noreply@paperclip.ing>` is not
+   parsed as a canonical trailer. This prevents the Phase 14 class
+   of regression from re-occurring on a fresh commit.
+2. **CI gate — `make lint-commits` target (if present; otherwise
+   add).** A wrapper around the canonical-audit snippet from Theme
+   42 point 2, parameterised on the base ref (`origin/main` for CI,
+   the R5 base ref for the Phase 15 re-gate).
+3. **`make test-unit` already runs the full `pkg/openbao/...`
+   suite**, so the new regression tests are picked up without a
+   Makefile change; Phase 15 15f's evidence capture verifies the
+   test names appear in the `go test` output.
+
+### Post-R5-v2 Gate (Phase 15f)
+
+The Phase 14f re-gate is re-run in full (eight steps), plus four
+new R5-v2-specific acceptance items:
+
+1–8. **All Phase 14f checks re-executed** (`make fmt`, `make lint`,
+   `make test-unit` — with the new Phase 15 regression tests on the
+   pass-list; `make test-system` dual invocation; `make vulncheck`;
+   Phase 14 acceptance items 1–9 unchanged).
+9. **R5-v2 acceptance — Quickstart runnable (V1).** A fresh-shell
+   reviewer walkthrough on a host with only Docker, Go 1.26+, and
+   the tools installed via Theme 41's new prerequisites block
+   completes every section top-to-bottom, including the new
+   "Minimal-Host Compose Variant" appendix. Capture the walkthrough
+   in the Phase 15 Execution Notes. No step may require knowledge
+   outside the quickstart.
+10. **R5-v2 acceptance — Canonical commit-trailer audit (V2 /
+    T175).** The Theme 42 point-2 snippet runs cleanly (empty
+    output, exit 0) against every commit in
+    `<R5-base>..HEAD` on `008-openbao-provider`. The Phase 14
+    text-grep audit is retired; Phase 15 Execution Notes capture
+    the canonical-parser output for the record.
+11. **R5-v2 acceptance — Empty-`ClientToken` rejection (R1-new).**
+    All three regression tests pass (`TestAuthMethods_RejectEmptyClientToken`,
+    `TestNewProvider_RejectsEmptyClientToken`,
+    `TestRetryReauth_RejectsEmptyClientToken`), and
+    `grep -n 'ClientToken == ""' pkg/openbao/auth.go pkg/openbao/provider.go pkg/openbao/token_lifecycle.go`
+    returns a non-empty match in each file (simple structural sanity
+    check).
+12. **R5-v2 acceptance — `tokenAuth.Login` lookup-self positive proof
+    (R2-new).** All four regression tests pass
+    (`TestTokenAuth_Login_RejectsEmptyLookupPayload`,
+    `TestTokenAuth_Login_RejectsTokenMismatch`,
+    `TestTokenAuth_Login_RejectsMissingAccessor`,
+    `TestTokenAuth_Login_PopulatesSecretAuthFromLookup`), and the
+    body of `tokenAuth.Login` no longer contains the string
+    `Renewable: false, LeaseDuration: 0` as a literal
+    (`rg -n 'Renewable:\s*false' pkg/openbao/auth.go` returns empty).
