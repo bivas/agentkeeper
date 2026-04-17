@@ -1203,7 +1203,8 @@ on `008-openbao-provider`):**
   `960b822` (`feat(008): Phase 13i postgres helper migration
   (T157-T160) #ai-powered`).
 - **Phase 13j (T161, R4-Late Quickstart Contract Alignment)** —
-  `<pending>`.
+  `7ca21ea` (`docs(008): Phase 13j quickstart contract alignment
+  (T161) #ai-powered`).
 
 ---
 
