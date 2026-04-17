@@ -8,6 +8,10 @@ spec:
       containers:
         - name: secret-broker
           volumeMounts:
+            - mountPath: /var/lib/agentkeeper/secrets
+              $patch: delete
+            - mountPath: /etc/agentkeeper/keys
+              $patch: delete
             - name: openbao-auth
               mountPath: /etc/agentkeeper/openbao
               readOnly: true
@@ -15,6 +19,10 @@ spec:
               mountPath: /etc/agentkeeper/openbao-tls
               readOnly: true
       volumes:
+        - name: secrets
+          $patch: delete
+        - name: encryption-key
+          $patch: delete
         - name: openbao-auth
           secret:
             secretName: secret-broker-openbao

@@ -19,7 +19,7 @@ LDFLAGS := -s -w
 .PHONY: all build build-auditor build-admin build-session build-broker \
         docker-build docker-build-auditor docker-build-admin docker-build-session docker-build-broker \
         test test-unit test-system test-unit-session test-system-session \
-        lint fmt vulncheck clean tools
+        lint fmt vulncheck clean tools kustomize-check kustomize-regenerate
 
 # --- Pinned dev tools (R4 / T126 — workspace-local self-bootstrap) -------
 # Pinned so every reviewer / CI runtime resolves the identical binary.
@@ -27,6 +27,7 @@ LDFLAGS := -s -w
 GOIMPORTS_VERSION     := v0.37.0
 GOLANGCI_LINT_VERSION := v2.11.4
 GOVULNCHECK_VERSION   := v1.2.0
+KUSTOMIZE_VERSION     := v5.7.1
 
 # Workspace-local tool bin — tools install into $(CURDIR)/.cache/tools/bin
 # rather than the user's global $GOBIN / $GOPATH/bin so the local gate is
@@ -35,7 +36,8 @@ TOOL_BIN       := $(CURDIR)/.cache/tools/bin
 TOOL_SENTINEL  := $(TOOL_BIN)/.tools-ok
 TOOL_VERSIONS  := goimports=$(GOIMPORTS_VERSION) \
                   golangci-lint=$(GOLANGCI_LINT_VERSION) \
-                  govulncheck=$(GOVULNCHECK_VERSION)
+                  govulncheck=$(GOVULNCHECK_VERSION) \
+                  kustomize=$(KUSTOMIZE_VERSION)
 
 # Keep PATH export for interactive convenience (e.g. `make shell` or manual
 # tool invocation from a sub-shell), but recipes MUST use explicit
@@ -57,6 +59,7 @@ $(TOOL_SENTINEL): Makefile
 	GOBIN=$(TOOL_BIN) $(GO) install golang.org/x/tools/cmd/goimports@$(GOIMPORTS_VERSION)
 	GOBIN=$(TOOL_BIN) $(GO) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 	GOBIN=$(TOOL_BIN) $(GO) install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
+	GOBIN=$(TOOL_BIN) $(GO) install sigs.k8s.io/kustomize/kustomize/v5@$(KUSTOMIZE_VERSION)
 	@echo "$(TOOL_VERSIONS)" > $@
 
 build: build-auditor build-admin build-session build-broker
@@ -99,7 +102,29 @@ test-unit:
 test-unit-session:
 	$(GO) test $(GOFLAGS) -race -count=1 -coverprofile=coverage.out ./internal/session/...
 
-test-system:
+# T156 [NEW-C1]: kustomize-check gates the OpenBao overlay against a pinned
+# golden manifest so any drift (missed file-provider mount cleanup, base
+# changes that leak into the overlay, etc.) fails the gate. Wired as a
+# prerequisite of test-system so the broker-boundary system suite never
+# runs against a stale overlay assumption.
+kustomize-check: $(TOOL_SENTINEL)
+	@test -x $(TOOL_BIN)/kustomize || { echo ">> ERROR: $(TOOL_BIN)/kustomize missing after 'make tools' — check $(TOOL_BIN) permissions and re-run 'make tools'"; exit 1; }
+	@echo ">> verifying OpenBao overlay against golden manifest"
+	@$(TOOL_BIN)/kustomize build deploy/kustomize/secret-broker/openbao | \
+	    diff -u deploy/kustomize/secret-broker/openbao/overlay-rendered.golden.yaml - || { \
+	        echo ">> ERROR: OpenBao overlay drift detected — rerun 'make kustomize-regenerate' if intentional"; \
+	        exit 1; \
+	    }
+
+# kustomize-regenerate rewrites the golden manifest. Call this ONLY when
+# the overlay change is intentional; commit the regenerated golden alongside
+# the source change so the kustomize-check gate stays green.
+kustomize-regenerate: $(TOOL_SENTINEL)
+	@test -x $(TOOL_BIN)/kustomize || { echo ">> ERROR: $(TOOL_BIN)/kustomize missing after 'make tools' — check $(TOOL_BIN) permissions and re-run 'make tools'"; exit 1; }
+	$(TOOL_BIN)/kustomize build deploy/kustomize/secret-broker/openbao > deploy/kustomize/secret-broker/openbao/overlay-rendered.golden.yaml
+	@echo ">> regenerated deploy/kustomize/secret-broker/openbao/overlay-rendered.golden.yaml"
+
+test-system: kustomize-check
 	$(GO) test $(GOFLAGS) -race -count=1 -tags=system ./tests/system/... ./internal/...
 
 test-system-session:
