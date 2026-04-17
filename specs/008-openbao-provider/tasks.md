@@ -1168,18 +1168,28 @@ Recorded after Phase 13 closed.
   cumulative ~17m45s end-to-end) ✓; `make vulncheck` no callable
   vulnerabilities (T151) ✓. Terminating banner
   `==== ALL PHASE 13g GATES GREEN ====` emitted at log line 232162.
-- **T153: commit hygiene rewrite verified** — all 17 unpushed Phase
-  13 commits on `008-openbao-provider` rewritten via
-  `git filter-branch --msg-filter` with the v2 consolidated-trailer
-  script (`/tmp/agentkeeper-msg-filter.sh`). Post-rewrite audit
-  (`/tmp/hygiene-audit.txt`) reported `OK=17 VIOLATIONS=0` against
-  the three invariants: (1) `#ai-powered` present in subject,
-  (2) `Spec-Kit-Task: AGE-321` trailer present, (3)
-  `Co-Authored-By: Paperclip <noreply@paperclip.ing>` trailer
-  present. Rewrite is idempotent — running the filter on
+- **T153: commit hygiene rewrite verified** — `git filter-branch
+  --msg-filter` applied twice across all unpushed Phase 13 commits on
+  `008-openbao-provider`. First pass (v2 consolidated-trailer script,
+  `/tmp/agentkeeper-msg-filter.sh`) rewrote the initial 17 commits and
+  reported `OK=17 VIOLATIONS=0` against the three invariants. Second
+  pass (v3 canonical-trailer script,
+  `/tmp/agentkeeper-msg-filter-v3.sh`, run as part of the T154 closeout
+  audit) rewrote all 20 unpushed Phase 13 commits to (a) add the
+  missing `Spec-Kit-Task: AGE-321` trailer on `2c0eef9` (the R4 LLD
+  plan revise commit) and (b) consolidate the stray
+  `Spec-Kit-Task: T126..T129` trailers on the Phase 13a make-gate
+  commit into a single canonical `Spec-Kit-Task: AGE-321`. Post-v3
+  audit (`/tmp/hyg-phase13-v2.txt`) reported `SUMMARY total=20 OK=20
+  VIOLATIONS=0` against the three invariants:
+  (1) `#ai-powered` present in subject,
+  (2) `Spec-Kit-Task: AGE-321` trailer present,
+  (3) `Co-Authored-By: Paperclip <noreply@paperclip.ing>` trailer
+  present. Rewrite is idempotent — running the v3 filter on
   already-clean messages is a no-op. Note: all SHAs captured in the
-  "Phase commit SHAs" block below are POST-rewrite (the original
-  pre-rewrite SHAs are no longer reachable from `HEAD`).
+  "Phase commit SHAs" block below are POST-v3-rewrite (the original
+  pre-rewrite SHAs and the intermediate v2-rewrite SHAs are no longer
+  reachable from `HEAD`).
 - **T156: kustomize render-assertion verified (R4-Late, closes
   NEW-C1)** — `kubectl kustomize
   deploy/kustomize/secret-broker/openbao` output matches
@@ -1205,44 +1215,52 @@ Recorded after Phase 13 closed.
 on `008-openbao-provider`):**
 
 > **Note:** SHAs below are POST-rewrite. T153 applied
-> `git filter-branch --msg-filter` across all 17 unpushed Phase 13
-> commits, which changed every commit hash. Pre-rewrite SHAs
-> referenced earlier in the task thread (e.g. `5cb47e5`, `7ce6c34`,
-> `f26b359`, `f68f609`, `960b822`, `7ca21ea`) are no longer reachable
-> from `HEAD` on `008-openbao-provider`; they remain addressable in
-> the object DB via dangling references until garbage-collected.
+> `git filter-branch --msg-filter` twice across all unpushed Phase 13
+> commits — first (v2) to consolidate and canonicalize trailers across
+> the initial 17 commits, then (v3) to add the missing
+> `Spec-Kit-Task: AGE-321` trailer on the R4 LLD plan revise commit
+> and strip stray task-ID `Spec-Kit-Task` trailers on the Phase 13a
+> make-gate commit. Every rewrite changed every commit hash in its
+> range. Pre-rewrite SHAs referenced earlier in the task thread
+> (e.g. `5cb47e5`, `7ce6c34`, `f26b359`, `f68f609`, `960b822`,
+> `7ca21ea`) and intermediate v2-rewrite SHAs (e.g. `6ef253d`,
+> `bbb288f`, `1e31063`, `88d3866`, `1e49506`, `e218406`, `949e2d5`,
+> `7e56a2e`, `364d47a`, `25b8df5`, `db302c6`, `f1949a6`) are no longer
+> reachable from `HEAD` on `008-openbao-provider`; they remain
+> addressable in the object DB via dangling references until
+> garbage-collected.
 
-- **Phase 13a (T126–T129, Make Gate Self-Consistency)** — `6ef253d`
+- **Phase 13a (T126–T129, Make Gate Self-Consistency)** — `a8f055f`
   (`feat(008): make gate self-consistency — workspace-local tool
   bootstrap #ai-powered`).
 - **Phase 13b (T130–T133, Lifecycle Cleanup on Server Exit)** —
-  `bbb288f` (`feat(008): lifecycle cleanup on server exit —
+  `686c67e` (`feat(008): lifecycle cleanup on server exit —
   shutdownAll helper + errors.Join #ai-powered`).
-- **Phase 13c (T134–T136, Health Context Budget)** — `1e31063`
+- **Phase 13c (T134–T136, Health Context Budget)** — `de0847d`
   (`feat(008): health context budget — HealthWithContext + broker
   aggregation timeout #ai-powered`).
 - **Phase 13d (T137–T139, Config Validation + Helper Cleanup)** —
-  `88d3866` (`feat(008): centralized path_prefix validator + postgres
+  `1500216` (`feat(008): centralized path_prefix validator + postgres
   helper cleanup #ai-powered`).
-- **Phase 13e (T140–T142, Code Hygiene)** — `1e49506` (`feat(008):
+- **Phase 13e (T140–T142, Code Hygiene)** — `04c0ac0` (`feat(008):
   Phase 13e code hygiene (sync cleanup, backoff clamp, Eventually)
   #ai-powered`).
 - **Phase 13f (T143–T145, Broker-Boundary Completeness)** —
-  `e218406` (`feat(008): Phase 13f broker-boundary completeness
+  `f881216` (`feat(008): Phase 13f broker-boundary completeness
   (T143-T145) #ai-powered`).
-- **Phase 13g (T146–T154, Final Gate Re-Run R4)** — `949e2d5`
+- **Phase 13g (T146–T154, Final Gate Re-Run R4)** — `2b4d84c`
   (`docs(008): Phase 13g final gate + T154 execution notes (R4)
   #ai-powered`).
 - **Phase 13h (T155–T156, R4-Late Overlay Self-Containment)** —
-  `7e56a2e` (`feat(008): Phase 13h overlay self-containment
+  `a920799` (`feat(008): Phase 13h overlay self-containment
   (T155-T156) #ai-powered`).
 - **Phase 13i (T157–T160, R4-Late Postgres Helper Migration)** —
-  `364d47a` (`feat(008): Phase 13i postgres helper migration
-  (T157-T160) #ai-powered`) + follow-up lint cleanup `25b8df5`
+  `8fc287d` (`feat(008): Phase 13i postgres helper migration
+  (T157-T160) #ai-powered`) + follow-up lint cleanup `250b063`
   (`fix(008): pgcontainer lint cleanup — ctx-first + WithDeadline
   #ai-powered`).
 - **Phase 13j (T161, R4-Late Quickstart Contract Alignment)** —
-  `db302c6` (`docs(008): Phase 13j quickstart contract alignment
+  `e802eb3` (`docs(008): Phase 13j quickstart contract alignment
   (T161) #ai-powered`).
 
 ---
