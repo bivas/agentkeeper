@@ -900,7 +900,7 @@ than silently absorbed. See `plan.md` Theme 26 "Acceptance extension
 
 ### Phase 13h: R4-Late Critical — Overlay Self-Containment ⚠️ BLOCKING (NEW-C1)
 
-- [ ] T155 [POLISH] [NEW-C1] Update
+- [X] T155 [POLISH] [NEW-C1] Update
   `deploy/kustomize/secret-broker/openbao/deployment-patch.yaml` to
   REMOVE the file-provider `secrets` PVC volume + mount and the
   `encryption-key` Secret volume + mount inherited from
@@ -915,7 +915,7 @@ than silently absorbed. See `plan.md` Theme 26 "Acceptance extension
   needed to get `$patch: delete` to work. Preserve all existing
   OpenBao env-var injections (`BROKER_SECRET_BACKEND=openbao`,
   `OPENBAO_ADDR`, etc.) from the patch.
-- [ ] T156 [POLISH] [NEW-C1] Pin the OpenBao overlay rendered output
+- [X] T156 [POLISH] [NEW-C1] Pin the OpenBao overlay rendered output
   with a golden manifest + verification gate. (a) Capture
   `kubectl kustomize deploy/kustomize/secret-broker/openbao` output
   AFTER T155 lands into
@@ -936,7 +936,7 @@ than silently absorbed. See `plan.md` Theme 26 "Acceptance extension
 
 ### Phase 13i: R4-Late High — Postgres Helper Hardening Migration ⚠️ BLOCKING (NEW-H1)
 
-- [ ] T157 [POLISH] [NEW-H1] Extract the hardened Postgres
+- [X] T157 [POLISH] [NEW-H1] Extract the hardened Postgres
   Testcontainers helper into a shared importable package at
   `internal/testutil/pgcontainer/pgcontainer.go` (NO `//go:build
   system` tag — must be importable from `_test.go` files in any
@@ -954,7 +954,7 @@ than silently absorbed. See `plan.md` Theme 26 "Acceptance extension
   sync-primitive deletion) should land BEFORE T157 so the extracted
   helper is already free of the `postgresFirstStartupOnce` / `Mu`
   machinery; if landing order flips, T157 inherits the cleanup.
-- [ ] T158 [POLISH] [NEW-H1] Migrate
+- [X] T158 [POLISH] [NEW-H1] Migrate
   `internal/admin/postgres/testhelper_test.go:setupTestDB` (lines
   37-58) to call `pgcontainer.Start(t, ctx, "admin_test")` instead of
   spelling `tcpostgres.Run(...)` + inline `wait.ForLog(...)` 30 s
@@ -963,14 +963,14 @@ than silently absorbed. See `plan.md` Theme 26 "Acceptance extension
   connStr)` construction unchanged. Verify `go test ./internal/admin/
   postgres/...` still compiles AND — once the sticky-shell gate
   lands — passes `TestPathRuleRepository_Grant_Wildcard`.
-- [ ] T159 [POLISH] [NEW-H1] Migrate
+- [X] T159 [POLISH] [NEW-H1] Migrate
   `internal/session/postgres/testhelper_test.go:setupTestDB` (lines
   37-58) to `pgcontainer.Start(t, ctx, "session_test")` with the
   same edit pattern as T158. Drop unused imports; keep
   `RunMigrations` + `pgxpool.New` untouched. Verify
   `TestSessionRepository_Create` (the currently flaking test)
   passes.
-- [ ] T160 [POLISH] [NEW-H1] In the SAME fresh shell used for the
+- [X] T160 [POLISH] [NEW-H1] In the SAME fresh shell used for the
   Phase 13g gate, run `make test-system` TWICE in sequence after
   T157–T159 have landed. Both invocations MUST be fully green with
   ZERO `port "5432/tcp" not found` surface across
@@ -1196,9 +1196,10 @@ on `008-openbao-provider`):**
   `f26b359` (`feat(008): Phase 13f broker-boundary completeness
   (T143-T145) #ai-powered`).
 - **Phase 13g (T146–T154, Final Gate Re-Run R4)** — `<pending>`.
-- **Phase 13h (T155–T158, R4-Late Overlay Self-Containment)** —
-  `<pending>`.
-- **Phase 13i (T159–T160, R4-Late Postgres Helper Migration)** —
+- **Phase 13h (T155–T156, R4-Late Overlay Self-Containment)** —
+  `f68f609` (`feat(008): Phase 13h overlay self-containment
+  (T155-T156) #ai-powered`).
+- **Phase 13i (T157–T160, R4-Late Postgres Helper Migration)** —
   `<pending>`.
 - **Phase 13j (T161, R4-Late Quickstart Contract Alignment)** —
   `<pending>`.
