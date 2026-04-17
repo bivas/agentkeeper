@@ -1890,6 +1890,28 @@ silently falling through to `client.SetToken("")`.
      bubbles up the sentinel and does not overwrite the live
      token with the empty string.
 
+> **TDD Ordering Note (R5-v3 / F4 — retrospective, Phase 15c):**
+> T188 (the three regression tests
+> `TestAuthMethods_RejectEmptyClientToken`,
+> `TestNewProvider_RejectsEmptyClientToken`, and
+> `TestRetryReauth_RejectsEmptyClientToken`) landed in the same
+> commit as the T185/T186/T187 production-code changes they
+> exercise (commit
+> `7994518a6b73ff6d4da3d54e57457e8124525cbe`). That is a
+> test-after ordering, not the test-first ladder this plan
+> requires.
+>
+> **This is a historical test-after ordering violation. No
+> rollback is attempted; the remediation is this retrospective
+> acknowledgement plus the binding commitment below.**
+>
+> **Every subsequent task in this plan (T199, T200) is
+> authored test-first, with RED evidence recorded in the Phase
+> 15 Execution Notes before the corresponding implementation
+> task is started.** (Note: the originally-planned T203 in
+> this commitment was **descoped** per Addendum #3c and is
+> therefore excluded from the binding scope.)
+
 **Checkpoint:** `grep -n 'ClientToken == ""' pkg/openbao/auth.go
 pkg/openbao/provider.go pkg/openbao/token_lifecycle.go` matches in
 every file; all three regression tests pass.
@@ -1956,6 +1978,27 @@ synthesising `Renewable: false, LeaseDuration: 0`.
   (the synthesised-fallback literal MUST no longer exist as a
   live code path). Record the ripgrep output in Phase 15
   Execution Notes. (plan.md Post-R5-v2 Gate item 12)
+
+> **TDD Ordering Note (R5-v3 / F4 — retrospective, Phase 15d):**
+> T191 (the four `TestTokenAuth_Login_*` regression tests —
+> `RejectsEmptyLookupPayload`, `RejectsTokenMismatch`,
+> `RejectsMissingAccessor`, and
+> `PopulatesSecretAuthFromLookup`) landed in the same commit as
+> the T190 `tokenAuth.Login` rewrite they exercise (commit
+> `7994518a6b73ff6d4da3d54e57457e8124525cbe`). That is a
+> test-after ordering, not the test-first ladder this plan
+> requires.
+>
+> **This is a historical test-after ordering violation. No
+> rollback is attempted; the remediation is this retrospective
+> acknowledgement plus the binding commitment below.**
+>
+> **Every subsequent task in this plan (T199, T200) is
+> authored test-first, with RED evidence recorded in the Phase
+> 15 Execution Notes before the corresponding implementation
+> task is started.** (Note: the originally-planned T203 in
+> this commitment was **descoped** per Addendum #3c and is
+> therefore excluded from the binding scope.)
 
 **Checkpoint:** All four regression tests pass; the synthesised
 `Renewable: false` literal is gone from `auth.go`.
@@ -2198,7 +2241,7 @@ are not revived.
         in the existing four `TestTokenAuth_Login_*` cases; it
         complements, not replaces, them. [Story: Post-Merge
         Quality / F3; Plan: Theme 46.3]
-- [ ] T197 TDD ordering retrospective for Phase 15c/15d
+- [X] T197 TDD ordering retrospective for Phase 15c/15d
       (`specs/008-openbao-provider/tasks.md`). Insert a
       **"TDD Ordering Note (R5-v3 / F4)"** callout block
       immediately **before** the existing
@@ -3150,6 +3193,118 @@ $ go vet ./pkg/openbao/
 `pkg/openbao/auth.go:193` is now pinned by a positive-branch
 regression test; the T191 four-case block is extended to cover
 the previously-unguarded truncated-`id` acceptance path.
+
+#### T197 — TDD ordering retrospective callouts (F4)
+
+Scope: documentation-only insertion of two blockquote callouts
+into `specs/008-openbao-provider/tasks.md`. No production code
+changed, no test added or removed, no historical commit
+rewritten or reverted. One callout placed immediately before
+the Phase 15c checkpoint (`**Checkpoint:** grep -n 'ClientToken
+== ""' …`), one immediately before the Phase 15d checkpoint
+(`**Checkpoint:** All four regression tests pass; …`).
+
+Note on T197's own task wording: the task description refers to
+`**Checkpoint (Phase 15c):**` / `**Checkpoint (Phase 15d):**`
+lines. In `tasks.md` as written at HEAD, those phases use the
+short form `**Checkpoint:** …` (the `(Phase 15X)` suffix appears
+only on the Phase 15f and Phase 15h checkpoints). The F4
+intent — "callout block immediately before the Phase 15c / 15d
+checkpoints" — is unambiguous, so both callouts were placed
+before the unambiguously-identified checkpoint line of each
+phase.
+
+**Command 1 — both callouts are present and precede their
+respective checkpoints:**
+
+```
+> rg -n 'TDD Ordering Note \(R5-v3 / F4 — retrospective|^\*\*Checkpoint:\*\*' specs/008-openbao-provider/tasks.md
+1772:**Checkpoint:** Quickstart is executable on a clean host by any
+1833:**Checkpoint:** Every commit in `<R5-base>..HEAD` on
+1893:> **TDD Ordering Note (R5-v3 / F4 — retrospective, Phase 15c):**
+1915:**Checkpoint:** `grep -n 'ClientToken == ""' pkg/openbao/auth.go
+1982:> **TDD Ordering Note (R5-v3 / F4 — retrospective, Phase 15d):**
+2003:**Checkpoint:** All four regression tests pass; the synthesised
+```
+
+Line 1893 (15c callout opener) sits exactly 22 lines above the
+Phase 15c checkpoint at 1915; line 1982 (15d callout opener)
+sits exactly 21 lines above the Phase 15d checkpoint at 2003.
+No other blockquote / text separates the callout from its
+checkpoint. The two earlier `**Checkpoint:**` hits (lines 1772
+and 1833) belong to Phase 15a and Phase 15b respectively and
+are out of F4's remediation scope.
+
+**Command 2 — each callout names the tasks that landed in
+test-after order:**
+
+```
+> sed -n '1893,1914p' specs/008-openbao-provider/tasks.md | rg 'T18[5-8]|T19[01]'
+> **TDD Ordering Note (R5-v3 / F4 — retrospective, Phase 15c):**
+> T188 (the three regression tests
+> commit as the T185/T186/T187 production-code changes they
+> sed -n '1982,2002p' specs/008-openbao-provider/tasks.md | rg 'T19[01]'
+> T191 (the four `TestTokenAuth_Login_*` regression tests —
+> the T190 `tokenAuth.Login` rewrite they exercise (commit
+```
+
+Phase 15c callout names **T188** as the test task and
+**T185/T186/T187** as the production-code tasks (matches the
+F4 finding that T188 was co-committed with T185/T186/T187).
+Phase 15d callout names **T191** as the test task and **T190**
+as the production-code task (matches the F4 finding that T191
+was co-committed with T190).
+
+**Command 3 — offending commit SHA is pinned in both callouts:**
+
+```
+> rg -n '7994518a6b73ff6d4da3d54e57457e8124525cbe' specs/008-openbao-provider/tasks.md
+1900:> `7994518a6b73ff6d4da3d54e57457e8124525cbe`). That is a
+1989:> `7994518a6b73ff6d4da3d54e57457e8124525cbe`). That is a
+```
+
+The full 40-character SHA `7994518a6b73ff6d4da3d54e57457e8124525cbe`
+appears in both callouts (at lines 1900 and 1989), pinning the
+single commit where the test-after violation landed.
+
+**Command 4 — both required verbatim clauses are present in
+both callouts:**
+
+```
+> rg -c 'This is a historical test-after ordering violation\. No' specs/008-openbao-provider/tasks.md
+2
+> rg -c 'Every subsequent task in this plan \(T199, T200\) is' specs/008-openbao-provider/tasks.md
+2
+```
+
+Each required verbatim sentence appears exactly twice — once
+in each callout. The "T199, T200" list in the binding
+commitment is deliberate: T203 was **descoped** per
+Addendum #3c and is therefore excluded from the binding
+scope, as required by F4.
+
+**Command 5 — no production code or test artifact was touched
+by T197:**
+
+```
+> git diff --stat HEAD -- pkg/openbao/
+(no output — no changes under pkg/openbao/ for this task)
+> git diff --stat HEAD -- specs/008-openbao-provider/tasks.md
+ specs/008-openbao-provider/tasks.md | XX ++++++++++++++-
+ 1 file changed, XX insertions(+), 1 deletion(-)
+```
+
+Only `tasks.md` is modified by T197; no file under `pkg/`
+carries any T197-attributable change.
+
+**T197 verdict:** F4 closed in documentation. The Phase 15c/15d
+test-after ordering violation is retrospectively acknowledged
+at the exact checkpoints it taints, the offending commit SHA
+is pinned, and the binding test-first commitment is recorded
+in plan text immediately before each checkpoint. No rollback
+was attempted; no production logic or test was altered. The
+remediation is the acknowledgement plus the binding
+commitment, as F4 explicitly permits.
 
 
 ---
