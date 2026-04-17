@@ -956,7 +956,7 @@ than silently absorbed. See `plan.md` Theme 26 "Acceptance extension
   machinery; if landing order flips, T157 inherits the cleanup.
 - [X] T158 [POLISH] [NEW-H1] Migrate
   `internal/admin/postgres/testhelper_test.go:setupTestDB` (lines
-  37-58) to call `pgcontainer.Start(t, ctx, "admin_test")` instead of
+  37-58) to call `pgcontainer.Start(ctx, t, "admin_test")` instead of
   spelling `tcpostgres.Run(...)` + inline `wait.ForLog(...)` 30 s
   strategy. Drop unused imports (`tcpostgres`, `testcontainers`,
   `wait`). Keep `RunMigrations(ctx, connStr)` and `pgxpool.New(ctx,
@@ -965,7 +965,7 @@ than silently absorbed. See `plan.md` Theme 26 "Acceptance extension
   lands — passes `TestPathRuleRepository_Grant_Wildcard`.
 - [X] T159 [POLISH] [NEW-H1] Migrate
   `internal/session/postgres/testhelper_test.go:setupTestDB` (lines
-  37-58) to `pgcontainer.Start(t, ctx, "session_test")` with the
+  37-58) to `pgcontainer.Start(ctx, t, "session_test")` with the
   same edit pattern as T158. Drop unused imports; keep
   `RunMigrations` + `pgxpool.New` untouched. Verify
   `TestSessionRepository_Create` (the currently flaking test)

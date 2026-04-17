@@ -120,8 +120,8 @@ const (
 // testuser/testpass; if a future call-site needs to override them we
 // can add functional options without breaking current callers.
 func Start(
-	t *testing.T,
 	ctx context.Context,
+	t *testing.T,
 	dbName string,
 ) (*tcpostgres.PostgresContainer, string) {
 	t.Helper()
@@ -147,7 +147,7 @@ func Start(
 					wait.ForLog("database system is ready to accept connections").
 						WithOccurrence(2),
 					wait.ForListeningPort("5432/tcp"),
-				).WithStartupTimeout(postgresStartupTimeout),
+				).WithDeadline(postgresStartupTimeout),
 			),
 		)
 		if err == nil {

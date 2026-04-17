@@ -37,7 +37,7 @@ func setupTestDB(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	ctx := context.Background()
 
-	pgContainer, connStr := pgcontainer.Start(t, ctx, testDBName)
+	pgContainer, connStr := pgcontainer.Start(ctx, t, testDBName)
 	t.Cleanup(func() {
 		if err := pgContainer.Terminate(ctx); err != nil {
 			t.Logf("terminate postgres container: %v", err)

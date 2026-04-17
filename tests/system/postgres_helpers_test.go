@@ -46,5 +46,5 @@ func startPostgresContainer(
 	dbName string,
 ) (*tcpostgres.PostgresContainer, string) {
 	t.Helper()
-	return pgcontainer.Start(t, ctx, dbName)
+	return pgcontainer.Start(ctx, t, dbName)
 }
