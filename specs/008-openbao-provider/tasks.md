@@ -806,7 +806,7 @@ than silently absorbed. See `plan.md` Theme 26 "Acceptance extension
 
 ### Phase 13d: Medium — Config Validation + Test Helper Cleanup ⚠️ BLOCKING (M1, M2)
 
-- [ ] T137 [US1] [M1] Extract `validatePathPrefix(prefix string) error`
+- [X] T137 [US1] [M1] Extract `validatePathPrefix(prefix string) error`
   as an exported helper in `pkg/openbao/path_resolver.go`. Body
   centralizes the existing inline rules already enforced by
   `ResolvePath` (reject empty, leading `/`, trailing `/`, `//`-doubling,
@@ -815,13 +815,13 @@ than silently absorbed. See `plan.md` Theme 26 "Acceptance extension
   `Config.Validate()` (pkg/openbao/config.go:77-96) at startup AND from
   `ResolvePath` for defense-in-depth against future callers that
   construct a `Provider` without going through `NewProvider(Config{...})`.
-- [ ] T138 [US1] [M1] Add unit tests covering `validatePathPrefix`
+- [X] T138 [US1] [M1] Add unit tests covering `validatePathPrefix`
   directly (happy path, empty, leading-slash, trailing-slash, double-
   slash, `..`-traversal) plus a `TestConfig_Validate_RejectsBadPath
   Prefix` table test in `pkg/openbao/config_test.go` exercising the
   same cases via `Config.Validate()` so startup failure contracts are
   visible.
-- [ ] T139 [POLISH] [M2] Delete `postgresFirstStartupOnce sync.Once`,
+- [X] T139 [POLISH] [M2] Delete `postgresFirstStartupOnce sync.Once`,
   `postgresFirstStartupMu sync.Mutex`, and the `releaseFirstStartup`
   closure from `tests/system/postgres_helpers_test.go` (lines ~46-80).
   The existing `wait.ForAll(wait.ForLog(...), wait.ForListeningPort
@@ -1187,7 +1187,8 @@ on `008-openbao-provider`):**
   (`feat(008): health context budget — HealthWithContext + broker
   aggregation timeout #ai-powered`).
 - **Phase 13d (T137–T139, Config Validation + Helper Cleanup)** —
-  `<pending>`.
+  `651dabd` (`feat(008): centralized path_prefix validator + postgres
+  helper cleanup #ai-powered`).
 - **Phase 13e (T140–T142, Code Hygiene)** — `<pending>`.
 - **Phase 13f (T143–T145, Broker-Boundary Completeness)** —
   `<pending>`.
