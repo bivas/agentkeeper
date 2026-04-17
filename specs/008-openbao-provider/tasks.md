@@ -1265,6 +1265,371 @@ on `008-openbao-provider`):**
 
 ---
 
+## Phase 14: R5 Review Remediation ⚠️ BLOCKING
+
+**Goal:** Close the five findings raised by the R4 four-reviewer
+re-gate (V1 Critical from Codex; R1 Medium from Codex; L1, L2, L3
+Low from the Code Reviewer) before the Ship phase resumes. Maps to
+Plan.md R5 Remediation Addendum Themes 36–40.
+
+**Scope:** 14 tasks (T162–T175) across six sub-phases. All tasks are
+FIX-LEVEL — no `secret.SecretProvider` interface changes, no new
+contracts, no migrations. The nine architectural decisions (D-1
+through D-9) and the two-step LLD gate (PO re-review + board LLD
+approval) remain unchanged. Zero-deferral applies to every finding
+regardless of severity, per CTO policy and the REVIEWER STALL
+POLICY.
+
+**Status (at planning):** All T162–T175 tasks are OPEN.
+
+### Phase 14a: Critical — Retry Docstring Correctness ⚠️ BLOCKING (V1)
+
+**Origin:** Codex Code Reviewer (AGE-323) — V1 flagged
+`openbaoMappedEndpointWithRetry`'s docstring as claiming retries
+over `context.DeadlineExceeded`, which would mask legitimate upstream
+timeouts. Implementation (`isOpenBaoMappedPortTransient`) correctly
+does NOT retry deadlines; the docstring is the defect. Plan.md
+Theme 36.
+
+- [ ] T162 **[FILE: tests/system/openbao_helpers_test.go]** Tighten
+  the docstring on `openbaoMappedEndpointWithRetry` (lines 111-130)
+  so it states unambiguously that the retry loop covers ONLY the
+  error class identified by `isOpenBaoMappedPortTransient` — the
+  transient Testcontainers mapped-port race window (`invalid port`
+  and `port "8200/tcp" not found` substrings). Call out explicitly
+  that `context.DeadlineExceeded` is NOT retried: when the outer
+  context expires, the loop exits and the caller receives
+  `errors.Join(ctx.Err(), lastErr)` (or the raw non-transient error
+  if no `ctx.Done()` fires first). Reference
+  `isOpenBaoMappedPortTransient` by name in the docstring and add a
+  one-line `See also` pointer to the pinned regression table in
+  `tests/system/us_openbao_broker_boundary_test.go:105-170`. No
+  production code change — only the docstring is rewritten. Keep
+  `isOpenBaoMappedPortTransient` exactly as-is (both the two-
+  substring contract and its comment).
+
+### Phase 14b: Medium — Runnable Quickstart Prerequisites + Bootstrap ⚠️ BLOCKING (R1)
+
+**Origin:** Codex Code Reviewer (AGE-323) — R1 flagged
+`specs/008-openbao-provider/quickstart.md` as not runnable
+end-to-end from a fresh machine: step 5's bearer token is a
+placeholder with no documented way to obtain one, and steps 1–4
+assume a session-manager, client-admin, and Postgres 16 instance
+are already running. Plan.md Theme 37. Reuses existing binaries
+(`cmd/session-manager`, `cmd/client-admin`) and config files
+(`deploy/session-manager-config.yaml`,
+`deploy/client-admin-config.yaml`) — no new code, no new config.
+
+- [ ] T163 **[FILE: specs/008-openbao-provider/quickstart.md]** Extend
+  the quickstart so it runs top-to-bottom on a fresh machine with
+  nothing but the repo checked out, Docker, and Go 1.26+ installed.
+  Three concrete edits, in order:
+  1. **New "0. Platform Prerequisites" block** (before the existing
+     Theme 35 "Install Dev Tools" block). Document:
+     (a) Postgres 16 on `localhost:5432` — recommended spelling is
+     `docker run -d --name agentkeeper-pg -p 5432:5432 -e
+     POSTGRES_DB=agentkeeper -e POSTGRES_PASSWORD=postgres
+     postgres:16`; alternate deployments that satisfy
+     `deploy/session-manager-config.yaml`'s connection string are
+     also acceptable;
+     (b) session-manager — build via `make build`, run with
+     `./bin/session-manager --config
+     deploy/session-manager-config.yaml` (default listen
+     `0.0.0.0:8082`);
+     (c) client-admin — build via `make build`, run with
+     `./bin/client-admin --config deploy/client-admin-config.yaml`
+     (default listen `0.0.0.0:8081`);
+     (d) OpenBao dev-server — keep existing Theme 35 guidance
+     unchanged.
+     Cross-reference each config file by path and note that
+     session-manager auto-migrates its schema on startup
+     (`pkg/session/postgres`).
+  2. **New "Section 4.5: Bootstrap a Test Client + Session Token"**
+     between the existing "Configure the Broker" (Section 4) and
+     "Retrieve a Secret" (Section 5). Two subsections:
+     - **4.5a Create a test client** — `curl -X POST
+       http://localhost:8081/v1/clients -H "Content-Type:
+       application/json" -d '{"name":"quickstart-client",
+       "description":"Quickstart walkthrough client"}'`. Capture
+       `$CLIENT_ID` from the JSON response. Include a pointer to the
+       `POST /v1/clients` call in
+       `tests/system/us_openbao_broker_boundary_test.go` (grep-
+       anchored for discoverability) so the example body stays
+       regression-protected.
+     - **4.5b Mint a session token** — `curl -X POST
+       http://localhost:8082/v1/sessions -H "Content-Type:
+       application/json" -d
+       '{"clientId":"$CLIENT_ID","ttl":"1h"}'`. Capture
+       `$SESSION_TOKEN` from the JSON response. Cross-reference the
+       session-manager OpenAPI contract in
+       `specs/003-session-manager/contracts/` and the same
+       broker-boundary system test.
+  3. **Traceability note at the top of Section 5** pointing back to
+     Section 4.5 for `$SESSION_TOKEN`'s provenance, and update the
+     existing `curl` example to use the env var verbatim:
+     `-H "Authorization: Bearer $SESSION_TOKEN"`. No logic change
+     below that line.
+
+  No production code edits, no new test files, no new config. The
+  request shapes in 4.5a / 4.5b are already exercised by
+  `us_openbao_broker_boundary_test.go`; that file IS the
+  regression fence for this quickstart.
+
+- [ ] T164 **[ACCEPTANCE]** Record a clean-shell reviewer walkthrough
+  of the updated quickstart as part of the Phase 14f R5 re-gate.
+  Fresh shell, repo-only checkout, follow the quickstart top-to-
+  bottom: spin up Postgres 16 container, build + start
+  session-manager and client-admin, start OpenBao dev-server, build
+  the broker, `POST /v1/clients` via 4.5a, `POST /v1/sessions` via
+  4.5b, `POST /v1/secrets/access` via Section 5 — expect the
+  documented JSON response. Any step that cannot be completed without
+  external knowledge fails the acceptance. Capture the walkthrough
+  notes in the Phase 14 Execution Notes section of this document
+  (after completion) and reference them from the R5 gate
+  (Phase 14f / T175).
+
+### Phase 14c: Low — Early-Startup Auditor Lifecycle ⚠️ BLOCKING (L1 — zero-deferral)
+
+**Origin:** Code Reviewer (AGE-322) — L1 flagged an auditor resource
+leak in `cmd/secret-broker/main.go`. If `openbao.NewProvider` (line
+119) returns an error, the `auditor` created at line 98 is never
+closed because `shutdownAll` (line 286) is only reached after the
+provider is fully initialized. The OS reclaims FDs on process exit,
+but `FileAuditor.Close()` is responsible for flushing buffered
+records; the contract violation is real and would compound if future
+early-startup steps are added between the auditor and the provider.
+Plan.md Theme 38. Applies the Theme 17 Graceful Shutdown pattern
+backwards into the startup region.
+
+- [ ] T165 **[FILE: cmd/secret-broker/main.go]** Refactor `Run()` to
+  ensure every early-startup failure path unwinds the auditor (and
+  any other `io.Closer` resources built before the `runHTTP` /
+  `runMCP` handoff) uniformly:
+  1. Introduce a local `startupClosers []io.Closer` at the top of
+     `Run()`. Initialize to `nil`.
+  2. Append `auditor` to `startupClosers` immediately after its
+     successful construction at lines 98-101 (auditor satisfies
+     `io.Closer` — existing `AuditorCloser` alias already confirms).
+  3. For the OpenBao provider branch (lines 119-136), append
+     `provider.(io.Closer)` to `startupClosers` immediately after
+     the type-assertion succeeds (move the existing line-136
+     `if closer, ok := provider.(io.Closer); ok {` assertion earlier
+     so the closer is registered on the happy-path BEFORE any
+     subsequent fallible step, not after).
+  4. For the OTel SDK resources built between lines 131-158 — IF
+     they satisfy `io.Closer` at construction time, register them
+     the same way; otherwise they continue to route through
+     `shutdownAll` unchanged.
+  5. Add a single `defer` at the top of `Run()` that iterates
+     `startupClosers` in reverse order, calls `.Close()` on each,
+     joins errors via `errors.Join(...)`, and logs each close
+     failure at `zap.Warn` with a `startup_cleanup=true` field.
+     Skip nil entries. This defer fires on EVERY return from
+     `Run()`.
+  6. Immediately before each successful `return runHTTP(...)`
+     (line 182) and `return runMCP(...)` (line 217), reassign
+     `startupClosers = nil`. The existing `shutdownAll(shutdownCtx,
+     auditor, emitter, otelResult)` calls at lines 286 and 327 take
+     ownership from that point; the deferred cleanup becomes a
+     no-op on the happy path.
+  No change to the `AuditorCloser` interface alias, no change to
+  `shutdownAll`'s signature, no change to the runHTTP / runMCP
+  handoffs. Strictly local to `Run()`.
+
+- [ ] T166 **[FILE: cmd/secret-broker/main_test.go]** Add a unit
+  test asserting that when `openbao.NewProvider` returns a non-nil
+  error, `FileAuditor.Close` IS invoked exactly once and IS NOT
+  double-invoked (no overlap with a `shutdownAll` path). Preferred
+  implementation: inject the provider constructor via a package-
+  level variable (e.g., `var openbaoNewProvider = openbao.NewProvider`)
+  and stub it in the test. Secondary acceptable implementation:
+  table-driven test using a stub `AuditorCloser` with a
+  `sync/atomic.Int32` close counter, asserting the counter is
+  exactly 1 after the simulated failure path unwinds. The test MUST
+  be visible to `make test-unit` under `./cmd/secret-broker/...`
+  (already wired via Theme 17 / T129). Double-close detection MUST
+  fail if the defer and `shutdownAll` both fire on the same
+  auditor.
+
+### Phase 14d: Low — Jitter Source Modernization ⚠️ BLOCKING (L2 — zero-deferral)
+
+**Origin:** Code Reviewer (AGE-322) — L2 flagged manual
+`rand.New(rand.NewSource(time.Now().UnixNano()))` seeding and a
+`sync.Mutex`-guarded `*rand.Rand` in
+`pkg/openbao/token_lifecycle.go`. Pre-Go-1.22 idiom; the baseline
+is Go 1.26+ (per go.mod) which ships `math/rand/v2` with
+auto-seeded, goroutine-safe top-level functions. Manual seed + mutex
+are dead weight. Plan.md Theme 39.
+
+- [ ] T167 **[FILE: pkg/openbao/token_lifecycle.go]** Migrate the
+  jitter source to `math/rand/v2`:
+  1. Replace the `"math/rand"` import (line 5) with
+     `"math/rand/v2"`. No alias required.
+  2. Remove the `backoffJitter *rand.Rand` field (line 68) and the
+     `backoffMu sync.Mutex` field (if present on the manager
+     struct). Remove any related struct-doc comment lines.
+  3. Remove the field initializers from the constructor (line 114
+     neighborhood). If `sync` becomes unused in this file after the
+     mutex removal, drop the import (`rg -n '\bsync\.' pkg/openbao/
+     token_lifecycle.go` must be empty before dropping).
+  4. Rewrite the call site at line 293 from
+     `time.Duration(m.backoffJitter.Int63n(int64(backoff) + 1))` to
+     `time.Duration(rand.Int64N(int64(backoff) + 1))`. No mutex
+     acquisition; v2 top-level functions are goroutine-safe by
+     construction. Preserve the `+1` so closed-open semantics
+     match `Int63n` → `Int64N`.
+  5. No public-API change — `TokenLifecycleManager` method surface
+     stays identical.
+
+- [ ] T168 **[FILE: pkg/openbao/token_lifecycle_test.go]** Update
+  any unit test that depended on a deterministic seed or asserted
+  an exact jitter value. Two acceptable migration paths:
+  (a) **Range assertion** — rewrite the assertion to check that the
+      jittered backoff falls within the documented closed-open
+      window `[0, int64(backoff)+1)`. Preferred; simpler, closer to
+      production behavior.
+  (b) **Injected deterministic source** — if a deterministic path
+      is required for a specific scenario (e.g., a regression that
+      pins a worst-case sleep), migrate to
+      `rand.NewChaCha8(seed)` from `math/rand/v2` behind an optional
+      unexported manager field (test-only seam). Document the seam
+      with a one-line comment naming the test(s) that use it.
+  After the migration, `go test ./pkg/openbao/...` MUST pass, and
+  `rg -n 'math/rand"' pkg/openbao/` MUST return empty (note the
+  closing quote — must not match `math/rand/v2"`).
+
+### Phase 14e: Low — Memory-Hygiene Comment Correctness ⚠️ BLOCKING (L3 — zero-deferral)
+
+**Origin:** Code Reviewer (AGE-322) — L3 flagged an overstatement in
+the `readTrimmedFile` comment at `pkg/openbao/auth.go:188-201`. The
+comment claims `defer zeroBytes(data)` ensures the credential bytes
+do not linger in the heap past the function return; this is only
+partially true. `zeroBytes(data)` DOES overwrite the file-read
+buffer before it returns to the allocator, but
+`strings.TrimSpace(string(data))` creates a separate allocation in
+Go's string heap that user code cannot zero. The defense-in-depth
+value is real (CWE-316 posture is still improved); the comment must
+not overstate the guarantee. Plan.md Theme 40.
+
+- [ ] T169 **[FILE: pkg/openbao/auth.go]** Rewrite the comment block
+  at lines 193-198 (the `defer zeroBytes(data)` neighborhood) to
+  describe exactly what the mechanism does:
+  - Zeroing the `[]byte` file-read buffer before it returns to the
+    allocator's free pool reduces post-use exposure (CWE-316
+    defense-in-depth).
+  - The returned string (`strings.TrimSpace(string(data))`) is a
+    separate allocation in Go's string heap that user code cannot
+    zero; the OpenBao SDK retains that string for the duration of
+    the authenticated request, and it becomes GC-reclaimable only
+    once the last live reference drops.
+  - Explicitly state: this is defense-in-depth against allocator
+    reuse, NOT a complete credential-lifetime guarantee.
+
+  Keep the `string` return type (the OpenBao SDK's AppRole / token
+  inputs are `string`-typed; changing the signature would require
+  touching an SDK surface we cannot control). Keep the
+  `defer zeroBytes(data)` call (the raw-buffer zeroing is still the
+  right posture). Also audit `zeroBytes`'s own comment at lines
+  203-212 — if it overstates similarly, tighten it in the same
+  commit so the two stay consistent. No new test (behavior
+  unchanged).
+
+### Phase 14f: Final Gate Re-Run (R5) ⚠️ BLOCKING
+
+- [ ] T170 Run `make fmt` in a fresh shell — MUST pass with no diff.
+  Assumes `.cache/tools/bin/.tools-ok` sentinel is already present
+  from Phase 13's tool cache (no new `make tools` invocation needed
+  unless the cache was cleaned; if cleaned, run `make tools` first
+  to re-establish the sentinel).
+- [ ] T171 Run `make lint` — MUST report 0 issues (including the
+  updated `pkg/openbao/token_lifecycle.go` post-T167 — drop the
+  `sync` import only if confirmed unused; lint will flag
+  unused-import otherwise).
+- [ ] T172 Run `make test-unit` — MUST be fully green; MUST include
+  `./cmd/secret-broker/...` (the new auditor-lifecycle unit from
+  T166 MUST appear in the `go test` output by name) and
+  `./pkg/openbao/...` (the updated token-lifecycle assertions from
+  T168 MUST pass).
+- [ ] T173 Run `make test-system` TWICE in sequence in the SAME
+  fresh shell — both invocations MUST be fully green. The dual run
+  continues to double as the V-F1 (R4) Postgres helper + OpenBao
+  mapped-port flake gate; the V1 docstring rewrite (T162) is
+  prose-only and does not affect runtime behavior, so the existing
+  regression table in
+  `tests/system/us_openbao_broker_boundary_test.go:105-170` remains
+  the runtime oracle for `isOpenBaoMappedPortTransient`. Record
+  both invocations in the commit message or the Phase 14 Execution
+  Notes.
+- [ ] T174 Run `make vulncheck` — MUST report no new vulnerabilities.
+  Confirm `math/rand/v2` usage (post-T167) is not flagged by
+  `govulncheck` (it should not be — v2 is part of the Go stdlib
+  baseline ≥ 1.22).
+- [ ] T175 Task Owner: re-trigger the parallel four-reviewer gate
+  R5 (Code Reviewer AGE-322 + Codex Code Reviewer AGE-323 + Quality
+  Reviewer + CISO). All four MUST PASS with zero findings at any
+  severity before the Ship phase resumes. The re-gate covers all
+  five R5 themes (36–40 / V1, R1, L1, L2, L3). Include the T164
+  clean-shell quickstart walkthrough notes as the R1 acceptance
+  evidence. Also verify every NEW commit added during Phase 14
+  carries both the `#ai-powered` tag AND the
+  `Co-Authored-By: Paperclip <noreply@paperclip.ing>` trailer
+  (`git log --format='%H %s' <phase14-base>..HEAD | rg -v
+  '#ai-powered'` → empty; `git log --format='%H %(trailers:
+  key=Co-Authored-By)' <phase14-base>..HEAD | rg -v Paperclip` →
+  empty). Any new finding at any severity re-enters the
+  remediation loop (R6) per CTO zero-deferral policy.
+
+### Dependencies & Parallelization (Phase 14)
+
+- **14a (T162)**: Single-file docstring rewrite, no code change.
+  Fully independent — can run in parallel with every other Phase 14
+  sub-phase.
+- **14b (T163, T164)**: T163 is a single-file doc rewrite of
+  `quickstart.md`. T164 is an acceptance-only task (reviewer
+  walkthrough) that runs during the R5 gate. T163 can parallelize
+  with 14a/14c/14d/14e; T164 is gated to Phase 14f.
+- **14c (T165, T166)**: T165 (refactor in `main.go`) MUST land
+  BEFORE T166 (unit test that depends on the new
+  `openbaoNewProvider` injection seam introduced by T165). T165 is
+  independent of 14a/14b/14d/14e.
+- **14d (T167, T168)**: T167 (refactor in `token_lifecycle.go`)
+  MUST land BEFORE T168 (tests that target the new
+  `math/rand/v2`-based call site). T167 is independent of
+  14a/14b/14c/14e.
+- **14e (T169)**: Single-file comment rewrite, no code change. Fully
+  independent.
+- **Final gate (14f, T170–T175)** runs ONLY after every
+  14a–14e task is `[X]`. T170 → T171 → T172 → T173 → T174 → T175
+  sequentially (the dual `test-system` in T173 depends on a clean
+  `lint`/`test-unit` first; T175 depends on the full local-gate
+  green signal).
+
+### Traceability Matrix (Phase 14 finding → task)
+
+| Finding | Severity | Origin | Plan Theme | Task(s) |
+|---------|----------|--------|------------|---------|
+| V1 (openbaoMappedEndpointWithRetry docstring claims ctx-deadline retry) | Critical | Codex Code Reviewer (AGE-323) | 36 | T162 |
+| R1 (quickstart not runnable end-to-end — missing prereqs + session-token bootstrap) | Medium | Codex Code Reviewer (AGE-323) | 37 | T163, T164 (acceptance) |
+| L1 (auditor resource leak on early-startup provider init failure) | Low | Code Reviewer (AGE-322) | 38 | T165, T166 |
+| L2 (manual rand.New seed + sync.Mutex on *rand.Rand in token_lifecycle) | Low | Code Reviewer (AGE-322) | 39 | T167, T168 |
+| L3 (readTrimmedFile comment overstates memory-hygiene guarantee) | Low | Code Reviewer (AGE-322) | 40 | T169 |
+
+### Phase 14 Execution Notes (R5)
+
+_To be populated as each sub-phase lands on `008-openbao-provider`._
+
+**Phase commit SHAs (populated incrementally as each sub-phase lands
+on `008-openbao-provider`):**
+
+- **Phase 14a (T162, Retry Docstring Correctness)** — TBD
+- **Phase 14b (T163, T164, Runnable Quickstart Bootstrap)** — TBD
+- **Phase 14c (T165, T166, Early-Startup Auditor Lifecycle)** — TBD
+- **Phase 14d (T167, T168, Jitter Source Modernization)** — TBD
+- **Phase 14e (T169, Memory-Hygiene Comment Correctness)** — TBD
+- **Phase 14f (T170–T175, Final Gate Re-Run R5)** — TBD
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
@@ -1377,11 +1742,22 @@ on `008-openbao-provider`):**
 | 13e. Low — Code Hygiene (zero-deferral) | T140–T142 (3) | All parallel |
 | 13f. Verification — Broker-Boundary Completeness | T143–T145 (3) | T143 → T144∥T145 |
 | 13g. Final Gate Re-Run (R4) | T146–T154 (9) | Sequential |
+| 13h. R4-Late Critical — Overlay Self-Containment | T155–T156 (2) | T155 → T156 |
+| 13i. R4-Late High — Postgres Test Helper Hardening | T157–T160 (4) | T157 → T158∥T159 → T160 |
+| 13j. R4-Late Medium — Quickstart Contract Alignment | T161 (1) | — |
+| 14a. R5 Critical — Retry Docstring Correctness (V1) | T162 (1) | — |
+| 14b. R5 Medium — Runnable Quickstart Bootstrap (R1) | T163–T164 (2) | T163 → T164 (acceptance) |
+| 14c. R5 Low — Early-Startup Auditor Lifecycle (L1) | T165–T166 (2) | T165 → T166 |
+| 14d. R5 Low — Jitter Source Modernization (L2) | T167–T168 (2) | T167 → T168 |
+| 14e. R5 Low — Memory-Hygiene Comment Correctness (L3) | T169 (1) | — |
+| 14f. Final Gate Re-Run (R5) | T170–T175 (6) | Sequential |
 | **Initial (R1)** | **53 tasks** | |
 | **Remediation (R2)** | **48 tasks (T054–T101)** | |
 | **Remediation (R3)** | **24 tasks (T102–T125)** | |
 | **Remediation (R4)** | **29 tasks (T126–T154)** | |
-| **Total** | **154 tasks** | |
+| **Remediation (R4-Late)** | **7 tasks (T155–T161)** | |
+| **Remediation (R5)** | **14 tasks (T162–T175)** | |
+| **Total** | **175 tasks** | |
 
 ---
 
