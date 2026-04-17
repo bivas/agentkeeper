@@ -1230,7 +1230,7 @@ on `008-openbao-provider`):**
 - **Phase 13f (T143–T145, Broker-Boundary Completeness)** —
   `e218406` (`feat(008): Phase 13f broker-boundary completeness
   (T143-T145) #ai-powered`).
-- **Phase 13g (T146–T154, Final Gate Re-Run R4)** — `dd9395d`
+- **Phase 13g (T146–T154, Final Gate Re-Run R4)** — `949e2d5`
   (`docs(008): Phase 13g final gate + T154 execution notes (R4)
   #ai-powered`).
 - **Phase 13h (T155–T156, R4-Late Overlay Self-Containment)** —
