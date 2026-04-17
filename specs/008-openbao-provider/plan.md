@@ -2395,9 +2395,10 @@ plus three new R5-v3-specific acceptance items:
 
 Acceptance items 13–15 are additive; items 1–12 remain mandatory
 for every R5-vN re-gate. See Addendum #3b below for the extended
-acceptance items 16–19, which fold findings F4–F7 into the same
-R5-v3 boundary. Any finding raised by any of the four reviewers
-during Phase 15h is BLOCKING and must be triaged via a new
+acceptance items 16–18 (item 19 / F7 is **descoped** per Addendum
+#3c below), which fold findings F4–F6 into the same R5-v3
+boundary. Any finding raised by any of the four reviewers during
+Phase 15h is BLOCKING and must be triaged via a new
 Principal-Engineer re-plan (R5-v4), not an ad-hoc fix in the
 Software Engineer's branch.
 
@@ -2430,7 +2431,9 @@ consistent Phase 15g/15h definition:
   historical — the implementation is correct and the tests are
   green — but it must be acknowledged in `tasks.md` rather than
   silently elided, and every subsequent task in the R5-v3 cycle
-  (T199, T200, T203) must be authored strictly test-first with RED
+  (T199, T200) must be authored strictly test-first with RED
+  (T203 was originally in-scope here but is descoped per
+  Addendum #3c)
   evidence captured in the Execution Notes before the
   corresponding implementation task is started.
 - **F5 [High, Code Reviewer / AGE-331 addendum].** The "Runnable
@@ -2472,12 +2475,20 @@ consistent Phase 15g/15h definition:
   `HealthWithContext()` to return an unhealthy status whenever
   `isOperational()` is false — without changing any other aspect
   of the probe (budget, error mapping, OTel attributes).
-- **F7 [Medium, Code Reviewer / AGE-331 addendum].** The Phase 15b
-  canonical-trailer audit (T180–T183, Theme 42) closed the R5-v2
-  finding V2/T175 by introducing a pre-commit hook
-  (`scripts/githooks/pre-commit-coauthor`) and a CI wrapper, but
-  it did not ship a locally-runnable `make lint-commits` target.
-  Every R5-vN re-gate has therefore relied on ad-hoc shell
+- **F7 [Medium, Code Reviewer / AGE-331 addendum] — DESCOPED per
+  Addendum #3c (Task Owner directive, AGE-331 comment
+  `b4c9a08d-c692-472e-9465-27c1d9558cb5`, 2026-04-17).** The
+  finding is retained below as historical context only; no
+  remediation tasks are active for F7 in the R5-v3 cycle. See
+  "R5 Remediation Addendum #3c (F7 descope)" immediately below
+  Addendum #3b for the full directive and implications.
+
+  Historical finding text (retained for audit trail):
+  The Phase 15b canonical-trailer audit (T180–T183, Theme 42)
+  closed the R5-v2 finding V2/T175 by introducing a pre-commit
+  hook (`scripts/githooks/pre-commit-coauthor`) and a CI wrapper,
+  but it did not ship a locally-runnable `make lint-commits`
+  target. Every R5-vN re-gate has therefore relied on ad-hoc shell
   incantations (`git log ... | git interpret-trailers --parse | grep ...`)
   to audit the trailer. The Code Reviewer requires a first-class
   `make lint-commits` target that (a) accepts a `COMMIT_RANGE`
@@ -2490,7 +2501,10 @@ consistent Phase 15g/15h definition:
   offending SHA, and (e) is covered by a shell-level regression
   test (`scripts/tests/lint-commits_test.sh`) that seeds a git
   sandbox with correct/incorrect/missing-trailer fixtures and
-  asserts the expected exit codes and error output.
+  asserts the expected exit codes and error output. Per Addendum
+  #3c the Task Owner has accepted this gap as-is for the R5-v3
+  cycle: the commit-skill flow is deemed sufficient and no
+  Makefile/CI changes are required.
 
 ### Binding decisions (F4–F7)
 
@@ -2512,7 +2526,7 @@ consistent Phase 15g/15h definition:
       remediation is this retrospective acknowledgement plus
       the binding commitment below."**, and
     - commit verbatim: **"Every subsequent task in this plan
-      (T199, T200, T203) is authored test-first, with RED
+      (T199, T200) is authored test-first, with RED
       evidence recorded in the Phase 15 Execution Notes before
       the corresponding implementation task is started."**
     No production code or test code is touched by F4 —
@@ -2585,8 +2599,20 @@ consistent Phase 15g/15h definition:
     The ladder is strictly ordered: T199 RED → T200 RED → T201
     refactor → T202 wire → T199 GREEN → T200 GREEN. No step may
     be skipped, reordered, or parallelised.
-50. **F7 — ship `make lint-commits` with a shell-level regression
-    test.** Two tasks:
+50. **[DESCOPED per Addendum #3c] F7 — ship `make lint-commits`
+    with a shell-level regression test.** The Task Owner
+    (AGE-331 comment `b4c9a08d-c692-472e-9465-27c1d9558cb5`,
+    2026-04-17) has accepted this finding as-is: *"No need to
+    lint-commits. The use of commit skill is enough. This is not
+    a blocker for progress."* T203 and T204 are withdrawn from
+    execution; they remain as no-op audit-trail entries in
+    `tasks.md` only. No Makefile edits, no shell-assertion
+    script, no `make help` change, and no CI wiring are required
+    for R5-v3. The two sub-decisions below are retained verbatim
+    as historical context only — **do NOT execute them**.
+
+    Historical (retained for audit trail; DESCOPED):
+    Two tasks:
     - **50.1 (T203, shell-level RED assertion).** Add
       `scripts/tests/lint-commits_test.sh` that creates a
       temporary git sandbox (via `mktemp -d` + `git init`),
@@ -2644,14 +2670,19 @@ of the Traceability Matrix in `tasks.md`:
   - Theme 49.2 (system RED): T200
   - Theme 49.3 (refactor): T201
   - Theme 49.4 (wire): T202
-- **Theme 50** — F7 `make lint-commits` target with shell-level
-  regression coverage →
-  - Theme 50.1 (RED assertion script): T203
-  - Theme 50.2 (Makefile target): T204
+- **Theme 50 — DESCOPED per Addendum #3c.** F7 `make lint-commits`
+  target with shell-level regression coverage. Both sub-themes
+  (50.1 RED assertion script / T203; 50.2 Makefile target / T204)
+  are withdrawn from execution. Retained as no-op audit-trail
+  entries only; see Addendum #3c for the Task Owner directive.
+  - ~~Theme 50.1 (RED assertion script): T203~~ — DESCOPED
+  - ~~Theme 50.2 (Makefile target): T204~~ — DESCOPED
 
-Themes 47–50 are additive to Theme 46 (F1/F2/F3). All eleven
-tasks T194–T204 land within the same Phase 15g and are gated by
-the same Phase 15h re-run (now T205).
+Themes 47–49 are additive to Theme 46 (F1/F2/F3); Theme 50 is
+**descoped** per Addendum #3c. Of the eleven originally-planned
+tasks T194–T204, nine (T194–T202) are active within Phase 15g
+and two (T203, T204) are no-op descoped entries. All active
+tasks are gated by the same Phase 15h re-run (now T205).
 
 ### Task-number reconciliation
 
@@ -2661,19 +2692,24 @@ T197. That number is **reassigned** under Addendum #3b:
 - T197 — F4 TDD-ordering retrospective (new).
 - T198 — F5 clean-host walkthrough evidence (new).
 - T199–T202 — F6 unification ladder (new).
-- T203–T204 — F7 `make lint-commits` target (new).
+- ~~T203–T204 — F7 `make lint-commits` target (new).~~ —
+  **DESCOPED per Addendum #3c**; entries retained in `tasks.md`
+  as no-op audit-trail only.
 - **T205 — Phase 15h final-gate re-run (renumbered from T197).**
 
 Every reference to "T197 (final gate)" in tasks.md, plan.md, or
 tooling MUST be updated to T205 in the same re-plan commit that
 inserts T197–T204. No intermediate state with a dual-meaning
-T197 is permitted.
+T197 is permitted. (Per Addendum #3c below, T203 and T204 are
+descoped but retained as no-op audit-trail entries; the T205
+renumbering stands unchanged.)
 
-### Extended Phase 15h acceptance (items 16–19)
+### Extended Phase 15h acceptance (items 16–18; item 19 descoped)
 
 The Phase-15h re-run runs the twelve Phase-15f steps plus the
-three R5-v3 items from Addendum #3 (13–15), plus four new
-R5-v3-extended items:
+three R5-v3 items from Addendum #3 (13–15), plus three active
+R5-v3-extended items (16–18 for F4/F5/F6) — item 19 (F7) is
+**descoped** per Addendum #3c below and MUST NOT be evaluated:
 
 16. **R5-v3 extended acceptance — F4 retrospective inserted
     (T197).**
@@ -2708,9 +2744,19 @@ R5-v3-extended items:
     T199 GREEN → T200 GREEN). The existing US1/US6 unit +
     system test suites remain green, confirming the refactor
     is behaviour-preserving for `Get()`.
-19. **R5-v3 extended acceptance — F7 `make lint-commits` target
-    (T203/T204).**
-    `make help | grep -q lint-commits` exits 0, and
+19. **[DESCOPED — Addendum #3c]** ~~R5-v3 extended acceptance —
+    F7 `make lint-commits` target (T203/T204).~~ Withdrawn per
+    AGE-331 comment `b4c9a08d-c692-472e-9465-27c1d9558cb5`
+    (2026-04-17). T205 MUST NOT evaluate any lint-commits
+    evidence; `make help` MUST NOT list a `lint-commits` target
+    on HEAD; no shell-assertion script is expected; no
+    RED→GREEN chronology is expected in the Execution Notes for
+    this item. The numbered slot is retained only so item
+    numbering across committed addenda does not shift. The
+    historical text below is preserved for audit trail only and
+    MUST NOT be treated as an active acceptance criterion:
+
+    ~~`make help | grep -q lint-commits` exits 0, and
     `bash scripts/tests/lint-commits_test.sh` exits 0 (every
     assertion passes: correct-trailer commit exits 0,
     malformed-trailer commit exits non-zero, missing-trailer
@@ -2720,13 +2766,72 @@ R5-v3-extended items:
     the current branch (every commit from `d76d7f3` through
     HEAD carries the canonical trailer). The RED-before-GREEN
     chronology is captured in the Execution Notes (T203 RED →
-    T204 implement → T203 GREEN).
+    T204 implement → T203 GREEN).~~
 
-Acceptance items 16–19 are additive to 13–15; all of 1–19 are
-mandatory for the R5-v3 final gate (T205). Any failure in items
-13–19 during Phase 15h is NOT a Software-Engineer-level fix — it
-triggers a fresh Principal-Engineer re-plan (R5-v4) with its own
-Addendum #3c. Evidence for items 13–19 MUST be appended inline
-to the Phase 15 Execution Notes under the
-**"R5-v3 remediation evidence"** sub-section defined in
+Acceptance items 16–18 are additive to 13–15 (item 19 is
+descoped per Addendum #3c and MUST NOT be evaluated); items
+1–18 are mandatory for the R5-v3 final gate (T205). Any failure
+in items 13–18 during Phase 15h is NOT a Software-Engineer-level
+fix — it triggers a fresh Principal-Engineer re-plan (R5-v4)
+with its own Addendum #3d (note: Addendum #3c is reserved for
+the current F7 descope directive). Evidence for items 13–18
+MUST be appended inline to the Phase 15 Execution Notes under
+the **"R5-v3 remediation evidence"** sub-section defined in
 Addendum #3.
+
+---
+
+## R5 Remediation Addendum #3c (F7 descope) — Task Owner directive, 2026-04-17
+
+**Authority:** Task Owner comment on AGE-331, id
+`b4c9a08d-c692-472e-9465-27c1d9558cb5`, received 2026-04-17.
+
+**Verbatim directive:** *"No need to lint-commits. The use of
+commit skill is enough. This is not a blocker for progress."*
+
+**Scope of this addendum.** This addendum **descopes F7 in its
+entirety for the R5-v3 cycle.** Concretely:
+
+1. **Tasks T203 and T204 are withdrawn from execution.** The
+   task entries remain in `tasks.md` as explicit
+   `[DESCOPED — Addendum #3c]` no-op entries so the branch
+   history stays self-consistent with the already-committed
+   re-plan, but:
+   - No RED evidence is required for T203.
+   - No GREEN evidence is required for T204.
+   - No Makefile edits are permitted under T204.
+   - No `scripts/tests/lint-commits_test.sh` file is required.
+   - Neither T203 nor T204 may appear in the Phase 15
+     Execution Notes for this cycle.
+2. **Theme 50 is withdrawn** from the active R5-v3 theme set
+   (47–50 becomes 47–49 active; Theme 50 is retained in the
+   traceability matrix as a DESCOPED row only, for audit
+   trail).
+3. **Phase 15h acceptance item 19 is withdrawn.** The R5-v3
+   extended acceptance checklist is items **16–18** (F4/F5/F6).
+   Item 19 is retained in the committed addendum as a descoped
+   placeholder so item numbering does not shift.
+4. **The Phase 15g checkpoint MUST NOT reference T203/T204 or
+   `make lint-commits`** as pass-conditions; the corresponding
+   lines in `tasks.md` are updated to exclude them explicitly.
+5. **The Phase 15h checkpoint (T205)** evaluates items 16–18
+   only from the extended set; item 19 is skipped. `make help`
+   on HEAD MUST NOT list a `lint-commits` target.
+6. **No code changes are required for the descope.** The
+   canonical-trailer audit continues to be enforced by the
+   commit skill on each commit (as today). The Phase 15b CI
+   wrapper and pre-commit hook shipped under Theme 42 remain
+   in place and unchanged.
+
+**Re-open policy.** If a future review cycle (R5-v4 or later)
+re-opens F7, that is a fresh re-plan with its own task numbers
+and its own addendum identifier (Addendum #3d or later).
+T203/T204 are **not revived** — any new work gets new task
+numbers. The descope directive recorded here is cycle-scoped to
+R5-v3.
+
+**Commit handling.** This addendum lands as a follow-up commit
+on branch `008-openbao-provider`, atomically with the matching
+no-op descope edits in `tasks.md` (the `[DESCOPED — Addendum
+#3c]` markers on T203/T204 and on acceptance item 19). No code
+changes accompany this commit.
