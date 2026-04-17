@@ -956,3 +956,101 @@ func TestNewBrokerService_MeterRegistrationError_HealthCheck(t *testing.T) {
 	assert.Equal(t, "otel.metric.registration_failed", logs.All()[0].Message)
 	assert.Equal(t, "broker_health_check_total", logs.All()[0].ContextMap()["metric"])
 }
+
+// --- T136: broker-level Health timeout tests (R4-H2/H3) ---
+
+// blockingProvider blocks its Health() call until the context provided via
+// HealthWithContext expires, so it exercises the broker's 2s aggregation
+// budget and the ctxAwareHealthProvider fast-path.
+type blockingProvider struct {
+	block time.Duration
+}
+
+func (b *blockingProvider) Get(_ context.Context, _ string) (secret.SecretValue, error) {
+	return secret.SecretValue{}, nil
+}
+func (b *blockingProvider) Name() string { return "blocking" }
+
+func (b *blockingProvider) Health() secret.HealthStatus {
+	time.Sleep(b.block)
+	return secret.HealthStatus{Healthy: true}
+}
+
+func (b *blockingProvider) HealthWithContext(ctx context.Context) secret.HealthStatus {
+	select {
+	case <-time.After(b.block):
+		return secret.HealthStatus{Healthy: true}
+	case <-ctx.Done():
+		return secret.HealthStatus{Healthy: false, Reason: "ctx expired"}
+	}
+}
+
+// TestHealth_ProviderHonoursBrokerBudget_WhenCtxAware verifies that a
+// provider implementing HealthWithContext sees the broker's bounded ctx
+// and returns before the broker's 2s aggregation deadline fires.
+func TestHealth_ProviderHonoursBrokerBudget_WhenCtxAware(t *testing.T) {
+	svc := newHealthTestService(
+		&blockingProvider{block: 5 * time.Second},
+		&mockHealthChecker{domain.HealthDetail{Healthy: true}},
+		&mockHealthChecker{domain.HealthDetail{Healthy: true}},
+		&mockHealthChecker{domain.HealthDetail{Healthy: true}},
+	)
+
+	start := time.Now()
+	report := svc.Health(context.Background())
+	elapsed := time.Since(start)
+
+	assert.False(t, report.Healthy, "overall must be unhealthy when provider times out")
+	assert.False(t, report.Provider.Healthy)
+	assert.Less(
+		t,
+		elapsed,
+		3*time.Second,
+		"broker must return within its 2s budget, not wait for 5s provider",
+	)
+}
+
+// blockingLegacyProvider ignores ctx entirely (only implements the bare
+// secret.SecretProvider.Health()) and blocks. Used to verify the broker's
+// <-ctx.Done() aggregator branch still bounds overall /health latency
+// even when a dependency is completely context-unaware.
+type blockingLegacyProvider struct {
+	block time.Duration
+}
+
+func (b *blockingLegacyProvider) Get(_ context.Context, _ string) (secret.SecretValue, error) {
+	return secret.SecretValue{}, nil
+}
+func (b *blockingLegacyProvider) Name() string { return "legacy-blocking" }
+
+func (b *blockingLegacyProvider) Health() secret.HealthStatus {
+	time.Sleep(b.block)
+	return secret.HealthStatus{Healthy: true}
+}
+
+// TestHealth_AggregatorTimeout_WithLegacyProvider verifies that even when
+// a dependency ignores ctx and blocks past the broker's 2s budget, the
+// broker's aggregator still returns promptly and marks the stuck
+// dependency with "health aggregation timeout".
+func TestHealth_AggregatorTimeout_WithLegacyProvider(t *testing.T) {
+	svc := newHealthTestService(
+		&blockingLegacyProvider{block: 5 * time.Second},
+		&mockHealthChecker{domain.HealthDetail{Healthy: true}},
+		&mockHealthChecker{domain.HealthDetail{Healthy: true}},
+		&mockHealthChecker{domain.HealthDetail{Healthy: true}},
+	)
+
+	start := time.Now()
+	report := svc.Health(context.Background())
+	elapsed := time.Since(start)
+
+	assert.False(t, report.Healthy, "overall must be unhealthy when provider is stuck")
+	assert.False(t, report.Provider.Healthy)
+	assert.Equal(t, "health aggregation timeout", report.Provider.Reason)
+	assert.LessOrEqual(
+		t,
+		elapsed,
+		3*time.Second,
+		"broker must return within its 2s aggregation budget",
+	)
+}

@@ -392,18 +392,34 @@ func (p *Provider) Name() string {
 	return providerName
 }
 
-// Health reports the provider's operational status by combining the OpenBao
-// server's sys/health response with an auth/token/lookup-self check. The
-// call is bounded by the configured HealthTimeout (defaults to
-// defaultHealthCheckTimeout) so it cannot exceed the broker's aggregate
-// health budget (M1/H3).
+// Health reports the provider's operational status with no caller context.
+// It is a thin wrapper around HealthWithContext so the richer context-aware
+// surface (H2) is the single source of truth while preserving the ctx-less
+// secret.SecretProvider interface unchanged.
 func (p *Provider) Health() secret.HealthStatus {
-	ctx, cancel := context.WithTimeout(context.Background(), p.healthTimeout)
+	return p.HealthWithContext(context.Background())
+}
+
+// HealthWithContext reports the provider's operational status, respecting
+// the caller's deadline. The effective probe budget is the smaller of the
+// caller's remaining deadline and the configured HealthTimeout (defaulting
+// to defaultHealthCheckTimeout). A ctx that is already cancelled on entry
+// short-circuits to an unhealthy status with no outbound call, preserving
+// the broker's aggregate health-check budget (H2/H3/M1).
+func (p *Provider) HealthWithContext(ctx context.Context) secret.HealthStatus {
+	if err := ctx.Err(); err != nil {
+		p.otel.healthCheck.Add(ctx, 1, metric.WithAttributes(resultAttr("unhealthy")))
+		p.logger.Warn("openbao.health.ctx_cancelled", zap.Error(err))
+		return secret.HealthStatus{Healthy: false, Reason: "health check cancelled"}
+	}
+
+	effective := effectiveHealthBudget(ctx, p.healthTimeout)
+	subCtx, cancel := context.WithTimeout(ctx, effective)
 	defer cancel()
 
-	resp, err := p.client.Sys().HealthWithContext(ctx)
+	resp, err := p.client.Sys().HealthWithContext(subCtx)
 	if err != nil {
-		p.otel.healthCheck.Add(ctx, 1, metric.WithAttributes(resultAttr("unhealthy")))
+		p.otel.healthCheck.Add(subCtx, 1, metric.WithAttributes(resultAttr("unhealthy")))
 		p.logger.Warn("openbao.health.server_check_failed", zap.Error(err))
 
 		var respErr *api.ResponseError
@@ -414,24 +430,46 @@ func (p *Provider) Health() secret.HealthStatus {
 	}
 
 	if resp != nil && resp.Sealed {
-		p.otel.healthCheck.Add(ctx, 1, metric.WithAttributes(resultAttr("unhealthy")))
+		p.otel.healthCheck.Add(subCtx, 1, metric.WithAttributes(resultAttr("unhealthy")))
 		p.logger.Warn("openbao.health.server_sealed")
 		return secret.HealthStatus{Healthy: false, Reason: "server sealed"}
 	}
 
-	if hs, ok := p.checkKVMount(ctx); !ok {
+	if hs, ok := p.checkKVMount(subCtx); !ok {
 		return hs
 	}
 
-	_, err = p.client.Auth().Token().LookupSelfWithContext(ctx)
+	_, err = p.client.Auth().Token().LookupSelfWithContext(subCtx)
 	if err != nil {
-		p.otel.healthCheck.Add(ctx, 1, metric.WithAttributes(resultAttr("unhealthy")))
+		p.otel.healthCheck.Add(subCtx, 1, metric.WithAttributes(resultAttr("unhealthy")))
 		p.logger.Warn("openbao.health.token_lookup_failed", zap.Error(err))
 		return secret.HealthStatus{Healthy: false, Reason: "auth token invalid"}
 	}
 
-	p.otel.healthCheck.Add(ctx, 1, metric.WithAttributes(resultAttr("healthy")))
+	p.otel.healthCheck.Add(subCtx, 1, metric.WithAttributes(resultAttr("healthy")))
 	return secret.HealthStatus{Healthy: true}
+}
+
+// effectiveHealthBudget returns the smaller of the caller's remaining
+// deadline and the provider-configured HealthTimeout. If the caller has no
+// deadline, the configured HealthTimeout is used as-is. If the caller's
+// remaining budget is non-positive, a tiny positive duration is returned so
+// the subsequent context.WithTimeout still produces a cancellable sub-ctx
+// that the outbound call can observe (the already-expired outer ctx will
+// short-circuit it immediately).
+func effectiveHealthBudget(ctx context.Context, configured time.Duration) time.Duration {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return configured
+	}
+	remaining := time.Until(deadline)
+	if remaining <= 0 {
+		return time.Millisecond
+	}
+	if configured > 0 && configured < remaining {
+		return configured
+	}
+	return remaining
 }
 
 // checkKVMount probes the configured KV mount by issuing a GET against a

@@ -770,7 +770,7 @@ than silently absorbed. See `plan.md` Theme 26 "Acceptance extension
 
 ### Phase 13c: High — Health Context Budget ⚠️ BLOCKING (H2)
 
-- [ ] T134 [US6] [H2] Add `HealthWithContext(ctx context.Context)
+- [X] T134 [US6] [H2] Add `HealthWithContext(ctx context.Context)
   secret.HealthStatus` to the `*openbao.Provider` concrete type in
   `pkg/openbao/provider.go`. Implementation computes
   `effectiveTimeout := minNonZero(callerDeadlineRemaining,
@@ -783,7 +783,7 @@ than silently absorbed. See `plan.md` Theme 26 "Acceptance extension
   HealthStatus` becomes a thin wrapper that calls
   `HealthWithContext(context.Background())` — preserves the
   `secret.SecretProvider` interface unchanged.
-- [ ] T135 [US6] [H2] Update `internal/broker/service/broker.go:Health`
+- [X] T135 [US6] [H2] Update `internal/broker/service/broker.go:Health`
   (lines ~287-345) to type-assert for the richer method:
   `if hp, ok := provider.(interface{ HealthWithContext(context.Context)
   secret.HealthStatus }); ok { status := hp.HealthWithContext(ctx) }
@@ -795,7 +795,7 @@ than silently absorbed. See `plan.md` Theme 26 "Acceptance extension
   returning within the 2s budget. On `<-ctx.Done()`, any not-yet-
   reported provider is marked `Unhealthy` with reason
   `"health aggregation timeout"`.
-- [ ] T136 [US6] [H2] Add unit tests in `pkg/openbao/provider_test.go`
+- [X] T136 [US6] [H2] Add unit tests in `pkg/openbao/provider_test.go`
   asserting that (a) `HealthWithContext` returns unhealthy without any
   outbound call when the ctx is already cancelled; (b) caller deadline
   overrides `p.healthTimeout` when shorter. Add broker-level unit tests

@@ -815,3 +815,129 @@ func TestGet_KVv2_NilDataMap_ReturnsNotFound(t *testing.T) {
 	require.Error(t, err)
 	assert.ErrorIs(t, err, secret.ErrNotFound)
 }
+
+// --- T136: HealthWithContext tests (R4-H2) ---
+
+// TestHealthWithContext_AlreadyCancelled verifies that a cancelled incoming
+// context short-circuits to unhealthy without issuing any outbound call,
+// preserving the broker's aggregate health budget.
+func TestHealthWithContext_AlreadyCancelled(t *testing.T) {
+	var called bool
+	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusOK)
+	})
+	client := newTestClient(t, handler)
+	p := newTestProvider(t, client, 2, "")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	hs := p.HealthWithContext(ctx)
+	assert.False(t, hs.Healthy)
+	assert.Equal(t, "health check cancelled", hs.Reason)
+	assert.False(t, called, "no outbound call must be issued when ctx is already cancelled")
+}
+
+// TestHealthWithContext_CallerDeadlineOverridesHealthTimeout verifies that
+// when the caller's remaining deadline is tighter than p.healthTimeout, the
+// sub-context times out before the configured health timeout would fire.
+func TestHealthWithContext_CallerDeadlineOverridesHealthTimeout(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(2 * time.Second):
+			w.WriteHeader(http.StatusOK)
+		}
+	})
+	client := newTestClient(t, handler)
+	p := newTestProvider(t, client, 2, "")
+	p.healthTimeout = 10 * time.Second
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+	hs := p.HealthWithContext(ctx)
+	elapsed := time.Since(start)
+
+	assert.False(t, hs.Healthy)
+	assert.Less(
+		t,
+		elapsed,
+		1*time.Second,
+		"caller's 100ms deadline must bound the probe, not p.healthTimeout (10s)",
+	)
+}
+
+// TestHealthWithContext_NoCallerDeadlineUsesConfiguredTimeout verifies that
+// when the caller passes context.Background(), the configured
+// p.healthTimeout governs the probe budget.
+func TestHealthWithContext_NoCallerDeadlineUsesConfiguredTimeout(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(2 * time.Second):
+			w.WriteHeader(http.StatusOK)
+		}
+	})
+	client := newTestClient(t, handler)
+	p := newTestProvider(t, client, 2, "")
+	p.healthTimeout = 100 * time.Millisecond
+
+	start := time.Now()
+	hs := p.HealthWithContext(context.Background())
+	elapsed := time.Since(start)
+
+	assert.False(t, hs.Healthy)
+	assert.Less(
+		t,
+		elapsed,
+		1*time.Second,
+		"configured healthTimeout (100ms) must bound the probe when caller has no deadline",
+	)
+}
+
+// TestHealth_DelegatesToHealthWithContext is a narrow regression guard
+// ensuring the thin Health() wrapper still produces the same successful
+// outcome as HealthWithContext(context.Background()).
+func TestHealth_DelegatesToHealthWithContext(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/v1/sys/health"):
+			writeJSON(w, map[string]interface{}{
+				"initialized": true,
+				"sealed":      false,
+				"standby":     false,
+			})
+		case strings.HasPrefix(r.URL.Path, "/v1/sys/internal/ui/mounts/"):
+			writeJSON(w, map[string]interface{}{
+				"data": map[string]interface{}{"type": "kv"},
+			})
+		case r.URL.Path == "/v1/auth/token/lookup-self":
+			writeJSON(w, map[string]interface{}{
+				"data": map[string]interface{}{
+					"accessor":  "test-accessor",
+					"policies":  []string{"default"},
+					"ttl":       3600,
+					"renewable": true,
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	client := newTestClient(t, handler)
+	p := newTestProvider(t, client, 2, "")
+
+	hs := p.Health()
+	assert.True(t, hs.Healthy)
+	assert.Empty(t, hs.Reason)
+
+	hs = p.HealthWithContext(context.Background())
+	assert.True(t, hs.Healthy)
+	assert.Empty(t, hs.Reason)
+}

@@ -286,7 +286,21 @@ func (s *brokerService) Access(ctx context.Context, req domain.AccessRequest) (*
 
 const healthCheckTimeout = 2 * time.Second
 
-// Health concurrently checks all dependencies and returns an aggregate report.
+// ctxAwareHealthProvider is the optional richer surface some secret
+// providers implement so broker.Health can flow its bounded context
+// into the provider's health probe (H2). Providers that do not
+// implement it fall back to the ctx-less secret.SecretProvider.Health().
+type ctxAwareHealthProvider interface {
+	HealthWithContext(ctx context.Context) secret.HealthStatus
+}
+
+// Health concurrently checks all dependencies and returns an aggregate
+// report. The aggregate is bounded by healthCheckTimeout (2s) via an
+// explicit context deadline; if any dependency is still outstanding when
+// the deadline fires, it is marked Unhealthy with reason
+// "health aggregation timeout" and the overall report turns Unhealthy.
+// This guarantees a slow/stuck dependency cannot delay the /health
+// response beyond the configured budget (H2/H3).
 func (s *brokerService) Health(ctx context.Context) domain.HealthReport {
 	ctx, cancel := context.WithTimeout(ctx, healthCheckTimeout)
 	defer cancel()
@@ -318,7 +332,12 @@ func (s *brokerService) Health(ctx context.Context) domain.HealthReport {
 	}()
 
 	go func() {
-		hs := s.provider.Health()
+		var hs secret.HealthStatus
+		if hp, ok := s.provider.(ctxAwareHealthProvider); ok {
+			hs = hp.HealthWithContext(ctx)
+		} else {
+			hs = s.provider.Health()
+		}
 		ch <- result{"provider", domain.HealthDetail{Healthy: hs.Healthy, Reason: hs.Reason}}
 	}()
 
@@ -331,20 +350,51 @@ func (s *brokerService) Health(ctx context.Context) domain.HealthReport {
 	}()
 
 	report := domain.HealthReport{Healthy: true}
+	received := map[string]bool{
+		"session":  false,
+		"admin":    false,
+		"provider": false,
+		"audit":    false,
+	}
+	timedOut := false
 	for i := 0; i < 4; i++ {
-		r := <-ch
-		if !r.detail.Healthy {
-			report.Healthy = false
+		if timedOut {
+			break
 		}
-		switch r.key {
-		case "session":
-			report.SessionManager = r.detail
-		case "admin":
-			report.ClientAdmin = r.detail
-		case "provider":
-			report.Provider = r.detail
-		case "audit":
-			report.Audit = r.detail
+		select {
+		case r := <-ch:
+			received[r.key] = true
+			if !r.detail.Healthy {
+				report.Healthy = false
+			}
+			switch r.key {
+			case "session":
+				report.SessionManager = r.detail
+			case "admin":
+				report.ClientAdmin = r.detail
+			case "provider":
+				report.Provider = r.detail
+			case "audit":
+				report.Audit = r.detail
+			}
+		case <-ctx.Done():
+			timedOut = true
+		}
+	}
+	if timedOut {
+		report.Healthy = false
+		stuck := domain.HealthDetail{Healthy: false, Reason: "health aggregation timeout"}
+		if !received["session"] {
+			report.SessionManager = stuck
+		}
+		if !received["admin"] {
+			report.ClientAdmin = stuck
+		}
+		if !received["provider"] {
+			report.Provider = stuck
+		}
+		if !received["audit"] {
+			report.Audit = stuck
 		}
 	}
 	return report
