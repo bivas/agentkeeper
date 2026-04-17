@@ -80,3 +80,47 @@ func TestResolvePath_TraversalWithPrefix_Rejected(t *testing.T) {
 		})
 	}
 }
+
+// --- T138: direct coverage of the extracted validatePathPrefix helper
+// (R4-M1). ResolvePath already exercises the integration path via
+// TestResolvePath_PrefixTrailingSlash and TestResolvePath_TraversalWith
+// Prefix_Rejected; these tests pin the helper's direct contract so a
+// future caller that bypasses Config.Validate + ResolvePath still has
+// regression coverage.
+
+func TestValidatePathPrefix_HappyPaths(t *testing.T) {
+	cases := []string{
+		"agentkeeper",
+		"team/prod",
+		"team/prod/app",
+		"a.b",
+		"a-b_c",
+	}
+	for _, prefix := range cases {
+		t.Run(prefix, func(t *testing.T) {
+			require.NoError(t, validatePathPrefix(prefix))
+		})
+	}
+}
+
+func TestValidatePathPrefix_RejectsBadInputs(t *testing.T) {
+	cases := []struct {
+		name     string
+		prefix   string
+		contains string
+	}{
+		{"empty", "", "must not be empty"},
+		{"leading_slash", "/agentkeeper", "must not start with '/'"},
+		{"trailing_slash", "agentkeeper/", "must not end with '/'"},
+		{"double_slash", "team//prod", "must not contain '//'"},
+		{"parent_traversal", "team/..", "must not contain '..' segment"},
+		{"mid_traversal", "team/../prod", "must not contain '..' segment"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validatePathPrefix(tc.prefix)
+			require.Error(t, err)
+			require.Contains(t, err.Error(), tc.contains)
+		})
+	}
+}

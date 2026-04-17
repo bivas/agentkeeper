@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -32,21 +31,16 @@ import (
 //
 // This helper centralises Postgres bring-up with:
 //
-//   - Combined log + port wait strategy.
+//   - Combined log + port wait strategy (wait.ForAll of ForLog + ForListeningPort).
 //   - 90s startup timeout, matching Codex H6b guidance.
-//   - A package-level mutex that serialises the FIRST bring-up of a test run
-//     (to let Docker finish the image pull); subsequent bring-ups proceed
-//     unsynchronised.
 //   - A single 250ms retry on the `port "5432/tcp" not found` error surfaced
-//     by ConnectionString() when the port mapping hasn't propagated yet.
+//     by ConnectionString() when the port mapping hasn't propagated yet
+//     (see postgresConnectionStringWithRetry).
 //
-// Existing helpers should be refactored to call this instead of spelling
-// tcpostgres.Run inline.
-
-var (
-	postgresFirstStartupOnce sync.Once
-	postgresFirstStartupMu   sync.Mutex
-)
+// The combined wait-strategy already gates on the TCP listener being
+// bound, so earlier first-startup serialisation (sync.Once + sync.Mutex)
+// is redundant and has been removed as part of R4-M2 cleanup. Existing
+// helpers should call this instead of spelling tcpostgres.Run inline.
 
 const (
 	postgresMappedPortRetryHint = `port "5432/tcp" not found`
@@ -64,20 +58,6 @@ func startPostgresContainer(
 	dbName string,
 ) (*tcpostgres.PostgresContainer, string) {
 	t.Helper()
-
-	// Only the first call in a test run takes the first-startup lock — this
-	// lets Docker finish its image pull without parallel packages racing for
-	// bind ports. Subsequent calls are fast-path and skip the lock.
-	var releaseFirstStartup func()
-	postgresFirstStartupOnce.Do(func() {
-		postgresFirstStartupMu.Lock()
-		releaseFirstStartup = postgresFirstStartupMu.Unlock
-	})
-	defer func() {
-		if releaseFirstStartup != nil {
-			releaseFirstStartup()
-		}
-	}()
 
 	container, err := tcpostgres.Run(ctx,
 		"postgres:16-alpine",

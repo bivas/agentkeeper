@@ -90,6 +90,11 @@ func (c *Config) Validate() error {
 	if c.HealthTimeout < 0 {
 		return errors.New("openbao: health_timeout must be non-negative")
 	}
+	if c.PathPrefix != "" {
+		if err := validatePathPrefix(c.PathPrefix); err != nil {
+			return err
+		}
+	}
 	if err := c.TLS.validate(); err != nil {
 		return err
 	}

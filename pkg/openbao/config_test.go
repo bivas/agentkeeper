@@ -260,3 +260,43 @@ func TestOpenBaoConfig_Validate_AllAlgorithms(t *testing.T) {
 		})
 	}
 }
+
+// --- T138: Config.Validate now routes through validatePathPrefix (R4-M1).
+// Empty prefix remains valid ("no prefix" mode); any other malformed
+// value must fail closed at startup rather than surface only on the
+// first Get/Set call. ---
+
+func TestConfig_Validate_AcceptsEmptyPathPrefix(t *testing.T) {
+	cfg := validConfig()
+	cfg.PathPrefix = ""
+	require.NoError(t, cfg.Validate(), "empty path_prefix must remain valid (no-prefix mode)")
+}
+
+func TestConfig_Validate_AcceptsGoodPathPrefix(t *testing.T) {
+	cfg := validConfig()
+	cfg.PathPrefix = "team/prod"
+	require.NoError(t, cfg.Validate())
+}
+
+func TestConfig_Validate_RejectsBadPathPrefix(t *testing.T) {
+	cases := []struct {
+		name     string
+		prefix   string
+		contains string
+	}{
+		{"leading_slash", "/agentkeeper", "must not start with '/'"},
+		{"trailing_slash", "agentkeeper/", "must not end with '/'"},
+		{"double_slash", "team//prod", "must not contain '//'"},
+		{"parent_traversal", "team/..", "must not contain '..' segment"},
+		{"mid_traversal", "team/../prod", "must not contain '..' segment"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := validConfig()
+			cfg.PathPrefix = tc.prefix
+			err := cfg.Validate()
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.contains)
+		})
+	}
+}
