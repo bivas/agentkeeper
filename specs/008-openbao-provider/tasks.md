@@ -1730,7 +1730,7 @@ of the commit message (no blank lines between `JIRA:`,
 **Goal:** Close the V1 finding from AGE-327 by making the
 quickstart executable top-to-bottom on a clean host.
 
-- [ ] **T176** [P] Expand `specs/008-openbao-provider/quickstart.md`
+- [X] **T176** [P] Expand `specs/008-openbao-provider/quickstart.md`
   Section 0 (Platform Prerequisites) with an "Install Dev Tools"
   sub-block that documents the exact one-liner to install `bao`
   (latest release from `github.com/openbao/openbao`) and `jq` on
@@ -1741,7 +1741,7 @@ quickstart executable top-to-bottom on a clean host.
   client-admin / OpenBao dev-server guidance. (plan.md Theme 41
   point 1)
 
-- [ ] **T177** [P] Replace the absolute audit-directory bind mount
+- [X] **T177** [P] Replace the absolute audit-directory bind mount
   in `specs/008-openbao-provider/quickstart.md` broker-run example
   (`-v /var/lib/agentkeeper/audit:/var/lib/agentkeeper/audit`) with
   a repo-relative path (`-v "$(pwd)/.audit:/var/lib/agentkeeper/audit"`)
@@ -1752,7 +1752,7 @@ quickstart executable top-to-bottom on a clean host.
   that production deployments use a PVC or durable host path per
   `deploy/kustomize/base/`. (plan.md Theme 41 point 2)
 
-- [ ] **T178** Append a "Minimal-Host Compose Variant" appendix
+- [X] **T178** Append a "Minimal-Host Compose Variant" appendix
   (new Section 7) to `specs/008-openbao-provider/quickstart.md`
   containing a copy-pasteable `docker-compose.yml` that brings up
   the four long-lived dependencies (`postgres:16`, OpenBao dev-
@@ -1761,7 +1761,7 @@ quickstart executable top-to-bottom on a clean host.
   no Kustomize, Helm, or production deployment asset is added or
   modified. (plan.md Theme 41 point 3)
 
-- [ ] **T179** [ACCEPTANCE — runs during Phase 15f] Clean-host
+- [X] **T179** [ACCEPTANCE — runs during Phase 15f] Clean-host
   quickstart walkthrough: on a host with only Docker, Go 1.26+,
   and the tools installed via T176, run every section of the
   quickstart top-to-bottom — Sections 0–4 AND the new Section 7
@@ -1778,14 +1778,14 @@ reviewer with no prior project context.
 by making every commit in the R5 range pass `git`'s canonical
 trailer parser, and supersede the Phase 14 text-grep audit.
 
-- [ ] **T180** Capture pre-rewrite safety ref on
+- [X] **T180** Capture pre-rewrite safety ref on
   `008-openbao-provider`: `git update-ref refs/heads/phase15-pre-trailer-fix-v2 HEAD`.
   Keep the ref until T193 lands green; delete with
   `git update-ref -d refs/heads/phase15-pre-trailer-fix-v2` only
   after Phase 15 closes. Phase 14's `phase14-pre-trailer-fix` ref
   is unrelated and remains available for Phase 14 rollback.
 
-- [ ] **T181** Rewrite the five non-canonical Phase 14 commits in
+- [X] **T181** Rewrite the five non-canonical Phase 14 commits in
   place on `008-openbao-provider`: SHAs `4abe2da`, `c0b3fc0`,
   `c861506`, `2c20df7`, `438cff8`. Use a tree-diff-neutral message
   rewrite (same mechanism as Phase 14 14c/14d/14e trailer fix —
@@ -1810,7 +1810,7 @@ trailer parser, and supersede the Phase 14 text-grep audit.
   %s' a4af457..HEAD` output in Phase 15 Execution Notes. (plan.md
   Theme 42 point 1)
 
-- [ ] **T182** Update `specs/008-openbao-provider/tasks.md` Phase
+- [X] **T182** Update `specs/008-openbao-provider/tasks.md` Phase
   14 Execution Notes (the T175 entry around lines 1672–1695) to
   record the retirement of the text-grep audit and the
   substitution with the canonical `%(trailers:key=…)` audit. Do
@@ -1821,7 +1821,7 @@ trailer parser, and supersede the Phase 14 text-grep audit.
   making the new gate discoverable from the T175 section. (plan.md
   Theme 42 point 2)
 
-- [ ] **T183** Upgrade the repo-local pre-commit hook
+- [X] **T183** Upgrade the repo-local pre-commit hook
   (`scripts/hooks/pre-commit` or equivalent — see Phase 12a T102
   for the existing hook location) to invoke `git interpret-trailers
   --parse` on the staged `COMMIT_EDITMSG` and fail when
@@ -1841,12 +1841,12 @@ valueonly,only)` with the exact project value.
 a non-nil `secret.Auth` with an empty `ClientToken` instead of
 silently falling through to `client.SetToken("")`.
 
-- [ ] **T184** Add the sentinel `errEmptyClientToken = errors.New("empty client token returned by auth method")`
+- [X] **T184** Add the sentinel `errEmptyClientToken = errors.New("empty client token returned by auth method")`
   at package scope in `pkg/openbao/auth.go`, alongside the
   existing sentinels (e.g., `errCredentialsFileEmpty`). Lowercase
   first letter, not exported. (plan.md Theme 43 setup)
 
-- [ ] **T185** Harden `pkg/openbao/auth.go` `jwtAuth.Login` and
+- [X] **T185** Harden `pkg/openbao/auth.go` `jwtAuth.Login` and
   `appRoleAuth.Login`: after the existing `secret == nil || secret.Auth == nil`
   guard, add a second guard that returns
   `fmt.Errorf("jwt auth: %w: role=%q", errEmptyClientToken, m.role)`
@@ -1855,7 +1855,7 @@ silently falling through to `client.SetToken("")`.
   messages, preserve `secret.Auth == nil` semantics verbatim.
   (plan.md Theme 43 points 1–2)
 
-- [ ] **T186** Harden `pkg/openbao/provider.go` `NewProvider`:
+- [X] **T186** Harden `pkg/openbao/provider.go` `NewProvider`:
   immediately after `authMethod.Login(…)` returns successfully,
   validate `authSecret.Auth != nil && authSecret.Auth.ClientToken != ""`
   and return a wrapped error before calling `client.SetToken(…)`.
@@ -1864,14 +1864,14 @@ silently falling through to `client.SetToken("")`.
   invoked exactly once on this new error path too — same
   `defer`-on-startup-error ladder). (plan.md Theme 43 point 3)
 
-- [ ] **T187** Harden `pkg/openbao/token_lifecycle.go` `retryReauth`:
+- [X] **T187** Harden `pkg/openbao/token_lifecycle.go` `retryReauth`:
   immediately before `m.client.SetToken(authSecret.Auth.ClientToken)`,
   add the same `ClientToken != ""` guard and return the sentinel
   on failure. The existing backoff loop treats this as a non-
   transient auth failure (same escalation path as any other Login
   error). (plan.md Theme 43 point 4)
 
-- [ ] **T188** Regression tests in `pkg/openbao/auth_test.go` and
+- [X] **T188** Regression tests in `pkg/openbao/auth_test.go` and
   `pkg/openbao/token_lifecycle_test.go` (reusing the existing
   `fakeAuthMethod`/test-server scaffolding already present in the
   package). At minimum:
@@ -1903,13 +1903,13 @@ supplied token, require a non-empty `accessor`, and populate the
 `SecretAuth` struct from the live lookup data instead of
 synthesising `Renewable: false, LeaseDuration: 0`.
 
-- [ ] **T189** Add sentinels in `pkg/openbao/auth.go`:
+- [X] **T189** Add sentinels in `pkg/openbao/auth.go`:
   `errLookupSelfEmpty = errors.New("lookup-self returned empty payload")`,
   `errLookupSelfTokenMismatch = errors.New("lookup-self id does not match supplied token")`,
   `errLookupSelfMissingAccessor = errors.New("lookup-self response missing accessor")`.
   Lowercase first letter, internal only.
 
-- [ ] **T190** Rewrite the post-`LookupSelfWithContext` body of
+- [X] **T190** Rewrite the post-`LookupSelfWithContext` body of
   `pkg/openbao/auth.go:tokenAuth.Login`:
   1. After the existing transport/error check, require
      `secret != nil && secret.Data != nil` — return
@@ -1933,7 +1933,7 @@ synthesising `Renewable: false, LeaseDuration: 0`.
      — NOT the synthesised `Renewable: false, LeaseDuration: 0`
      fallback that exists today. (plan.md Theme 44 points 1–4)
 
-- [ ] **T191** Regression tests in `pkg/openbao/auth_test.go`
+- [X] **T191** Regression tests in `pkg/openbao/auth_test.go`
   (each spins up an `httptest.Server` that simulates
   `/v1/auth/token/lookup-self` — the same helper style used
   elsewhere in the package):
@@ -1951,7 +1951,7 @@ synthesising `Renewable: false, LeaseDuration: 0`.
      `*api.Secret` carries the real `ttl`, `renewable`, and
      `accessor` (i.e., no longer `Renewable: false, LeaseDuration: 0`).
 
-- [ ] **T192** Structural sanity check — after T190 lands, verify
+- [X] **T192** Structural sanity check — after T190 lands, verify
   `rg -n 'Renewable:\s*false' pkg/openbao/auth.go` returns empty
   (the synthesised-fallback literal MUST no longer exist as a
   live code path). Record the ripgrep output in Phase 15
@@ -1965,7 +1965,7 @@ synthesising `Renewable: false, LeaseDuration: 0`.
 Runs in a single fresh shell from the `008-openbao-provider` tip
 after Phase 15a–15d have all landed green.
 
-- [ ] **T193** Execute the complete Phase 15f gate in this exact
+- [X] **T193** Execute the complete Phase 15f gate in this exact
   order and record evidence in Phase 15 Execution Notes:
   1. `make fmt` — must PASS with zero diff against HEAD.
   2. `make lint` — must PASS, 0 issues (golangci-lint clean).
@@ -2117,7 +2117,10 @@ Confirms T181 rewrote metadata only — every file byte identical.
 
 #### T193 — Gate Step-by-Step Evidence
 
-All steps executed against HEAD=`b5dd16cdab2acc9a56a7f6c8e36258743a3908b1`.
+All steps executed against HEAD=`7994518a6b73ff6d4da3d54e57457e8124525cbe`
+(the Phase 15b–e implementation commit; Phase 15a planning commit
+`b5dd16cdab2acc9a56a7f6c8e36258743a3908b1` is its parent and is also
+covered by the trailer audit below).
 
 1. **`make fmt`** — idempotent, zero files rewritten.
 2. **`make lint`** — initially flagged
@@ -2208,10 +2211,12 @@ green and the Compose variant parses cleanly.
 
 #### T193 Acceptance #2 — Canonical Trailer Audit
 
-Range: `a4af457..HEAD` (exactly the 8 commits rewritten in T181).
-Parser: `git interpret-trailers --parse` (production-equivalent).
+Range: `a4af457..7994518` (the 8 commits rewritten in T181 plus the
+Phase 15b–e implementation commit `7994518` itself). Parser:
+`git interpret-trailers --parse` (production-equivalent).
 
 ```
+7994518a6b | feat(openbao): Phase 15b-e R5-v2 remediation — auth hardening + pre-commit hook + gate evidence (AGE-332) | Co-Authored-By: Paperclip <noreply@paperclip.ing>
 b5dd16cdab | docs(openbao): re-plan Phase 15 for R5-v2 remediation (AGE-331)         | Co-Authored-By: Paperclip <noreply@paperclip.ing>
 40923d3bbe | docs(openbao): pin Phase 14f closeout SHA in tasks.md                   | Co-Authored-By: Paperclip <noreply@paperclip.ing>
 e9b0fd8dec | docs(openbao): record Phase 14f gate evidence + trailer audit           | Co-Authored-By: Paperclip <noreply@paperclip.ing>
@@ -2222,7 +2227,7 @@ f364968afb | docs(openbao): tighten readTrimmedFile memory-hygiene comment (T169
 5c171e9a41 | docs(008): Phase 14a T162 — tighten openbaoMappedEndpointWithRetry doc  | Co-Authored-By: Paperclip <noreply@paperclip.ing>
 ```
 
-All 8 commits carry the canonical trailer
+All 9 commits carry the canonical trailer
 `Co-Authored-By: Paperclip <noreply@paperclip.ing>` as the
 `interpret-trailers --parse` canonicalised value. Pass.
 
