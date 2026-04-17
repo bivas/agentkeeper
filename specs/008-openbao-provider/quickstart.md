@@ -91,6 +91,15 @@ self-bootstrapping Go-toolchain cache (§Install Dev Tools below) and
 must be installed separately before running those sections. Pick the
 block that matches your host:
 
+> **Host-arch note:** the OpenBao release tarballs follow GoReleaser's
+> canonical naming (`bao_${BAO_VER}_${GOOS^}_${GOARCH}.tar.gz` — capital
+> `Linux` / `Darwin`, literal `x86_64` for `amd64`). The Linux snippets
+> below default to `x86_64`; replace the asset filename with
+> `bao_${BAO_VER}_Linux_arm64.tar.gz` on aarch64 hosts (or with the
+> matching Darwin variant if you are running the Linux block under
+> emulation). The full asset list for a given release is at
+> `https://github.com/openbao/openbao/releases/tag/v${BAO_VER}`.
+
 **macOS (Homebrew):**
 
 ```bash
@@ -102,8 +111,8 @@ brew install openbao jq
 ```bash
 sudo apt update && sudo apt install -y jq
 # OpenBao has no official apt package yet — install from release tarball:
-BAO_VER=2.4.1   # see https://github.com/openbao/openbao/releases for latest
-curl -fsSL "https://github.com/openbao/openbao/releases/download/v${BAO_VER}/bao_${BAO_VER}_linux_amd64.tar.gz" \
+BAO_VER=2.5.2   # see https://github.com/openbao/openbao/releases for latest
+curl -fsSL "https://github.com/openbao/openbao/releases/download/v${BAO_VER}/bao_${BAO_VER}_Linux_x86_64.tar.gz" \
   | sudo tar -xz -C /usr/local/bin bao
 ```
 
@@ -111,16 +120,16 @@ curl -fsSL "https://github.com/openbao/openbao/releases/download/v${BAO_VER}/bao
 
 ```bash
 sudo dnf install -y jq
-BAO_VER=2.4.1   # see https://github.com/openbao/openbao/releases for latest
-curl -fsSL "https://github.com/openbao/openbao/releases/download/v${BAO_VER}/bao_${BAO_VER}_linux_amd64.tar.gz" \
+BAO_VER=2.5.2   # see https://github.com/openbao/openbao/releases for latest
+curl -fsSL "https://github.com/openbao/openbao/releases/download/v${BAO_VER}/bao_${BAO_VER}_Linux_x86_64.tar.gz" \
   | sudo tar -xz -C /usr/local/bin bao
 ```
 
 **Generic Linux (`curl | tar -xz`, no package manager):**
 
 ```bash
-BAO_VER=2.4.1
-curl -fsSL "https://github.com/openbao/openbao/releases/download/v${BAO_VER}/bao_${BAO_VER}_linux_amd64.tar.gz" \
+BAO_VER=2.5.2
+curl -fsSL "https://github.com/openbao/openbao/releases/download/v${BAO_VER}/bao_${BAO_VER}_Linux_x86_64.tar.gz" \
   | sudo tar -xz -C /usr/local/bin bao
 # jq: install via your distro's package manager or:
 curl -fsSL https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-amd64 \
@@ -175,6 +184,12 @@ make tools
 
 - Go 1.26+ installed
 - Docker running (for OpenBao dev server and system tests)
+- GNU `make` on `$PATH` — the §0(b), §0(c), and §4 build steps invoke
+  `make build-session`, `make build-admin`, and `make build`
+  respectively. On bare Debian/Ubuntu install it with
+  `sudo apt install -y make` (or `build-essential` if you also need a
+  C toolchain for `cgo`); on Fedora it lives in the base `make`
+  package; macOS ships it with the Xcode Command Line Tools.
 - Existing Agentkeeper codebase checked out on `008-openbao-provider`
   branch
 

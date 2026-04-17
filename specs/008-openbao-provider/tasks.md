@@ -2463,6 +2463,53 @@ are not revived.
       current branch) MUST be appended to Execution Notes under
       **"T204 — GREEN Evidence"**.~~ [Story: Post-Merge Quality /
       F7 (DESCOPED); Plan: Theme 50.2 (DESCOPED)]
+- [X] T206 [F5-extension — surfaced by T198 Attempt #1; authorised
+      by Task Owner on AGE-339 as the in-scope remediation for the
+      Attempt #1 blockers] Patch
+      `specs/008-openbao-provider/quickstart.md` to close the two
+      documentation gaps that prevent §0(a)–§5 from executing
+      verbatim on a clean `ubuntu:24.04 --platform linux/amd64
+      --network=host` container (evidence: the T198 Attempt #1
+      block in Execution Notes):
+      1. §0(e) `bao` CLI install block (all three Linux variants —
+         Debian/Ubuntu, Fedora, Generic Linux):
+         - Bump `BAO_VER` from `2.4.1` to `2.5.2` (the current
+           OpenBao release at T198 Attempt #1 capture time, and the
+           version reported by `quay.io/openbao/openbao:latest` in
+           §1's dev container).
+         - Replace the broken `bao_${BAO_VER}_linux_amd64.tar.gz`
+           asset name with the canonical GoReleaser pattern
+           `bao_${BAO_VER}_Linux_x86_64.tar.gz` (capital `L`,
+           literal `x86_64`). A §0(e) preamble callout additionally
+           documents the aarch64 alternative
+           `bao_${BAO_VER}_Linux_arm64.tar.gz` and the general
+           `${GOOS^}_${GOARCH}` naming rule, so clean-host
+           operators running under emulation (or on native arm64
+           Linux) can swap to the correct asset without re-reading
+           GoReleaser docs.
+      2. §0 "Runtime prerequisites": add GNU `make` to the
+         prerequisite list (with per-distro install hints —
+         `sudo apt install -y make` or `build-essential` on
+         Debian/Ubuntu, base `make` package on Fedora, Xcode
+         Command Line Tools on macOS). §0(b), §0(c), and §4 invoke
+         `make build-session`, `make build-admin`, and `make build`
+         respectively, and a stock `ubuntu:24.04` image does not
+         ship `make` — confirmed live at T198 Attempt #1 capture
+         time by `docker run --rm ubuntu:24.04 bash -c 'which make
+         || echo MISSING_MAKE'`.
+      Acceptance: the T206 commit leaves
+      `rg -n 'linux_amd64|BAO_VER=2\.4\.1' specs/008-openbao-provider/quickstart.md`
+      empty AND `rg -n 'Linux_x86_64|BAO_VER=2\.5\.2|GNU .make.' specs/008-openbao-provider/quickstart.md`
+      matches at least five times (three x86_64 asset snippets +
+      three `BAO_VER=2.5.2` pins + one `make` prerequisite entry).
+      T198 Attempt #2 (captured separately under the existing T198
+      row) then re-walks §0(a)–§5 verbatim against the patched
+      quickstart and replaces the Attempt #1 evidence block with a
+      GREEN capture — the Attempt #1 local-artifact archive
+      (`/tmp/t198-evidence/*.attempt1.*`) stays intentionally
+      uncommitted as reviewer-side reference only. [Story:
+      Quickstart Acceptance / F5-extension; Plan: §0(e) + §0
+      prerequisites]
 
 **Checkpoint (Phase 15g):** T194 evidence captured in Execution
 Notes AND T195 rewrites both the docstring and the companion
@@ -2477,10 +2524,15 @@ commit `7994518`) AND T198 clean-host walkthrough evidence is
 captured in Execution Notes AND T199 and T200 land RED on HEAD
 (evidence captured) AND T201 refactor is behaviour-preserving
 (T199/T200 remain RED after T201) AND T202 transitions T199 and
-T200 to GREEN on the same SHA (evidence captured). T203 and T204
-are **descoped** per Addendum #3c and are explicitly excluded
-from this checkpoint — no RED/GREEN evidence is required and
-`make lint-commits` MUST NOT appear in `make help`.
+T200 to GREEN on the same SHA (evidence captured) AND T206
+patches §0(e) `bao` asset naming + §0 `make` prerequisite per its
+acceptance criteria (so that `rg -n 'linux_amd64|BAO_VER=2\.4\.1'
+specs/008-openbao-provider/quickstart.md` returns empty and
+`rg -n 'Linux_x86_64|BAO_VER=2\.5\.2|GNU .make.'
+specs/008-openbao-provider/quickstart.md` matches at least five
+times). T203 and T204 are **descoped** per Addendum #3c and are
+explicitly excluded from this checkpoint — no RED/GREEN evidence
+is required and `make lint-commits` MUST NOT appear in `make help`.
 
 ### Phase 15h: Final Gate Re-Run (R5-v3) ⚠️ BLOCKING
 
@@ -4172,6 +4224,125 @@ human reviewers):**
   emitted; broker never started).
 - `/tmp/t198-evidence/logs/` — service-log destinations
   (all empty for the same reason).
+
+### T206 — GREEN Evidence (F5-extension; quickstart doc patches)
+
+**Scope:** authorised by the Task Owner on AGE-339 as the
+in-scope remediation for the T198 Attempt #1 blockers (see the
+preceding sub-section). T206 patches
+`specs/008-openbao-provider/quickstart.md` only — no production
+or test code is touched. Pre-patch HEAD for the quickstart file
+was commit `b5dd16c` (last change: "docs(openbao): #ai-powered
+re-plan Phase 15 for R5-v2 remediation (AGE-331)" — originator
+of the `BAO_VER=2.4.1` / `_linux_amd64.tar.gz` snippets).
+
+**Patch #1 — §0(e) `bao` CLI install block (all three Linux
+variants):**
+
+1. Bumped `BAO_VER` from `2.4.1` to `2.5.2` in the
+   Debian/Ubuntu, Fedora, and Generic-Linux snippets. `2.5.2`
+   was live-verified as the latest published release at T198
+   Attempt #1 capture time via the GitHub releases page
+   (`https://github.com/openbao/openbao/releases/tag/v2.5.2`)
+   and matches the version reported by
+   `quay.io/openbao/openbao:latest` in §1's dev container.
+2. Replaced the invalid GoReleaser asset name
+   `bao_${BAO_VER}_linux_amd64.tar.gz` (the name that returned
+   HTTP 404 during Attempt #1) with the canonical pattern
+   `bao_${BAO_VER}_Linux_x86_64.tar.gz` (capital `L`, literal
+   `x86_64`). Verified live against the v2.5.2 release manifest
+   — the x86_64 asset returns HTTP 200, and the sibling
+   `bao_${BAO_VER}_Linux_arm64.tar.gz` is the canonical aarch64
+   form.
+3. Added a "Host-arch note" preamble (quickstart lines 94–100)
+   that documents the full
+   `bao_${BAO_VER}_${GOOS^}_${GOARCH}.tar.gz` rule and the
+   aarch64 alternative `bao_${BAO_VER}_Linux_arm64.tar.gz`, so
+   operators running under emulation (or on native arm64 Linux)
+   can swap to the correct asset without re-reading GoReleaser
+   docs.
+
+**Patch #2 — §0 Runtime prerequisites (GNU `make`):**
+
+Added an explicit `make` prerequisite bullet under "Runtime
+prerequisites" with per-distro install hints:
+
+```text
+- GNU `make` on `$PATH` — the §0(b), §0(c), and §4 build steps invoke
+  `make build-session`, `make build-admin`, and `make build`
+  respectively. On bare Debian/Ubuntu install it with
+  `sudo apt install -y make` (or `build-essential` if you also need a
+  C toolchain for `cgo`); on Fedora it lives in the base `make`
+  package; macOS ships it with the Xcode Command Line Tools.
+```
+
+Justification (captured during T198 Attempt #1 and the current
+T206 verification): a stock `ubuntu:24.04 --platform linux/amd64`
+image does not ship `make`, confirmed live at T198 Attempt #1
+capture time:
+
+```text
+$ docker run --rm ubuntu:24.04 bash -c 'which make || echo MISSING_MAKE'
+MISSING_MAKE
+```
+
+The Makefile targets named in the new prerequisite block all
+exist on HEAD — `grep -nE '^build(:| )|^build-session(:| )|^build-admin(:| )' Makefile`:
+
+```text
+65:build: build-auditor build-admin build-session build-broker
+70:build-admin:
+73:build-session:
+```
+
+**Checkpoint clauses — verified against HEAD (T206 staged
+working tree):**
+
+```text
+$ rg -n 'linux_amd64|BAO_VER=2\.4\.1' specs/008-openbao-provider/quickstart.md
+(no output; exit 1)                                        # empty-guard ✅
+
+$ rg -n 'Linux_x86_64|BAO_VER=2\.5\.2|GNU .make.' specs/008-openbao-provider/quickstart.md
+114:BAO_VER=2.5.2   # see https://github.com/openbao/openbao/releases for latest
+115:curl -fsSL "https://github.com/openbao/openbao/releases/download/v${BAO_VER}/bao_${BAO_VER}_Linux_x86_64.tar.gz" \
+123:BAO_VER=2.5.2   # see https://github.com/openbao/openbao/releases for latest
+124:curl -fsSL "https://github.com/openbao/openbao/releases/download/v${BAO_VER}/bao_${BAO_VER}_Linux_x86_64.tar.gz" \
+131:BAO_VER=2.5.2
+132:curl -fsSL "https://github.com/openbao/openbao/releases/download/v${BAO_VER}/bao_${BAO_VER}_Linux_x86_64.tar.gz" \
+187:- GNU `make` on `$PATH` — the §0(b), §0(c), and §4 build steps invoke
+```
+
+Seven matches (≥5 required by the Phase 15g checkpoint: three
+`_Linux_x86_64` asset snippets + three `BAO_VER=2.5.2` pins +
+one `GNU make` prerequisite bullet). The Host-arch preamble
+adds two further corroborating hits
+(`rg -n 'Host-arch note|Linux_arm64' specs/008-openbao-provider/quickstart.md`
+returns lines 94 and 98).
+
+**Files changed under T206 (pre-commit `git status --short`):**
+
+```text
+ M specs/008-openbao-provider/quickstart.md
+ M specs/008-openbao-provider/tasks.md
+```
+
+- `specs/008-openbao-provider/quickstart.md` — the two doc
+  patches above (≈20 lines delta net).
+- `specs/008-openbao-provider/tasks.md` — this T206 active
+  task row (inserted in the Phase 15g table, just after the
+  descoped T204 row and before the Phase 15g checkpoint), the
+  Phase 15g checkpoint update adding the T206 acceptance
+  clauses, and this GREEN evidence block.
+
+**T206 disposition:** GREEN. All acceptance criteria on the
+T206 task row are satisfied on the staged working tree
+(empty-guard exits 1 with no output; must-match returns 7
+lines ≥ 5). The T206 commit itself will be captured as a
+single atomic change once `tasks.md` is finalized. The
+T198 row remains open (`[ ]`) pending Attempt #2, which will
+re-walk §0(a)–§5 against the T206-patched quickstart and
+replace the Attempt #1 block with a GREEN capture on a
+subsequent commit.
 
 
 ---
