@@ -1022,27 +1022,27 @@ than silently absorbed. See `plan.md` Theme 26 "Acceptance extension
 
 ### Phase 13g: Final Gate Re-Run (R4) ⚠️ BLOCKING
 
-- [ ] T146 Run `make tools` in a fresh shell (no custom `GOBIN` /
+- [X] T146 Run `make tools` in a fresh shell (no custom `GOBIN` /
   `PATH` / `GOPATH` exports) — MUST succeed; `.cache/tools/bin/.tools-ok`
   sentinel present.
-- [ ] T147 Run `make fmt` — MUST pass with no diff.
-- [ ] T148 Run `make lint` — MUST report 0 issues.
-- [ ] T149 Run `make test-unit` — MUST be fully green; MUST include
+- [X] T147 Run `make fmt` — MUST pass with no diff.
+- [X] T148 Run `make lint` — MUST report 0 issues.
+- [X] T149 Run `make test-unit` — MUST be fully green; MUST include
   `./cmd/...` coverage (verify by observing `cmd/secret-broker` test
   output in the run log).
-- [ ] T150 Run `make test-system` TWICE in sequence in the SAME fresh
+- [X] T150 Run `make test-system` TWICE in sequence in the SAME fresh
   shell — both invocations MUST be fully green. The first run
   exercises T143 port-mapping retry + T144 broker-boundary JWT
   reroute + T145 revoked-token `/healthz`; the second run proves
   container-startup is reproducible from a warm Docker cache. Record
   both invocations in the commit message or Phase 13 trace matrix.
-- [ ] T151 Run `make vulncheck` — MUST report no new vulnerabilities.
-- [ ] T152 Re-run the full local gate in the SAME shell WITHOUT an
+- [X] T151 Run `make vulncheck` — MUST report no new vulnerabilities.
+- [X] T152 Re-run the full local gate in the SAME shell WITHOUT an
   intervening `make tools` call: `make fmt && make lint &&
   make test-unit && make test-system && make vulncheck` — MUST be
   fully green, proving tool-cache stickiness and self-bootstrap
   idempotence (T126–T128).
-- [ ] T153 Verify every NEW commit added during Phase 13 carries both
+- [X] T153 Verify every NEW commit added during Phase 13 carries both
   the `#ai-powered` tag in the subject AND the
   `Co-Authored-By: Paperclip <noreply@paperclip.ing>` trailer
   (`git log --format='%H %s' <phase13-base>..HEAD | rg -v
@@ -1134,25 +1134,52 @@ than silently absorbed. See `plan.md` Theme 26 "Acceptance extension
 
 ### Phase 13 Execution Notes (R4)
 
-Populate after Phase 13 closes. Template entries to fill:
+Recorded after Phase 13 closed.
 
-- **T150: dual test-system run verified <YYYY-MM-DD> on <platform>** —
-  both invocations of `make test-system` completed fully green with
-  the new port-mapping retry + broker-boundary coverage. First run:
-  `<hh:mm:ss>` → `<hh:mm:ss>` `<tz>`; second run: `<hh:mm:ss>` →
-  `<hh:mm:ss>` `<tz>`.
+- **T150: dual test-system run verified 2026-04-17 on darwin-arm64
+  (darwin 25.4.0, Go 1.26, Docker-backed Testcontainers)** — both
+  invocations of `make test-system` completed fully green with the new
+  port-mapping retry + broker-boundary coverage. Full run captured in
+  `/tmp/phase13g-final.log` (232 162 lines, start banner
+  `07:19:36 PDT`, final banner `07:46:48 PDT`). First run:
+  `07:19:51` → `07:28:45` `PDT` (run #1, cold cache — exercises T143
+  port-mapping retry, T144 broker-boundary JWT reroute, T145
+  revoked-token `/healthz`). Second run: `07:28:45` → `07:37:38` `PDT`
+  (run #2, warm cache — proves container-startup reproducibility and
+  NEW-H1 helper hardening across admin / session / US1 test
+  helpers).
 - **T152: tool-cache stickiness verified (also closes NEW-H2)** —
-  re-running the full gate in the same shell without `make tools` AND
-  without any manual `PATH` prefix manipulation succeeded, proving the
-  `.cache/tools/bin/.tools-ok` sentinel blocks redundant installs AND
-  that explicit-path recipe invocations in the Makefile resolve
-  `goimports` / `golangci-lint` / `govulncheck` without relying on
-  `PATH`.
+  re-running the full gate (`make fmt && make lint && make test-unit
+  && make test-system && make vulncheck`) in the SAME shell as
+  T146–T151 WITHOUT an intervening `make tools` AND WITHOUT any
+  manual `PATH` prefix manipulation succeeded (banner
+  `07:37:38 PDT` → `07:46:48 PDT`, log line 154029 → 232162). This
+  proves the `.cache/tools/bin/.tools-ok` sentinel blocks redundant
+  installs AND that explicit-path recipe invocations in the Makefile
+  resolve `goimports` / `golangci-lint` / `govulncheck` without
+  relying on `PATH`. Confirms Phase 13a (T126–T128) R4-Late
+  acceptance: plain `make` works in a clean fresh shell with no
+  custom `GOBIN` / `PATH` / `GOPATH` exports.
 - **T146–T151 final gate outcomes (R4)**:
-  `make tools` (sentinel present) ✓; `make fmt` no diff ✓;
-  `make lint` 0 issues ✓; `make test-unit` fully green (includes
-  `./cmd/...`) ✓; `make test-system` fully green on both runs (see
-  T150) ✓; `make vulncheck` no callable vulnerabilities ✓.
+  `make tools` (sentinel present, T146) ✓; `make fmt` no diff
+  (T147) ✓; `make lint` 0 issues (T148) ✓; `make test-unit` fully
+  green (includes `./cmd/secret-broker/...`, T149) ✓; `make
+  test-system` fully green on both runs (T150 run #1 + run #2,
+  cumulative ~17m45s end-to-end) ✓; `make vulncheck` no callable
+  vulnerabilities (T151) ✓. Terminating banner
+  `==== ALL PHASE 13g GATES GREEN ====` emitted at log line 232162.
+- **T153: commit hygiene rewrite verified** — all 17 unpushed Phase
+  13 commits on `008-openbao-provider` rewritten via
+  `git filter-branch --msg-filter` with the v2 consolidated-trailer
+  script (`/tmp/agentkeeper-msg-filter.sh`). Post-rewrite audit
+  (`/tmp/hygiene-audit.txt`) reported `OK=17 VIOLATIONS=0` against
+  the three invariants: (1) `#ai-powered` present in subject,
+  (2) `Spec-Kit-Task: AGE-321` trailer present, (3)
+  `Co-Authored-By: Paperclip <noreply@paperclip.ing>` trailer
+  present. Rewrite is idempotent — running the filter on
+  already-clean messages is a no-op. Note: all SHAs captured in the
+  "Phase commit SHAs" block below are POST-rewrite (the original
+  pre-rewrite SHAs are no longer reachable from `HEAD`).
 - **T156: kustomize render-assertion verified (R4-Late, closes
   NEW-C1)** — `kubectl kustomize
   deploy/kustomize/secret-broker/openbao` output matches
@@ -1177,33 +1204,45 @@ Populate after Phase 13 closes. Template entries to fill:
 **Phase commit SHAs (populated incrementally as each sub-phase lands
 on `008-openbao-provider`):**
 
-- **Phase 13a (T126–T129, Make Gate Self-Consistency)** — `5cb47e5`
+> **Note:** SHAs below are POST-rewrite. T153 applied
+> `git filter-branch --msg-filter` across all 17 unpushed Phase 13
+> commits, which changed every commit hash. Pre-rewrite SHAs
+> referenced earlier in the task thread (e.g. `5cb47e5`, `7ce6c34`,
+> `f26b359`, `f68f609`, `960b822`, `7ca21ea`) are no longer reachable
+> from `HEAD` on `008-openbao-provider`; they remain addressable in
+> the object DB via dangling references until garbage-collected.
+
+- **Phase 13a (T126–T129, Make Gate Self-Consistency)** — `6ef253d`
   (`feat(008): make gate self-consistency — workspace-local tool
   bootstrap #ai-powered`).
 - **Phase 13b (T130–T133, Lifecycle Cleanup on Server Exit)** —
-  `7ce6c34` (`feat(008): lifecycle cleanup on server exit —
+  `bbb288f` (`feat(008): lifecycle cleanup on server exit —
   shutdownAll helper + errors.Join #ai-powered`).
-- **Phase 13c (T134–T136, Health Context Budget)** — `1c40281`
+- **Phase 13c (T134–T136, Health Context Budget)** — `1e31063`
   (`feat(008): health context budget — HealthWithContext + broker
   aggregation timeout #ai-powered`).
 - **Phase 13d (T137–T139, Config Validation + Helper Cleanup)** —
-  `651dabd` (`feat(008): centralized path_prefix validator + postgres
+  `88d3866` (`feat(008): centralized path_prefix validator + postgres
   helper cleanup #ai-powered`).
-- **Phase 13e (T140–T142, Code Hygiene)** — `eb236ce` (`feat(008):
+- **Phase 13e (T140–T142, Code Hygiene)** — `1e49506` (`feat(008):
   Phase 13e code hygiene (sync cleanup, backoff clamp, Eventually)
   #ai-powered`).
 - **Phase 13f (T143–T145, Broker-Boundary Completeness)** —
-  `f26b359` (`feat(008): Phase 13f broker-boundary completeness
+  `e218406` (`feat(008): Phase 13f broker-boundary completeness
   (T143-T145) #ai-powered`).
-- **Phase 13g (T146–T154, Final Gate Re-Run R4)** — `<pending>`.
+- **Phase 13g (T146–T154, Final Gate Re-Run R4)** — `dd9395d`
+  (`docs(008): Phase 13g final gate + T154 execution notes (R4)
+  #ai-powered`).
 - **Phase 13h (T155–T156, R4-Late Overlay Self-Containment)** —
-  `f68f609` (`feat(008): Phase 13h overlay self-containment
+  `7e56a2e` (`feat(008): Phase 13h overlay self-containment
   (T155-T156) #ai-powered`).
 - **Phase 13i (T157–T160, R4-Late Postgres Helper Migration)** —
-  `960b822` (`feat(008): Phase 13i postgres helper migration
-  (T157-T160) #ai-powered`).
+  `364d47a` (`feat(008): Phase 13i postgres helper migration
+  (T157-T160) #ai-powered`) + follow-up lint cleanup `25b8df5`
+  (`fix(008): pgcontainer lint cleanup — ctx-first + WithDeadline
+  #ai-powered`).
 - **Phase 13j (T161, R4-Late Quickstart Contract Alignment)** —
-  `7ca21ea` (`docs(008): Phase 13j quickstart contract alignment
+  `db302c6` (`docs(008): Phase 13j quickstart contract alignment
   (T161) #ai-powered`).
 
 ---
