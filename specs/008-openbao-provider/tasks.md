@@ -2049,6 +2049,52 @@ T176–T193 checkbox on `008-openbao-provider` before this re-plan
 opened. T194 therefore captures verification evidence rather than
 re-flipping checkboxes.
 
+**Late-arriving addendum (AGE-331 comment
+`92427482-c92e-4456-828f-6dfe36929c64`).** After the initial
+F1/F2/F3 re-plan commit landed, the Task Owner appended four
+additional findings (F4–F7) from a further Codex Code Reviewer
+pass. They are folded into the same Phase 15g cycle (and the same
+Phase 15h gate) to preserve a single R5-v3 boundary rather than
+opening an R5-v4 mid-cycle:
+
+- **F4 [Critical]** — TDD ordering violation in Phase 15c/15d.
+  `T188` landed **after** T185/T186/T187 and `T191` landed
+  **after** T190, co-located in the same implementation commit
+  `7994518a6b73ff6d4da3d54e57457e8124525cbe` as the behaviour
+  changes they regress. The violation is historical and cannot be
+  un-landed; remediation is documentation-only (a retrospective
+  callout at each affected checkpoint) plus a binding commitment
+  to strict test-first ordering for every subsequent task in this
+  plan (T199, T200, T203 are test-first-by-design below).
+- **F5 [High]** — Quickstart Acceptance #1 (clean-host
+  walkthrough, §0(a)–§5 on a host with no prior project context)
+  was deferred to "Verifier during Phase 15f re-gate" in the T193
+  evidence block (see tasks.md `#### T193 Acceptance #1 —
+  Quickstart Walkthrough` "Deferred to Verifier" paragraph), but
+  no such execution is recorded anywhere in branch history. The
+  acceptance remains open.
+- **F6 [High]** — Split-brain between lifecycle state and health
+  reporting in `pkg/openbao/provider.go`. `Get()` at
+  `provider.go:178` short-circuits to
+  `secret.ErrProviderUnavailable` when
+  `p.lifecycle != nil && p.lifecycle.IsDegraded()` is true, but
+  `HealthWithContext()` at `provider.go:417-459` never consults
+  the same flag. A degraded lifecycle therefore returns
+  `ErrProviderUnavailable` to every secret caller while
+  simultaneously reporting `Healthy: true` to `/healthz` via
+  `internal/broker/service/broker.go:219-227`.
+- **F7 [Medium]** — R5-v2 acceptance #2 (canonical trailer audit)
+  remains manual. The Makefile (`Makefile:19-23` target list and
+  `Makefile:47-147` target bodies) exposes no `lint-commits`
+  target; the audit is re-run by hand every Phase 15x re-gate,
+  which violates the "reproducible, CI-gateable" contract implicit
+  in the R5-v2 gate ladder.
+
+Plan authority for F4–F7: `plan.md` "R5 Remediation Addendum #3b
+(R5-v3 Extended — F4–F7)", Themes 47–50. Task numbering
+continues from T197 through T204; the original T197 final-gate
+task is renumbered to T205 (see Phase 15h below).
+
 - [ ] T194 Verify F1 closure at HEAD (no modifications permitted)
       in `specs/008-openbao-provider/tasks.md`. Evidence to
       capture inline in the R5-v3 Execution Notes:
@@ -2118,6 +2164,208 @@ re-flipping checkboxes.
         in the existing four `TestTokenAuth_Login_*` cases; it
         complements, not replaces, them. [Story: Post-Merge
         Quality / F3; Plan: Theme 46.3]
+- [ ] T197 TDD ordering retrospective for Phase 15c/15d
+      (`specs/008-openbao-provider/tasks.md`). Insert a
+      **"TDD Ordering Note (R5-v3 / F4)"** callout block
+      immediately **before** the existing
+      `**Checkpoint (Phase 15c):**` line AND immediately **before**
+      the existing `**Checkpoint (Phase 15d):**` line. Each
+      callout MUST:
+      - Name the specific tasks that landed in test-after order
+        (15c: T188 landed with T185/T186/T187 in the same commit;
+        15d: T191 landed with T190 in the same commit).
+      - Pin the commit SHA where the violation landed
+        (`7994518a6b73ff6d4da3d54e57457e8124525cbe`).
+      - State explicitly, verbatim: **"This is a historical
+        test-after ordering violation. No rollback is attempted;
+        the remediation is this retrospective acknowledgement plus
+        the binding commitment below."**
+      - Commit to the binding policy, verbatim: **"Every
+        subsequent task in this plan (T199, T200, T203) is
+        authored test-first, with RED evidence recorded in the
+        Phase 15 Execution Notes before the corresponding
+        implementation task is started."**
+      This task edits **only** tasks.md. No production code or
+      test code is touched. [Story: Post-Merge Quality / F4; Plan:
+      Theme 47]
+- [ ] T198 Close Quickstart Acceptance #1 (R5-v3 / F5) by
+      executing the clean-host walkthrough end-to-end and
+      embedding the evidence in the Phase 15 Execution Notes.
+      Execution surface:
+      - A host that has never seen this repository (a disposable
+        container/VM equivalent is acceptable —
+        `docker run --rm -it ubuntu:24.04 bash` with `git`,
+        `curl`, `docker`, `go`, and `jq` installed on demand
+        satisfies "clean-host" for this acceptance item).
+      - Follow `specs/008-openbao-provider/quickstart.md` sections
+        §0(a) through §5 verbatim, with no shortcuts and no
+        reliance on pre-installed tooling beyond the base image.
+      - Capture, inline in the Phase 15 Execution Notes under a
+        new **"T198 — Clean-Host Quickstart Walkthrough Evidence"**
+        sub-section:
+        - Host identity: `uname -srm`, `cat /etc/os-release` (or
+          macOS equivalent), `date -u`.
+        - The literal stdout/stderr of every §0(a)–§5 block,
+          including `docker compose up -d --build`,
+          `bin/secret-broker` start, the session-token mint block
+          (§4.5), and the
+          `bin/secret-broker GET /secrets/db-password` round-trip
+          (§5) returning the seeded secret value.
+        - The contents of the `.audit/*.jsonl` file(s) produced
+          by the round-trip, demonstrating the end-to-end audit
+          chain from session mint → secret fetch → audit emit.
+      - Acceptance: the round-trip in §5 returns the seeded value
+        **without** any manual repair to the quickstart. Any
+        required quickstart correction MUST be captured as a
+        follow-up task under a new Phase 15g sub-row and treated
+        as an implicit F5 extension (forcing another R5-v3 loop).
+      [Story: Post-Merge Quality / F5; Plan: Theme 48]
+- [ ] T199 Test-first RED unit for F6 split-brain in
+      `pkg/openbao/provider_test.go`. Add
+      `TestHealthWithContext_DegradedLifecycle_ReportsUnhealthy`
+      that:
+      - Constructs a `Provider` with a
+        `fakeLifecycle{degraded: true}` stub (the same pattern
+        already used by
+        `TestGet_DegradedLifecycle_ReturnsUnavailableWithoutCallingServer`
+        in `provider_test.go`).
+      - Injects an HTTP round-tripper that flags any outbound
+        call (`serverCalled = true`) and asserts the flag remains
+        `false` after the health probe (no network I/O allowed
+        when the lifecycle is already degraded).
+      - Asserts `hs := p.HealthWithContext(context.Background());
+        assert.False(t, hs.Healthy); assert.Equal(t,
+        "lifecycle degraded", hs.Reason)` (canonical reason
+        string — MUST match T202's implementation verbatim).
+      This task MUST land **before** T201/T202 and MUST be
+      observed in a RED state at least once
+      (`go test ./pkg/openbao/ -run
+      TestHealthWithContext_DegradedLifecycle_ReportsUnhealthy
+      -count=1` fails on HEAD with "Healthy == true" or
+      equivalent) before T201/T202 lands. RED evidence (the
+      literal test output) MUST be appended to Execution Notes
+      under **"T199 — RED Evidence"**. [Story: Post-Merge Quality
+      / F6; Plan: Theme 49.1]
+- [ ] T200 Test-first RED system test for F6 split-brain in
+      `tests/system/us6_openbao_health_test.go`. Add
+      `TestUS6_Health_DegradedLifecycleSplitBrain` that:
+      - Starts the Testcontainers-backed OpenBao dev server
+        (using the existing `newOpenBaoTestEnv` /
+        `newTokenAuthProviderWithTokenFile` helpers already used
+        by `TestUS6_Health_SealUnseal` and
+        `TestUS6_Health_TokenRevoked` in the same file).
+      - Asserts `provider.Health().Healthy == true` on a fresh
+        provider (baseline sanity check).
+      - Forces the embedded `TokenLifecycleManager` into a
+        degraded state via the canonical failure path
+        (the approach already exercised by
+        `TokenLifecycleManager_DegradedOnFailure_Deterministic`
+        in `pkg/openbao/token_lifecycle_test.go:238` — expiry +
+        re-auth failure — adapted to a system-test harness with
+        a real OpenBao).
+      - Asserts both `provider.Get(ctx, "db/password")` returns
+        `secret.ErrProviderUnavailable` **and**
+        `provider.Health().Healthy == false` with
+        `Reason == "lifecycle degraded"`.
+      File MUST carry the `//go:build system` tag and run under
+      `make test-system`. RED evidence (system-test output on
+      HEAD, demonstrating the split-brain: `Get` returns
+      `ErrProviderUnavailable` while `Health()` still returns
+      `Healthy: true`) MUST be appended to Execution Notes under
+      **"T200 — RED Evidence"** before T201/T202 lands. [Story:
+      Post-Merge Quality / F6; Plan: Theme 49.2]
+- [ ] T201 Refactor: extract a shared `isOperational()` predicate
+      on `*Provider` in `pkg/openbao/provider.go`. Signature:
+      `func (p *Provider) isOperational() (ok bool, reason string)`.
+      Body consolidates the **existing** degraded-lifecycle check
+      currently hard-coded at `provider.go:178-188`:
+      - Returns `(false, "lifecycle degraded")` when
+        `p.lifecycle != nil && p.lifecycle.IsDegraded()`.
+      - Returns `(true, "")` otherwise.
+      `Get()` at `provider.go:178` MUST be rewritten to call the
+      helper:
+      `if ok, _ := p.isOperational(); !ok { return nil,
+      secret.ErrProviderUnavailable }` — behaviour-preserving
+      (T199 and T200 remain RED at this step; no behavioural
+      change to `HealthWithContext` yet, that is T202). This task
+      is scoped to the refactor only; no test-file edits permitted.
+      [Story: Post-Merge Quality / F6; Plan: Theme 49.3]
+- [ ] T202 Wire `HealthWithContext` to the shared predicate. In
+      `pkg/openbao/provider.go` (entry point of
+      `HealthWithContext` at line 417), immediately after the
+      existing `ctx.Err()` short-circuit (currently lines 418–422)
+      and **before** `effectiveHealthBudget` /
+      `client.Sys().HealthWithContext`, insert:
+
+      ```go
+      if ok, reason := p.isOperational(); !ok {
+          p.otel.healthCheck.Add(ctx, 1,
+              metric.WithAttributes(resultAttr("unhealthy")))
+          p.logger.Warn("openbao.health.lifecycle_degraded")
+          return secret.HealthStatus{Healthy: false, Reason: reason}
+      }
+      ```
+
+      After T202 lands:
+      - T199 transitions RED → GREEN (unit).
+      - T200 transitions RED → GREEN (system).
+      - `/healthz` and `/secrets/*` now agree under degraded
+        lifecycle (end of split-brain).
+      GREEN evidence (both T199 and T200 on the same SHA) MUST be
+      appended to Execution Notes under **"T202 — GREEN Evidence"**.
+      [Story: Post-Merge Quality / F6; Plan: Theme 49.4]
+- [ ] T203 Test-first RED shell regression for F7
+      `make lint-commits`. Add a pure-POSIX assertion script at
+      `scripts/tests/lint-commits_test.sh` that:
+      - Creates a throw-away `git init` sandbox under
+        `$(mktemp -d)`.
+      - Seeds three commits in the sandbox: (a) canonical
+        `Co-Authored-By: Paperclip <noreply@paperclip.ing>`
+        trailer — MUST pass; (b) wrong-casing
+        `co-authored-by: Paperclip <noreply@paperclip.ing>` —
+        MUST fail; (c) missing trailer entirely — MUST fail.
+      - Invokes the **not-yet-implemented**
+        `make -C <repo-root> lint-commits
+        COMMIT_RANGE=<sandbox-range>` from the sandbox and
+        asserts the exit codes (0 / 1 / 1) and that stderr
+        contains the offending commit SHA on each failure case.
+      The script MUST be executable (`chmod +x`) and runnable
+      stand-alone via `bash scripts/tests/lint-commits_test.sh`
+      (no `bats` dependency). RED evidence: on HEAD the script
+      MUST fail with
+      ``make: *** No rule to make target `lint-commits`. Stop.``
+      (or equivalent). Capture the literal error in Execution
+      Notes under **"T203 — RED Evidence"** before T204 lands.
+      [Story: Post-Merge Quality / F7; Plan: Theme 50.1]
+- [ ] T204 Implement the `lint-commits` Makefile target in
+      `Makefile`. Contract:
+      - Target name: `lint-commits` (declared in the top-level
+        `.PHONY` list and exposed in the `help` listing alongside
+        existing `lint`, `test-unit`, `vulncheck`).
+      - Accepts `COMMIT_RANGE` as an environment/override
+        variable; default value `HEAD~20..HEAD`.
+      - For each commit SHA in the range, parses trailers via
+        `git interpret-trailers --parse --trim-empty` and asserts
+        that the canonical `Co-Authored-By: Paperclip
+        <noreply@paperclip.ing>` token appears verbatim (exact
+        casing, exact whitespace). Non-matching commits cause
+        the target to exit non-zero and emit to stderr the
+        offending SHA plus the parsed trailer block.
+      - Implementation is an inline `bash -eu -o pipefail` recipe
+        (consistent with existing Makefile recipes); no new
+        scripts introduced under `scripts/` beyond the T203 test
+        harness.
+      After T204 lands:
+      - T203 transitions RED → GREEN.
+      - `make help` lists `lint-commits`.
+      - `make lint-commits COMMIT_RANGE=d76d7f3..HEAD` exits 0
+        on the current branch (the R5-v2 canonical audit is now
+        reproducible).
+      GREEN evidence (T203 PASS + a clean
+      `make lint-commits COMMIT_RANGE=d76d7f3..HEAD` run on the
+      current branch) MUST be appended to Execution Notes under
+      **"T204 — GREEN Evidence"**. [Story: Post-Merge Quality /
+      F7; Plan: Theme 50.2]
 
 **Checkpoint (Phase 15g):** T194 evidence captured in Execution
 Notes AND T195 rewrites both the docstring and the companion
@@ -2125,13 +2373,25 @@ comment AND `rg -n 'SHA-256 prefix|hashed-prefix|hashed-service-token' pkg/openb
 returns empty AND `rg -n 'literal string prefix' pkg/openbao/auth.go`
 matches at least twice (docstring + companion block) AND
 `go test ./pkg/openbao/ -run TestTokenAuth_Login -count=1` reports
-five `TestTokenAuth_Login_*` cases, five passed.
+five `TestTokenAuth_Login_*` cases, five passed AND T197
+retrospective callouts are present at both the Phase 15c and
+Phase 15d checkpoints (each naming the offending tasks and pinning
+commit `7994518`) AND T198 clean-host walkthrough evidence is
+captured in Execution Notes AND T199 and T200 land RED on HEAD
+(evidence captured) AND T201 refactor is behaviour-preserving
+(T199/T200 remain RED after T201) AND T202 transitions T199 and
+T200 to GREEN on the same SHA (evidence captured) AND T203 lands
+RED on HEAD (evidence captured) AND T204 exposes
+`lint-commits` in `make help` and transitions T203 to GREEN
+(evidence captured).
 
 ### Phase 15h: Final Gate Re-Run (R5-v3) ⚠️ BLOCKING
 
-- [ ] T197 Final-gate re-run for R5-v3. Re-executes the full
-      Phase 15f ladder (items 1–12) AND the three new R5-v3
-      acceptance items from `plan.md` Addendum #3:
+- [ ] T205 Final-gate re-run for R5-v3. Re-executes the full
+      Phase 15f ladder (items 1–12) AND the three original R5-v3
+      acceptance items from `plan.md` Addendum #3 (items 13–15)
+      AND the four R5-v3 extended acceptance items from `plan.md`
+      Addendum #3b (items 16–19).
       1–12. All Phase 15f steps (fmt/lint/test-unit/test-system
       ×2/vulncheck + Phase 14 items 1–9 + R5-v2 items 9–12).
       13. **R5-v3 acceptance — F1 verified closed (T194).**
@@ -2154,17 +2414,59 @@ five `TestTokenAuth_Login_*` cases, five passed.
           `go test ./pkg/openbao/ -run TestTokenAuth_Login -count=1`
           reports five test cases run, five passed (one new +
           four pre-existing from T191).
+      16. **R5-v3 extended acceptance — F4 retrospective inserted
+          (T197).**
+          `rg -n 'TDD Ordering Note \(R5-v3 / F4\)' specs/008-openbao-provider/tasks.md`
+          matches exactly twice (once immediately before the
+          Phase 15c checkpoint, once immediately before the
+          Phase 15d checkpoint), AND each callout contains the
+          verbatim string `7994518a6b73ff6d4da3d54e57457e8124525cbe`,
+          AND each callout contains the binding-commitment
+          sentence required by T197.
+      17. **R5-v3 extended acceptance — F5 clean-host walkthrough
+          (T198).** The Phase 15 Execution Notes contain a
+          **"T198 — Clean-Host Quickstart Walkthrough Evidence"**
+          sub-section that includes §0(a)–§5 command output from
+          a fresh host, a successful
+          `bin/secret-broker GET /secrets/db-password` round-trip
+          returning the seeded value, and the resulting
+          `.audit/*.jsonl` content.
+      18. **R5-v3 extended acceptance — F6 unified health
+          (T199/T200/T201/T202).**
+          `go test ./pkg/openbao/ -run
+          TestHealthWithContext_DegradedLifecycle_ReportsUnhealthy
+          -count=1` (unit) reports PASS, AND
+          `go test -tags=system ./tests/system/ -run
+          TestUS6_Health_DegradedLifecycleSplitBrain -count=1`
+          (system) reports PASS, AND
+          `rg -n 'isOperational' pkg/openbao/provider.go`
+          matches at least three times (helper definition +
+          `Get` call-site + `HealthWithContext` call-site), AND
+          the RED-before-GREEN chronology is captured in the
+          Execution Notes (T199 RED → T200 RED → T201 refactor →
+          T202 wire → T199+T200 GREEN).
+      19. **R5-v3 extended acceptance — F7 `make lint-commits`
+          target (T203/T204).** `make help | grep -q lint-commits`
+          exits 0, AND
+          `bash scripts/tests/lint-commits_test.sh` exits 0, AND
+          `make lint-commits COMMIT_RANGE=d76d7f3..HEAD` exits 0
+          on the current branch, AND the RED-before-GREEN
+          chronology is captured in the Execution Notes (T203
+          RED → T204 implement → T203 GREEN).
       Any failure loops back into Phase 15g (another remediation
-      pass — zero-deferral policy). Only a full-green T197 pass
+      pass — zero-deferral policy). Only a full-green T205 pass
       clears the Post-R5-v3 Gate. Evidence for acceptance items
-      13–15 MUST be appended inline to the Phase 15 Execution
-      Notes under a new "R5-v3 remediation evidence" sub-section.
-      [Story: Post-Merge Quality / R5-v3 Re-Gate; Plan: Theme 46]
+      13–19 MUST be appended inline to the Phase 15 Execution
+      Notes under the **"R5-v3 remediation evidence"** sub-section.
+      [Story: Post-Merge Quality / R5-v3 Re-Gate; Plan: Theme
+      46 + 47 + 48 + 49 + 50]
 
-**Checkpoint (Phase 15h / T197):** All Phase 14f checks pass AND
-all four R5-v2 acceptance items (9–12) pass AND all three R5-v3
-acceptance items (13–15) pass AND the R5-v3 Execution Notes
-sub-section captures the evidence inline.
+**Checkpoint (Phase 15h / T205):** All Phase 14f checks pass AND
+all four R5-v2 acceptance items (9–12) pass AND all three
+original R5-v3 acceptance items (13–15) pass AND all four R5-v3
+extended acceptance items (16–19) pass AND the R5-v3 Execution
+Notes sub-section captures the evidence inline for every item
+13–19.
 
 ### Dependencies & Parallelization (Phase 15)
 
@@ -2198,21 +2500,43 @@ sub-section captures the evidence inline.
   Steps within T193 are sequential (same ladder as Phase 14f —
   `fmt` → `lint` → `test-unit` → `test-system` ×2 → `vulncheck` →
   acceptance items 1–4).
-- **15g (T194, T195, T196):** T194 is a verification-only task
-  (no file edit beyond flipping its own checkbox + appending
-  evidence to Execution Notes) and MAY run in parallel with T195
-  and T196. T195 (`pkg/openbao/auth.go` docstring/comment
-  rewrite) and T196 (`pkg/openbao/auth_test.go` positive-branch
-  test) touch disjoint files and MAY land in parallel with each
-  other after T194. Tightest in-phase order:
-  `T194 ∥ T195 ∥ T196`.
-- **15h (T197):** Executes ONLY after every 15g task is `[X]`.
-  Steps within T197 are sequential (Phase 15f ladder re-run —
-  items 1–12 — followed by new R5-v3 acceptance items 13–15).
-  Any failure during Phase 15h loops back into 15g for another
-  remediation pass (zero-deferral) and is NOT a Software
-  Engineer–level fix: a failure in items 13–15 implies a
-  Principal-Engineer re-plan (R5-v4).
+- **15g (T194–T204):** Splits into three independent bundles
+  that touch disjoint surface areas and MAY run in parallel at
+  the phase level:
+  - **Doc/verify bundle (F1/F2/F3/F4/F5):** T194 ∥ T195 ∥ T196 ∥
+    T197 ∥ T198. T194 is verification-only (no file edit beyond
+    flipping its own checkbox + appending evidence). T195
+    (`pkg/openbao/auth.go` docstring/comment rewrite), T196
+    (`pkg/openbao/auth_test.go` positive-branch test), T197
+    (`tasks.md` retrospective callouts), and T198 (Execution
+    Notes walkthrough capture) touch disjoint files and MAY
+    land in parallel with each other.
+  - **F6 unification ladder:** T199 → T200 → T201 → T202. T199
+    (unit RED) and T200 (system RED) MUST each be observed RED
+    on HEAD (evidence captured in Execution Notes) before T201
+    (refactor, behaviour-preserving) lands. T201 MUST land
+    before T202 (wire `HealthWithContext` to `isOperational()`).
+    T199 and T200 transition RED → GREEN only after T202. No
+    step in this ladder may be skipped or reordered.
+  - **F7 lint-commits ladder:** T203 → T204. T203 (shell-level
+    RED assertion script) MUST be observed RED on HEAD
+    (evidence captured) before T204 (Makefile target
+    implementation) lands. T203 transitions RED → GREEN only
+    after T204.
+  The three bundles touch disjoint surface areas (tasks.md /
+  Execution Notes; `pkg/openbao/provider*.go`; Makefile +
+  `scripts/tests/`) and MAY run in parallel. Tightest in-phase
+  order:
+  `(T194 ∥ T195 ∥ T196 ∥ T197 ∥ T198) ∥ (T199 → T200 → T201 →
+  T202) ∥ (T203 → T204)`.
+- **15h (T205):** Executes ONLY after every 15g task is `[X]`.
+  Steps within T205 are sequential (Phase 15f ladder re-run —
+  items 1–12 — followed by R5-v3 acceptance items 13–15 and
+  R5-v3 extended acceptance items 16–19). Any failure during
+  Phase 15h loops back into 15g for another remediation pass
+  (zero-deferral) and is NOT a Software Engineer–level fix: a
+  failure in items 13–19 implies a Principal-Engineer re-plan
+  (R5-v4).
 
 ### Traceability Matrix (Phase 15 finding → task)
 
@@ -2226,7 +2550,11 @@ sub-section captures the evidence inline.
 | F1 (Phase-15 checkboxes T176–T193 left `[ ]` despite branch-history implementation) | High | Code Reviewer (AGE-333) | 46.1 | T194 (verification only; already closed at HEAD via commit `d76d7f3`) |
 | F2 (`errLookupSelfTokenMismatch` docstring + companion comment describe prefix tolerance as "SHA-256"/"hashed" when code is a literal `strings.HasPrefix`) | Low | Quality Reviewer (AGE-337) | 46.2 | T195 |
 | F3 (T191 suite missing positive-branch test for `strings.HasPrefix` tolerance path in `tokenAuth.Login`) | Low | Quality Reviewer (AGE-337) | 46.3 | T196 |
-| R5-v3 re-gate (Phase 15f ladder re-run + F1/F2/F3 acceptance items 13–15) | N/A (gate scaffolding) | Phase 15 re-plan | 46 | T197 |
+| F4 (TDD ordering violation — T188 landed with T185/T186/T187 and T191 landed with T190 in commit `7994518`) | Critical | Code Reviewer (AGE-331 addendum) | 47 | T197 (retrospective callouts in `tasks.md`, docs-only; binding test-first commitment for T199/T200/T203) |
+| F5 (Quickstart Acceptance #1 — clean-host §0(a)–§5 walkthrough never recorded in branch history) | High | Code Reviewer (AGE-331 addendum) | 48 | T198 |
+| F6 (split-brain between `Provider.Get()` degraded short-circuit and `Provider.HealthWithContext()` health probe) | High | Code Reviewer (AGE-331 addendum) | 49.1–49.4 | T199 (unit RED), T200 (system RED), T201 (refactor `isOperational()`), T202 (wire `HealthWithContext`) |
+| F7 (`make lint-commits` target missing; canonical-trailer audit re-run manually every re-gate) | Medium | Code Reviewer (AGE-331 addendum) | 50.1–50.2 | T203 (shell-level RED assertion), T204 (Makefile target implementation) |
+| R5-v3 re-gate (Phase 15f ladder re-run + F1/F2/F3 acceptance items 13–15 + F4/F5/F6/F7 acceptance items 16–19) | N/A (gate scaffolding) | Phase 15 re-plan | 46 + 47 + 48 + 49 + 50 | T205 |
 
 ### Phase 15 Execution Notes (R5-v2)
 
@@ -2569,8 +2897,8 @@ ready for commit and Verifier hand-off via AGE-332 / AGE-331.
 | 15c. R5-v2 High — Reject Empty ClientToken (R1-new) | T184–T188 (5) | T184 → (T185∥T186∥T187) → T188 |
 | 15d. R5-v2 Medium — lookup-self Positive Proof (R2-new) | T189–T192 (4) | T189 → T190 → T191; T192 in 15f |
 | 15e. Final Gate Re-Run (R5-v2) | T193 (1) | Sequential (all 15a–15d first) |
-| 15g. R5-v3 Remediation (F1/F2/F3) | T194–T196 (3) | T194 ∥ T195 ∥ T196 |
-| 15h. Final Gate Re-Run (R5-v3) | T197 (1) | Sequential (all 15g first) |
+| 15g. R5-v3 Remediation (F1–F7) | T194–T204 (11) | `(T194 ∥ T195 ∥ T196 ∥ T197 ∥ T198) ∥ (T199 → T200 → T201 → T202) ∥ (T203 → T204)` |
+| 15h. Final Gate Re-Run (R5-v3) | T205 (1) | Sequential (all 15g first) |
 | **Initial (R1)** | **53 tasks** | |
 | **Remediation (R2)** | **48 tasks (T054–T101)** | |
 | **Remediation (R3)** | **24 tasks (T102–T125)** | |
@@ -2578,8 +2906,8 @@ ready for commit and Verifier hand-off via AGE-332 / AGE-331.
 | **Remediation (R4-Late)** | **7 tasks (T155–T161)** | |
 | **Remediation (R5)** | **14 tasks (T162–T175)** | |
 | **Remediation (R5-v2)** | **18 tasks (T176–T193)** | |
-| **Remediation (R5-v3)** | **4 tasks (T194–T197)** | |
-| **Total** | **197 tasks** | |
+| **Remediation (R5-v3)** | **12 tasks (T194–T205)** | |
+| **Total** | **205 tasks** | |
 
 ---
 
