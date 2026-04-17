@@ -836,6 +836,63 @@ func TestHealthWithContext_AlreadyCancelled(t *testing.T) {
 	assert.False(t, called, "no outbound call must be issued when ctx is already cancelled")
 }
 
+// TestHealthWithContext_DegradedLifecycle_ReportsUnhealthy is the R5-v3 / F6
+// unit RED test that pins the split-brain finding between Provider.Get()
+// and Provider.HealthWithContext() under a degraded TokenLifecycleManager.
+//
+// Context: TestGet_DegradedLifecycle_ReturnsUnavailableWithoutCallingServer
+// (~line 549 above) already proves that when p.lifecycle.IsDegraded() is
+// true, Get() short-circuits to secret.ErrProviderUnavailable without
+// hitting the network. HealthWithContext() at pkg/openbao/provider.go:417
+// never consults p.lifecycle — it goes straight from the ctx.Err()
+// short-circuit to client.Sys().HealthWithContext. That asymmetry means a
+// provider whose token lifecycle has permanently failed can continue to
+// report Healthy == true on /healthz while every call on /secrets/*
+// returns ErrProviderUnavailable. Operators and autoscalers see "green"
+// health and so do not evict or restart the broker; callers get the
+// worst of both worlds (F6).
+//
+// This test pins the post-remediation contract (per T202):
+//   - When p.lifecycle.IsDegraded() is true, HealthWithContext() MUST NOT
+//     issue any outbound call to the OpenBao server (mirrors the Get()
+//     short-circuit; preserves the broker's aggregate health-check budget
+//     under H2/H3/M1 when the lifecycle is already known-bad).
+//   - HealthStatus.Healthy MUST be false.
+//   - HealthStatus.Reason MUST be exactly "lifecycle degraded" — the
+//     canonical reason string agreed with T202's implementation block.
+//
+// On current HEAD (pre-T202) this test MUST FAIL because
+// HealthWithContext() skips the lifecycle check and contacts the server.
+// The expected RED symptom is EITHER (a) Healthy == true (if the test
+// handler happens to satisfy every probe stage), OR (b) a non-
+// "lifecycle degraded" Reason from some downstream stage. Either failure
+// mode is a valid RED signal; the captured RED evidence in the tasks.md
+// Execution Notes will show the actual symptom observed.
+// (Story: Post-Merge Quality / F6; Plan: Theme 49.1; R5-v3 / T199)
+func TestHealthWithContext_DegradedLifecycle_ReportsUnhealthy(t *testing.T) {
+	serverCalled := false
+	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		serverCalled = true
+		w.WriteHeader(http.StatusOK)
+	})
+
+	client := newTestClient(t, handler)
+	p := newTestProvider(t, client, 2, "")
+	p.lifecycle = &fakeLifecycle{degraded: true}
+
+	hs := p.HealthWithContext(context.Background())
+
+	assert.False(t, hs.Healthy,
+		"HealthWithContext must report unhealthy when the token "+
+			"lifecycle is degraded (F6 split-brain with Get())")
+	assert.Equal(t, "lifecycle degraded", hs.Reason,
+		"Reason must be the canonical \"lifecycle degraded\" string "+
+			"(verbatim contract with T202's implementation)")
+	assert.False(t, serverCalled,
+		"HealthWithContext must not hit the network while the "+
+			"lifecycle is already degraded (mirrors Get()'s short-circuit)")
+}
+
 // TestHealthWithContext_CallerDeadlineOverridesHealthTimeout verifies that
 // when the caller's remaining deadline is tighter than p.healthTimeout, the
 // sub-context times out before the configured health timeout would fire.
