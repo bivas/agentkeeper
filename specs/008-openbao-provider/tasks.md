@@ -2023,6 +2023,149 @@ after Phase 15a–15d have all landed green.
 all four R5-v2 acceptance items pass AND Phase 15 Execution Notes
 capture the evidence inline.
 
+### Phase 15g: R5-v3 Remediation ⚠️ BLOCKING
+
+R5-v3 (Task-Owner consolidation on AGE-331, comment
+`15da0094-8408-441d-a5cc-a852c3b2e890`) merged three findings:
+
+- **F1 [High]** — `specs/008-openbao-provider/tasks.md` left
+  T176–T193 as `[ ]` even though every task had been implemented in
+  branch history.
+- **F2 [Low]** — The docstring on `errLookupSelfTokenMismatch`
+  (`pkg/openbao/auth.go:37-44`) and the companion block at
+  `pkg/openbao/auth.go:163-178` describe the `lookup-self` `id`
+  prefix tolerance as "SHA-256 prefix" / "hashed-prefix form",
+  but `pkg/openbao/auth.go:193` performs a literal
+  `strings.HasPrefix(trimToken, trimID)` check (no hashing).
+- **F3 [Low]** — `pkg/openbao/auth_test.go:434-626` (T191 suite)
+  exercises every rejection branch of `tokenAuth.Login` but never
+  the positive branch guarded by `strings.HasPrefix`.
+
+Plan authority: `plan.md` "R5 Remediation Addendum #3 (R5-v3
+Re-Plan — Phase 15g/15h)", Theme 46. Per the binding decision in
+Theme 46.1, F1 is already closed at HEAD — commit
+`d76d7f3566c633203d41c97e257be9ad37ef51e5` flipped every
+T176–T193 checkbox on `008-openbao-provider` before this re-plan
+opened. T194 therefore captures verification evidence rather than
+re-flipping checkboxes.
+
+- [ ] T194 Verify F1 closure at HEAD (no modifications permitted)
+      in `specs/008-openbao-provider/tasks.md`. Evidence to
+      capture inline in the R5-v3 Execution Notes:
+      - `git rev-parse HEAD`
+      - `git merge-base --is-ancestor d76d7f3566c633203d41c97e257be9ad37ef51e5 HEAD && echo "F1-commit-is-ancestor"`
+      - `grep -c '^- \[X\] T1[7-9][0-9]' specs/008-openbao-provider/tasks.md`
+        (must return `18` once T194 itself is flipped — i.e. T176
+        through T193 remain `[X]` and T194 becomes `[X]`).
+      - Confirm via `git log --oneline d76d7f3..HEAD -- specs/008-openbao-provider/tasks.md`
+        that no commit after `d76d7f3` re-unchecked T176–T193.
+      This task **does not** re-edit the T176–T193 checkboxes;
+      doing so is an explicit review violation (R5-v3 Phase 15h
+      acceptance item 13). [Story: Post-Merge Quality / F1]
+- [ ] T195 [P] Rewrite the docstring on
+      `errLookupSelfTokenMismatch` in `pkg/openbao/auth.go:37-44`
+      and the companion comment block at
+      `pkg/openbao/auth.go:163-178` so that the `lookup-self` `id`
+      prefix tolerance is described in terms the code actually
+      implements:
+      - The supplied token (`client.Token()`, trimmed of
+        whitespace) is compared byte-for-byte against the trimmed
+        `id` returned by `lookup-self`.
+      - On inequality, `strings.HasPrefix(trimToken, trimID)`
+        determines whether the server-returned `id` is a **literal
+        string prefix** of the supplied token; if so, `Login`
+        accepts the response (OpenBao / Vault deployments that
+        deliberately return truncated literal prefixes remain
+        compatible).
+      - Both the docstring and the companion comment MUST include
+        the exact phrase "literal string prefix" (the Phase 15h
+        gate greps for it) and MUST cross-reference
+        `pkg/openbao/auth.go:193` so a future reader can verify
+        the behaviour against the single authoritative line.
+      - Remove every occurrence of "SHA-256 prefix", "hashed-prefix",
+        "hashed-service-token", and any language implying
+        hashing/derivation of tokens anywhere under `pkg/openbao/`
+        (verified by `rg -n 'SHA-256 prefix|hashed-prefix|hashed-service-token' pkg/openbao/`,
+        which must return empty after T195 lands).
+      No production-code logic change is permitted — the
+      `strings.HasPrefix` tolerance branch is intentional and out
+      of scope for this remediation. [Story: Post-Merge Quality /
+      F2; Plan: Theme 46.2]
+- [ ] T196 [P] Add a positive-branch regression test
+      `TestTokenAuth_Login_AcceptsTruncatedIDFromLookup` to
+      `pkg/openbao/auth_test.go` inside the T191 suite
+      (`TestTokenAuth_Login_*`, ~lines 434-626). Fixture and
+      assertions:
+      - Client token (via `api.Config.Token` /
+        `client.SetToken`): `"s.AbCdEfGh1234567890"` (or any
+        non-empty string whose first eight runes match the `id`
+        returned by the fixture).
+      - `/v1/auth/token/lookup-self` response: a fully-populated
+        payload whose `data.id` is a **proper** prefix of the
+        client token (for example `"s.AbCdEfGh"`), with a
+        non-empty `accessor`, `ttl` > 0, `renewable: true`, and
+        any other fields already asserted by
+        `TestTokenAuth_Login_PopulatesSecretAuthFromLookup`.
+      - Assertions:
+        - `Login` returns `(secret, nil)` with `secret != nil`.
+        - `secret.Auth.ClientToken` equals the **caller-supplied
+          token** (`"s.AbCdEfGh1234567890"`), NOT the truncated
+          `id`.
+        - `secret.Auth.Accessor`, `secret.Auth.Renewable`, and
+          `secret.Auth.LeaseDuration` are populated from the
+          `lookup-self` payload (matching the fixture).
+      - The test MUST NOT duplicate the negative-branch coverage
+        in the existing four `TestTokenAuth_Login_*` cases; it
+        complements, not replaces, them. [Story: Post-Merge
+        Quality / F3; Plan: Theme 46.3]
+
+**Checkpoint (Phase 15g):** T194 evidence captured in Execution
+Notes AND T195 rewrites both the docstring and the companion
+comment AND `rg -n 'SHA-256 prefix|hashed-prefix|hashed-service-token' pkg/openbao/`
+returns empty AND `rg -n 'literal string prefix' pkg/openbao/auth.go`
+matches at least twice (docstring + companion block) AND
+`go test ./pkg/openbao/ -run TestTokenAuth_Login -count=1` reports
+five `TestTokenAuth_Login_*` cases, five passed.
+
+### Phase 15h: Final Gate Re-Run (R5-v3) ⚠️ BLOCKING
+
+- [ ] T197 Final-gate re-run for R5-v3. Re-executes the full
+      Phase 15f ladder (items 1–12) AND the three new R5-v3
+      acceptance items from `plan.md` Addendum #3:
+      1–12. All Phase 15f steps (fmt/lint/test-unit/test-system
+      ×2/vulncheck + Phase 14 items 1–9 + R5-v2 items 9–12).
+      13. **R5-v3 acceptance — F1 verified closed (T194).**
+          `git merge-base --is-ancestor d76d7f3566c633203d41c97e257be9ad37ef51e5 HEAD`
+          exits 0, AND
+          `grep -c '^- \[X\] T1[7-9][0-9]' specs/008-openbao-provider/tasks.md`
+          returns `18`, AND no commit since `d76d7f3` re-unchecked
+          any T176–T193 box (verified by
+          `git log --oneline -S '[ ] T17' -S '[ ] T18' -S '[ ] T19' d76d7f3..HEAD -- specs/008-openbao-provider/tasks.md`
+          returning empty).
+      14. **R5-v3 acceptance — F2 literal-prefix wording (T195).**
+          `rg -n 'SHA-256 prefix|hashed-prefix|hashed-service-token' pkg/openbao/`
+          returns empty AND
+          `rg -n 'literal string prefix' pkg/openbao/auth.go`
+          matches at least twice (docstring line range 37–44 plus
+          companion block at 163–178).
+      15. **R5-v3 acceptance — F3 positive-branch test (T196).**
+          `go test ./pkg/openbao/ -run TestTokenAuth_Login_AcceptsTruncatedIDFromLookup -count=1`
+          reports PASS, AND
+          `go test ./pkg/openbao/ -run TestTokenAuth_Login -count=1`
+          reports five test cases run, five passed (one new +
+          four pre-existing from T191).
+      Any failure loops back into Phase 15g (another remediation
+      pass — zero-deferral policy). Only a full-green T197 pass
+      clears the Post-R5-v3 Gate. Evidence for acceptance items
+      13–15 MUST be appended inline to the Phase 15 Execution
+      Notes under a new "R5-v3 remediation evidence" sub-section.
+      [Story: Post-Merge Quality / R5-v3 Re-Gate; Plan: Theme 46]
+
+**Checkpoint (Phase 15h / T197):** All Phase 14f checks pass AND
+all four R5-v2 acceptance items (9–12) pass AND all three R5-v3
+acceptance items (13–15) pass AND the R5-v3 Execution Notes
+sub-section captures the evidence inline.
+
 ### Dependencies & Parallelization (Phase 15)
 
 - **15a (T176, T177, T178, T179):** T176, T177, T178 are three
@@ -2055,6 +2198,21 @@ capture the evidence inline.
   Steps within T193 are sequential (same ladder as Phase 14f —
   `fmt` → `lint` → `test-unit` → `test-system` ×2 → `vulncheck` →
   acceptance items 1–4).
+- **15g (T194, T195, T196):** T194 is a verification-only task
+  (no file edit beyond flipping its own checkbox + appending
+  evidence to Execution Notes) and MAY run in parallel with T195
+  and T196. T195 (`pkg/openbao/auth.go` docstring/comment
+  rewrite) and T196 (`pkg/openbao/auth_test.go` positive-branch
+  test) touch disjoint files and MAY land in parallel with each
+  other after T194. Tightest in-phase order:
+  `T194 ∥ T195 ∥ T196`.
+- **15h (T197):** Executes ONLY after every 15g task is `[X]`.
+  Steps within T197 are sequential (Phase 15f ladder re-run —
+  items 1–12 — followed by new R5-v3 acceptance items 13–15).
+  Any failure during Phase 15h loops back into 15g for another
+  remediation pass (zero-deferral) and is NOT a Software
+  Engineer–level fix: a failure in items 13–15 implies a
+  Principal-Engineer re-plan (R5-v4).
 
 ### Traceability Matrix (Phase 15 finding → task)
 
@@ -2065,6 +2223,10 @@ capture the evidence inline.
 | R1-new (jwt/AppRole auth + NewProvider + retryReauth accept empty ClientToken as success) | High | Verifier (AGE-327) | 43 | T184, T185, T186, T187, T188 |
 | R2-new (tokenAuth.Login accepts nil/empty lookup-self payload; synthesises Renewable: false, LeaseDuration: 0) | Medium | Verifier (AGE-327) | 44 | T189, T190, T191, T192 |
 | R5-v2 re-gate (canonical-parser trailer audit + hook hardening) | N/A (gate scaffolding) | Phase 15 re-plan | 42 + 45 | T193 (gate); T183 (hook) |
+| F1 (Phase-15 checkboxes T176–T193 left `[ ]` despite branch-history implementation) | High | Code Reviewer (AGE-333) | 46.1 | T194 (verification only; already closed at HEAD via commit `d76d7f3`) |
+| F2 (`errLookupSelfTokenMismatch` docstring + companion comment describe prefix tolerance as "SHA-256"/"hashed" when code is a literal `strings.HasPrefix`) | Low | Quality Reviewer (AGE-337) | 46.2 | T195 |
+| F3 (T191 suite missing positive-branch test for `strings.HasPrefix` tolerance path in `tokenAuth.Login`) | Low | Quality Reviewer (AGE-337) | 46.3 | T196 |
+| R5-v3 re-gate (Phase 15f ladder re-run + F1/F2/F3 acceptance items 13–15) | N/A (gate scaffolding) | Phase 15 re-plan | 46 | T197 |
 
 ### Phase 15 Execution Notes (R5-v2)
 
@@ -2407,6 +2569,8 @@ ready for commit and Verifier hand-off via AGE-332 / AGE-331.
 | 15c. R5-v2 High — Reject Empty ClientToken (R1-new) | T184–T188 (5) | T184 → (T185∥T186∥T187) → T188 |
 | 15d. R5-v2 Medium — lookup-self Positive Proof (R2-new) | T189–T192 (4) | T189 → T190 → T191; T192 in 15f |
 | 15e. Final Gate Re-Run (R5-v2) | T193 (1) | Sequential (all 15a–15d first) |
+| 15g. R5-v3 Remediation (F1/F2/F3) | T194–T196 (3) | T194 ∥ T195 ∥ T196 |
+| 15h. Final Gate Re-Run (R5-v3) | T197 (1) | Sequential (all 15g first) |
 | **Initial (R1)** | **53 tasks** | |
 | **Remediation (R2)** | **48 tasks (T054–T101)** | |
 | **Remediation (R3)** | **24 tasks (T102–T125)** | |
@@ -2414,7 +2578,8 @@ ready for commit and Verifier hand-off via AGE-332 / AGE-331.
 | **Remediation (R4-Late)** | **7 tasks (T155–T161)** | |
 | **Remediation (R5)** | **14 tasks (T162–T175)** | |
 | **Remediation (R5-v2)** | **18 tasks (T176–T193)** | |
-| **Total** | **193 tasks** | |
+| **Remediation (R5-v3)** | **4 tasks (T194–T197)** | |
+| **Total** | **197 tasks** | |
 
 ---
 

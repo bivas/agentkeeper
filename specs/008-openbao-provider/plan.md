@@ -2233,3 +2233,168 @@ new R5-v2-specific acceptance items:
     body of `tokenAuth.Login` no longer contains the string
     `Renewable: false, LeaseDuration: 0` as a literal
     (`rg -n 'Renewable:\s*false' pkg/openbao/auth.go` returns empty).
+
+## R5 Remediation Addendum #3 (R5-v3 Re-Plan — Phase 15g/15h)
+
+The Phase-15f gate re-run failed the R5-v3 review with three merged
+findings (see Task-Owner consolidation on AGE-331, comment
+`15da0094-8408-441d-a5cc-a852c3b2e890`):
+
+- **F1 [High, Code Reviewer / AGE-333].**
+  `specs/008-openbao-provider/tasks.md` left every Phase-15 task
+  checkbox (T176 through T193) as `[ ]` even though each task had
+  been implemented in branch history, violating the Principal
+  Engineer's "flip the box when the task is actually done" rule that
+  the Four-Reviewer gate uses as one of its primary progress
+  signals.
+- **F2 [Low, Quality Reviewer / AGE-337].** The docstring on
+  `errLookupSelfTokenMismatch` in `pkg/openbao/auth.go:37-44`, and
+  the companion comment block in `pkg/openbao/auth.go:163-178`,
+  describe the prefix tolerance granted to the `id` field returned by
+  `lookup-self` as a "SHA-256 prefix" / "hashed-prefix form". The
+  code itself (`pkg/openbao/auth.go:193`) performs a literal
+  `strings.HasPrefix(trimToken, trimID)` check — no hashing, no
+  truncation of hex digests. The comment is therefore materially
+  inaccurate and must be rewritten to describe the actual
+  literal-string-prefix tolerance.
+- **F3 [Low, Quality Reviewer / AGE-337].** The T191 regression
+  suite in `pkg/openbao/auth_test.go:434-626`
+  (`TestTokenAuth_Login_*`) exercises every *rejection* branch of
+  `tokenAuth.Login` but never verifies the *positive* branch
+  guarded by `strings.HasPrefix`: an otherwise-well-formed
+  `lookup-self` response whose `id` is a literal prefix (not equal)
+  of the supplied token must succeed. Without that test, the one
+  tolerance path the Code Reviewer accepted as intentional
+  behaviour is effectively unmonitored.
+
+### Binding decisions
+
+1. **F1 is already closed at HEAD; re-plan shall verify, not
+   re-implement.** Commit
+   `d76d7f3566c633203d41c97e257be9ad37ef51e5`
+   ("docs(openbao): #ai-powered mark Phase 15 T176–T193 complete +
+   refresh T193 gate HEAD pin (AGE-332)") landed on
+   `008-openbao-provider` after the Code Reviewer raised F1 and
+   before the Task Owner consolidated R5-v3. It flipped every
+   T176–T193 checkbox to `[X]` and re-pinned the T193 gate
+   instructions to the new HEAD. The Software Engineer must
+   therefore **not** re-edit the Phase-15 checklist during Phase
+   15g; instead, T194 (verification) captures the evidence that
+   F1 is already satisfied at the re-plan HEAD. This avoids
+   double-booking the work already committed and keeps the R5-v3
+   re-gate honest about what the actual remediation delta is
+   (documentation + one test).
+2. **F2 — literal-prefix wording is the single source of truth.**
+   The `errLookupSelfTokenMismatch` docstring and the
+   `// Phase 15 / R2-new / plan.md Theme 44` comment block shall
+   be rewritten to describe the tolerance in terms the code
+   actually implements:
+
+   - The supplied token (`client.Token()`, trimmed) is compared
+     byte-for-byte against the `id` returned by `lookup-self`
+     (trimmed).
+   - If they differ, the comparison falls back to
+     `strings.HasPrefix(trimToken, trimID)` so that OpenBao /
+     Vault deployments which deliberately return a truncated
+     literal prefix (for example service tokens with a shortened
+     display form) are still accepted.
+   - All wording referring to "SHA-256 prefix", "hashed-prefix
+     form", or any derivation/hashing step must be removed; the
+     `pkg/openbao` provider never hashes tokens. The rewrite
+     shall cross-reference `pkg/openbao/auth.go:193` so a future
+     reader can confirm the behaviour against the single
+     authoritative line.
+3. **F3 — add one positive-branch test, keep the rejection suite
+   intact.** A new test
+   `TestTokenAuth_Login_AcceptsTruncatedIDFromLookup` shall be
+   added to the T191 regression suite in
+   `pkg/openbao/auth_test.go`. Its fixture serves a
+   `lookup-self` response whose `id` is a syntactic prefix of
+   the client-configured token (for example, token
+   `"s.AbCdEfGh1234567890"` with `id` returning
+   `"s.AbCdEfGh"`), plus the usual well-formed `accessor`,
+   `ttl`, and `renewable` fields. The test must assert that
+   `Login` returns a non-nil `*api.Secret` without error, that
+   `Secret.Auth.ClientToken` equals the caller-supplied token
+   (not the truncated `id`), and that `Secret.Auth.Accessor`,
+   `Renewable`, and `LeaseDuration` are populated from the
+   `lookup-self` payload. This exactly mirrors the structure of
+   the existing `TestTokenAuth_Login_PopulatesSecretAuthFromLookup`
+   and keeps the tolerance path observable without weakening any
+   rejection invariant.
+
+### Theme 46 — R5-v3 remediation deliverables
+
+These three items collectively constitute plan.md Theme 46 for the
+purpose of the Traceability Matrix in `tasks.md`:
+
+- **Theme 46.1** — F1 verification (no code/checkbox change at
+  HEAD; evidence-only) → T194.
+- **Theme 46.2** — F2 docstring/comment rewrite in
+  `pkg/openbao/auth.go` → T195.
+- **Theme 46.3** — F3 positive-branch regression test in
+  `pkg/openbao/auth_test.go` → T196.
+
+No `plan.md` theme-level or production-code logic change is
+required beyond the comment rewrite in Theme 46.2 and the new test
+in Theme 46.3. In particular, the `strings.HasPrefix` logic at
+`pkg/openbao/auth.go:193` remains unchanged — the R5-v3 review
+accepted that branch as intentional behaviour; the remediation
+merely makes the intent accurate in the docstring and provable in
+the test suite.
+
+### Phase 15 (R5-v3) Execution Notes template
+
+The Software Engineer shall add a new sub-section
+"R5-v3 remediation evidence" to the Phase 15 Execution Notes in
+`specs/008-openbao-provider/tasks.md`, immediately after the
+existing R5-v2 notes, containing at minimum:
+
+1. The output of
+   `git rev-parse HEAD`,
+   `git merge-base --is-ancestor d76d7f3566c633203d41c97e257be9ad37ef51e5 HEAD && echo "F1-commit-is-ancestor"`,
+   and
+   `grep -c '^- \[X\] T1[7-9][0-9]' specs/008-openbao-provider/tasks.md`
+   (which must return `18` once T194 is flipped and prove that
+   T176–T193 stayed checked).
+2. A five-to-fifteen-line diff excerpt of the rewritten
+   docstring + companion comment in `pkg/openbao/auth.go`, with
+   line numbers matching the post-edit file, and the output of
+   `rg -n 'SHA-256 prefix|hashed-prefix|hashed-service-token' pkg/openbao/`
+   which must be empty after T195 lands.
+3. The `go test ./pkg/openbao/ -run TestTokenAuth_Login -count=1`
+   output, which must list
+   `TestTokenAuth_Login_AcceptsTruncatedIDFromLookup` as PASS
+   alongside the four pre-existing `TestTokenAuth_Login_*` cases
+   from the T191 suite.
+
+### Post-R5-v3 Gate (Phase 15h)
+
+The Phase-15f gate is re-run in full (the twelve steps above),
+plus three new R5-v3-specific acceptance items:
+
+13. **R5-v3 acceptance — F1 verified closed.**
+    `git merge-base --is-ancestor d76d7f3566c633203d41c97e257be9ad37ef51e5 HEAD`
+    exits 0, and
+    `grep -c '^- \[X\] T1[7-9][0-9]' specs/008-openbao-provider/tasks.md`
+    returns `18`. No new edits to T176–T193 checkboxes are
+    permitted during Phase 15g.
+14. **R5-v3 acceptance — F2 literal-prefix wording (T195).**
+    `rg -n 'SHA-256 prefix|hashed-prefix|hashed-service-token' pkg/openbao/`
+    returns empty. The rewritten docstring on
+    `errLookupSelfTokenMismatch` explicitly uses the phrase
+    "literal string prefix" (verified by
+    `rg -n 'literal string prefix' pkg/openbao/auth.go`, which
+    must match both the docstring and the companion comment
+    block).
+15. **R5-v3 acceptance — F3 positive-branch test (T196).**
+    `go test ./pkg/openbao/ -run TestTokenAuth_Login_AcceptsTruncatedIDFromLookup -count=1`
+    returns PASS, and the full T191 suite
+    (`go test ./pkg/openbao/ -run TestTokenAuth_Login -count=1`)
+    reports five test cases run, five passed.
+
+Acceptance items 13–15 are additive; items 1–12 remain mandatory
+for every R5-vN re-gate. Any finding raised by any of the four
+reviewers during Phase 15h is BLOCKING and must be triaged via a
+new Principal-Engineer re-plan (R5-v4), not an ad-hoc fix in the
+Software Engineer's branch.
