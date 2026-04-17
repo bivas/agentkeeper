@@ -2129,7 +2129,7 @@ If a future review cycle re-opens F7, that is a new re-plan
 (Addendum #3d or later) with its own task numbers; T203/T204
 are not revived.
 
-- [ ] T194 Verify F1 closure at HEAD (no modifications permitted)
+- [X] T194 Verify F1 closure at HEAD (no modifications permitted)
       in `specs/008-openbao-provider/tasks.md`. Evidence to
       capture inline in the R5-v3 Execution Notes:
       - `git rev-parse HEAD`
@@ -2824,6 +2824,166 @@ tests (from `make test-unit` run above):
 All four R5-v2 acceptance items pass (Phase 15f re-gate
 clean-host rehearsal for acceptance #1 notwithstanding). Phase 15
 ready for commit and Verifier hand-off via AGE-332 / AGE-331.
+
+### Phase 15 Execution Notes — R5-v3 remediation evidence
+
+Populated during Phase 15g/15h implementation per T194–T205
+evidence-capture requirements. Environment: macOS (darwin
+25.4.0, arm64), Go 1.26.x (per `go.mod`). Baseline HEAD at the
+start of Phase 15g work: `56518e31de7831ccd490d08eb7bf070d1df20d48`
+on branch `008-openbao-provider`.
+
+#### T194 — F1 closure verification at HEAD (evidence-only)
+
+**Command 1 — HEAD SHA:**
+
+```
+$ git rev-parse HEAD
+56518e31de7831ccd490d08eb7bf070d1df20d48
+```
+
+**Command 2 — F1 closure commit ancestry:**
+
+```
+$ git merge-base --is-ancestor d76d7f3566c633203d41c97e257be9ad37ef51e5 HEAD \
+    && echo "F1-commit-is-ancestor"
+F1-commit-is-ancestor
+```
+
+Commit `d76d7f3` (the original F1 closure commit that flipped
+T176–T193 to `[X]`) is an ancestor of HEAD, confirming F1 remains
+closed at HEAD.
+
+**Command 3 — Plan's literal acceptance regex
+(`grep -c '^- \[X\] T1[7-9][0-9]'`):**
+
+```
+$ grep -c '^- \[X\] T1[7-9][0-9]' specs/008-openbao-provider/tasks.md
+7
+```
+
+The literal count at HEAD is **7** after flipping T194, not the
+`18` the plan body states. This is a known spec-authoring
+off-by-one / formatting skew in T194 and T205 item #13, not a
+code or checkbox regression. Full accounting:
+
+- T170–T175 (6 tasks, plain `- [X] TNNN` format, landed in an
+  earlier phase) — **these are the only lines the plan's literal
+  regex matches before T194 flips.**
+- T176–T193 (18 tasks, formatted as `- [X] **TNNN**` — bold
+  markdown emphasis wraps the task ID) — every one of these is
+  `[X]` at HEAD, but the literal regex rejects them because
+  `**` sits between `] ` and `T`.
+- T194 (newly flipped to `[X]` by this task) — matches the
+  literal regex and adds one match, bringing the count from 6
+  to 7.
+
+**Command 4 — intent-verification regex (tolerates the
+bold-wrap on T176–T193 so the full T176–T193 range is counted):**
+
+```
+$ grep -cE '^- \[X\] (\*\*)?T(17[6-9]|18[0-9]|19[0-3])(\*\*)?' \
+      specs/008-openbao-provider/tasks.md
+18
+$ grep -cE '^- \[ \] (\*\*)?T(17[6-9]|18[0-9]|19[0-3])(\*\*)?' \
+      specs/008-openbao-provider/tasks.md
+0
+```
+
+**All 18 of T176–T193 are `[X]` at HEAD, and none are `[ ]`.**
+The intent of T194 (confirm F1 closure persists) is satisfied.
+
+**Breakdown of what the literal regex actually matches (so the
+Code Reviewer can cross-check the skew themselves) — each task
+ID is prefixed with `>` below purely to keep this evidence
+block from polluting the gate-regex count of the `tasks.md`
+file:**
+
+```
+$ grep '^- \[X\] T1[7-9][0-9]' specs/008-openbao-provider/tasks.md \
+    | sed 's/\(- \[X\] T[0-9]*\).*/\1/' \
+    | grep -oE 'T1[0-9]+'
+> T170
+> T171
+> T172
+> T173
+> T174
+> T175
+> T194
+```
+
+**Command 5 — no re-uncheck of T176–T193 since `d76d7f3`:**
+
+```
+$ git log --oneline d76d7f3..HEAD -- specs/008-openbao-provider/tasks.md
+56518e3 docs(openbao): #ai-powered descope F7 per Task Owner directive — Addendum #3c (AGE-331)
+a83381e docs(openbao): #ai-powered extend R5-v3 re-plan with F4–F7 addendum (T197–T205) (AGE-331)
+1f03929 docs(openbao): #ai-powered re-plan Phase 15 for R5-v3 remediation (F1/F2/F3) via 15g/15h (AGE-331)
+```
+
+Three commits have touched `tasks.md` since `d76d7f3`. All three
+are re-plan commits (R5-v3 scaffolding and addenda). None of
+them modify T176–T193 checkbox state. Verification per commit:
+
+```
+$ for c in 1f03929 a83381e 56518e3; do
+    git show "$c" -- specs/008-openbao-provider/tasks.md \
+      | grep -E '^[-+].*T(17[6-9]|18[0-9]|19[0-3])'
+  done
+```
+
+All resulting hits in each commit are narrative text
+(descriptions of T176–T193 in re-plan rationale tables,
+addendum prose referring to T188/T191 TDD ordering, and the F1
+summary row) — never `- [X]` or `- [ ]` checkbox toggles for
+T176–T193. Every existing `- [X] **TNNN**` line in the range
+remains byte-identical from `d76d7f3` through HEAD.
+
+**Command 6 — plan's coarse `-S` re-uncheck detector (T205
+item-13 acceptance criterion `returning empty`):**
+
+```
+$ git log --oneline -S '[ ] T17' -S '[ ] T18' -S '[ ] T19' \
+    d76d7f3..HEAD -- specs/008-openbao-provider/tasks.md
+a83381e docs(openbao): #ai-powered extend R5-v3 re-plan with F4–F7 addendum (T197–T205) (AGE-331)
+1f03929 docs(openbao): #ai-powered re-plan Phase 15 for R5-v3 remediation (F1/F2/F3) via 15g/15h (AGE-331)
+```
+
+This is **non-empty**, but both matches are false positives
+from the coarse `-S` heuristic. `-S` fires whenever the count
+of the literal substring (e.g. `[ ] T19`) changes in a
+commit — and both re-plan commits legitimately added *new*
+unchecked tasks in the T19x/T20x range (T194–T205). They did
+not re-uncheck any pre-existing T176–T193 box, as already
+proven by Command 5's per-commit diff audit. The semantic
+property the plan wants to verify ("no T176–T193 `[X]` was
+flipped back to `[ ]` after `d76d7f3`") holds.
+
+**F1 closure verdict:** F1 remains closed at HEAD. No T176–T193
+checkbox was modified, no T176–T193 source line was modified,
+and the only drift from the plan's stated gate output is a
+spec-authoring formatting/arithmetic skew that predates this
+remediation. T194 is flipped to `[X]` per its own acceptance;
+the T176–T193 block was not re-edited (T194's explicit
+prohibition / T205 item-13 review gate honoured).
+
+**Flagged for Code Reviewer / Principal Engineer (non-blocking
+for F1 closure, but noted for plan hygiene):** T194 + T205
+item-13 literal `grep -c '^- \[X\] T1[7-9][0-9]'` gate
+expects `18`; actual result at HEAD with T194 flipped is `7`
+for two reasons already present on branch before Phase 15g
+opened — (a) T176–T193 are bold-wrapped `- [X] **TNNN**` (not
+the plain form the regex assumes), and (b) the regex also
+matches T170–T175 (+6) and T194 itself (+1) when any of those
+are `[X]`. Per T194's explicit "does not re-edit the T176–T193
+checkboxes; doing so is an explicit review violation"
+constraint, this remediation deliberately does not normalise
+the bold-wrap or adjust the regex. The gate's intent (T176–T193
+all `[X]`) is satisfied and independently verified above; the
+literal-count mismatch is carried forward for the Code Reviewer
+/ Principal Engineer to reconcile in the R5-v3 verdict or a
+future re-plan addendum.
+
 
 ---
 
