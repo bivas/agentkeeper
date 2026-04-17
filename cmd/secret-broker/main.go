@@ -175,9 +175,11 @@ func run(configPath, mode, callerIdentityFlag string) error {
 		service.WithAuditHealth(auditEmitter),
 	)
 
+	emitterStopper := adaptEmitter(auditEmitter)
+
 	switch mode {
 	case "http":
-		return runHTTP(cfg, brokerSvc, auditEmitter, auditor, otelResult, logger)
+		return runHTTP(cfg, brokerSvc, emitterStopper, auditor, otelResult, logger)
 	case "mcp":
 		rawKey := resolveCallerIdentity(callerIdentityFlag, logger)
 		if rawKey == "" {
@@ -212,7 +214,7 @@ func run(configPath, mode, callerIdentityFlag string) error {
 			}
 		}()
 
-		return runMCP(cfg, brokerSvc, identitySource, auditEmitter, auditor, otelResult, logger)
+		return runMCP(cfg, brokerSvc, identitySource, emitterStopper, auditor, otelResult, logger)
 	default:
 		return fmt.Errorf("unsupported mode: %q (supported: http, mcp)", mode)
 	}
@@ -234,7 +236,7 @@ func resolveCallerIdentity(flagValue string, logger *zap.Logger) string {
 	return ""
 }
 
-func runHTTP(cfg *AppConfig, svc domain.BrokerService, emitter *service.AuditEmitter, auditor audit.Auditor, otelResult *OTelResult, logger *zap.Logger) error {
+func runHTTP(cfg *AppConfig, svc domain.BrokerService, emitter EmitterStopper, auditor AuditorCloser, otelResult *OTelResult, logger *zap.Logger) error {
 	healthHandler := transporthttp.NewHealthHandler(svc, logger)
 	router := transporthttp.NewRouterWithHealth(svc, healthHandler, logger)
 
@@ -258,47 +260,39 @@ func runHTTP(cfg *AppConfig, svc domain.BrokerService, emitter *service.AuditEmi
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 
+	var serverErr error
 	select {
 	case sig := <-sigCh:
 		logger.Info("received signal, shutting down", zap.String("signal", sig.String()))
 	case err := <-errCh:
 		if err != nil {
-			return fmt.Errorf("server error: %w", err)
+			serverErr = fmt.Errorf("server error: %w", err)
 		}
 	}
 
-	// T071: aggregate every shutdown-phase error via errors.Join so operators
-	// see the full picture, not only the last failure.
-	var shutdownErrs []error
-
+	// T131: every exit path (signal OR server error) routes through the
+	// centralized shutdownAll helper against a single bounded context so
+	// the three-step cleanup runs the same way regardless of how we got
+	// here. The HTTP server's own graceful Shutdown is colocated because
+	// it shares the same budget.
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
 	defer cancel()
+
+	var shutdownErrs []error
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		logger.Error("HTTP server shutdown error", zap.Error(err))
 		shutdownErrs = append(shutdownErrs, fmt.Errorf("http server shutdown: %w", err))
 	}
-
-	emitter.Stop()
-
-	drainCtx, drainCancel := context.WithTimeout(context.Background(), cfg.Audit.DrainTimeout)
-	defer drainCancel()
-	if err := auditor.Close(drainCtx); err != nil {
-		logger.Error("auditor close error", zap.Error(err))
-		shutdownErrs = append(shutdownErrs, fmt.Errorf("auditor close: %w", err))
+	if err := shutdownAll(shutdownCtx, auditor, emitter, otelResult); err != nil {
+		shutdownErrs = append(shutdownErrs, err)
 	}
 
-	otelShutdownCtx, otelShutdownCancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
-	defer otelShutdownCancel()
-	if err := otelResult.Shutdown(otelShutdownCtx); err != nil {
-		logger.Error("OTel shutdown error", zap.Error(err))
-		shutdownErrs = append(shutdownErrs, fmt.Errorf("otel shutdown: %w", err))
-	}
-
-	logger.Info("shutdown complete")
-	return errors.Join(shutdownErrs...)
+	shutdownErr := errors.Join(shutdownErrs...)
+	logShutdownResult(logger, "HTTP", serverErr, shutdownErr)
+	return errors.Join(serverErr, shutdownErr)
 }
 
-func runMCP(cfg *AppConfig, svc domain.BrokerService, ids domain.IdentitySource, emitter *service.AuditEmitter, auditor audit.Auditor, otelResult *OTelResult, logger *zap.Logger) error {
+func runMCP(cfg *AppConfig, svc domain.BrokerService, ids domain.IdentitySource, emitter EmitterStopper, auditor AuditorCloser, otelResult *OTelResult, logger *zap.Logger) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -310,6 +304,7 @@ func runMCP(cfg *AppConfig, svc domain.BrokerService, ids domain.IdentitySource,
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 
+	var serverErr error
 	select {
 	case sig := <-sigCh:
 		logger.Info("received signal, shutting down MCP server", zap.String("signal", sig.String()))
@@ -319,32 +314,19 @@ func runMCP(cfg *AppConfig, svc domain.BrokerService, ids domain.IdentitySource,
 		}
 	case err := <-errCh:
 		if err != nil {
-			return fmt.Errorf("MCP server error: %w", err)
+			serverErr = fmt.Errorf("MCP server error: %w", err)
 		}
 	}
 
-	// T071: aggregate every shutdown-phase error via errors.Join so operators
-	// see the full picture, not only the last failure.
-	var shutdownErrs []error
+	// T132: mirror runHTTP — every exit path routes through shutdownAll
+	// against a single bounded context, and the originating server error
+	// (if any) is joined with the cleanup error so the caller sees both.
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
+	defer shutdownCancel()
 
-	emitter.Stop()
-
-	drainCtx, drainCancel := context.WithTimeout(context.Background(), cfg.Audit.DrainTimeout)
-	defer drainCancel()
-	if err := auditor.Close(drainCtx); err != nil {
-		logger.Error("auditor close error", zap.Error(err))
-		shutdownErrs = append(shutdownErrs, fmt.Errorf("auditor close: %w", err))
-	}
-
-	otelShutdownCtx, otelShutdownCancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
-	defer otelShutdownCancel()
-	if err := otelResult.Shutdown(otelShutdownCtx); err != nil {
-		logger.Error("OTel shutdown error", zap.Error(err))
-		shutdownErrs = append(shutdownErrs, fmt.Errorf("otel shutdown: %w", err))
-	}
-
-	logger.Info("MCP shutdown complete")
-	return errors.Join(shutdownErrs...)
+	shutdownErr := shutdownAll(shutdownCtx, auditor, emitter, otelResult)
+	logShutdownResult(logger, "MCP", serverErr, shutdownErr)
+	return errors.Join(serverErr, shutdownErr)
 }
 
 // buildLogger constructs the application's zap logger from config. When the

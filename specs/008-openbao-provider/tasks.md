@@ -735,7 +735,7 @@ than silently absorbed. See `plan.md` Theme 26 "Acceptance extension
 
 ### Phase 13b: High — Lifecycle Cleanup on Server Exit ⚠️ BLOCKING (H1)
 
-- [ ] T130 [POLISH] [H1] Extract a package-scope `shutdownAll(ctx
+- [X] T130 [POLISH] [H1] Extract a package-scope `shutdownAll(ctx
   context.Context, auditor AuditorCloser, emitter EmitterStopper,
   otelResult *OTelResult) error` helper in `cmd/secret-broker/main.go`.
   Signature accepts a bounded context (reuse existing shutdown-timeout
@@ -744,7 +744,7 @@ than silently absorbed. See `plan.md` Theme 26 "Acceptance extension
   closers gracefully), aggregates errors with `errors.Join`, and
   returns the combined error. Each sub-call must tolerate its own
   ctx-deadline-exceeded without aborting the other two.
-- [ ] T131 [POLISH] [H1] Refactor `cmd/secret-broker/main.go:runHTTP`
+- [X] T131 [POLISH] [H1] Refactor `cmd/secret-broker/main.go:runHTTP`
   (lines ~261-295) so the error-return branch (`err := <-errCh`) routes
   through `shutdownAll` with a bounded sub-ctx before returning. Final
   return value is `errors.Join(serverErr, shutdownErr)` so both the
@@ -752,12 +752,12 @@ than silently absorbed. See `plan.md` Theme 26 "Acceptance extension
   signal path (`<-ctx.Done()` → `server.Shutdown()`) also terminates
   with a `shutdownAll` call. Remove the inline three-step cleanup
   block at the function tail (now centralized in `shutdownAll`).
-- [ ] T132 [POLISH] [H1] Refactor `cmd/secret-broker/main.go:runMCP`
+- [X] T132 [POLISH] [H1] Refactor `cmd/secret-broker/main.go:runMCP`
   (lines ~313-347) to the same pattern as T131: error-return path
   routes through `shutdownAll` with a bounded sub-ctx; final return
   is `errors.Join(mcpErr, shutdownErr)`; signal path also routes
   through `shutdownAll`; inline cleanup block removed.
-- [ ] T133 [POLISH] [H1] Add unit tests in
+- [X] T133 [POLISH] [H1] Add unit tests in
   `cmd/secret-broker/main_test.go` (or a new `main_shutdown_test.go`
   sibling) that exercise three scenarios using fake implementations of
   the auditor, emitter, and OTel shutdown closures tracked via
@@ -1173,6 +1173,28 @@ Populate after Phase 13 closes. Template entries to fill:
   `POST /v1/secrets/access`; prerequisites document `make tools`
   self-bootstrap; step 3 config block matches the Theme 33 overlay
   contract.
+
+**Phase commit SHAs (populated incrementally as each sub-phase lands
+on `008-openbao-provider`):**
+
+- **Phase 13a (T126–T129, Make Gate Self-Consistency)** — `5cb47e5`
+  (`feat(008): make gate self-consistency — workspace-local tool
+  bootstrap #ai-powered`).
+- **Phase 13b (T130–T133, Lifecycle Cleanup on Server Exit)** —
+  `<pending commit on 008-openbao-provider>`.
+- **Phase 13c (T134–T136, Health Context Budget)** — `<pending>`.
+- **Phase 13d (T137–T139, Config Validation + Helper Cleanup)** —
+  `<pending>`.
+- **Phase 13e (T140–T142, Code Hygiene)** — `<pending>`.
+- **Phase 13f (T143–T145, Broker-Boundary Completeness)** —
+  `<pending>`.
+- **Phase 13g (T146–T154, Final Gate Re-Run R4)** — `<pending>`.
+- **Phase 13h (T155–T158, R4-Late Overlay Self-Containment)** —
+  `<pending>`.
+- **Phase 13i (T159–T160, R4-Late Postgres Helper Migration)** —
+  `<pending>`.
+- **Phase 13j (T161, R4-Late Quickstart Contract Alignment)** —
+  `<pending>`.
 
 ---
 
