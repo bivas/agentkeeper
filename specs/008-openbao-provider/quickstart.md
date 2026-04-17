@@ -467,7 +467,7 @@ curl -X POST \
 
 | Field  | Type   | Required | Notes                                         |
 | ------ | ------ | -------- | --------------------------------------------- |
-| `path` | string | yes      | Secret path relative to `provider.openbao.path_prefix`; must be non-empty. |
+| `path` | string | yes      | Secret path relative to `provider.openbao.kv.path_prefix` (FR-090 nested schema — the legacy flat `provider.openbao.path_prefix` key is removed); must be non-empty. |
 
 **Success response** (HTTP 200, `successResponse` in
 `internal/broker/transport/http/response.go`):

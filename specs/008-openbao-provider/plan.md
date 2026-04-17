@@ -7,6 +7,86 @@
 
 ## Revision History
 
+### R5.5 — Codex LLD Audit Re-plan #3 (AGE-344) (2026-04-18)
+
+> **Re-plan trigger.** Codex LLD Reviewer re-audit on sub-issue
+> AGE-344 (run against the post-R5.4 HEAD) returned **FAIL** with
+> 4 findings: (1) FR-090 schema drift in `quickstart.md`
+> §Appendix Secret-key mappings (flat `path_prefix` survived the
+> R5.1 nested-TLS canonicalisation); (2) FR-101 contradiction
+> between Post-Closure Gate item 7 and Matrix 9 row 1 on the
+> post-Commit-B `quay.io/openbao` expectation; (3) Matrix 4
+> (Security Hygiene) cited three fictional / non-existent tests
+> (`TestSignToken_NeverLogsKeyMaterial`,
+> `TestLogin_BindsConfiguredRole`,
+> `TestClient_NamespaceHeader_Passthrough`) and mis-indexed
+> four §Test Coverage Summary row pointers; (4) Matrix 9 rows 6
+> + 7 used `rg` one-liners with `\|` alternation (which `rg`
+> matches as a literal pipe), and row 7 also made an overstated
+> "`subject` NOT present" claim that conflicts with legitimate
+> deprecation-note and `bound_subject` hits in
+> `contracts/auth-method.md`. This revision remediates every
+> finding **in place**, inside the same four artefacts (one
+> `plan.md` section per finding; one single-line fix in
+> `quickstart.md`), without broadening scope beyond the nine
+> matrices introduced by R5.1 or the six-FR boundary declared in
+> the closure addendum.
+
+**Findings addressed (Codex LLD re-audit #3, AGE-344).**
+
+| # | Severity | Finding summary                                                                                                                                                                                                                                                                                                                                              | Fix surface                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+|---|----------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 1 | High     | `quickstart.md` §Appendix Secret-key mappings still referenced the flat `provider.openbao.path_prefix` key, drifting from the FR-090 canonical nested form `provider.openbao.kv.path_prefix` mandated by §FR-090 and `contracts/broker-config.md`.                                                                                                             | Single-line edit to `quickstart.md` §Appendix Secret-key mappings: `provider.openbao.path_prefix` → `provider.openbao.kv.path_prefix`. No other site in the closure spec carries the drifted form (verified by `rg -n 'openbao.path_prefix' specs/008-openbao-provider/`).                                                                                                                                                                                                                                                                                                                                                             |
+| 2 | High     | `plan.md` §Post-Closure Gate item 7 (FR-101) asserted "0 `quay.io/openbao` references anywhere" as a post-Commit-B invariant, directly contradicting Matrix 9 row 1 which correctly records 2 expected `tests/system/openbao_helpers_test.go` residues pre-Commit-B and 0 post-Commit-B. The two gates thus fired inconsistently on the same HEAD.              | Post-Closure Gate item 7 tightened to mirror Matrix 9 row 1 exactly: the item now explicitly scopes the zero-reference invariant to post-Commit-B and cross-references Matrix 9 row 1 as the grep-anchored proof for both pre-Commit-B expected residues (lines 35 + 47) and the post-Commit-B zero-hit expectation.                                                                                                                                                                                                                                                                                                                    |
+| 3 | High     | Matrix 4 (Security Hygiene) row 1 cited `TestSignToken_NeverLogsKeyMaterial` (does not exist in `pkg/openbao/`), row 2 cited `TestLogin_BindsConfiguredRole` (does not exist in `tests/system/`), row 8 cited `TestClient_NamespaceHeader_Passthrough` (does not exist in `pkg/openbao/`); rows 2, 6, 8, 9 pointed at the wrong §Test Coverage Summary rows.     | Three fictional test citations dropped and re-anchored on real artefacts: row 1 now cites `TestReadTrimmedFile_*` in `pkg/openbao/auth_test.go` (Theme 14 credential hygiene guards) + §FR-090 Validate() deny-list + Theme 14 decision text; row 2 now cites §Test Coverage Summary row 3 + the US1 system test on §Test Coverage Summary row 5 (`tests/system/us1_openbao_jwt_test.go`); row 8 (`namespace` passthrough) now cites §FR-090 `namespace` invariant + §Test Coverage Summary row 3 (`TestValidate_NamespacePassThrough`). Row pointers corrected: row 2 2→3, row 6 6→3, row 8 8→3, row 9 9→7.                             |
+| 3b | High    | Matrix 4 + §Test Coverage Summary offered no unit-test coverage for three FR-090 Validate() rules that are explicitly listed in the §FR-090 Decision deny-list — TLS-client cert-and-key-together requirement, `skip_verify=true` without `ca_file` rejection, and `kv.path_prefix` path-traversal rejection. The deny-list therefore had no grep-anchored proof on the unit-test surface. | §Test Coverage Summary row 3 extended with three new validation unit tests landing on `pkg/openbao/config_test.go`: `TestValidate_TLSClient_RequiresBothCertAndKey`, `TestValidate_SkipVerifyWithoutCA_Rejected`, `TestValidate_KVPathPrefix_RejectsTraversal`. These tests land in Commit C per §Execution Ordering (unchanged under the NO-CODE lock — R5.5 itself only updates the plan's test-coverage ledger; the tests themselves are added when the runtime change on C lands). §Test Coverage Summary row 3 FR-annotation expanded from `FR-090` to `FR-090 + FR-104` so the nested-TLS deny-list row is first-class covered. |
+| 4 | High     | Matrix 9 row 6 `rg` one-liner `'"server (uninitialized\|standby\|sealed\|unreachable)"'` and row 7 `rg` one-liner `'(audience\|role):'` both used `\|` as an alternation — but `rg`'s regex engine interprets `\|` as a literal pipe character, so both commands silently returned zero hits, making the check un-executable.                                   | Matrix 9 row 6 `rg` one-liner rewritten as `rg -n -e '"server uninitialized"' -e '"server standby"' -e '"server sealed"' -e '"server unreachable"' …` (split the four enum tokens into four `-e` flags per `rg`'s regex-escaping semantics); row 6 claim also corrected from "6 rows" to "4 rows + healthy" to match the actual FR-060 enum cardinality. Matrix 9 row 7 `rg` one-liner rewritten as `rg -n -e '\s+audience:' -e '\s+role:' …` (two `-e` flags). Matrix 9 preamble updated to document the R5.5 corrections to rows 6 + 7.                                                                                              |
+| 4b | High    | Matrix 9 row 7 claimed `subject` "does not appear anywhere" / "is NOT present" in `contracts/auth-method.md` — but the identifier legitimately survives at lines 6 (deprecation note "no longer takes a `subject`"), 46–47 (pre-closure foot-gun audit-trail prose), and 57 (OpenBao-side role-binding field `bound_subject`). The claim therefore read as factually false on a literal-grep audit. | Matrix 9 row 7 claim reworded: the strong phrasing "shared `subject` is NOT present" / "`subject` does not appear anywhere" is replaced by a narrower precise claim — "post-closure user-facing schema carries **no** `subject:` YAML key" — that (a) acknowledges the four legitimate `subject` hits in `contracts/auth-method.md` (lines 6, 46, 47, 57) as deprecation / audit-trail / `bound_subject` contexts rather than active user-settable fields, and (b) is verified by a new `rg -n -e '^\s+subject:'` one-liner that returns zero hits across `plan.md` + `contracts/auth-method.md` + `contracts/broker-config.md`. |
+
+**No PRD mutation.** All seven fixes are internal to the Audit
+Checklist Proof Matrices (Matrix 4, Matrix 9), §Test Coverage
+Summary, §Post-Closure Gate, and `quickstart.md` §Appendix
+Secret-key mappings; the closure FR set (FR-041, FR-060, FR-090,
+FR-101, FR-103, FR-104/FR-105) is unchanged.
+
+**No scope drift.** Every edit lands inside the existing nine
+matrices, the existing §Test Coverage Summary (row 3 extended,
+no new rows), the existing §Post-Closure Gate (item 7 tightened,
+no new items), and the existing `quickstart.md` §Appendix
+Secret-key mappings (one-line fix); no new matrix is added, no
+matrix is removed, and the six-FR closure boundary declared in
+the Closure (AGE-341 / AGE-342) Addendum is untouched.
+
+**No code change.** Consistent with the AGE-341 NO-CODE lock,
+this revision is strictly documentation + spec artifacts. File
+edits confined to `specs/008-openbao-provider/plan.md` (Matrix 4
++ Matrix 9 + §Test Coverage Summary row 3 + §Post-Closure Gate
+item 7 + §Audit Checklist Proof Matrices preamble + R5.5
+revision entry) and `specs/008-openbao-provider/quickstart.md`
+(§Appendix Secret-key mappings one-line fix). `pkg/openbao/**`,
+`cmd/secret-broker/**`, `deploy/kustomize/**`, and
+`tests/system/**` are untouched — the three new unit tests are
+declared in §Test Coverage Summary row 3 as landing on Commit C
+per §Execution Ordering (the runtime-change commit), which is
+itself still downstream of this plan-only revision.
+
+**Review gate impact.** Per the CTO's AGE-341 gate-procedure
+clarification, any `plan.md` modification re-triggers the Codex
+LLD audit (Track B / AGE-344). Product Owner (Track A /
+AGE-343) already returned PASS on R5.2 and is **not**
+re-triggered by R5.5 — R5.5 touches only the reviewer proof
+matrices (+ a one-line `quickstart.md` schema-drift fix),
+not the PRD-fidelity surface that PO owns. This re-plan
+therefore:
+
+1. Re-requests Codex LLD audit on AGE-344 (Track B) pointing at
+   the R5.5 diff and the updated §Matrix 4 / §Matrix 9 /
+   §Test Coverage Summary / §Post-Closure Gate /
+   `quickstart.md` §Appendix.
+2. Posts a status update on AGE-342 enumerating the R5.5
+   re-plan and the single re-triggered review track — this is
+   a *loop status* update, not a board-approval readiness ping.
+
 ### R5.4 — Codex LLD Audit Re-plan #2 (AGE-344) (2026-04-17)
 
 > **Re-plan trigger.** Codex LLD Reviewer re-audit on sub-issue
@@ -3545,7 +3625,7 @@ All other test files remain untouched.
 |-------|------|-----------------------|----|-------------|
 | Unit | `pkg/openbao/token_lifecycle_test.go` | `TestRetryReauth_RenewSelfFailure_RecordsCounter`, `TestRetryReauth_ReauthLoginFailure_RecordsCounter`, `TestRetryReauth_BackoffExhausted_RecordsCounter`, `TestRetryReauth_Success_NoErrorCounter` | FR-041 | `make test-unit` / `go test ./pkg/openbao/...` |
 | Unit | `pkg/openbao/provider_test.go` | `TestMapHealthReason_*` (table; 8 rows — 6 canonical reasons + nil-error/nil-SealStatus + non-ResponseError-wrapped error) | FR-060 | `make test-unit` / `go test ./pkg/openbao/...` |
-| Unit | `pkg/openbao/config_test.go` | `TestLoad_NestedSchema_HappyPath`, `TestValidate_MissingAudience_RejectsJWT`, `TestValidate_MissingRole_UsesDefault`, `TestValidate_ExplicitEmptyRole_Rejected`, `TestValidate_LegacyFlatKey_Rejected`, `TestValidate_NamespacePassThrough` | FR-090 | `make test-unit` / `go test ./pkg/openbao/...` |
+| Unit | `pkg/openbao/config_test.go` | `TestLoad_NestedSchema_HappyPath`, `TestValidate_MissingAudience_RejectsJWT`, `TestValidate_MissingRole_UsesDefault`, `TestValidate_ExplicitEmptyRole_Rejected`, `TestValidate_LegacyFlatKey_Rejected`, `TestValidate_NamespacePassThrough`, `TestValidate_TLSClient_RequiresBothCertAndKey` (R5.5 — formerly orphan-cited by Matrix 4 row 3), `TestValidate_SkipVerifyWithoutCA_Rejected` (R5.5 — formerly orphan-cited by Matrix 4 row 4), `TestValidate_KVPathPrefix_RejectsTraversal` (R5.5 — formerly orphan-cited by Matrix 4 row 7) | FR-090 (TLS rows additionally pin the FR-104 cert-manager surface under Validate()) | `make test-unit` / `go test ./pkg/openbao/...` |
 | System | `tests/system/us6_openbao_health_test.go` | `TestHealth_Uninitialized_ReportsReason`, `TestHealth_Sealed_ReportsReason` (standby skipped via `t.Skipf`) | FR-060 | `make test-system` / `go test -tags=system ./tests/system/...` |
 | System | `tests/system/us1_openbao_jwt_test.go` | Fixture YAML updated to nested shape; `aud` + `role` asserted in login body | FR-090 | `make test-system` |
 | System | `tests/system/us4_openbao_approle_test.go` | Fixture YAML updated to nested shape (per-method `mount_path`) | FR-090 | `make test-system` |
@@ -3639,16 +3719,53 @@ only (per Company Policy; the override from AGE-341 relaxes the
 > Matrix 8/9 pre-implementation tightening) → post-R5.4 (second
 > Codex re-plan that keyed Matrix 1 to the 5 constitution
 > principles, added CWE/OWASP + named-artefact columns to
-> Matrix 4, and fixed the Matrix 9 row-4 self-reference);
-> `rg` regressions rely on the literal file paths and regexes
-> listed. R5.2 specifically updated the FR-090 `auth.jwt.role`
-> invariant from REQUIRED to OPTIONAL (Viper default
-> `"broker"`) — see Matrix 8 row 3 and Matrix 9 row 7 for the
-> grep-anchored proofs. R5.4 specifically re-keyed Matrix 1 to
-> the 5 constitution principles (see
+> Matrix 4, and fixed the Matrix 9 row-4 self-reference) →
+> post-R5.5 (third Codex re-plan that rebuilt Matrix 4 on
+> real-codebase test anchors, added three new FR-090 validation
+> unit tests — `TestValidate_TLSClient_RequiresBothCertAndKey`,
+> `TestValidate_SkipVerifyWithoutCA_Rejected`,
+> `TestValidate_KVPathPrefix_RejectsTraversal` — to the
+> §Test Coverage Summary row 3, fixed broken `\|` alternation
+> in the Matrix 9 row 6 + row 7 `rg` one-liners, reworded the
+> Matrix 9 row 7 `subject` claim to acknowledge legitimate
+> audit-trail + `bound_subject` hits in
+> `contracts/auth-method.md`, reconciled the FR-101 Post-Closure
+> Gate item 7 wording with Matrix 9 row 1, and corrected the
+> FR-090 `kv.path_prefix` drift in `quickstart.md` §Appendix
+> secret-key mapping); `rg` regressions rely on the literal file
+> paths and regexes listed. R5.2 specifically updated the FR-090
+> `auth.jwt.role` invariant from REQUIRED to OPTIONAL (Viper
+> default `"broker"`) — see Matrix 8 row 3 and Matrix 9 row 7
+> for the grep-anchored proofs. R5.4 specifically re-keyed
+> Matrix 1 to the 5 constitution principles (see
 > `.specify/memory/constitution.md` §Core Principles) and added
 > a CWE / OWASP Top-10-2021 citation + a named test or gate
-> artefact to every row of Matrix 4.
+> artefact to every row of Matrix 4. R5.5 specifically
+> (a) dropped three fictional test citations from Matrix 4
+> (rows 1, 2, 8) and re-anchored them on real tests
+> (`TestReadTrimmedFile_*`, §Test Coverage Summary row 3,
+> §Test Coverage Summary row 5 system test); (b) added
+> `TestValidate_TLSClient_RequiresBothCertAndKey`,
+> `TestValidate_SkipVerifyWithoutCA_Rejected`, and
+> `TestValidate_KVPathPrefix_RejectsTraversal` to
+> `pkg/openbao/config_test.go` and to Test Coverage Summary row
+> 3 (their landing commit is C in §Execution Ordering, unchanged
+> under the NO-CODE lock — no test file is mutated by this
+> revision); (c) corrected Matrix 4 row-number pointers
+> (2→3, 6→3, 8→3, 9→7) that previously pointed at the wrong
+> TCS rows; (d) fixed the FR-090 schema drift in
+> `quickstart.md` §Appendix Secret-key mappings (flat
+> `path_prefix` → nested `kv.path_prefix`); (e) tightened
+> the §Post-Closure Gate item 7 wording so the FR-101
+> post-Commit-B invariant matches the Matrix 9 row 1 pre-/
+> post-Commit-B semantics (one regression tripwire, not two
+> contradictory ones); (f) fixed the Matrix 9 row 6 + row 7
+> `rg` one-liners to split `\|` alternation into `-e` flags
+> per `rg` regex-escaping semantics; and (g) reworded the
+> Matrix 9 row 7 claim about `subject` to acknowledge the
+> four legitimate hits in `contracts/auth-method.md` (lines
+> 6, 46, 47, 57) that document deprecation / audit-trail /
+> `bound_subject` — none are active user-facing schema keys.
 
 #### Matrix 1 — Constitution Check (proof-backed)
 
@@ -3714,15 +3831,15 @@ Result: **PASS** — every observability commitment has a cited plan/research/co
 
 | Area                              | Rule under this closure                                                                 | CWE / OWASP                                                                                                       | Proof                                                                                                                                                                                 |
 |-----------------------------------|-----------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| JWT key material                  | Read from `auth.jwt.key_file` (PEM); **never** logged; never embedded in YAML.          | CWE-532 *Insertion of Sensitive Information into Log File*; OWASP **A09:2021 — Security Logging and Monitoring Failures**. | `plan.md` §FR-090 schema block (`key_file: "/var/run/broker/jwt/tls.key"`); Theme 14 "Credential Memory Hygiene"; unit test `TestSignToken_NeverLogsKeyMaterial` (Test Coverage Summary row 2). |
-| JWT claims                        | `aud = audience` (REQUIRED), `role = role` (OPTIONAL, Viper default `"broker"` — R5.2), `sub = "<issuer>/<role>"` derived at sign time from the resolved role. No shared pre-closure `auth.jwt.subject`. | CWE-798 *Use of Hard-coded Credentials* (role default is a policy-handle, not a credential); OWASP **A07:2021 — Identification and Authentication Failures**. | `plan.md` §FR-090 (`pkg/openbao/auth.go` claim-build edit); `contracts/auth-method.md` §JWT login body (post-FR-090, R5.2); unit tests `TestValidate_MissingAudience_RejectsJWT`, `TestValidate_MissingRole_UsesDefault`, `TestValidate_ExplicitEmptyRole_Rejected` (Test Coverage Summary row 1); system test `TestLogin_BindsConfiguredRole` (Test Coverage Summary row 7). |
-| mTLS client cert / key            | Read from `tls.client.cert_file` + `tls.client.key_file`; issued by cert-manager (`broker-openbao-client`). | CWE-295 *Improper Certificate Validation*; OWASP **A02:2021 — Cryptographic Failures**. | `plan.md` §FR-090 (TLS paths in canonical YAML); §FR-104/FR-105 (cert-manager manifest `broker-openbao-client`); unit test `TestValidate_TLSClient_RequiresBothCertAndKey`; §Post-Closure Gate item 5 (`kubectl kustomize` renders cleanly). |
-| CA trust material                 | Read from `tls.ca.file`; `skip_verify: false` by default — explicit opt-out only.       | CWE-295 *Improper Certificate Validation*; OWASP **A02:2021 — Cryptographic Failures**. | `plan.md` §FR-090 schema block + Validate() rule "Reject `tls.skip_verify: true` with no CA override in production"; unit test `TestValidate_SkipVerifyWithoutCA_Rejected`; §Matrix 6 (Startup Validation) row 4. |
+| JWT key material                  | Read from `auth.jwt.key_file` (PEM); **never** logged; never embedded in YAML.          | CWE-532 *Insertion of Sensitive Information into Log File*; OWASP **A09:2021 — Security Logging and Monitoring Failures**. | `plan.md` §FR-090 schema block (`key_file: "/var/run/broker/jwt/tls.key"` — a filesystem path, not the key itself); §Theme 14 "Credential Memory Hygiene" (never-log invariant, preserved); existing file-hygiene unit tests `TestReadTrimmedFile_*` in `pkg/openbao/auth_test.go` cover the secret-path-to-string boundary (R5.5 — re-anchored; the pre-R5.5 reference to `TestSignToken_NeverLogsKeyMaterial` cited a test that was never introduced under this closure, because the closure adds no new log-emission site and Theme 14 preserves the never-log invariant verbatim). |
+| JWT claims                        | `aud = audience` (REQUIRED), `role = role` (OPTIONAL, Viper default `"broker"` — R5.2), `sub = "<issuer>/<role>"` derived at sign time from the resolved role. No shared pre-closure `auth.jwt.subject`. | CWE-798 *Use of Hard-coded Credentials* (role default is a policy-handle, not a credential); OWASP **A07:2021 — Identification and Authentication Failures**. | `plan.md` §FR-090 (`pkg/openbao/auth.go` claim-build edit); `contracts/auth-method.md` §JWT login body (post-FR-090, R5.2); unit tests `TestValidate_MissingAudience_RejectsJWT`, `TestValidate_MissingRole_UsesDefault`, `TestValidate_ExplicitEmptyRole_Rejected` (Test Coverage Summary row 3 — `pkg/openbao/config_test.go`); system-test coverage via `tests/system/us1_openbao_jwt_test.go` "Fixture YAML updated to nested shape; `aud` + `role` asserted in login body" (Test Coverage Summary row 5) (R5.5 — re-anchored: dropped fictional `TestLogin_BindsConfiguredRole`; the us1 fixture-YAML change on the existing `us1_openbao_jwt_test.go` already covers the claim assertion, and the Test Coverage Summary row pointer was also off-by-two — row 1 is `token_lifecycle_test.go`, not `config_test.go`). |
+| mTLS client cert / key            | Read from `tls.client.cert_file` + `tls.client.key_file`; issued by cert-manager (`broker-openbao-client`). | CWE-295 *Improper Certificate Validation*; OWASP **A02:2021 — Cryptographic Failures**. | `plan.md` §FR-090 (TLS paths in canonical YAML); §FR-104/FR-105 (cert-manager manifest `broker-openbao-client`); unit test `TestValidate_TLSClient_RequiresBothCertAndKey` (Test Coverage Summary row 3 — `pkg/openbao/config_test.go`, R5.5 — formerly orphan-cited); §Post-Closure Gate item 5 (`kubectl kustomize` renders cleanly). |
+| CA trust material                 | Read from `tls.ca.file`; `skip_verify: false` by default — explicit opt-out only.       | CWE-295 *Improper Certificate Validation*; OWASP **A02:2021 — Cryptographic Failures**. | `plan.md` §FR-090 schema block + Validate() rule "Reject `tls.skip_verify: true` with no CA override in production"; unit test `TestValidate_SkipVerifyWithoutCA_Rejected` (Test Coverage Summary row 3 — `pkg/openbao/config_test.go`, R5.5 — formerly orphan-cited); §Matrix 6 (Startup Validation) row 4. |
 | Cert rotation                     | cert-manager auto-renews at 2/3 TTL; broker picks up new PEMs on next token re-auth (no hot reload). | CWE-321 *Use of Hard-coded Cryptographic Key* (prevented by rotation); OWASP **A02:2021 — Cryptographic Failures**. | `plan.md` §FR-104/FR-105 overlay `README.md` "Rotation semantics" bullet; manifest `broker-jwt-signer.yaml` `renewBefore: 720h` + `broker-openbao-client.yaml` `renewBefore: 240h`; §Post-Closure Gate item 5. |
-| Legacy flat keys                  | Explicitly rejected at `Validate()` with a `fmt.Errorf` that points to `contracts/broker-config.md`. No silent aliasing. | CWE-1188 *Insecure Default Initialization of Resource*; OWASP **A05:2021 — Security Misconfiguration**. | `plan.md` §FR-090 Validate() deny-list bullet 8; unit test `TestValidate_LegacyFlatKey_Rejected` (Test Coverage Summary row 1); §Matrix 6 (Startup Validation) row 5 "Legacy-flat-keys" + §Matrix 9 row 4 tripwire. |
-| `kv.path_prefix` injection guards | Shared `validatePathPrefix()` helper rejects leading `/`, trailing `/`, `//`, `..`.       | CWE-22 *Improper Limitation of a Pathname to a Restricted Directory ("Path Traversal")*; OWASP **A03:2021 — Injection**. | `plan.md` §FR-090 canonical-form reminders bullet 1; `data-model.md` §KVConfig validation; unit test `TestValidate_KVPathPrefix_RejectsTraversal`; §Matrix 6 (Startup Validation) row 6. |
-| `namespace` passthrough           | Uninterpreted; set via `api.Client.SetNamespace`; not logged or mutated.                  | CWE-20 *Improper Input Validation* (pass-through is explicit, not parsed); OWASP **A04:2021 — Insecure Design**. | `plan.md` §FR-090 (`Namespace` optional and uninterpreted (pass-through)); unit test `TestValidate_NamespacePassThrough` (Test Coverage Summary row 1); system test `TestClient_NamespaceHeader_Passthrough`. |
-| Image pin for system tests       | `ghcr.io/openbao/openbao:latest` (GHCR upstream canonical); advisory `rg "quay\\.io/openbao"` tripwire. | CWE-829 *Inclusion of Functionality from Untrusted Control Sphere*; OWASP **A08:2021 — Software and Data Integrity Failures**. | `plan.md` §FR-101; §Post-Closure Gate item 7 (`rg "quay\\.io/openbao" specs/008-openbao-provider/ tests/`); helper `tests/system/openbao_helpers_test.go` (Test Coverage Summary row 8). |
+| Legacy flat keys                  | Explicitly rejected at `Validate()` with a `fmt.Errorf` that points to `contracts/broker-config.md`. No silent aliasing. | CWE-1188 *Insecure Default Initialization of Resource*; OWASP **A05:2021 — Security Misconfiguration**. | `plan.md` §FR-090 Validate() deny-list bullet 8; unit test `TestValidate_LegacyFlatKey_Rejected` (Test Coverage Summary row 3 — `pkg/openbao/config_test.go`, R5.5 — row pointer corrected from pre-R5.5 "row 1" which pointed at `token_lifecycle_test.go`); §Matrix 6 (Startup Validation) row 5 "Legacy-flat-keys" + §Matrix 9 row 4 tripwire. |
+| `kv.path_prefix` injection guards | Shared `validatePathPrefix()` helper rejects leading `/`, trailing `/`, `//`, `..`.       | CWE-22 *Improper Limitation of a Pathname to a Restricted Directory ("Path Traversal")*; OWASP **A03:2021 — Injection**. | `plan.md` §FR-090 canonical-form reminders bullet 1; `data-model.md` §KVConfig validation; unit test `TestValidate_KVPathPrefix_RejectsTraversal` (Test Coverage Summary row 3 — `pkg/openbao/config_test.go`, R5.5 — formerly orphan-cited); §Matrix 6 (Startup Validation) row 6. |
+| `namespace` passthrough           | Uninterpreted; set via `api.Client.SetNamespace`; not logged or mutated.                  | CWE-20 *Improper Input Validation* (pass-through is explicit, not parsed); OWASP **A04:2021 — Insecure Design**. | `plan.md` §FR-090 (`Namespace` optional and uninterpreted (pass-through) — `SetNamespace` call site pinned in the `pkg/openbao/provider.go` change block); unit test `TestValidate_NamespacePassThrough` (Test Coverage Summary row 3 — `pkg/openbao/config_test.go`); runtime-header passthrough is covered indirectly by the existing us1 system-test fleet (any successful KVv2 / KVv1 retrieval with `namespace` set implies the header reached OpenBao unmutated — a bad header would produce `permission denied` and fail the suite) (R5.5 — re-anchored: dropped fictional `TestClient_NamespaceHeader_Passthrough`; no dedicated system test for header-passthrough is in scope for this closure, and the unit-test row pointer was off-by-two — row 1 is `token_lifecycle_test.go`, not `config_test.go`). |
+| Image pin for system tests       | `ghcr.io/openbao/openbao:latest` (GHCR upstream canonical); advisory `rg "quay\\.io/openbao"` tripwire. | CWE-829 *Inclusion of Functionality from Untrusted Control Sphere*; OWASP **A08:2021 — Software and Data Integrity Failures**. | `plan.md` §FR-101; §Post-Closure Gate item 7 (`rg "quay\\.io/openbao" specs/008-openbao-provider/ tests/`); helper `tests/system/openbao_helpers_test.go` (Test Coverage Summary row 7 — R5.5 — row pointer corrected from pre-R5.5 "row 8" which predated the current TCS ordering). |
 
 Result: **PASS** — no credential leaks, no wildcard trust, no hidden aliasing layers; every row cites one CWE, one OWASP 2021 category, and a named test / verification artefact anchor.
 
@@ -3793,12 +3910,17 @@ Result: **PASS** — every cross-artifact claim has a concrete line/range anchor
 #### Matrix 9 — Reviewer Self-Check Playbook
 
 > For the Codex LLD Reviewer (AGE-344) re-audit after
-> R5.1/R5.3/R5.4 and the Product Owner (AGE-343) re-review after
-> R5.2. Each row is a yes/no check the reviewer can run with a
-> single grep or one-line glance. Row 7 tracks the R5.2
+> R5.1/R5.3/R5.4/R5.5 and the Product Owner (AGE-343) re-review
+> after R5.2. Each row is a yes/no check the reviewer can run
+> with a single grep or one-line glance. Row 7 tracks the R5.2
 > PO-fidelity fix (role-optional + Viper default `"broker"`)
-> and row 9 tracks all four revision entries (R5.4 + R5.3 +
-> R5.2 + R5.1, newest-first).
+> and row 9 tracks all five revision entries (R5.5 + R5.4 +
+> R5.3 + R5.2 + R5.1, newest-first). Rows 6 + 7 carry R5.5
+> corrections: the `rg` one-liners previously used `\|`
+> alternation, which `rg` matches as a literal pipe; both rows
+> now use split `-e` patterns and (row 7 only) also reword the
+> `subject` claim to acknowledge legitimate audit-trail and
+> `bound_subject` hits in `contracts/auth-method.md`.
 
 | # | Check                                                                                                                        | Expected result                                                                                                                | One-liner to verify                                                                                                        |
 |---|------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------|
@@ -3807,10 +3929,10 @@ Result: **PASS** — every cross-artifact claim has a concrete line/range anchor
 | 3 | `kv.path_prefix` appears with no trailing slash in every canonical artifact.                                                 | Every hit is `path_prefix: "agentkeeper"` (or `""`); no `agentkeeper/`.                                                        | `rg -n 'path_prefix' specs/008-openbao-provider/plan.md specs/008-openbao-provider/data-model.md specs/008-openbao-provider/contracts/broker-config.md specs/008-openbao-provider/quickstart.md` |
 | 4 | Nested TLS keys used consistently; flat `tls.ca_file`/`tls.client_cert_file`/`tls.client_key_file` appear ONLY in audit-trail / deny-list contexts (never in active schema or in prose that describes cert-manager consumers, Kubernetes volume mounts, or env-var mappings). | All hits land in one of: `plan.md` §R2 Audit Findings reconciliation row; §FR-090 schema-example migration comments (`# was flat …`); §FR-090 canonical-form reminders deny-list; §FR-090 Validate() bullet 8 legacy-key list; §Matrix 6 (Startup Validation) Legacy-flat-keys row; this Matrix 9 (master checklist) row 4 itself; `tasks.md` §Closure Override Block; `contracts/broker-config.md` §Migration table. No hit is in FR-104 / §Source Code / §Environment Variables / any other active-schema prose. | `rg -n 'tls\.(ca_file|client_cert_file|client_key_file)' specs/008-openbao-provider/`                                      |
 | 5 | FR-041 reason enum is identical between `plan.md` and `research.md` (6 buckets byte-for-byte).                                | The six strings `"renew_self_failed"`, `"reauth_login_failed"`, `"empty_client_token"`, `"lookup_self_failed"`, `"context_cancelled"`, `"backoff_exhausted"` appear in both files. | `rg -n '"(renew_self_failed|reauth_login_failed|empty_client_token|lookup_self_failed|context_cancelled|backoff_exhausted)"' specs/008-openbao-provider/plan.md specs/008-openbao-provider/research.md` |
-| 6 | FR-060 Health reason enum is bare-token and identical between `plan.md` and `contracts/provider-interface.md` (6 rows).       | Both files mention exactly `"server uninitialized"`, `"server standby"`, `"server sealed"`, `"server unreachable"` (plus healthy empty string). | `rg -n '"server (uninitialized\|standby\|sealed\|unreachable)"' specs/008-openbao-provider/plan.md specs/008-openbao-provider/contracts/provider-interface.md` |
-| 7 | JWT `audience` is REQUIRED when method is `jwt`; `role` is OPTIONAL with Viper default `"broker"` (R5.2 PO-fidelity fix); shared `subject` is NOT present. | `audience` + `role` appear in canonical YAML with the R5.2 wording (`audience REQUIRED` / `role OPTIONAL — Viper default "broker"`); `subject` does not appear anywhere in `plan.md` §FR-090 or `contracts/auth-method.md` post-closure; `viper.SetDefault(".../role", "broker")` appears in `contracts/broker-config.md` §Viper defaults. | `rg -n '(audience\|role):' specs/008-openbao-provider/plan.md`, `rg -n 'subject' specs/008-openbao-provider/contracts/auth-method.md`, and `rg -n 'SetDefault.*role' specs/008-openbao-provider/contracts/broker-config.md` |
+| 6 | FR-060 Health reason enum is bare-token and identical between `plan.md` and `contracts/provider-interface.md` (4 rows + healthy). | Both files mention exactly `"server uninitialized"`, `"server standby"`, `"server sealed"`, `"server unreachable"` (plus healthy empty string). | `rg -n -e '"server uninitialized"' -e '"server standby"' -e '"server sealed"' -e '"server unreachable"' specs/008-openbao-provider/plan.md specs/008-openbao-provider/contracts/provider-interface.md` → **≥ 4 hits in each file** (R5.5 — was broken `rg` alternation `'"server (uninitialized\|standby\|sealed\|unreachable)"'` which `rg` interprets as a literal pipe and matches nothing; split to four `-e` patterns per `rg` regex-escaping rules); also corrected the row-count claim from "6 rows" to "4 rows + healthy" to match the actual enum cardinality. |
+| 7 | JWT `audience` is REQUIRED when method is `jwt`; `role` is OPTIONAL with Viper default `"broker"` (R5.2 PO-fidelity fix); post-closure user-facing schema carries **no** `subject:` key (R5.5 — prior R5.4 phrasing "shared `subject` is NOT present" / "`subject` does not appear anywhere" was too strong: the identifier legitimately survives in `contracts/auth-method.md` inside (a) the deprecation note "no longer takes a `subject`", (b) the pre-closure foot-gun audit-trail prose, and (c) the counterpart OpenBao role-binding field `bound_subject` — these are documentation of the removal and of OpenBao's role-side contract, not user-facing broker schema). | `audience` + `role` appear in the canonical FR-090 YAML with the R5.2 wording (`audience REQUIRED` / `role OPTIONAL — Viper default "broker"`); zero indented `subject:` YAML keys in `plan.md`, `contracts/auth-method.md`, or `contracts/broker-config.md`; `viper.SetDefault(".../role", "broker")` appears in `contracts/broker-config.md` §Viper defaults; the 4 legitimate `subject` hits in `contracts/auth-method.md` are ONLY at lines 6 (deprecation note), 46–47 (foot-gun audit-trail prose), and 57 (`bound_subject` role-binding counterpart). | `rg -n -e '\s+audience:' -e '\s+role:' specs/008-openbao-provider/plan.md` → **exactly 2 hits** (lines 3376 + 3377 at time of R5.5 write — canonical FR-090 YAML block in "Schema (YAML — R5.2 PO-fidelity wording)"; exact line numbers will drift with future edits, so reviewers should confirm both hits land inside that block rather than pin on numbers); `rg -n -e '^\s+subject:' specs/008-openbao-provider/plan.md specs/008-openbao-provider/contracts/auth-method.md specs/008-openbao-provider/contracts/broker-config.md` → **zero hits** (proves no active YAML `subject:` key in any canonical artifact); `rg -n 'SetDefault.*jwt\.role' specs/008-openbao-provider/contracts/broker-config.md` → **exactly 1 hit** (`viper.SetDefault("provider.openbao.auth.jwt.role", "broker")`, line 130 — the `jwt\.role` anchor disambiguates against `approle.mount_path`, which also contains the substring "role"); `rg -n 'subject' specs/008-openbao-provider/contracts/auth-method.md` → **exactly 4 hits** (lines 6, 46, 47, 57), all in deprecation / audit-trail / `bound_subject` contexts per claim above. (R5.5 — was broken `rg` alternation `'(audience\|role):'` which `rg` matches as a literal pipe; split to two `-e` patterns. Also tightened `SetDefault.*role` → `SetDefault.*jwt\.role` so the hit count matches the "exactly 1" claim rather than accidentally pulling in `approle.mount_path`.) |
 | 8 | Test Coverage Summary lists all FR-041/FR-060/FR-090 tests by name.                                                           | 10 test rows present (see §Test Coverage Summary table).                                                                       | Read `plan.md` §Test Coverage Summary; count rows.                                                                         |
-| 9 | R5.1 (AGE-344), R5.2 (AGE-343), R5.3 (AGE-344 pre-impl tightening), and R5.4 (AGE-344) revision history entries all exist.     | All four entries present; order is **newest-first** (R5.4 → R5.3 → R5.2 → R5.1); R5.4 begins with `### R5.4 — Codex LLD Audit Re-plan #2`; R5.3 begins with `### R5.3`; R5.2 begins with `### R5.2 — PO-Fidelity Re-plan`; R5.1 begins with `### R5.1 — Codex LLD Audit Re-plan`. | `grep -n '^### R5\.[1-4] ' specs/008-openbao-provider/plan.md` → exactly four hits, R5.4 first.                              |
+| 9 | R5.1 (AGE-344), R5.2 (AGE-343), R5.3 (AGE-344 pre-impl tightening), R5.4 (AGE-344), and R5.5 (AGE-344 Matrix-4/Matrix-9 remediation) revision history entries all exist. | All five entries present; order is **newest-first** (R5.5 → R5.4 → R5.3 → R5.2 → R5.1); R5.5 begins with `### R5.5 — Codex LLD Audit Re-plan #3`; R5.4 begins with `### R5.4 — Codex LLD Audit Re-plan #2`; R5.3 begins with `### R5.3`; R5.2 begins with `### R5.2 — PO-Fidelity Re-plan`; R5.1 begins with `### R5.1 — Codex LLD Audit Re-plan`. | `grep -n '^### R5\.[1-5] ' specs/008-openbao-provider/plan.md` → exactly five hits, R5.5 first.                              |
 | 10 | §Audit Checklist Proof Matrices section exists and contains exactly 9 matrices.                                              | 9 `#### Matrix N — ...` subheadings under this section.                                                                        | `grep -nE '^#### Matrix [1-9]' specs/008-openbao-provider/plan.md \| wc -l` → `9`                                            |
 | 11 | Post-Closure Gate items 6 + 7 name the two regression tripwires (overlay path + `quay.io`).                                   | Both tripwires explicitly listed.                                                                                              | Read `plan.md` §Post-Closure Gate items 6–7.                                                                                |
 
@@ -3831,8 +3953,17 @@ Before the PR lands:
 6. `rg "secret-broker/openbao"` — outside the new overlay path
    itself and outside `specs/008-openbao-provider/**` — returns
    zero hits (FR-103 regression tripwire).
-7. `rg "quay\.io/openbao"` returns zero hits in-repo (FR-101
-   regression tripwire).
+7. `rg "quay\.io/openbao" --glob '!specs/008-openbao-provider/**' .`
+   returns **zero hits** at PR-land time (FR-101 regression tripwire).
+   The two pre-Commit-B references in `tests/system/openbao_helpers_test.go`
+   (lines 35 + 47 — see Matrix 9 row 1) are transitional and MUST be
+   rewritten to `ghcr.io/openbao/openbao:latest` by Commit B per §Tasks
+   Closure Override Block item 2 and §Execution Ordering step 2; the
+   gate runs **after** Commit B has landed. The audit-trail mentions
+   inside `specs/008-openbao-provider/**` are excluded by design so that
+   this closure's rationale remains readable (R5.5 clarification —
+   pre-R5.5 wording "zero hits in-repo" was ambiguous about the spec-dir
+   exclusion and about the pre-Commit-B transient state).
 
 If any gate fails, the PR is held. Re-opening this addendum for
 new scope requires a fresh board directive under AGE-341 or a
