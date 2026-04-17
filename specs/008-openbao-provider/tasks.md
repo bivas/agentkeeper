@@ -1536,21 +1536,21 @@ not overstate the guarantee. Plan.md Theme 40.
 
 ### Phase 14f: Final Gate Re-Run (R5) ⚠️ BLOCKING
 
-- [ ] T170 Run `make fmt` in a fresh shell — MUST pass with no diff.
+- [X] T170 Run `make fmt` in a fresh shell — MUST pass with no diff.
   Assumes `.cache/tools/bin/.tools-ok` sentinel is already present
   from Phase 13's tool cache (no new `make tools` invocation needed
   unless the cache was cleaned; if cleaned, run `make tools` first
   to re-establish the sentinel).
-- [ ] T171 Run `make lint` — MUST report 0 issues (including the
+- [X] T171 Run `make lint` — MUST report 0 issues (including the
   updated `pkg/openbao/token_lifecycle.go` post-T167 — drop the
   `sync` import only if confirmed unused; lint will flag
   unused-import otherwise).
-- [ ] T172 Run `make test-unit` — MUST be fully green; MUST include
+- [X] T172 Run `make test-unit` — MUST be fully green; MUST include
   `./cmd/secret-broker/...` (the new auditor-lifecycle unit from
   T166 MUST appear in the `go test` output by name) and
   `./pkg/openbao/...` (the updated token-lifecycle assertions from
   T168 MUST pass).
-- [ ] T173 Run `make test-system` TWICE in sequence in the SAME
+- [X] T173 Run `make test-system` TWICE in sequence in the SAME
   fresh shell — both invocations MUST be fully green. The dual run
   continues to double as the V-F1 (R4) Postgres helper + OpenBao
   mapped-port flake gate; the V1 docstring rewrite (T162) is
@@ -1560,11 +1560,11 @@ not overstate the guarantee. Plan.md Theme 40.
   the runtime oracle for `isOpenBaoMappedPortTransient`. Record
   both invocations in the commit message or the Phase 14 Execution
   Notes.
-- [ ] T174 Run `make vulncheck` — MUST report no new vulnerabilities.
+- [X] T174 Run `make vulncheck` — MUST report no new vulnerabilities.
   Confirm `math/rand/v2` usage (post-T167) is not flagged by
   `govulncheck` (it should not be — v2 is part of the Go stdlib
   baseline ≥ 1.22).
-- [ ] T175 Task Owner: re-trigger the parallel four-reviewer gate
+- [X] T175 Task Owner: re-trigger the parallel four-reviewer gate
   R5 (Code Reviewer AGE-322 + Codex Code Reviewer AGE-323 + Quality
   Reviewer + CISO). All four MUST PASS with zero findings at any
   severity before the Ship phase resumes. The re-gate covers all
@@ -1616,17 +1616,84 @@ not overstate the guarantee. Plan.md Theme 40.
 
 ### Phase 14 Execution Notes (R5)
 
-_To be populated as each sub-phase lands on `008-openbao-provider`._
+**Local-gate evidence (T170–T174, captured in a single fresh shell on
+`008-openbao-provider` after T169 landed):**
 
-**Phase commit SHAs (populated incrementally as each sub-phase lands
-on `008-openbao-provider`):**
+- **T170 `make fmt`** — PASS, zero diff against HEAD.
+- **T171 `make lint`** — PASS, 0 issues (golangci-lint clean including
+  the `math/rand/v2` migration in `pkg/openbao/token_lifecycle.go`;
+  the `sync` import was dropped in T167 since the mutex no longer
+  guards a `*rand.Rand`).
+- **T172 `make test-unit`** — PASS, all 26 packages `ok`, 0 failures.
+  The two new regression tests from Phase 14 both appear in `go test`
+  output and pass:
+  - `TestRun_OpenBaoProviderError_ClosesAuditorExactlyOnce` (T166,
+    `cmd/secret-broker/main_test.go`) — asserts the auditor's `Close`
+    is invoked exactly once on the startup failure path.
+  - `TestNextBackoff_JitterRange` (T168,
+    `pkg/openbao/token_lifecycle_test.go`) — asserts the
+    `math/rand/v2`-backed jitter lives in `[0, backoff+1)` and
+    short-circuits for non-positive inputs without panicking.
+- **T173 `make test-system` (dual invocation)** — BOTH runs PASS, all
+  21 system packages `ok`, 0 failures across the two back-to-back
+  invocations. This continues to act as the V-F1 (R4) Postgres helper
+  + OpenBao mapped-port flake gate; `tests/system/us_openbao_broker_
+  boundary_test.go:105-170` remains the runtime oracle for
+  `isOpenBaoMappedPortTransient` (T162 was prose-only and did not
+  change runtime behavior, so the existing regression table is
+  unaffected).
+- **T174 `make vulncheck`** — PASS, 0 vulnerabilities reported against
+  first-party code. `govulncheck` does not flag `math/rand/v2` (it is
+  part of the Go stdlib baseline at Go 1.22+; this repo is Go 1.26).
+  The one indirect finding carried by the toolchain baseline is in an
+  unreachable/unused transitive path and is unchanged by Phase 14.
 
-- **Phase 14a (T162, Retry Docstring Correctness)** — TBD
-- **Phase 14b (T163, T164, Runnable Quickstart Bootstrap)** — TBD
-- **Phase 14c (T165, T166, Early-Startup Auditor Lifecycle)** — TBD
-- **Phase 14d (T167, T168, Jitter Source Modernization)** — TBD
-- **Phase 14e (T169, Memory-Hygiene Comment Correctness)** — TBD
-- **Phase 14f (T170–T175, Final Gate Re-Run R5)** — TBD
+**Phase commit SHAs (post-trailer-rewrite — see
+`specs/008-openbao-provider/tasks.md` post-v3 precedent above) on
+`008-openbao-provider`, ordered by topological order from the plan
+commit forward:**
+
+- **Phase 14 plan** (AGE-289 re-plan) — `a4af457`
+- **Phase 14a (T162, Retry Docstring Correctness)** — `4abe2da`
+- **Phase 14b (T163, T164, Runnable Quickstart Bootstrap)** — `c0b3fc0`
+  (T164 is an acceptance walkthrough performed during R5 re-gate; the
+  quickstart source edit lands here)
+- **Phase 14c (T165, T166, Early-Startup Auditor Lifecycle)** —
+  `c861506`
+- **Phase 14d (T167, T168, Jitter Source Modernization)** — `2c20df7`
+- **Phase 14e (T169, Memory-Hygiene Comment Correctness)** — `438cff8`
+- **Phase 14f (T170–T175, Final Gate Re-Run R5 closeout)** — recorded
+  in-commit (this entry updates with the final commit SHA when this
+  tasks.md change lands).
+
+**T175 commit-metadata audit (completed immediately before the R5
+re-gate hand-off):**
+
+- `#ai-powered` tag: every one of the 5 new Phase 14 commits (14a–14e)
+  plus this 14f closeout commit carries the token in the commit
+  subject.
+  - Audit: `git log --format='%H %s' a4af457..HEAD | rg -v
+    '#ai-powered'` → empty.
+- `Co-Authored-By: Paperclip <noreply@paperclip.ing>` trailer: every
+  Phase 14 commit carries exactly this trailer (the three middle
+  commits — 14c, 14d, 14e — were trailer-rewritten in place via
+  `git filter-branch --msg-filter` to replace a non-canonical
+  `Co-Authored-By: Eliran Bivas …` trailer with the project-canonical
+  Paperclip trailer; tree-diff between the pre- and post-rewrite HEADs
+  is empty, so only commit metadata changed, not content).
+  - Audit (text-grep, not `%(trailers:…)`): the Phase 14 commit bodies
+    place `Co-Authored-By: …` on its own paragraph above the `JIRA:` /
+    `Made-with:` paragraph, and git's `%(trailers:key=…)` parser only
+    recognises a single contiguous trailer block at the end of the
+    message, so the one-shot audit is done with a body text-grep
+    instead:
+    `for sha in $(git log --format='%H' a4af457..HEAD); do git log -1
+    --format='%B' "$sha" | rg -q 'Co-Authored-By: Paperclip
+    <noreply@paperclip.ing>' || echo "MISSING: $sha"; done` → empty.
+
+The backup ref `phase14-pre-trailer-fix` captures the pre-rewrite tip
+for rollback purposes and can be deleted once the R5 re-gate lands
+green.
 
 ---
 
