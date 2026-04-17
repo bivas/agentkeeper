@@ -21,44 +21,42 @@ LDFLAGS := -s -w
         test test-unit test-system test-unit-session test-system-session \
         lint fmt vulncheck clean tools
 
-# --- Pinned dev tools (R3 / R2-H6a) --------------------------------------
+# --- Pinned dev tools (R4 / T126 — workspace-local self-bootstrap) -------
 # Pinned so every reviewer / CI runtime resolves the identical binary.
 # Bump these pins in a dedicated commit; the sentinel forces a reinstall.
 GOIMPORTS_VERSION     := v0.37.0
 GOLANGCI_LINT_VERSION := v2.11.4
 GOVULNCHECK_VERSION   := v1.2.0
 
-TOOL_CACHE     := .cache
-TOOL_SENTINEL  := $(TOOL_CACHE)/.tools-installed
+# Workspace-local tool bin — tools install into $(CURDIR)/.cache/tools/bin
+# rather than the user's global $GOBIN / $GOPATH/bin so the local gate is
+# fully self-contained and reproducible regardless of shell environment.
+TOOL_BIN       := $(CURDIR)/.cache/tools/bin
+TOOL_SENTINEL  := $(TOOL_BIN)/.tools-ok
 TOOL_VERSIONS  := goimports=$(GOIMPORTS_VERSION) \
                   golangci-lint=$(GOLANGCI_LINT_VERSION) \
                   govulncheck=$(GOVULNCHECK_VERSION)
 
-# GOBIN resolution — `go env GOBIN` is empty by default, in which case tools
-# install to $GOPATH/bin. Prepend that directory to PATH inside recipes so
-# pinned tools are always resolved to the versions installed by `make tools`,
-# even on systems where the user hasn't added $GOPATH/bin to their shell PATH.
-TOOL_BIN := $(shell $(GO) env GOBIN)
-ifeq ($(TOOL_BIN),)
-TOOL_BIN := $(shell $(GO) env GOPATH)/bin
-endif
+# Keep PATH export for interactive convenience (e.g. `make shell` or manual
+# tool invocation from a sub-shell), but recipes MUST use explicit
+# $(TOOL_BIN)/<tool> paths rather than relying on this propagation.
 export PATH := $(TOOL_BIN):$(PATH)
 
 all: fmt lint test build
 
 # tools installs pinned dev tooling (goimports, golangci-lint, govulncheck)
-# into $GOBIN / $GOPATH/bin. The sentinel at $(TOOL_SENTINEL) captures the
-# pinned versions; if any pin changes the file contents differ and the
-# target reruns. Depends only on the sentinel, not a phony rule, so repeat
-# `make tools` calls are fast no-ops.
+# into the workspace-local $(TOOL_BIN). The sentinel at $(TOOL_SENTINEL)
+# records the pinned versions; if any pin changes the file contents differ
+# and the target reruns. Depends only on the sentinel, not a phony rule,
+# so repeat `make tools` calls are fast no-ops.
 tools: $(TOOL_SENTINEL)
 
 $(TOOL_SENTINEL): Makefile
-	@mkdir -p $(TOOL_CACHE)
-	@echo ">> installing pinned dev tools"
-	$(GO) install golang.org/x/tools/cmd/goimports@$(GOIMPORTS_VERSION)
-	$(GO) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
-	$(GO) install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
+	@mkdir -p $(TOOL_BIN)
+	@echo ">> installing pinned dev tools into $(TOOL_BIN)"
+	GOBIN=$(TOOL_BIN) $(GO) install golang.org/x/tools/cmd/goimports@$(GOIMPORTS_VERSION)
+	GOBIN=$(TOOL_BIN) $(GO) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+	GOBIN=$(TOOL_BIN) $(GO) install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
 	@echo "$(TOOL_VERSIONS)" > $@
 
 build: build-auditor build-admin build-session build-broker
@@ -91,8 +89,12 @@ docker-build-broker:
 
 test: test-unit test-system
 
+# T128: test-unit now includes ./cmd/... so cmd/secret-broker/config_test.go
+# (TestLoadConfig_Defaults, TestLoadConfig_EnvOverride,
+# TestLoadConfig_MissingFilePropagatesError, TestLoadConfig_InvalidYAMLFails)
+# runs as part of the advertised unit gate.
 test-unit:
-	$(GO) test $(GOFLAGS) -race -count=1 -coverprofile=coverage.out ./pkg/... ./internal/...
+	$(GO) test $(GOFLAGS) -race -count=1 -coverprofile=coverage.out ./pkg/... ./internal/... ./cmd/...
 
 test-unit-session:
 	$(GO) test $(GOFLAGS) -race -count=1 -coverprofile=coverage.out ./internal/session/...
@@ -103,15 +105,21 @@ test-system:
 test-system-session:
 	$(GO) test $(GOFLAGS) -race -count=1 -tags=system ./tests/system/... -run Session
 
+# T127: fmt / lint / vulncheck recipes invoke pinned tools via explicit
+# $(TOOL_BIN)/<tool> paths (no PATH propagation) and declare
+# $(TOOL_SENTINEL) as a prerequisite so a fresh checkout auto-bootstraps.
 lint: $(TOOL_SENTINEL)
-	golangci-lint run ./...
+	@test -x $(TOOL_BIN)/golangci-lint || { echo ">> ERROR: $(TOOL_BIN)/golangci-lint missing after 'make tools' — check $(TOOL_BIN) permissions and re-run 'make tools'"; exit 1; }
+	$(TOOL_BIN)/golangci-lint run ./...
 
 fmt: $(TOOL_SENTINEL)
+	@test -x $(TOOL_BIN)/goimports || { echo ">> ERROR: $(TOOL_BIN)/goimports missing after 'make tools' — check $(TOOL_BIN) permissions and re-run 'make tools'"; exit 1; }
 	gofmt -s -w .
-	goimports -w .
+	$(TOOL_BIN)/goimports -w .
 
 vulncheck: $(TOOL_SENTINEL)
-	govulncheck ./...
+	@test -x $(TOOL_BIN)/govulncheck || { echo ">> ERROR: $(TOOL_BIN)/govulncheck missing after 'make tools' — check $(TOOL_BIN) permissions and re-run 'make tools'"; exit 1; }
+	$(TOOL_BIN)/govulncheck ./...
 
 clean:
-	rm -rf $(BUILD_DIR) coverage.out coverage.html $(TOOL_CACHE)
+	rm -rf $(BUILD_DIR) coverage.out coverage.html .cache

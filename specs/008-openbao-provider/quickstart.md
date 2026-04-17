@@ -75,10 +75,29 @@ curl -H "Authorization: Bearer <valid-session-token>" \
 
 ## 6. Run Tests
 
+The local gate is **self-bootstrapping**: `make fmt`, `make lint`, `make vulncheck`,
+and `make test-*` all depend on the `$(TOOL_BIN)/.tools-ok` sentinel and will
+install pinned dev tools (`goimports`, `golangci-lint`, `govulncheck`) into
+`.cache/tools/bin/` on first run. You do **not** need anything in `$PATH` beyond
+`go` itself; tools are invoked via explicit workspace-local paths. The cache
+lives under `.cache/` and is gitignored.
+
 ```bash
-make test-unit          # Unit tests (no Docker)
+make tools              # (optional) pre-warm the pinned tool cache under .cache/tools/bin
+make fmt                # gofmt + goimports (auto-bootstraps tools)
+make lint               # golangci-lint   (auto-bootstraps tools)
+make vulncheck          # govulncheck     (auto-bootstraps tools)
+make test-unit          # Unit tests across ./pkg/..., ./internal/..., ./cmd/... (no Docker)
 make test-system        # System tests (requires Docker)
 make all                # Full validation: fmt, lint, test, build
+```
+
+To force a tool reinstall (e.g. after bumping a pinned version or if a tool
+binary goes missing), simply remove the sentinel or the whole cache:
+
+```bash
+rm -rf .cache/tools
+make tools
 ```
 
 ## Auth Method Quick Reference

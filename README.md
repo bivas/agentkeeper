@@ -132,9 +132,29 @@ sequenceDiagram
 ```bash
 make build          # Build all 4 binaries to ./bin/
 make docker-build   # Build Docker images for all services
-make test-unit      # Run unit tests
+make test-unit      # Run unit tests across ./pkg/..., ./internal/..., ./cmd/...
 make test-system    # Run system tests (requires Docker for Testcontainers)
 ```
+
+### Local Dev Tooling (Self-Bootstrapping)
+
+The `fmt`, `lint`, and `vulncheck` Make targets are self-bootstrapping: they
+install pinned versions of `goimports`, `golangci-lint`, and `govulncheck`
+into a workspace-local `.cache/tools/bin/` directory (gitignored) and invoke
+them through explicit paths. Nothing needs to be on `$PATH` beyond `go` itself.
+
+```bash
+make tools          # (optional) pre-warm the pinned tool cache
+make fmt            # gofmt + goimports
+make lint           # golangci-lint
+make vulncheck      # govulncheck
+
+# Force a tool reinstall (after bumping a pin or if the cache is corrupted):
+rm -rf .cache/tools && make tools
+```
+
+Pinned versions live at the top of the `Makefile`; bump them in a dedicated
+commit so the sentinel at `.cache/tools/bin/.tools-ok` reinstalls cleanly.
 
 ### Local Development
 

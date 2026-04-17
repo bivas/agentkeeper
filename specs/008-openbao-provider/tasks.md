@@ -672,7 +672,7 @@ R4 and R4 Remediation Addendum (Themes 26–32) for full rationale.
 
 ### Phase 13a: Critical — Make Gate Self-Consistency ⚠️ BLOCKING (C1)
 
-- [ ] T126 [POLISH] [C1] Rework `Makefile` tool bootstrap for workspace-
+- [X] T126 [POLISH] [C1] Rework `Makefile` tool bootstrap for workspace-
   local self-bootstrap. Change `TOOL_BIN := $(shell go env GOBIN)` (or
   default fallback) to `TOOL_BIN := $(CURDIR)/.cache/tools/bin`. Update
   the `tools` recipe to export `GOBIN=$(TOOL_BIN)` before every
@@ -683,21 +683,21 @@ R4 and R4 Remediation Addendum (Themes 26–32) for full rationale.
   $(TOOL_BIN):$(PATH)` statement for interactive convenience but do NOT
   rely on it for recipe invocations. Add `.cache/` to `.gitignore` if
   not already ignored.
-- [ ] T127 [POLISH] [C1] Update `Makefile` `fmt`, `lint`, and `vulncheck`
+- [X] T127 [POLISH] [C1] Update `Makefile` `fmt`, `lint`, and `vulncheck`
   recipes to invoke tools with explicit paths — `$(TOOL_BIN)/goimports`,
   `$(TOOL_BIN)/golangci-lint`, `$(TOOL_BIN)/govulncheck` — instead of
   relying on `PATH` propagation through subshells. Each recipe declares
   `$(TOOL_BIN)/.tools-ok` as a prerequisite so the first invocation from
   a fresh checkout auto-runs `tools`. Emit a friendly error message if
   the tool binary is still missing after `make tools` runs.
-- [ ] T128 [POLISH] [C1] Extend the `test-unit` recipe in `Makefile` to
+- [X] T128 [POLISH] [C1] Extend the `test-unit` recipe in `Makefile` to
   include `./cmd/...` so `cmd/secret-broker/config_test.go`'s
   `TestLoadConfig_Defaults`, `TestLoadConfig_EnvOverride`,
   `TestLoadConfig_MissingFilePropagatesError`, and
   `TestLoadConfig_InvalidYAMLFails` run as part of the advertised unit
   gate. New command: `go test ./pkg/... ./internal/... ./cmd/... -run ...`
   preserving all existing flags.
-- [ ] T129 [POLISH] [C1] Update `specs/008-openbao-provider/quickstart.md`
+- [X] T129 [POLISH] [C1] Update `specs/008-openbao-provider/quickstart.md`
   (and the top-level `README.md` "Local dev gate" section if it
   references the Makefile) to document that the local gate is self-
   bootstrapping: reviewers no longer need to run `make tools` manually
