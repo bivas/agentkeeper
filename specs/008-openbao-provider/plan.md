@@ -7,6 +7,99 @@
 
 ## Revision History
 
+### R4 — Third Four-Reviewer Gate Remediation (2026-04-17)
+
+After Phase 12 (R3) remediation landed across commits `aa94be2` (plan revision)
+and `e79daf5` / `e7a4be2` (implementation + T124 commit-hygiene verification),
+the four-reviewer gate re-ran (Code Reviewer [AGE-311], Codex Code Reviewer
+[AGE-312], Quality Reviewer [AGE-317] supersedes [AGE-313], CISO [AGE-314])
+and reported **FAIL** on the same commit train with two new finding streams:
+
+| Reviewer | Sub-issue | Verdict | Severity counts |
+|----------|-----------|---------|-----------------|
+| Code Reviewer | [AGE-311](/AGE/issues/AGE-311) | **PASS** | 0C / 0H / 0M / 0L |
+| Codex Code Reviewer | [AGE-312](/AGE/issues/AGE-312) | **FAIL** | 1C / 2H / 1M + 3 Verification fails |
+| Quality Reviewer | [AGE-317](/AGE/issues/AGE-317) | **FAIL** | 0C / 0H / 1M / 3L |
+| CISO Security Review | [AGE-314](/AGE/issues/AGE-314) | **PASS** | 0C / 0H / 0M / 0L |
+
+Merged R3 finding totals (zero-deferral policy): **1 Critical / 2 High /
+2 Medium / 3 Low + 3 Verification failures**. See coordination issue
+[AGE-289 merged findings](/AGE/issues/AGE-289) for the full backlog. Quick
+index:
+
+- **C1 (Critical, Codex)** — `Makefile:94-95,109-114` + `cmd/secret-broker/config_test.go:12-41`. `make test-unit` skips `./cmd/...` (so `TestLoadConfig_*` tests sit outside the advertised unit gate), and `make fmt`/`make lint`/`make vulncheck` are not self-bootstrapping in a fresh reviewer runtime because the `export PATH := $(TOOL_BIN):$(PATH)` statement targets `$GOBIN`/`$GOPATH/bin` rather than a workspace-local directory that the recipes can reliably resolve.
+- **H1 (High, Codex)** — `cmd/secret-broker/main.go:261-295,313-347`. Both `runHTTP` and `runMCP` have a `return fmt.Errorf("server error: %w", err)` / `"MCP server error: %w"` branch that short-circuits past the cleanup block below, so on server-error exits `emitter.Stop()`, `auditor.Close()`, and `otelResult.Shutdown()` never run — the buffered audit events and telemetry operators most need on a crash are lost.
+- **H2 (High, Codex)** — `pkg/openbao/provider.go:395-430` + `internal/broker/service/broker.go:287-345`. Broker's documented 2s health budget is not enforced because (a) provider `Health()` takes no context and creates its own `context.WithTimeout(context.Background(), p.healthTimeout)`, and (b) the broker's aggregator loop has no `ctx.Done()` case on its channel reads. A slow provider cannot be pre-empted by the broker's outer budget.
+- **M1 (Medium, Codex)** — `pkg/openbao/config.go:77-96` + `pkg/openbao/path_resolver.go:14-34`. Invalid `provider.openbao.path_prefix` values (trailing `/`, leading `/`, contains `//`, contains `..`) surface as a generic runtime error on the first `Get` call; `Config.Validate()` accepts them at startup.
+- **M2 (Medium, Quality)** — `tests/system/postgres_helpers_test.go:46-80`. The `postgresFirstStartupOnce` + `postgresFirstStartupMu` pair is a no-op: the `sync.Once.Do(...)` body runs once and sets `releaseFirstStartup = postgresFirstStartupMu.Unlock`, but every subsequent caller skips the body entirely (Once's contract) and never touches the mutex. The `tests/system` package has zero `t.Parallel()` call-sites so the pattern is also architecturally unnecessary.
+- **L1 (Low, Quality)** — `pkg/openbao/provider_test.go:9,797`. Dead `"sync"` import kept alive by the 3-line `var _ = sync.Mutex{}` sentinel plus a misleading `//go:build system` comment; no other code in the file references `sync`.
+- **L2 (Low, Quality)** — `pkg/openbao/options.go:65-66` vs `pkg/openbao/token_lifecycle.go:222-290`. The `WithReauthBackoff` doc-comment claims `maxBackoff` is clamped to `initialBackoff` when `max < initial`, but `retryReauth` never applies the clamp — `maxBackoff` is used unchanged as the ceiling in `if backoff > maxBackoff { backoff = maxBackoff }`.
+- **L3 (Low, Quality)** — `tests/system/us5_openbao_broker_mcp_test.go:91`. Fixed `time.Sleep(250 * time.Millisecond)` to let the OpenBao audit device flush — diverges from the `require.Eventually` pattern used throughout the R3 remediation.
+- **V-F1 (Verification, Codex)** — SC-007 / R2-H6 still not reproducibly green. `TestUS1_OpenBaoBroker_BoundaryHTTP` (`tests/system/us_openbao_broker_boundary_test.go:91`) flakes on the second pass of a full `make test-system` run with `"invalid port"` / ctx deadline errors traced back to `tests/system/openbao_helpers_test.go:54-90,120-121` — the `startOpenBaoContainer` retry handles `"container did not become ready"` but `container.Host(ctx)` / `container.MappedPort(ctx, "8200")` have no retry wrapper.
+- **V-F2 (Verification, Codex)** — R2-H4b only partially closed. `TestUS2_OpenBaoBroker_JWTAuth_Claims_E2E` (`tests/system/us_openbao_broker_boundary_test.go:521-644`) calls `provider.Get(...)` directly rather than routing through the broker HTTP/MCP boundary, so the spec-level "broker-issued JWT carries the configured claims" contract is still asserted at the provider layer.
+- **V-F3 (Verification, Codex)** — US6 AC-3 revoked-token path only covered at the provider layer by `TestUS6_Health_TokenRevoked` (`tests/system/us6_openbao_health_test.go:97-134`). Broker `/healthz` coverage in `tests/system/us_openbao_broker_boundary_test.go:268-335` exercises healthy + sealed + recovered but has no revoked-token case.
+
+Code Reviewer R3 and CISO R3 reported **PASS** with zero findings — every R2
+correctness and security fix held firm. R4 remediation is scoped to the delta
+flagged by Codex (verify + review) and Quality (code hygiene + test resilience).
+
+Per CTO zero-deferral policy, **no finding may be deferred** — a single
+remediation pass (Phase 13) must address every R3 finding at every severity.
+
+**Revision scope classification: FIX-LEVEL (no material architecture change).**
+
+Rationale:
+
+- **C1 is Makefile gate-hygiene only.** Add `./cmd/...` to `test-unit`; move
+  pinned dev tools from `$GOBIN`/`$GOPATH/bin` into workspace-local
+  `.cache/tools/bin`, prepend onto `PATH` AND invoke with explicit path in
+  every recipe so the gate no longer relies on the caller's shell PATH.
+  Internal to `Makefile` — no architecture touched.
+- **H1 is defer-chain hygiene in `cmd/secret-broker/main.go`.** Consolidate
+  the three-step cleanup (`emitter.Stop()` + `auditor.Close()` +
+  `otelResult.Shutdown()`) into a shared helper and route every exit path
+  (signal, HTTP error, MCP error) through it with `errors.Join`-aggregated
+  errors. No interface change, no contract change.
+- **H2 is a concrete-type signature addition.** Add
+  `HealthWithContext(ctx context.Context) secret.HealthStatus` on the
+  `*openbao.Provider` concrete type only; the `secret.SecretProvider`
+  interface keeps its existing `Health()` method unchanged. The broker
+  type-asserts for the richer method (same D-2 `io.Closer` pattern used
+  elsewhere) and passes its bounded ctx through. Additionally guard the
+  broker's aggregator channel-reads with `ctx.Done()` so the 2s budget is
+  enforced end-to-end. No interface change.
+- **M1 is a shared validator extracted from the existing `ResolvePath`
+  rules** and called from `Config.Validate()` — single source of truth for
+  path-prefix validation, with a deterministic startup-time error naming
+  the offending value.
+- **M2 / L1 / L2 / L3 are test-file and doc-code hygiene.** All are narrow,
+  local fixes; zero architectural impact.
+- **V-F1 is test-harness hardening.** Add `openbaoMappedEndpointWithRetry`
+  mirroring the existing `postgresConnectionStringWithRetry` pattern, and
+  couple it with the C1 self-bootstrapping gates so the full local gate
+  (`make fmt && make lint && make test-unit && make test-system &&
+  make vulncheck`) can be run twice in a fresh shell with no PATH
+  manipulation and land fully green both times.
+- **V-F2 is a re-route of the existing JWT-claims assertion** through the
+  broker HTTP boundary using `setupOpenBaoBrokerEnv` +
+  `brokerAccessSecret` + `provisionBrokerClient` (already present in
+  `us_openbao_broker_boundary_test.go`). The existing `jwtLoginRecorder`
+  remains as the observation mechanism — only the trigger path changes
+  from `provider.Get` to `broker HTTP GET /v1/secrets/access`.
+- **V-F3 is one additional broker-boundary scenario** modelled on the
+  existing `TestUS6_OpenBaoBroker_Healthz_SealedThenRecovered`. No new
+  helpers required.
+
+All nine architectural decisions (D-1 through D-9) remain intact. The CTO's
+two-step LLD gate (PO re-review + board LLD approval) is **not** re-triggered;
+R4 flows straight through Implement → Review → Ship → Merge with only the
+merge-board approval needed after a green R4 four-reviewer gate.
+
+Full remediation tasks are enumerated in `tasks.md` **Phase 13: R3 Review
+Remediation**. Each task is keyed to its originating finding ID (C1, H1, H2,
+M1, M2, L1, L2, L3, V-F1, V-F2, V-F3) for end-to-end traceability during the
+R4 gate re-run.
+
 ### R3 — Second Four-Reviewer Gate Remediation (2026-04-16)
 
 After R2 remediation landed as commit `4198c88`, the four-reviewer gate re-ran
@@ -744,3 +837,294 @@ After all Phase 12 tasks complete:
    reviewers must PASS with zero findings at any severity before the Ship
    phase resumes. Any new finding at any severity re-enters the remediation
    loop (R4) per CTO zero-deferral policy.
+
+---
+
+## R4 Remediation Addendum (2026-04-17)
+
+This addendum corresponds to the merged findings from the R3 four-reviewer
+gate (see Revision History → R4 entry above). All nine architectural
+decisions (D-1 through D-9) remain unchanged. The CTO two-step LLD gate
+(PO re-review + board LLD approval) is **not** re-triggered because this
+revision is fix-level: no new components, no threat-surface change, no
+contract change to `secret.SecretProvider`. Under CTO zero-deferral policy,
+all seven severity tiers (1 Critical / 2 High / 2 Medium / 3 Low + 3
+Verification failures) are addressed in a single Phase 13 pass before R4.
+
+### Theme 26 — Make Gate Self-Consistency (R4-Critical)
+
+`Makefile:94-95` unit-test recipe only covers `./pkg/... ./internal/...` —
+`cmd/secret-broker/config_test.go:12-41` (`TestLoadConfig_Defaults`,
+`TestLoadConfig_EnvOverride`, `TestLoadConfig_MissingFilePropagatesError`,
+`TestLoadConfig_InvalidYAMLFails`) never runs in the advertised unit gate.
+`Makefile:109-114` expects `goimports`/`golangci-lint`/`govulncheck` on
+`$PATH` via an `export PATH := $(TOOL_BIN):$(PATH)` directive at line 45
+where `TOOL_BIN := $(shell go env GOBIN)` — in a fresh reviewer runtime
+with no `GOBIN` set and a clean go-env this resolves to the default
+`$GOPATH/bin`, which is not available to a reviewer that has not run the
+project's setup instructions. Recipes fail with `goimports: command not
+found` even when the caller has run `make tools` from a parent shell,
+because the exported PATH propagation across subshell invocations is not
+guaranteed when a per-recipe `SHELL` is in play.
+
+Fix (three tightly coupled sub-fixes, all Theme 26, single commit):
+
+1. **Workspace-local tool cache.** Change `TOOL_BIN` to a pinned workspace
+   path: `TOOL_BIN := $(CURDIR)/.cache/tools/bin`. The `tools` recipe
+   runs `GOBIN=$(TOOL_BIN) go install ...` for each pinned tool, so they
+   always land in a directory the `Makefile` controls. Add `.cache/` to
+   `.gitignore` if not already ignored.
+2. **Explicit tool invocation in every recipe.** Stop relying on PATH
+   propagation. Every `fmt`, `lint`, `vulncheck` recipe invokes
+   `$(TOOL_BIN)/goimports`, `$(TOOL_BIN)/golangci-lint`,
+   `$(TOOL_BIN)/govulncheck` with explicit paths. Keep the `PATH` prepend
+   for interactive convenience but do not depend on it.
+3. **Extend unit gate to `./cmd/...`.** `test-unit` recipe changes from
+   `go test ./pkg/... ./internal/... -run ...` to
+   `go test ./pkg/... ./internal/... ./cmd/... -run ...`. The `cmd` tree
+   contains only the two binaries (`secret-broker`, `httpclient`) plus
+   their test files — no hidden system-test cost.
+
+Additionally, the `tools` recipe emits a stable sentinel file
+`$(TOOL_BIN)/.tools-ok` after a successful install, which every other
+recipe depends on via `$(TOOL_BIN)/.tools-ok`. First invocation from a
+fresh checkout auto-bootstraps tools; subsequent runs skip the install
+step. Quickstart documentation in `specs/008-openbao-provider/quickstart.md`
+gets a one-sentence note that the local gate is self-bootstrapping — no
+manual `make tools` call needed.
+
+- Findings: **C1**
+
+### Theme 27 — Lifecycle Cleanup on Server Exit (R4-High)
+
+`cmd/secret-broker/main.go:runHTTP` (lines 261-295) and
+`cmd/secret-broker/main.go:runMCP` (lines 313-347) both have an error-return
+branch that reads channel `err := <-errCh` and then
+`return fmt.Errorf("server error: %w", err)` / `"MCP server error: %w"`
+without executing the shutdown sequence below. When either server crashes
+mid-flight (e.g., port in use, upstream Postgres session-manager
+unreachable) the caller never invokes `emitter.Stop()`, `auditor.Close()`,
+or `otelResult.Shutdown()` — the buffered audit events that a crash report
+needs most are lost, and the OTel exporter's in-flight batches are
+abandoned.
+
+Fix:
+
+1. **Extract `shutdownAll(ctx context.Context) error`** as a package-scope
+   helper in `cmd/secret-broker/main.go`. It accepts a context with a
+   configurable shutdown deadline (reuse the existing
+   `shutdownTimeout` derivation), sequentially calls
+   `auditEmitter.Stop(ctx)`, `auditor.Close(ctx)`, and
+   `otelResult.Shutdown(ctx)`, aggregates errors with `errors.Join`, and
+   returns the combined error. Each sub-call is tolerant of its own ctx
+   deadline (e.g., `errors.Is(err, context.DeadlineExceeded)` does not
+   abort the other two).
+2. **Route every exit path through `shutdownAll`.** The signal path
+   (`<-ctx.Done()`) keeps its graceful semantics (server.Shutdown first,
+   then shutdownAll). The error paths in `runHTTP` and `runMCP` also call
+   `shutdownAll` with a bounded ctx and return
+   `errors.Join(serverErr, shutdownErr)` so both the originating failure
+   AND any cleanup failure are reported to the caller.
+3. **Unit test coverage** in `cmd/secret-broker/main_test.go` drives
+   three exit scenarios using fake implementations of the auditor,
+   emitter, and OTel shutdown closures: graceful-signal, server-error,
+   shutdown-timeout. Each asserts that all three cleanup closures were
+   called exactly once.
+
+- Findings: **H1**
+
+### Theme 28 — Health Check Context Budget (R4-High)
+
+`pkg/openbao/provider.go:Health()` (lines 395-430) creates its own timeout
+context via `context.WithTimeout(context.Background(), p.healthTimeout)`,
+ignoring any deadline the caller may have set. `internal/broker/service/
+broker.go:Health` (lines 287-345) wraps every provider in a
+`context.WithTimeout(ctx, 2*time.Second)` and launches a goroutine per
+provider, but since provider `Health()` doesn't take a context, the 2s
+budget is never enforced on the OpenBao call. The broker's aggregator
+`for len(results) < expected { select { case <-results: ... } }` also
+has no `<-ctx.Done()` branch — once a goroutine has been kicked off, the
+aggregator blocks until the goroutine itself returns.
+
+Fix:
+
+1. **Add `HealthWithContext(ctx context.Context) secret.HealthStatus`**
+   to the `*openbao.Provider` concrete type in `pkg/openbao/provider.go`.
+   It computes `effectiveTimeout := min(callerDeadlineRemaining,
+   p.healthTimeout)` (falling back to `p.healthTimeout` when the caller
+   has no deadline) and passes a bounded sub-context into
+   `client.Sys().HealthWithContext(ctx)` and `p.checkKVMount(ctx)`. On
+   `ctx.Err() != nil` it returns
+   `HealthStatus{Status: HealthStatusUnhealthy, Reason: "health check cancelled"}`
+   without making any remote call.
+2. **Keep `Health() secret.HealthStatus` as a thin wrapper** that calls
+   `HealthWithContext(context.Background())` — preserves backward
+   compatibility with the `secret.SecretProvider` interface; no interface
+   change.
+3. **Broker type-asserts** `if hp, ok := provider.(interface{
+   HealthWithContext(context.Context) secret.HealthStatus }); ok {
+   status := hp.HealthWithContext(ctx); } else { status := provider.Health(); }`.
+   The bounded ctx from
+   `ctx, cancel := context.WithTimeout(ctx, b.healthBudget)` (2s) flows
+   straight through.
+4. **Add `<-ctx.Done()` branch** to the broker aggregator select so a
+   slow/stuck provider does not prevent the overall health response from
+   returning within the 2s budget. On `<-ctx.Done()`, any not-yet-returned
+   providers are reported as `Unhealthy` with reason
+   `"health aggregation timeout"`.
+5. **Unit tests** in `pkg/openbao/provider_test.go` assert that a
+   pre-cancelled context causes `HealthWithContext` to return unhealthy
+   without any outbound request. Broker tests in
+   `internal/broker/service/broker_test.go` add a scenario where a fake
+   provider blocks on `<-ctx.Done()` for 5 seconds — the broker must
+   return within 2s + 100ms slack with an aggregate `Unhealthy` status.
+
+- Findings: **H2**
+
+### Theme 29 — Path-Prefix Startup Validation (R4-Medium)
+
+`pkg/openbao/config.go:Config.Validate()` (lines 77-96) validates
+`namespace` + `path_prefix` existence but not the `path_prefix` shape.
+`pkg/openbao/path_resolver.go:ResolvePath` (lines 14-34) already rejects
+trailing-`/`, leading-`/`, `..`-traversal, and `//`-doubling at runtime —
+but that rejection happens on the first `Get`, not at process startup,
+yielding a confusing first-request error instead of a fail-fast config
+error.
+
+Fix:
+
+1. **Extract `validatePathPrefix(prefix string) error`** as an exported
+   helper in `pkg/openbao/path_resolver.go`. Apply the existing
+   inline rules (reject empty, leading `/`, trailing `/`, `//`,
+   `..`-segment) once, producing a wrapped error with the offending
+   value and rule name.
+2. **Call `validatePathPrefix(c.PathPrefix)` from `Config.Validate()`.**
+   `ResolvePath` keeps its own invocation for defense-in-depth against
+   future callers that construct a `Provider` without going through
+   `NewProvider(Config{...})`.
+3. **Unit test** covers each reject-case and the all-pass case.
+
+- Findings: **M1**
+
+### Theme 30 — Remove No-Op Startup Synchronization (R4-Medium)
+
+`tests/system/postgres_helpers_test.go:46-80` declares
+`postgresFirstStartupOnce sync.Once` + `postgresFirstStartupMu sync.Mutex`
+with the stated intent of serializing the first Postgres-container
+startup. But `sync.Once.Do` skips the body on subsequent calls, so every
+caller after the first never touches the mutex — the mutex is never
+contended. Combined with the `tests/system` package having zero
+`t.Parallel()` call-sites, the pattern is both non-functional and
+architecturally unnecessary.
+
+Fix:
+
+1. **Delete** `postgresFirstStartupOnce`, `postgresFirstStartupMu`, and
+   the `releaseFirstStartup` closure. The existing `wait.ForAll(
+   wait.ForLog(...), wait.ForListeningPort(...))` strategy plus the
+   surrounding retry logic already bounds the startup timing.
+2. **Remove `"sync"` import** from the helpers file if no other code in
+   the file references it.
+3. **Update docstring** on the remaining helpers to drop references to
+   the deleted synchronization primitives.
+
+- Findings: **M2**
+
+### Theme 31 — Code Hygiene & Doc-Code Mismatch (R4-Low, consolidated)
+
+Three narrow low-severity issues grouped for commit efficiency (each is a
+single-file fix but shares the "hygiene" theme):
+
+1. **L1 — Dead `sync` import in provider_test.go.**
+   `pkg/openbao/provider_test.go:9` imports `"sync"` solely to keep
+   `var _ = sync.Mutex{}` at line 797 alive. Delete both the sentinel
+   and the import. Confirm there are no other `sync.` references in the
+   file before removal. File has no build tags so no conditional-compile
+   caveat applies.
+2. **L2 — `WithReauthBackoff` clamp not enforced.**
+   `pkg/openbao/options.go:65-66` doc-comment promises that `maxBackoff`
+   is clamped to `initialBackoff` when `max < initial`, but
+   `pkg/openbao/token_lifecycle.go:retryReauth` (lines 222-290) uses
+   `maxBackoff` unchanged as the ceiling in
+   `if backoff > maxBackoff { backoff = maxBackoff }`. Fix by adding
+   `if maxBackoff < initialBackoff { maxBackoff = initialBackoff }`
+   guard at the top of `retryReauth`. Unit test extends
+   `token_lifecycle_test.go` with an inverted-bounds scenario using the
+   existing `fakeWatcher` and asserts the backoff stays clamped at
+   `initialBackoff`.
+3. **L3 — Replace fixed sleep with `require.Eventually`.**
+   `tests/system/us5_openbao_broker_mcp_test.go:91` uses
+   `time.Sleep(250 * time.Millisecond)` to let the OpenBao audit device
+   flush. Replace with `require.Eventually(t, func() bool { ... }, 2s,
+   25ms, "audit entry not observed")` polling for the expected audit
+   entry. Same pattern already used throughout the R3 remediation.
+
+- Findings: **L1, L2, L3**
+
+### Theme 32 — Broker-Boundary Verification Completeness (R4-Verification)
+
+Three verification gaps flagged by Codex that are not code bugs but gate
+bugs — the tests exist but assert the wrong layer or race on container
+startup.
+
+1. **V-F1 — OpenBao container port-mapping retry.**
+   `tests/system/openbao_helpers_test.go:120-121` calls
+   `container.Host(ctx)` and `container.MappedPort(ctx, "8200")` with no
+   retry wrapper. Under load or on a second sequential
+   `make test-system` run, the container occasionally reports ready
+   (passes the wait strategy at line 86) but returns `"invalid port"`
+   from `MappedPort` for a few hundred milliseconds — the symptom seen
+   in `TestUS1_OpenBaoBroker_BoundaryHTTP`'s `"invalid port"` /
+   ctx-deadline flake. Fix by adding
+   `openbaoMappedEndpointWithRetry(ctx, container, maxAttempts int,
+   backoff time.Duration) (host string, port nat.Port, error)`
+   mirroring the existing `postgresConnectionStringWithRetry` pattern.
+   `newOpenBaoTestEnv` + `startOpenBaoContainer` call the retry helper
+   instead of the direct calls. Retry budget: 10 attempts × 500ms,
+   retry only on `"invalid port"` / ctx-deadline — other errors fail
+   fast.
+2. **V-F2 — Route JWT-claims assertion through broker boundary.**
+   `TestUS2_OpenBaoBroker_JWTAuth_Claims_E2E`
+   (`tests/system/us_openbao_broker_boundary_test.go:521-644`) currently
+   calls `provider.Get(ctx, name)` directly. Refactor to use the broker
+   HTTP boundary: (a) keep the `jwtLoginRecorder` helper in place on the
+   OpenBao container so the JWT is captured at the auth endpoint; (b)
+   invoke `http.Get(brokerURL + "/v1/secrets/"+name)` through the
+   existing `setupOpenBaoBrokerEnv` + `provisionBrokerClient` helpers;
+   (c) `recorder.WaitForJWT(t, 5*time.Second)` after the HTTP response
+   arrives; (d) assertions on `iss`, `sub`, `aud`, `jti`, `iat`, `exp`
+   remain identical. No new infrastructure — the helpers are already in
+   the same file.
+3. **V-F3 — Revoked-token /healthz broker-boundary coverage.**
+   Add `TestUS6_OpenBaoBroker_Healthz_TokenRevoked` alongside the
+   existing `TestUS6_OpenBaoBroker_Healthz_SealedThenRecovered`
+   (`tests/system/us_openbao_broker_boundary_test.go:268-335`). The new
+   test (a) boots broker with a revocable child token (see existing
+   helper pattern), (b) asserts broker `/healthz` returns 200 initially,
+   (c) revokes the token via OpenBao root client, (d) polls broker
+   `/healthz` via `require.Eventually` until the response flips to
+   `503 Service Unavailable` with a reason matching
+   `openbao.*(unauth|forbidden|revoked)`. Uses existing helpers only.
+
+- Findings: **V-F1, V-F2, V-F3**
+
+### Post-R4 Gate
+
+After all Phase 13 tasks complete:
+
+1. **Clean-shell reproducibility check.** In a fresh shell with no custom
+   `$PATH`, `$GOBIN`, or `$GOPATH` export, run
+   `make tools && make fmt && make lint && make test-unit &&
+   make test-system && make vulncheck` — green.
+2. **Immediately repeat.** In the same shell, re-run
+   `make fmt && make lint && make test-unit && make test-system &&
+   make vulncheck` (skipping `make tools` — proves tool cache is sticky)
+   — green again. This double-run catches both the V-F1 container flake
+   and any residual non-idempotent gate behaviour.
+3. **Branch hygiene** verify: every new commit added during Phase 13
+   carries both `#ai-powered` tag and
+   `Co-Authored-By: Paperclip <noreply@paperclip.ing>` trailer.
+4. Task Owner re-runs the parallel four-reviewer gate (R4). All four
+   reviewers must PASS with zero findings at any severity before Ship
+   resumes. Any new finding at any severity re-enters remediation (R5)
+   per CTO zero-deferral policy.
