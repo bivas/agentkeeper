@@ -626,6 +626,47 @@ func TestTokenAuth_Login_PopulatesSecretAuthFromLookup(t *testing.T) {
 	assert.True(t, secret.Auth.Renewable)
 }
 
+// TestTokenAuth_Login_AcceptsTruncatedIDFromLookup is the R5-v3 / F3
+// positive-branch regression test for the tolerance arm of the
+// lookup-self token match pinned at `pkg/openbao/auth.go:193`
+// (`!strings.HasPrefix(trimToken, trimID)`). OpenBao / Vault deployments
+// are permitted to respond to /v1/auth/token/lookup-self with an `id`
+// field that is a literal truncated prefix of the caller-supplied
+// token (for example, the server acknowledges `s.abc` while the caller
+// holds `s.abcdef0123456789`). Before T189 closed the negative leg,
+// only mismatched `id` values were covered by a regression; the
+// tolerance branch was reachable only by accident. This test pins the
+// positive behaviour so a future refactor of the match predicate
+// (e.g., tightening it to byte-equal only, or inverting the
+// HasPrefix argument order) fails loudly here instead of silently
+// locking out every OpenBao deployment that truncates the returned
+// `id`. The caller-supplied token — not the truncated server value —
+// MUST be the one propagated into SecretAuth.ClientToken so subsequent
+// API calls authenticate with the original secret. (R5-v3 / F3 / T196)
+func TestTokenAuth_Login_AcceptsTruncatedIDFromLookup(t *testing.T) {
+	const (
+		fullToken     = "s.abcdef0123456789"
+		truncatedID   = "s.abc"
+		lookupPayload = `{"data":{"id":"s.abc","accessor":"acc-trunc","ttl":3600,"renewable":true}}`
+	)
+
+	ts := tokenLookupServer(t, lookupPayload)
+
+	secret, err := tokenLoginForTest(t, ts, fullToken)
+
+	require.NoError(t, err)
+	require.NotNil(t, secret)
+	require.NotNil(t, secret.Auth)
+	assert.True(t, strings.HasPrefix(fullToken, truncatedID),
+		"test setup must exercise the HasPrefix tolerance branch")
+	assert.Equal(t, fullToken, secret.Auth.ClientToken,
+		"SecretAuth.ClientToken must be the caller-supplied token, "+
+			"not the truncated lookup-self id")
+	assert.Equal(t, "acc-trunc", secret.Auth.Accessor)
+	assert.Equal(t, 3600, secret.Auth.LeaseDuration)
+	assert.True(t, secret.Auth.Renewable)
+}
+
 // TestAuthMethods_RejectEmptyClientToken is the T188 regression guard for
 // R1-new (plan.md Theme 43 point 1). Each Login path whose payload crosses
 // the network (jwt, approle) must refuse a protocol-valid response that

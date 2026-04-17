@@ -2171,7 +2171,7 @@ are not revived.
       `strings.HasPrefix` tolerance branch is intentional and out
       of scope for this remediation. [Story: Post-Merge Quality /
       F2; Plan: Theme 46.2]
-- [ ] T196 [P] Add a positive-branch regression test
+- [X] T196 [P] Add a positive-branch regression test
       `TestTokenAuth_Login_AcceptsTruncatedIDFromLookup` to
       `pkg/openbao/auth_test.go` inside the T191 suite
       (`TestTokenAuth_Login_*`, ~lines 434-626). Fixture and
@@ -3076,6 +3076,80 @@ and mirroring test docstring now describe `lookup-self` `id`
 tolerance exclusively in terms of the `strings.HasPrefix` literal
 string prefix check at `pkg/openbao/auth.go:193`. No production
 logic changed.
+
+#### T196 — positive-branch truncated-`id` regression test (F3)
+
+Scope: add `TestTokenAuth_Login_AcceptsTruncatedIDFromLookup` as
+a new case inside the T191 `TestTokenAuth_Login_*` block in
+`pkg/openbao/auth_test.go`, pinning the tolerance arm of
+`pkg/openbao/auth.go:193` so a future refactor that tightens
+the predicate (e.g., drops the `strings.HasPrefix` branch)
+fails loudly in unit tests. Complements — does not replace —
+the existing negative-branch coverage
+(`TestTokenAuth_Login_RejectsTokenMismatch`,
+`TestTokenAuth_Login_RejectsEmptyLookupPayload`,
+`TestTokenAuth_Login_RejectsMissingAccessor`).
+
+**Fixture summary:** caller-supplied token
+`"s.abcdef0123456789"`; `/v1/auth/token/lookup-self` returns
+`{"data":{"id":"s.abc","accessor":"acc-trunc","ttl":3600,"renewable":true}}`.
+`"s.abc"` is a proper literal prefix of
+`"s.abcdef0123456789"`, so the HasPrefix branch on line 193
+is the only path that accepts this payload.
+
+**Assertions exercised:**
+
+- `secret.Auth.ClientToken == "s.abcdef0123456789"` — i.e.,
+  the caller-supplied token is propagated, not the truncated
+  server value (this is what keeps downstream API calls
+  authenticating with the original secret).
+- `strings.HasPrefix(fullToken, truncatedID)` holds — pins
+  the test-setup invariant so a future edit of the fixture
+  that accidentally breaks the prefix relationship is caught
+  by the test itself, not by silent passage.
+- Accessor / LeaseDuration / Renewable propagate from the
+  fixture.
+
+**Command 1 — new test passes at HEAD (tolerance branch
+already exists; this is a pin, not a failing test):**
+
+```
+$ go test -run 'TestTokenAuth_Login_AcceptsTruncatedIDFromLookup' \
+      ./pkg/openbao/ -count=1 -v
+=== RUN   TestTokenAuth_Login_AcceptsTruncatedIDFromLookup
+--- PASS: TestTokenAuth_Login_AcceptsTruncatedIDFromLookup (0.00s)
+PASS
+ok  	github.com/bivas/agentkeeper/pkg/openbao	0.6xxs
+```
+
+**Command 2 — full `TestTokenAuth_Login_*` family green (no
+regressions in sibling cases):**
+
+```
+$ go test -run 'TestTokenAuth_Login' ./pkg/openbao/ -count=1
+ok  	github.com/bivas/agentkeeper/pkg/openbao	0.6xxs
+```
+
+Cases exercised (8 total — 7 pre-existing + 1 new):
+`HappyPath_WithRenewableTTL`, `UnparseableTTL_Errors`,
+`MissingTokenFile`, `RejectsEmptyLookupPayload`,
+`RejectsTokenMismatch`, `RejectsMissingAccessor`,
+`PopulatesSecretAuthFromLookup`, and the new
+`AcceptsTruncatedIDFromLookup`.
+
+**Command 3 — `gofmt` / `go vet` clean:**
+
+```
+$ gofmt -l pkg/openbao/auth_test.go
+(no output)
+$ go vet ./pkg/openbao/
+(no output)
+```
+
+**T196 verdict:** F3 closed. The tolerance arm of
+`pkg/openbao/auth.go:193` is now pinned by a positive-branch
+regression test; the T191 four-case block is extended to cover
+the previously-unguarded truncated-`id` acceptance path.
 
 
 ---
