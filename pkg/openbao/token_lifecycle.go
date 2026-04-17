@@ -2,7 +2,7 @@ package openbao
 
 import (
 	"context"
-	"math/rand"
+	"math/rand/v2"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -63,11 +63,6 @@ type TokenLifecycleManager struct {
 	// process shutdown path.
 	watchers sync.WaitGroup
 
-	// backoffJitter is seeded once per manager. Guarded by backoffMu because
-	// rand.Rand is not safe for concurrent use.
-	backoffJitter *rand.Rand
-	backoffMu     sync.Mutex
-
 	// newWatcher is the factory used to create per-iteration LifetimeWatchers.
 	// The production default wraps api.Client.NewLifetimeWatcher; tests swap
 	// it for a fake that surfaces RenewCh / DoneCh deterministically (T089).
@@ -105,13 +100,12 @@ func newLifecycleManager(
 ) *TokenLifecycleManager {
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &TokenLifecycleManager{
-		client:        client,
-		authMethod:    authMethod,
-		logger:        logger,
-		otel:          otel,
-		cancel:        cancel,
-		done:          make(chan struct{}),
-		backoffJitter: rand.New(rand.NewSource(time.Now().UnixNano())),
+		client:     client,
+		authMethod: authMethod,
+		logger:     logger,
+		otel:       otel,
+		cancel:     cancel,
+		done:       make(chan struct{}),
 	}
 	m.ctx = ctx
 	m.newWatcher = func(secret *api.Secret) (lifetimeWatcher, error) {
@@ -282,15 +276,15 @@ func (m *TokenLifecycleManager) retryReauth(ctx context.Context) *api.Secret {
 	}
 }
 
-// nextBackoff returns the caller's backoff value with full jitter applied
-// ([0, backoff]). It is safe to call concurrently.
+// nextBackoff returns the caller's backoff value with full jitter applied —
+// a duration drawn uniformly from the closed-open window [0, backoff+1).
+// math/rand/v2 top-level functions are safe for concurrent use, so no
+// per-manager mutex is needed (L2 — R5 Code Reviewer AGE-322).
 func (m *TokenLifecycleManager) nextBackoff(backoff time.Duration) time.Duration {
 	if backoff <= 0 {
 		return 0
 	}
-	m.backoffMu.Lock()
-	defer m.backoffMu.Unlock()
-	return time.Duration(m.backoffJitter.Int63n(int64(backoff) + 1))
+	return time.Duration(rand.Int64N(int64(backoff) + 1))
 }
 
 // effectiveReauthBounds resolves the (initial, max) backoff pair used by

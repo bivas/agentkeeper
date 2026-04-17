@@ -1461,7 +1461,7 @@ is Go 1.26+ (per go.mod) which ships `math/rand/v2` with
 auto-seeded, goroutine-safe top-level functions. Manual seed + mutex
 are dead weight. Plan.md Theme 39.
 
-- [ ] T167 **[FILE: pkg/openbao/token_lifecycle.go]** Migrate the
+- [X] T167 **[FILE: pkg/openbao/token_lifecycle.go]** Migrate the
   jitter source to `math/rand/v2`:
   1. Replace the `"math/rand"` import (line 5) with
      `"math/rand/v2"`. No alias required.
@@ -1481,7 +1481,7 @@ are dead weight. Plan.md Theme 39.
   5. No public-API change — `TokenLifecycleManager` method surface
      stays identical.
 
-- [ ] T168 **[FILE: pkg/openbao/token_lifecycle_test.go]** Update
+- [X] T168 **[FILE: pkg/openbao/token_lifecycle_test.go]** Update
   any unit test that depended on a deterministic seed or asserted
   an exact jitter value. Two acceptable migration paths:
   (a) **Range assertion** — rewrite the assertion to check that the

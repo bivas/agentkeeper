@@ -416,3 +416,47 @@ func TestTokenLifecycleManager_CloseStopsGoroutine(t *testing.T) {
 		t.Fatal("Close() did not return within 5 seconds")
 	}
 }
+
+// TestNextBackoff_JitterRange is the T168 regression guard that locks in the
+// documented contract of the math/rand/v2 jitter source: for any positive
+// backoff, nextBackoff must return a value in the closed-open window
+// [0, backoff+1). A range assertion (instead of a deterministic-seed
+// equality assertion) is the explicitly-preferred migration path because
+// math/rand/v2's top-level generator is the one shared by the runtime and
+// cannot be reseeded from test code — which is exactly the property that
+// let us delete backoffMu.
+//
+// The boundary case nextBackoff(0) must short-circuit to 0 (we never call
+// Int64N with a non-positive argument; doing so panics under rand/v2).
+// (L2 — R5 Code Reviewer AGE-322 / T168)
+func TestNextBackoff_JitterRange(t *testing.T) {
+	m := &TokenLifecycleManager{}
+
+	assert.Equal(t, time.Duration(0), m.nextBackoff(0),
+		"backoff=0 must short-circuit to 0 without touching the RNG")
+	assert.Equal(t, time.Duration(0), m.nextBackoff(-1*time.Second),
+		"non-positive backoff must short-circuit to 0 — never reach Int64N")
+
+	const backoff = 200 * time.Millisecond
+	upper := backoff + 1 // closed-open window: [0, backoff+1)
+
+	// 2_000 trials is enough to make a silently-broken range assertion
+	// (e.g., an off-by-one in the upper bound or a regression that always
+	// returns 0) statistically impossible without turning the test into a
+	// flake magnet. We are asserting the invariant on every draw, not the
+	// distribution.
+	const trials = 2_000
+	var sawNonZero bool
+	for i := 0; i < trials; i++ {
+		got := m.nextBackoff(backoff)
+		require.GreaterOrEqual(t, got, time.Duration(0),
+			"nextBackoff must never return a negative duration (iteration %d)", i)
+		require.Less(t, got, upper,
+			"nextBackoff must stay in the closed-open window [0, backoff+1) (iteration %d)", i)
+		if got > 0 {
+			sawNonZero = true
+		}
+	}
+	assert.True(t, sawNonZero,
+		"over %d trials nextBackoff must produce at least one non-zero draw — always-zero would mean the RNG seam is dead", trials)
+}
