@@ -1,5 +1,52 @@
 # Tasks: OpenBao Secret Provider
 
+> **Closure (AGE-341 / AGE-342) Override Block — R5.1 Re-plan (2026-04-17).**
+>
+> This tasks file pre-dates the closure cycle that produced the
+> six-FR plan addendum in `plan.md` §Closure (AGE-341 / AGE-342).
+> Historical task descriptions below are **preserved verbatim** for
+> traceability, but where they reference pre-closure paths, image
+> pins, or config shapes, the closure addendum supersedes them. In
+> particular:
+>
+> 1. **FR-090 config shape.** Any task below that references flat
+>    config keys (`mount`, `kv_version`, `path`, `mount_path`,
+>    `signing_key_file`, `timeout`, `health_timeout`, `tls.ca_file`,
+>    `tls.client_cert_file`, `tls.client_key_file`) is superseded by
+>    the nested schema in `plan.md` §FR-090, `data-model.md`
+>    §KVConfig/§TLSConfig, `contracts/broker-config.md` §YAML
+>    Example, and `quickstart.md` §Step 3 / §Appendix Secret-key
+>    mappings. Downstream implementation tasks MUST use the nested
+>    form and MUST reject the legacy flat keys in `Validate()`.
+> 2. **FR-101 Testcontainers image.** Any reference below to
+>    `quay.io/openbao/openbao:latest` is superseded by
+>    `ghcr.io/openbao/openbao:latest` (single source of truth:
+>    `tests/system/openbao_helpers_test.go`). CI MUST grep-tripwire
+>    against `quay.io/openbao/...` at the repo root.
+> 3. **FR-103 Kustomize overlay path.** Any reference below to
+>    `deploy/kustomize/secret-broker/openbao/` is superseded by
+>    `deploy/kustomize/secret-broker/overlays/openbao/`. All
+>    downstream `kustomize build`, `kubectl apply -k`, and
+>    Makefile targets MUST use the overlays/ form.
+> 4. **FR-104 / FR-105 cert-manager.** A new
+>    `deploy/kustomize/secret-broker/overlays/openbao/certmanager.yaml`
+>    will be added by implementation tasks — see `plan.md` §FR-104.
+> 5. **FR-041 / FR-060 reason taxonomies.** `plan.md`'s 6-bucket
+>    `openbao_token_renewal_errors_total` enum and 6-row bare-token
+>    health-reason table are canonical; any prior task description
+>    that cites a 5-bucket enum or `{error}`-suffixed reason is
+>    superseded.
+>
+> **Binding precedence for implementation.** When a pre-closure
+> task description conflicts with `plan.md` §Closure (AGE-341 /
+> AGE-342) Addendum, **the addendum wins**. Implementation agents
+> MUST resolve conflicts in favour of the addendum and cite this
+> override block in their PR descriptions. Net-new closure tasks
+> will be appended in a follow-up `$speckit-tasks` run after the
+> board grants the second LLD approval — this file is not yet
+> augmented with per-FR closure task IDs to preserve historical
+> task numbering.
+
 **Input**: Design documents from `/specs/008-openbao-provider/`
 **Prerequisites**: plan.md (required), spec.md (required for user stories), research.md, data-model.md, contracts/
 
@@ -5344,6 +5391,6 @@ above. Escalating back to Task Owner for routing.
 - Each user story is independently completable and testable
 - Verify tests fail before implementing
 - System tests use `tests/system/` directory with `//go:build system` tag
-- System tests use `quay.io/openbao/openbao:latest` via Testcontainers GenericContainer
+- System tests use `ghcr.io/openbao/openbao:latest` via Testcontainers GenericContainer (FR-101 / Closure R5.1 — pre-closure references to `quay.io/openbao/openbao:latest` elsewhere in this file are superseded by the §Closure Override Block at the top)
 - Commit after each task or logical group
 - Stop at any checkpoint to validate story independently

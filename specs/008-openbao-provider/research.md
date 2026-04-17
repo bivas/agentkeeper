@@ -320,25 +320,44 @@ the base client's header snapshot.
 `openbao_token_renewal_errors_total` to the `otelInstrumentation` struct
 in `pkg/openbao/otel.go` and increment it from `retryReauth` on every
 failed re-authentication attempt, attributed with a `reason` string
-label taken from a fixed enum: `login_failed`, `empty_token`,
-`empty_auth`, `context_cancelled`, `other`.
+label drawn from a **fixed 6-bucket enum** aligned with
+`plan.md` §Closure (AGE-341 / AGE-342) Addendum → FR-041:
+`"renew_self_failed"`, `"reauth_login_failed"`, `"empty_client_token"`,
+`"lookup_self_failed"`, `"context_cancelled"`, `"backoff_exhausted"`.
 
 **Rationale**: The existing `renewalTotal` counter tracks successful
 and failed renewals but does not distinguish *why* a renewal failed.
-Operators running OpenBao at scale need to page on `login_failed`
-(OpenBao unavailable or policy revoked) but can tolerate a burst of
-`context_cancelled` (shutdown in progress). A reason-attributed counter
-makes this queryable without grepping logs.
+Operators running OpenBao at scale need to page on
+`"reauth_login_failed"` (OpenBao unavailable or policy revoked) but
+can tolerate a burst of `"context_cancelled"` (shutdown in progress).
+A reason-attributed counter makes this queryable without grepping
+logs.
 
-**Label enum derivation**: `retryReauth` in
-`pkg/openbao/token_lifecycle.go` already classifies each failure into
-one of five buckets (`login_failed`, `empty_auth`, `empty_token`,
-`context_cancelled`, `other`) via its `capturedReason` local — the
-counter reuses that exact string, so the enum is guaranteed to match
-what the logs already emit under `retryReauth.failure_reason`.
+**Label enum taxonomy (binding — must match plan.md FR-041 addendum
+byte-for-byte)**:
 
-**Cardinality**: Reason is a 5-value enum — well under OTel's 1000-label
-ceiling even aggregated across dozens of replicas.
+| `reason`                 | When recorded |
+|--------------------------|---------------|
+| `"renew_self_failed"`    | `client.Auth().Token().RenewSelf(...)` returned an error (network, 5xx, or explicit deny) before falling through to re-auth. |
+| `"reauth_login_failed"`  | Fallback `authMethod.Login(...)` returned an error (login rejected by OpenBao, file not readable, JWT sign failure). |
+| `"empty_client_token"`   | Login returned a `*api.Secret` whose `ClientToken` was empty (Theme 43 defensive guard hit). |
+| `"lookup_self_failed"`   | `tokenAuth.Login` lookup-self validation failed (Theme 44 defensive guard hit). |
+| `"context_cancelled"`    | Parent context cancelled while retry loop was in flight (program shutdown). Recorded **once** per cancel, not per retry attempt. |
+| `"backoff_exhausted"`    | Theme 6 exponential-backoff loop exhausted all attempts without a successful renewal/re-auth. Recorded **once** at the final give-up point. |
+
+The pre-closure 5-bucket enum (`login_failed`, `empty_token`,
+`empty_auth`, `context_cancelled`, `other`) is superseded by the
+6-bucket form above as of Closure R5.1; the 6-bucket form is the
+canonical shape for all downstream alerts and dashboards. The old
+`capturedReason` local in `retryReauth` will be updated
+1-for-1 (`login_failed` → `reauth_login_failed`, `empty_auth` →
+`reauth_login_failed` rolled into the login-failure bucket,
+`empty_token` → `empty_client_token`, etc.) and the generic
+`"other"` bucket is removed — any leftover path must be explicitly
+bucketed or `retryReauth` refuses to record the counter (bug gate).
+
+**Cardinality**: Reason is a 6-value enum — well under OTel's
+1000-label ceiling even aggregated across dozens of replicas.
 
 **Alternatives considered**:
 - Promote `renewalTotal` to carry the reason attribute: Rejected —
@@ -348,3 +367,10 @@ ceiling even aggregated across dozens of replicas.
   are already there; FR-016 requires first-class metrics-side
   observability, and Prometheus `sum by (reason)` is the canonical
   alerting surface.
+- Keep the 5-bucket enum from the pre-closure research draft:
+  Rejected — the 5-bucket form collapses `RenewSelf` failures into
+  `login_failed` alongside `Login` failures, which prevents
+  operators from distinguishing "renewal drift" (recoverable via
+  re-auth) from "auth-method death" (page-worthy). The 6-bucket
+  form also adds `"backoff_exhausted"` so dashboards can surface
+  permanent give-ups without mining logs.
