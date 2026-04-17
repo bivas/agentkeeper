@@ -1291,7 +1291,7 @@ timeouts. Implementation (`isOpenBaoMappedPortTransient`) correctly
 does NOT retry deadlines; the docstring is the defect. Plan.md
 Theme 36.
 
-- [ ] T162 **[FILE: tests/system/openbao_helpers_test.go]** Tighten
+- [X] T162 **[FILE: tests/system/openbao_helpers_test.go]** Tighten
   the docstring on `openbaoMappedEndpointWithRetry` (lines 111-130)
   so it states unambiguously that the retry loop covers ONLY the
   error class identified by `isOpenBaoMappedPortTransient` — the

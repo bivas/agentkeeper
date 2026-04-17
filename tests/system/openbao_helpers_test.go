@@ -109,20 +109,32 @@ func startOpenBaoContainer(
 }
 
 // openbaoMappedEndpointWithRetry resolves the OpenBao container's host and
-// mapped 8200/tcp port, retrying on the narrow class of "port not yet
-// published" errors that testcontainers surfaces between `Started: true`
-// and the docker daemon's port-mapping table actually reflecting the
-// reservation. Mirrors postgresConnectionStringWithRetry (R4-V/F1 / T143):
+// mapped 8200/tcp port, retrying ONLY on the narrow class of transient
+// mapped-port-publication errors identified by isOpenBaoMappedPortTransient
+// (the Testcontainers race window between `Started: true` and the Docker
+// daemon's port-mapping table actually reflecting the reservation). Mirrors
+// postgresConnectionStringWithRetry (R4-V/F1 / T143):
 //
-//   - Only `"invalid port"`, `port "8200/tcp" not found`, and ctx.Err()
-//     deadline classes are retried; any other error fails fast so real
-//     misconfiguration (bad image, bad port, auth failure) isn't masked
-//     behind silent retries.
+//   - Retryable class (as defined by isOpenBaoMappedPortTransient): errors
+//     whose message contains `invalid port` (Docker's bare-empty-spec
+//     surface) OR `port "8200/tcp" not found` (Testcontainers' own lookup
+//     miss). Any other error — including `context.DeadlineExceeded` and
+//     other `ctx.Err()` classes — is returned immediately so real
+//     misconfiguration (bad image, bad port, auth failure) and legitimate
+//     upstream timeouts are NOT masked behind silent retries.
+//   - `context.DeadlineExceeded` is NOT retried. When the outer context
+//     expires mid-sleep, the `case <-ctx.Done():` branch below exits the
+//     loop and the caller receives `errors.Join(lastErr, ctx.Err())` —
+//     i.e. both the transport cause from the last attempt AND the
+//     cancellation cause. When a non-transient error fires first (before
+//     any `ctx.Done()`), the caller receives that raw error unwrapped.
 //   - Budget is `maxAttempts × backoff` (default 10 × 500 ms). Pass 0 for
 //     either argument to inherit the package defaults.
-//   - Context cancellation is honoured between attempts; the last
-//     underlying error is joined with ctx.Err() so the test failure
-//     message names both the transport cause and the cancellation cause.
+//
+// See also: tests/system/us_openbao_broker_boundary_test.go:105-170 —
+// the pinned regression table for isOpenBaoMappedPortTransient's two-
+// substring contract (the runtime oracle that enforces the retry class
+// above).
 //
 // Callers are expected to use this in place of the
 // `container.Host(ctx) + container.MappedPort(ctx, "8200")` pair; see
