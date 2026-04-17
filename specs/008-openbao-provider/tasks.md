@@ -1401,7 +1401,7 @@ early-startup steps are added between the auditor and the provider.
 Plan.md Theme 38. Applies the Theme 17 Graceful Shutdown pattern
 backwards into the startup region.
 
-- [ ] T165 **[FILE: cmd/secret-broker/main.go]** Refactor `Run()` to
+- [X] T165 **[FILE: cmd/secret-broker/main.go]** Refactor `Run()` to
   ensure every early-startup failure path unwinds the auditor (and
   any other `io.Closer` resources built before the `runHTTP` /
   `runMCP` handoff) uniformly:
@@ -1436,7 +1436,7 @@ backwards into the startup region.
   `shutdownAll`'s signature, no change to the runHTTP / runMCP
   handoffs. Strictly local to `Run()`.
 
-- [ ] T166 **[FILE: cmd/secret-broker/main_test.go]** Add a unit
+- [X] T166 **[FILE: cmd/secret-broker/main_test.go]** Add a unit
   test asserting that when `openbao.NewProvider` returns a non-nil
   error, `FileAuditor.Close` IS invoked exactly once and IS NOT
   double-invoked (no overlap with a `shutdownAll` path). Preferred

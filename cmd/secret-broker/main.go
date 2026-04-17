@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 	"go.uber.org/zap"
@@ -31,6 +33,25 @@ var (
 	mode           string
 	callerIdentity string
 )
+
+// newFileAuditor and openbaoNewProvider are package-level injection
+// seams for cmd/secret-broker unit tests. Production code keeps the
+// default bindings; tests may swap either (see main_test.go) to
+// simulate early-startup failure paths and assert the startupClosers
+// deferred unwind cleans up previously-constructed resources exactly
+// once. (L1 / R5 / T165-T166)
+var (
+	newFileAuditor     = audit.NewFileAuditor
+	openbaoNewProvider = openbao.NewProvider
+)
+
+// startupAuditorCloseTimeout bounds the context handed to the
+// auditor's Close during the early-startup unwind below, since the
+// deferred cleanup has no live request context and must still not
+// block forever if the filesystem flush wedges. The same budget is
+// reused for the OTel shutdown step since both are best-effort
+// drain-and-close operations from the same deferred scope.
+const startupAuditorCloseTimeout = 5 * time.Second
 
 func newRootCmd() *cobra.Command {
 	cmd := &cobra.Command{
@@ -65,6 +86,41 @@ func run(configPath, mode, callerIdentityFlag string) error {
 	}
 	defer func() { _ = logger.Sync() }()
 
+	// startupClosers captures resources constructed during run()'s
+	// early-startup phase so every failure return path unwinds them
+	// uniformly. Entries are registered *immediately after* each
+	// resource is successfully constructed; the deferred block below
+	// iterates them in reverse (LIFO) and joins their errors so
+	// operators see the complete close-failure picture, not just the
+	// last one. On the happy path — just before `return runHTTP(...)`
+	// and `return runMCP(...)` — the slice is reassigned to nil so the
+	// transport functions' shutdownAll call becomes the authoritative
+	// cleanup owner. Transport functions and their existing defers
+	// already cover post-handoff cleanup, so the slice is intentionally
+	// scoped to the early-startup window. (L1 / R5 / T165)
+	var startupClosers []io.Closer
+	defer func() {
+		if len(startupClosers) == 0 {
+			return
+		}
+		var errs []error
+		for i := len(startupClosers) - 1; i >= 0; i-- {
+			c := startupClosers[i]
+			if c == nil {
+				continue
+			}
+			if cErr := c.Close(); cErr != nil {
+				errs = append(errs, cErr)
+			}
+		}
+		if joined := errors.Join(errs...); joined != nil {
+			logger.Warn("startup cleanup reported errors",
+				zap.Bool("startup_cleanup", true),
+				zap.Error(joined),
+			)
+		}
+	}()
+
 	if levelWarning != "" {
 		// T070: surface invalid log level values so operators can catch typos.
 		logger.Warn("log_level.invalid_downgraded_to_info",
@@ -91,14 +147,36 @@ func run(configPath, mode, callerIdentityFlag string) error {
 	if err != nil {
 		return fmt.Errorf("setting up OTel: %w", err)
 	}
+	// Register the OTel shutdown in startupClosers so that a later
+	// failure (auditor or provider construction) still drains OTel
+	// before returning. On the happy path startupClosers is nilled
+	// out before the runHTTP/runMCP handoff and shutdownAll owns
+	// the OTel shutdown instead.
+	if otelResult.Shutdown != nil {
+		shutdown := otelResult.Shutdown
+		startupClosers = append(startupClosers, closerFunc(func() error {
+			cleanupCtx, cancel := context.WithTimeout(context.Background(), startupAuditorCloseTimeout)
+			defer cancel()
+			return shutdown(cleanupCtx)
+		}))
+	}
 
 	meter := otelResult.Meter
 	tracer := otelResult.Tracer
 
-	auditor, err := audit.NewFileAuditor(cfg.Audit.Config, logger)
+	auditor, err := newFileAuditor(cfg.Audit.Config, logger)
 	if err != nil {
 		return fmt.Errorf("creating auditor: %w", err)
 	}
+	// Register the auditor in startupClosers so any subsequent
+	// early-startup failure (provider construction, etc.) unwinds
+	// it with the same bounded-timeout semantics used by
+	// shutdownAll on the happy path.
+	startupClosers = append(startupClosers, closerFunc(func() error {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), startupAuditorCloseTimeout)
+		defer cancel()
+		return auditor.Close(cleanupCtx)
+	}))
 
 	var provider secret.SecretProvider
 	switch cfg.Provider.Type {
@@ -116,7 +194,7 @@ func run(configPath, mode, callerIdentityFlag string) error {
 		provider = fp
 
 	case "openbao":
-		op, opErr := openbao.NewProvider(cfg.Provider.OpenBao,
+		op, opErr := openbaoNewProvider(cfg.Provider.OpenBao,
 			openbao.WithLogger(logger),
 			openbao.WithMeterProvider(otelResult.MeterProvider),
 			openbao.WithTracerProvider(otelResult.TracerProvider),
@@ -133,9 +211,27 @@ func run(configPath, mode, callerIdentityFlag string) error {
 	// Any provider that holds background resources (token lifecycle, file
 	// watchers, etc.) can opt in via io.Closer; handle it uniformly here
 	// so we do not special-case providers in the switch above (L3 / V2).
+	//
+	// The provider Close is wired through sync.Once because it must be
+	// drivable from two paths that may both fire:
+	//   1. The startupClosers unwind, when a later init step (session
+	//      validator, admin client, HTTP bind, etc.) fails before
+	//      startupClosers is nilled out.
+	//   2. The persistent deferred call below, which stays live on the
+	//      happy path (runHTTP / runMCP own the provider's full lifetime
+	//      and shutdownAll does not touch it).
 	if closer, ok := provider.(io.Closer); ok {
+		var closeOnce sync.Once
+		var closeErr error
+		closeProvider := func() error {
+			closeOnce.Do(func() {
+				closeErr = closer.Close()
+			})
+			return closeErr
+		}
+		startupClosers = append(startupClosers, closerFunc(closeProvider))
 		defer func() {
-			if cErr := closer.Close(); cErr != nil {
+			if cErr := closeProvider(); cErr != nil {
 				logger.Error("provider close error",
 					zap.String("provider", provider.Name()),
 					zap.Error(cErr),
@@ -179,6 +275,10 @@ func run(configPath, mode, callerIdentityFlag string) error {
 
 	switch mode {
 	case "http":
+		// Hand off ownership: runHTTP + shutdownAll + the persistent
+		// provider defer own every startup resource from here on, so
+		// disarm the early-startup unwind to avoid double-closing.
+		startupClosers = nil
 		return runHTTP(cfg, brokerSvc, emitterStopper, auditor, otelResult, logger)
 	case "mcp":
 		rawKey := resolveCallerIdentity(callerIdentityFlag, logger)
@@ -214,6 +314,10 @@ func run(configPath, mode, callerIdentityFlag string) error {
 			}
 		}()
 
+		// Hand off ownership: runMCP + shutdownAll + the persistent
+		// provider defer own every startup resource from here on, so
+		// disarm the early-startup unwind to avoid double-closing.
+		startupClosers = nil
 		return runMCP(cfg, brokerSvc, identitySource, emitterStopper, auditor, otelResult, logger)
 	default:
 		return fmt.Errorf("unsupported mode: %q (supported: http, mcp)", mode)

@@ -17,6 +17,18 @@ type AuditorCloser interface {
 	Close(ctx context.Context) error
 }
 
+// closerFunc adapts a `func() error` into an io.Closer so the
+// early-startup cleanup slice in run() (L1 / R5 / T165) can hold
+// heterogeneous resources whose raw Close signatures differ from the
+// standard io.Closer contract — notably pkg/audit.Auditor.Close,
+// which takes a context.Context. Callers wrap context-aware Close
+// functions with a bounded background deadline since the deferred
+// unwind has no live request context to propagate.
+type closerFunc func() error
+
+// Close invokes the wrapped function. Returning any error it produces.
+func (f closerFunc) Close() error { return f() }
+
 // EmitterStopper is the minimal interface shutdownAll needs to stop the
 // audit emitter. The concrete *service.AuditEmitter.Stop() is blocking
 // and context-unaware, so adaptEmitter wraps it behind this interface to
