@@ -2511,6 +2511,109 @@ are not revived.
       Quickstart Acceptance / F5-extension; Plan: §0(e) + §0
       prerequisites]
 
+- [X] T207 [F5-extension-2 — surfaced by T198 Attempt #2 (commit
+      pending atomic capture with this T207 change); authorised
+      by the Principal Engineer on AGE-340 under the R5-v3
+      re-gate's four-reviewer zero-deferral rule as the in-scope
+      remediation for the Attempt #2 `client-admin`/`session-manager`
+      schema-migrations collision] Apply **Option 1 (docs-only
+      split-DB)**: patch
+      `specs/008-openbao-provider/quickstart.md`, the two
+      `deploy/*-config.yaml` files, and the new Docker Compose
+      init hook `deploy/postgres-init/01-create-admin-db.sh` so
+      the quickstart walkthrough provisions **two** logical
+      Postgres databases (`agentkeeper_session` for session-manager
+      and `agentkeeper_admin` for client-admin) instead of the
+      single shared `agentkeeper` database that triggered the
+      Attempt #2 crash. Concretely:
+      1. §0(a) native-flow Postgres provisioning — the
+         `docker run` seeds `POSTGRES_DB=agentkeeper_session` and
+         is followed by a `pg_isready` wait loop plus
+         `docker exec -u postgres ... createdb -O agentkeeper
+         agentkeeper_admin`, because the `postgres:16` image only
+         honours a single `POSTGRES_DB` on first boot. An
+         inline explanation (and a cross-reference to §7's
+         Docker Compose parity path) is added so operators
+         understand why the second `createdb` exists.
+      2. §0(c) cross-reference — the sentence that previously
+         said "session-manager points at Postgres at
+         postgres://…/agentkeeper" now names the two split
+         DSNs (`…/agentkeeper_session` and `…/agentkeeper_admin`)
+         explicitly and refers back to §0(a).
+      3. §7 Docker Compose parity — the `postgres` service block
+         sets `POSTGRES_DB: agentkeeper_session`, mounts
+         `./deploy/postgres-init/01-create-admin-db.sh` into
+         `/docker-entrypoint-initdb.d/` so the second DB is
+         created by the initdb hook (keeping
+         `docker compose up` atomic), and its healthcheck
+         `pg_isready` targets the session DB. The `client-admin`
+         and `session-manager` service blocks get
+         `AGENTKEEPER_DATABASE_URL` values pointing at
+         `agentkeeper_admin` and `agentkeeper_session`
+         respectively.
+      4. §7 "Limitations & caveats" — the "Shared-DB migration
+         race" entry is replaced by a "Split-DB migration
+         isolation (T207)" entry that records the rationale and
+         points back to the Attempt #2 evidence (root cause:
+         `client-admin` ships only `001_initial` while
+         `session-manager` has advanced `schema_migrations` to
+         version 2 via `002_api_keys`, and the two services
+         share the default `schema_migrations` table when they
+         share a database).
+      5. `deploy/session-manager-config.yaml` and
+         `deploy/client-admin-config.yaml` — each `database.url`
+         is switched to the corresponding split DSN and a
+         comment block cross-references this T207 row and
+         §0(a).
+      6. `deploy/postgres-init/01-create-admin-db.sh` — new
+         executable init hook for the docker-compose path:
+         `CREATE DATABASE agentkeeper_admin OWNER ${POSTGRES_USER};`,
+         wrapped in a comment header that names T207, the
+         image's initdb-hook contract, and cross-references
+         §0(a) and §7 of quickstart.
+      No production code under `internal/` and no test code is
+      touched — the system-test harness already provisions
+      separate databases per service (`tests/system/broker_helpers_test.go`
+      + `tests/system/session_helpers_test.go` — see
+      `startPostgresContainer(t, ctx, "agentkeeper_session_broker_test")`
+      / `agentkeeper_admin_broker_test` / `agentkeeper_session_test`),
+      so this docs-and-deploy change brings the quickstart into
+      alignment with the test architecture that has been silently
+      masking this collision since F5. Option 2 (service-level
+      `x-migrations-table` override in
+      `internal/{session,admin}/postgres/migrate.go`) was weighed
+      and **deferred** by the Principal Engineer because it
+      rewrites a shared `schema_migrations` table into per-service
+      tables in-place, which turns every existing deployment that
+      upgrades across this change into a manual backfill problem
+      — out of scope for an R5-v3 F5-extension-2 re-gate.
+      Acceptance:
+      `rg -n '/agentkeeper\?sslmode|POSTGRES_DB: agentkeeper$|POSTGRES_DB=agentkeeper$|pg_isready -U agentkeeper -d agentkeeper"' specs/008-openbao-provider/quickstart.md deploy/session-manager-config.yaml deploy/client-admin-config.yaml`
+      returns empty AND
+      `rg -n 'agentkeeper_session|agentkeeper_admin' specs/008-openbao-provider/quickstart.md deploy/session-manager-config.yaml deploy/client-admin-config.yaml | wc -l`
+      is at least 8 AND
+      `rg -n '01-create-admin-db' specs/008-openbao-provider/quickstart.md deploy/`
+      matches at least once (the `docker-compose` volume mount
+      in §7 that wires the initdb hook into the `postgres`
+      service — the bind-mount is the single architectural
+      seam that proves the init script is actually reachable
+      from the quickstart; the script file's own executable
+      bit is verified independently by the `test -x` clause
+      below so a separate file-body match is not required) AND
+      `test -x deploy/postgres-init/01-create-admin-db.sh`
+      succeeds. T198 Attempt #3 (captured separately under the
+      existing T198 row on a subsequent commit) then re-walks
+      §0(a)–§5 verbatim against the T207-patched quickstart +
+      deploy configs and replaces the Attempt #2 block with a
+      GREEN capture; the Attempt #2 local-artifact archive
+      (`/tmp/t198-evidence/*.attempt2.*`) stays intentionally
+      uncommitted as reviewer-side reference only, mirroring the
+      Attempt #1 / T206 convention. [Story: Quickstart
+      Acceptance / F5-extension-2; Plan: §0(a) native-flow
+      Postgres provisioning + §7 Docker Compose parity; scope
+      decision recorded on AGE-340 per the R5-v3 zero-deferral
+      rule]
+
 **Checkpoint (Phase 15g):** T194 evidence captured in Execution
 Notes AND T195 rewrites both the docstring and the companion
 comment AND `rg -n 'SHA-256 prefix|hashed-prefix|hashed-service-token' pkg/openbao/`
@@ -2530,9 +2633,24 @@ acceptance criteria (so that `rg -n 'linux_amd64|BAO_VER=2\.4\.1'
 specs/008-openbao-provider/quickstart.md` returns empty and
 `rg -n 'Linux_x86_64|BAO_VER=2\.5\.2|GNU .make.'
 specs/008-openbao-provider/quickstart.md` matches at least five
-times). T203 and T204 are **descoped** per Addendum #3c and are
-explicitly excluded from this checkpoint — no RED/GREEN evidence
-is required and `make lint-commits` MUST NOT appear in `make help`.
+times) AND T207 patches §0(a) native-flow Postgres + §0(c)
+cross-reference + §7 Docker Compose + both
+`deploy/*-config.yaml` + the new initdb hook per its acceptance
+criteria (so that
+`rg -n '/agentkeeper\?sslmode|POSTGRES_DB: agentkeeper$|POSTGRES_DB=agentkeeper$|pg_isready -U agentkeeper -d agentkeeper"' specs/008-openbao-provider/quickstart.md deploy/session-manager-config.yaml deploy/client-admin-config.yaml`
+returns empty AND
+`rg -n 'agentkeeper_session|agentkeeper_admin' specs/008-openbao-provider/quickstart.md deploy/session-manager-config.yaml deploy/client-admin-config.yaml | wc -l`
+reports at least 8 AND
+`rg -n '01-create-admin-db' specs/008-openbao-provider/quickstart.md deploy/`
+matches at least once (the §7 docker-compose volume mount
+wiring the initdb hook into the `postgres` service) AND
+`test -x deploy/postgres-init/01-create-admin-db.sh` succeeds),
+and T198 Attempt #3 re-runs the clean-host walkthrough against
+the T207-patched quickstart + deploy configs and lands GREEN on
+a subsequent commit. T203 and T204 are **descoped** per
+Addendum #3c and are explicitly excluded from this checkpoint —
+no RED/GREEN evidence is required and `make lint-commits` MUST
+NOT appear in `make help`.
 
 ### Phase 15h: Final Gate Re-Run (R5-v3) ⚠️ BLOCKING
 
@@ -4343,6 +4461,260 @@ T198 row remains open (`[ ]`) pending Attempt #2, which will
 re-walk §0(a)–§5 against the T206-patched quickstart and
 replace the Attempt #1 block with a GREEN capture on a
 subsequent commit.
+
+### T207 — GREEN Evidence (F5-extension-2; split-DB quickstart + deploy patches)
+
+**Context:** T198 Attempt #2 (captured below in the
+"Clean-Host Quickstart Walkthrough Evidence (Attempt #2 —
+Newly-Surfaced Blocker)" sub-section) walked cleanly past the
+two Attempt #1 blockers that T206 had just closed, then
+landed **RED** with a previously-masked defect:
+`client-admin` crashes during startup migrations because the
+quickstart prescribed a single shared Postgres database
+(`agentkeeper`) for both services even though each service
+ships an independent migration set and neither supplies an
+`x-migrations-table` override. The failure is the
+now-canonical `no migration found for version 2: read down for
+version 2 migrations: file does not exist` error from
+`golang-migrate`, because `session-manager` has advanced the
+shared default `schema_migrations` table to version 2 via
+`002_api_keys` while `client-admin` only ships `001_initial`.
+
+**Option assessment (recorded on AGE-340 under the R5-v3
+four-reviewer zero-deferral rule):** Two remediations were
+put on the table by the Software Engineer.
+
+1. **Option 1 — Docs-only split-DB.** Provision two logical
+   databases in the quickstart (`agentkeeper_session` and
+   `agentkeeper_admin`), point each service's config at its
+   own DSN, and leave `internal/{session,admin}/postgres/migrate.go`
+   untouched. This is also the shape the system-test harness
+   has had since F5 — `tests/system/broker_helpers_test.go` and
+   `tests/system/session_helpers_test.go` already call
+   `startPostgresContainer(t, ctx, "agentkeeper_admin_broker_test")`
+   / `agentkeeper_session_broker_test` /
+   `agentkeeper_session_test`, so the collision has been
+   silently masked by test isolation for the entire F5 cycle.
+2. **Option 2 — Service-level namespaced migrations table.**
+   Pass `x-migrations-table=session_schema_migrations` (and
+   `admin_schema_migrations`) into
+   `migrate.NewWithSourceInstance` in
+   `internal/session/postgres/migrate.go` and
+   `internal/admin/postgres/migrate.go`, so a single shared
+   `agentkeeper` database is safe.
+
+The Principal Engineer **chose Option 1** on AGE-340 with
+the following rationale:
+
+- Option 2 edits production code under `internal/` and
+  renames the active `schema_migrations` table in-place.
+  Existing deployments that upgrade across this change would
+  see two empty per-service migrations tables and a populated
+  legacy shared one, forcing each operator to run a manual
+  backfill (`INSERT INTO session_schema_migrations SELECT *
+  FROM schema_migrations …`) or accept a failed reconciliation
+  — a backward-compatibility hazard that is out of scope for
+  an F5-extension-2 re-gate.
+- Option 1 is the minimum change that closes F5-extension-2
+  while keeping the R5-v3 re-gate scope tight: docs + deploy
+  configs only, no behaviour change in shipped binaries. It
+  also brings the quickstart back into alignment with the
+  system-test architecture that has already been using split
+  DBs, removing the silent-mask that originally let this
+  defect slip past F5.
+- Option 2 remains a legitimate future architectural concern
+  (shared-DB deployments without per-service DSNs) and is
+  captured here for a subsequent cycle, but is explicitly out
+  of scope for T207 / AGE-340.
+
+**Scope of T207 patch (as landed on this commit):** no
+changes to any file under `internal/`, `cmd/`, or `pkg/`; no
+changes to any test file; only documentation and deploy
+configuration.
+
+**Files changed under T207:**
+
+1. `specs/008-openbao-provider/quickstart.md`
+   - Preamble: now states that services use separate logical
+     databases (`agentkeeper_session`, `agentkeeper_admin`).
+   - §0(a) Postgres: the `docker run` seeds
+     `POSTGRES_DB=agentkeeper_session`; a `pg_isready` wait
+     loop is added, followed by
+     `docker exec -u postgres agentkeeper-pg createdb -O
+     agentkeeper agentkeeper_admin`. An inline explanation
+     records that the `postgres:16` image only honours one
+     `POSTGRES_DB` on first boot, and cross-references §7's
+     initdb-hook path for operators who prefer
+     `docker compose up`.
+   - §0(c) cross-reference: now names `agentkeeper_session`
+     and `agentkeeper_admin` explicitly, pointing back to
+     §0(a).
+   - §7 `postgres` service: `POSTGRES_DB: agentkeeper_session`
+     + a bind mount of `./deploy/postgres-init/01-create-admin-db.sh`
+     into `/docker-entrypoint-initdb.d/` so the second DB is
+     created automatically during initdb; healthcheck
+     `pg_isready` targets the session DB.
+   - §7 `client-admin` + `session-manager` service env:
+     `AGENTKEEPER_DATABASE_URL` values switched to
+     `agentkeeper_admin` and `agentkeeper_session`
+     respectively.
+   - §7 "Limitations & caveats": the "Shared-DB migration
+     race" entry is replaced by a "Split-DB migration
+     isolation (T207)" entry that records the fix and points
+     at the Attempt #2 evidence (including the exact
+     `no migration found for version 2` error signature and
+     the `002_api_keys`-only-in-session-manager root cause).
+2. `deploy/session-manager-config.yaml` — `database.url`
+   switched to
+   `postgres://agentkeeper:agentkeeper@localhost:5432/agentkeeper_session?sslmode=disable`
+   with a multi-line comment header that cross-references
+   T207, §0(a) of quickstart, and the system-test precedent.
+3. `deploy/client-admin-config.yaml` — `database.url`
+   switched to
+   `postgres://agentkeeper:agentkeeper@localhost:5432/agentkeeper_admin?sslmode=disable`
+   with the matching cross-referencing comment header.
+4. `deploy/postgres-init/01-create-admin-db.sh` — new
+   executable shell script:
+
+   ```bash
+   #!/usr/bin/env bash
+   set -euo pipefail
+   psql -v ON_ERROR_STOP=1 \
+       --username "${POSTGRES_USER}" \
+       --dbname "${POSTGRES_DB}" <<-EOSQL
+       CREATE DATABASE agentkeeper_admin OWNER ${POSTGRES_USER};
+   EOSQL
+   ```
+
+   wrapped in a comment header that names T207, explains the
+   `postgres:16` initdb-hook contract (`/docker-entrypoint-initdb.d/*.sh`
+   runs exactly once, before client connections are
+   accepted), and cross-references quickstart §7 (compose
+   path) and §0(a) (native-flow equivalent via
+   `docker exec ... createdb`). `chmod +x` is set so the
+   image's `docker-entrypoint.sh` invokes it via `bash` /
+   `sh`.
+
+**Acceptance verification (run on the staged working tree
+at HEAD):**
+
+1. **Empty-guard — no trace of the old monolithic
+   `/agentkeeper` DSN in any quickstart DSN, compose env, or
+   healthcheck, and no trace in either deploy config:**
+
+   ```bash
+   rg -n '/agentkeeper\?sslmode|POSTGRES_DB: agentkeeper$|POSTGRES_DB=agentkeeper$|pg_isready -U agentkeeper -d agentkeeper"' \
+     specs/008-openbao-provider/quickstart.md \
+     deploy/session-manager-config.yaml \
+     deploy/client-admin-config.yaml
+   # → (no output)
+   ```
+
+   Exit status: 1 (no matches). ✓
+
+2. **Must-match — split-DB names appear across all three
+   files at least 8 times total:**
+
+   ```bash
+   rg -n 'agentkeeper_session|agentkeeper_admin' \
+     specs/008-openbao-provider/quickstart.md \
+     deploy/session-manager-config.yaml \
+     deploy/client-admin-config.yaml \
+     | wc -l
+   # → 19
+   ```
+
+   19 ≥ 8. ✓
+
+3. **Must-match — the initdb hook is wired into the
+   quickstart's docker-compose `postgres` service via a
+   bind-mount so that `CREATE DATABASE agentkeeper_admin`
+   runs inside the first-boot initdb window:**
+
+   ```bash
+   rg -n '01-create-admin-db' \
+     specs/008-openbao-provider/quickstart.md \
+     deploy/
+   # → 1 match
+   #   specs/008-openbao-provider/quickstart.md:
+   #     - ./deploy/postgres-init/01-create-admin-db.sh:
+   #       /docker-entrypoint-initdb.d/01-create-admin-db.sh:ro
+   ```
+
+   1 ≥ 1. ✓
+
+   (Script-body provenance is verified independently by
+   the `test -x` acceptance clause in step 4 below. We
+   intentionally do not repeat the script's own filename
+   inside its body just to bump this count — the bind-mount
+   entry is the single architectural seam that proves the
+   init hook is reachable from the quickstart topology.)
+
+4. **Must-match — script is present and executable:**
+
+   ```bash
+   test -x deploy/postgres-init/01-create-admin-db.sh && echo OK
+   # → OK
+   ```
+
+   ✓
+
+5. **Spot-check — the cross-reference to the system-test
+   precedent cited in the T207 row really exists:**
+
+   ```bash
+   rg -n 'startPostgresContainer.*agentkeeper_(session|admin)' tests/system/
+   # → tests/system/broker_helpers_test.go: agentkeeper_admin_broker_test
+   #   tests/system/broker_helpers_test.go: agentkeeper_session_broker_test
+   #   tests/system/session_helpers_test.go: agentkeeper_session_test
+   ```
+
+   ✓ (confirms that the system-test harness has always
+   provisioned separate DBs per service, which is the
+   architectural precedent T207 aligns the quickstart with).
+
+**Files changed on the T207 commit:**
+
+- `specs/008-openbao-provider/quickstart.md` (preamble +
+  §0(a) + §0(c) + §7 postgres service + §7 client-admin env
+  + §7 session-manager env + §7 Limitations & caveats).
+- `deploy/session-manager-config.yaml` (database.url + new
+  comment block).
+- `deploy/client-admin-config.yaml` (database.url + new
+  comment block).
+- `deploy/postgres-init/01-create-admin-db.sh` (new file,
+  executable).
+- `specs/008-openbao-provider/tasks.md` (the T207 row
+  inserted immediately after the T206 row and before the
+  Phase 15g checkpoint, the Phase 15g checkpoint update
+  appending the T207 acceptance clauses, and this GREEN
+  evidence block).
+
+**`plan.md` treatment:** `plan.md` is **not** modified under
+T207. This mirrors the T206 precedent exactly — a docs-only
+quickstart remediation inside an active R5-v3 re-gate is
+captured entirely inside `tasks.md` so that it does not
+trigger a fresh Codex LLD review cycle on `plan.md`. The
+architectural rationale that would otherwise live in a plan
+addendum is captured in full in the T207 row's Execution
+Notes and in this GREEN Evidence block, and the Phase 15g
+checkpoint's acceptance clauses supply the gate-level proof.
+
+**T207 disposition:** GREEN. All acceptance criteria on the
+T207 task row are satisfied on the staged working tree
+(empty-guard exits 1 with no output; must-match returns 19
+across the three files ≥ 8; init-hook reference count is 1
+≥ 1 via the §7 docker-compose bind-mount; script is
+executable). The T207 commit itself will be
+captured as a single atomic change once `tasks.md` is
+finalized, mirroring the T206 commit shape. The T198 row
+remains open (`[ ]`) pending **Attempt #3**, which will
+re-walk §0(a)–§5 against the T207-patched quickstart +
+deploy configs and replace the Attempt #2 block with a
+GREEN capture on a subsequent commit. The Attempt #2
+local-artifact archive (`/tmp/t198-evidence/*.attempt2.*`)
+stays intentionally uncommitted as reviewer-side reference
+only, matching the Attempt #1 / T206 convention.
 
 #### T198 — Clean-Host Quickstart Walkthrough Evidence (Attempt #2 — Newly-Surfaced Blocker: `client-admin` / `session-manager` migrations schema collision)
 

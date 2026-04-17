@@ -1,5 +1,11 @@
 database:
-  url: "postgres://agentkeeper:agentkeeper@localhost:5432/agentkeeper?sslmode=disable"
+  # Split-DB (T207, F5-extension-2): client-admin uses its own
+  # database so its migrations table does not collide with session-manager's.
+  # See specs/008-openbao-provider/quickstart.md §0(a) for the matching
+  # CREATE DATABASE step, and tasks.md T207 — GREEN Evidence for the
+  # architectural rationale (mirrors the system-test harness which has
+  # always provisioned separate DBs per service).
+  url: "postgres://agentkeeper:agentkeeper@localhost:5432/agentkeeper_admin?sslmode=disable"
   max_open_conns: 10
   min_conns: 5
   conn_max_lifetime: "5m"

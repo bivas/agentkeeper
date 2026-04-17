@@ -8,7 +8,8 @@ The broker is the **last** service in the dependency chain: it calls
 `session-manager` (token → client identity), `client-admin` (path-rule
 RBAC), and OpenBao (secret retrieval) on every request. Before running
 `./bin/secret-broker` you need all three upstreams reachable, plus the
-Postgres 16 instance that `session-manager` and `client-admin` share.
+Postgres 16 instance that `session-manager` and `client-admin` use for
+their schemas (each service owns its own logical database — see §0(a)).
 The recommended dev topology below mirrors what the system tests boot
 (see `tests/system/us_openbao_broker_boundary_test.go` and
 `tests/system/broker_helpers_test.go` — the same request shapes below
@@ -35,22 +36,42 @@ Both `session-manager` and `client-admin` auto-migrate their schemas
 on startup (see `migrate_on_start: true` in
 `deploy/session-manager-config.yaml:6` and
 `deploy/client-admin-config.yaml:6`; migration runners live under
-`pkg/session/postgres` and `internal/admin/postgres` respectively),
-so you only need the empty database to exist.
+`pkg/session/postgres` and `internal/admin/postgres` respectively).
+Each service owns a **separate logical database** on a single
+Postgres server so their independent `schema_migrations` tables do
+not collide (see T207 — GREEN Evidence in
+`specs/008-openbao-provider/tasks.md` for the architectural
+rationale; this mirrors how the system-test harness has always
+provisioned separate DBs per service — see
+`tests/system/broker_helpers_test.go` and
+`tests/system/session_helpers_test.go`). You only need the two
+empty databases to exist.
 
 ```bash
 docker run -d --name agentkeeper-pg -p 5432:5432 \
   -e POSTGRES_USER=agentkeeper \
   -e POSTGRES_PASSWORD=agentkeeper \
-  -e POSTGRES_DB=agentkeeper \
+  -e POSTGRES_DB=agentkeeper_session \
   postgres:16
+
+# Wait for Postgres to accept connections, then create the second DB.
+# The official postgres:16 image only honours a single POSTGRES_DB on
+# first boot, so the client-admin database is created as an explicit
+# follow-up step.
+until docker exec agentkeeper-pg pg_isready -U agentkeeper -d agentkeeper_session >/dev/null 2>&1; do
+  sleep 1
+done
+docker exec -u postgres agentkeeper-pg \
+  createdb -O agentkeeper agentkeeper_admin
 ```
 
-User/password/db (`agentkeeper`/`agentkeeper`/`agentkeeper`) match
-the connection string hard-coded in
-`deploy/session-manager-config.yaml:2` and
-`deploy/client-admin-config.yaml:2`. If you override any of the
-three values you must also patch the `database.url` field in both
+User/password (`agentkeeper`/`agentkeeper`) and the two database
+names (`agentkeeper_session` for session-manager,
+`agentkeeper_admin` for client-admin) match the connection strings
+hard-coded in `deploy/session-manager-config.yaml:9` and
+`deploy/client-admin-config.yaml:9` (the `database.url` lines — the
+comment block above them starts at line 2). If you override any of
+those values you must also patch the `database.url` field in both
 `deploy/*-config.yaml` files (or pass your own overriding configs
 via each binary's `--config` flag).
 
@@ -74,8 +95,12 @@ make build-admin                        # → ./bin/client-admin
 ```
 
 Same auto-migration contract as session-manager; same Postgres
-instance (both configs point at `postgres://agentkeeper:agentkeeper@localhost:5432/agentkeeper`).
-See `deploy/client-admin-config.yaml`.
+instance, but its **own** logical database — session-manager points
+at `postgres://agentkeeper:agentkeeper@localhost:5432/agentkeeper_session`
+and client-admin at
+`postgres://agentkeeper:agentkeeper@localhost:5432/agentkeeper_admin`
+(see §0(a) for the split-DB rationale and the `createdb` follow-up
+step). See `deploy/client-admin-config.yaml`.
 
 #### (d) OpenBao dev-server
 
@@ -496,10 +521,26 @@ services:
     environment:
       POSTGRES_USER: agentkeeper
       POSTGRES_PASSWORD: agentkeeper
-      POSTGRES_DB: agentkeeper
+      # Split-DB (T207, F5-extension-2): session-manager and
+      # client-admin each own their own logical database to keep
+      # their independent schema_migrations tables isolated. The
+      # postgres:16 image honours a single POSTGRES_DB on first
+      # boot (used here to seed agentkeeper_session); the second
+      # database is created via the init script mounted below.
+      # See specs/008-openbao-provider/tasks.md T207 — GREEN
+      # Evidence for rationale and §0(a) for the native-flow
+      # equivalent.
+      POSTGRES_DB: agentkeeper_session
+    volumes:
+      # Seeds the agentkeeper_admin database on first boot. The
+      # postgres:16 image runs any *.sh / *.sql file under
+      # /docker-entrypoint-initdb.d/ exactly once, before
+      # accepting client connections, so client-admin's migrator
+      # finds its target database ready on startup.
+      - ./deploy/postgres-init/01-create-admin-db.sh:/docker-entrypoint-initdb.d/01-create-admin-db.sh:ro
     ports: ["5432:5432"]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U agentkeeper -d agentkeeper"]
+      test: ["CMD-SHELL", "pg_isready -U agentkeeper -d agentkeeper_session"]
       interval: 2s
       timeout: 3s
       retries: 30
@@ -536,8 +577,10 @@ services:
       # → config fields (cmd/client-admin/config.go: v.AutomaticEnv() +
       # SetEnvPrefix("AGENTKEEPER") + SetEnvKeyReplacer(...)). The
       # override below points client-admin at the in-compose Postgres
-      # instead of the mounted config file's `localhost:5432` default.
-      AGENTKEEPER_DATABASE_URL: "postgres://agentkeeper:agentkeeper@postgres:5432/agentkeeper?sslmode=disable"
+      # (agentkeeper_admin database — see the split-DB note on the
+      # postgres service above) instead of the mounted config file's
+      # `localhost:5432` default.
+      AGENTKEEPER_DATABASE_URL: "postgres://agentkeeper:agentkeeper@postgres:5432/agentkeeper_admin?sslmode=disable"
     depends_on:
       postgres:
         condition: service_healthy
@@ -550,7 +593,10 @@ services:
     volumes:
       - ./deploy/session-manager-config.yaml:/etc/agentkeeper/config.yaml:ro
     environment:
-      AGENTKEEPER_DATABASE_URL: "postgres://agentkeeper:agentkeeper@postgres:5432/agentkeeper?sslmode=disable"
+      # Points session-manager at its own logical database
+      # (agentkeeper_session) — see the split-DB note on the
+      # postgres service above.
+      AGENTKEEPER_DATABASE_URL: "postgres://agentkeeper:agentkeeper@postgres:5432/agentkeeper_session?sslmode=disable"
       AGENTKEEPER_CLIENT_REGISTRY_BASE_URL: "http://client-admin:8081"
     depends_on:
       postgres:
@@ -582,15 +628,23 @@ docker compose -f docker-compose.quickstart.yml down -v
 
 **Limitations & caveats.**
 
-- **Shared-DB migration race.** `session-manager` and `client-admin`
-  both run `migrate_on_start: true` against the same `agentkeeper`
-  database using `golang-migrate`'s default `schema_migrations` table
-  — identical to the native §0 flow. Concurrent first-startup can
-  produce a transient `Dirty database` error from whichever migrator
-  loses the race; on Compose's default restart policy the second
-  service's migrator re-runs, sees the applied schema, and proceeds.
-  This is a pre-existing native-flow artefact, not introduced by §7,
-  and is explicitly out of scope for the V1 remediation.
+- **Split-DB migration isolation (T207).** `session-manager` and
+  `client-admin` each run `migrate_on_start: true` against their
+  **own** logical database (`agentkeeper_session` and
+  `agentkeeper_admin` respectively — see the postgres service's
+  `POSTGRES_DB` + init script, and the matching native-flow step in
+  §0(a)), so their independent `schema_migrations` tables stay
+  isolated. This mirrors the system-test harness
+  (`tests/system/broker_helpers_test.go` +
+  `tests/system/session_helpers_test.go`, which have always
+  provisioned separate DBs per service) and replaces the prior
+  shared-`agentkeeper`-database arrangement that caused
+  `client-admin` to fail with `no migration found for version 2:
+  read down for version 2 migrations: file does not exist` whenever
+  `session-manager` (which ships `002_api_keys.up.sql`) won the
+  first-boot migration race. See `specs/008-openbao-provider/tasks.md`
+  T207 — GREEN Evidence for the full rationale and the decision log
+  on AGE-340.
 - **Ephemeral state.** Postgres data lives in an anonymous volume
   that `docker compose down -v` wipes. Container-local audit output
   (`/tmp/agentkeeper/audit` inside each service — see the `audit`
