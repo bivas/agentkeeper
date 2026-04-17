@@ -4968,6 +4968,233 @@ blockers (T206) are not reachable regressions — they stay
 fixed. A new, architectural blocker surfaces at §0(c).
 
 
+#### T198 — Clean-Host Quickstart Walkthrough Evidence (Attempt #3 — Newly-Surfaced Blocker: quickstart §0(a) native-flow `createdb` uses a non-existent PG role)
+
+**Disposition: RED — NOT a regression of Attempt #1 or
+Attempt #2.**
+
+- Attempt #1's T206 blockers (invalid `bao` CLI asset URL
+  + missing `make` prerequisite) did **not** recur —
+  `bao` 2.5.2 `_Linux_amd64` downloaded cleanly and
+  `apt-get install -y make` succeeded, exactly as patched
+  by HEAD `376c9bc`.
+- Attempt #2's shared-DB collision on
+  `schema_migrations` did **not** recur — with T207's
+  split-DB topology in place (HEAD `282f0aea`),
+  `session-manager` migrated cleanly against
+  `agentkeeper_session` (see log excerpt below), matching
+  the T207 GREEN design intent.
+
+Attempt #3 walked past both prior gates and then stalled
+at **§0(a), native-flow step 2**: the two-step Postgres
+provisioning that T207 added to the quickstart prescribes
+the pattern
+`docker run … -e POSTGRES_USER=agentkeeper … -e POSTGRES_DB=agentkeeper_session postgres:16`
+followed by
+`docker exec -u postgres agentkeeper-pg createdb -O agentkeeper agentkeeper_admin`
+to provision the second logical DB. The two commands are
+mutually inconsistent:
+
+1. The `docker run` override makes `agentkeeper` the
+   PostgreSQL superuser role, so the `postgres` role is
+   **never created** inside the cluster.
+2. `docker exec -u postgres … createdb …` runs `createdb`
+   as the OS user `postgres` inside the container;
+   `createdb` (a thin libpq wrapper around `CREATE
+   DATABASE`) then authenticates over the Unix socket as
+   PG role `postgres` by default — which does not exist —
+   and aborts with `FATAL: role "postgres" does not
+   exist`.
+3. Because `agentkeeper_admin` is never created,
+   `client-admin` crashes on startup with `SQLSTATE
+   3D000` ("database \"agentkeeper_admin\" does not
+   exist"), and the rest of the walkthrough cascades
+   (empty `CLIENT_ID` on `POST /v1/clients`, subsequent
+   unauthenticated `/v1/clients//path-rules` +
+   `/v1/secrets/access` 401s).
+
+This is a **docs-only defect inside T207 itself**
+(quickstart §0(a) native-flow) — **not** in the
+split-DB topology decision, and **not** in the
+docker-compose §7 path (which uses
+`deploy/postgres-init/01-create-admin-db.sh` as an
+`initdb` hook; those hooks execute during Postgres
+initialisation as OS user `postgres` with bootstrap
+privileges, so they bypass the missing-role problem and
+would work correctly). Under §0(a) the walkthrough is
+still-broken on HEAD `282f0aea` for anyone following the
+native flow verbatim.
+
+Per the Task Owner's T198 Attempt #3 dispatch ("If you
+hit a new architectural blocker … stop and post here —
+do NOT expand scope"), this is a new blocker-class
+defect. It is treated as in-class with the Attempt #1
+and Attempt #2 blockers (both were also docs/operational
+defects surfaced by the walkthrough) and is escalated
+back to the Task Owner for routing — no unilateral patch
+to `quickstart.md` is being applied here.
+
+##### 1. Environment
+
+**Host:** macOS 25.4.0 (Darwin).
+**Branch / HEAD:** `008-openbao-provider` @
+`282f0aea949ab59d27eae68bc8ddb0da3b7a664c` ("docs(openbao):
+#ai-powered T207 — split-DB quickstart + initdb hook, close
+F5-extension-2 shared-schema_migrations collision").
+**Isolation container:** `docker run --rm --platform linux/amd64 --network=host … ubuntu:24.04 bash /run.sh`
+(Docker socket mounted for sibling Postgres + OpenBao
+containers; host `/Users/…/agentkeeper` mounted read-only
+so the container sees the exact HEAD being walked; fresh
+`/evidence/attempt3/` output tree).
+**Orchestrator:** `/tmp/t198-evidence/run.attempt3.sh`
+(adapted from `run.attempt2.sh`; pinned `git checkout`
+target set to `282f0aea…`; Postgres `docker run` uses
+`POSTGRES_DB=agentkeeper_session`; second logical DB
+created via `docker exec -u postgres agentkeeper-pg
+createdb -O agentkeeper agentkeeper_admin` exactly as
+prescribed by §0(a); all other gates unchanged from
+Attempt #2).
+**Full orchestrator log:**
+`/tmp/t198-evidence/orchestrator.attempt3.log` (1164
+lines). **Captured artefacts:**
+`/tmp/t198-evidence/attempt3/walkthrough.log`,
+`/tmp/t198-evidence/attempt3/audit/audit-20260417-0001.jsonl`,
+`/tmp/t198-evidence/attempt3/logs/{session-manager,client-admin,secret-broker}.log`.
+
+##### 2. T207 Attempt #2 regression check — CLEAR
+
+`session-manager` booted cleanly against the newly-split
+`agentkeeper_session` database; the Attempt #2
+"`relation \"credentials\" already exists (SQLSTATE
+42P07)`" signature is not present anywhere in the log:
+
+```
+{"level":"info","caller":"session-manager/main.go:58","msg":"starting session-manager","address":":8082","database":"postgres://agentkeeper:xxxxx@localhost:5432/agentkeeper_session?sslmode=disable"}
+{"level":"info","caller":"session-manager/main.go:88","msg":"running database migrations"}
+{"level":"info","caller":"session-manager/main.go:92","msg":"database migrations complete"}
+{"level":"info","caller":"session-manager/main.go:180","msg":"background sweep started","interval":300}
+{"level":"info","caller":"session-manager/main.go:204","msg":"HTTP server listening","addr":":8082"}
+```
+
+T207 Option 1 (docs-only split-DB) has demonstrably
+cleared the Attempt #2 architectural blocker. The
+Attempt #3 failure is on a different, narrower surface.
+
+##### 3. Newly-surfaced blocker — quickstart §0(a) native-flow `createdb`
+
+**Raw orchestrator excerpt** (from
+`/tmp/t198-evidence/orchestrator.attempt3.log`):
+
+```
+===== §0(a) — Create the second logical DB (agentkeeper_admin) per T207 native-flow =====
++ docker exec -u postgres agentkeeper-pg createdb -O agentkeeper agentkeeper_admin
+createdb: error: connection to server on socket "/var/run/postgresql/.s.PGSQL.5432" failed: FATAL:  role "postgres" does not exist
++ docker exec agentkeeper-pg psql -U agentkeeper -d postgres -c '\l' | sed -n '1,20p'
+                                                      List of databases
+        Name         |    Owner    | Encoding | Locale Provider |  Collate   |   Ctype    | ICU Locale | ICU Rules |      Access privileges
+---------------------+-------------+----------+-----------------+------------+------------+------------+-----------+-----------------------------
+ agentkeeper_session | agentkeeper | UTF8     | libc            | en_US.utf8 | en_US.utf8 |            |           |
+ postgres            | agentkeeper | UTF8     | libc            | en_US.utf8 | en_US.utf8 |            |           |
+ template0           | agentkeeper | UTF8     | libc            | en_US.utf8 | en_US.utf8 |            |           | =c/agentkeeper             +
+                     |             |          |                 |            |            |            |           | agentkeeper=CTc/agentkeeper
+ template1           | agentkeeper | UTF8     | libc            | en_US.utf8 | en_US.utf8 |            |           | =c/agentkeeper             +
+                     |             |          |                 |            |            |            |           | agentkeeper=CTc/agentkeeper
+(4 rows)
+```
+
+`agentkeeper` is the PG superuser role (owner of all
+four databases including the `postgres` admin DB).
+There is **no** `postgres` role — the default image
+behaviour when `POSTGRES_USER` is overridden at first
+boot — so `-u postgres` libpq auth fails and
+`agentkeeper_admin` is never created.
+
+##### 4. Downstream cascade — client-admin crash + §4.5a silent client-registration failure
+
+`client-admin` then logs a single-shot startup error and
+exits (from
+`/tmp/t198-evidence/attempt3/logs/client-admin.log`):
+
+```
+{"level":"info","caller":"client-admin/main.go:58","msg":"starting client-admin","address":":8081","database":"postgres://agentkeeper:xxxxx@localhost:5432/agentkeeper_admin?sslmode=disable"}
+{"level":"error","caller":"client-admin/main.go:81","msg":"connecting to database","error":"ping database: failed to connect to `user=agentkeeper database=agentkeeper_admin`: 127.0.0.1:5432 (localhost): server error: FATAL: database \"agentkeeper_admin\" does not exist (SQLSTATE 3D000)", …}
+Error: connecting to database: ping database: failed to connect to `user=agentkeeper database=agentkeeper_admin`: 127.0.0.1:5432 (localhost): server error: FATAL: database "agentkeeper_admin" does not exist (SQLSTATE 3D000)
+```
+
+Because `client-admin` never binds to `:8081`, the
+orchestrator's §4.5a `POST /v1/clients` call silently
+fails — there is no server to answer, so `curl` returns
+an empty `CLIENT_ID`. The subsequent §4.5b path-rule
+grant, session-token mint, and §5 secret retrieval all
+cascade:
+
+```
+CLIENT_ID=
++ curl -s -X POST 'http://localhost:8081/v1/clients//path-rules' -H 'Content-Type: application/json' -d '{"pattern":"db-password","createdBy":"quickstart"}'
+…
+CLIENT_SECRET length=4
+SESSION_TOKEN length=4
+
+===== §5 — Retrieve the seeded secret via POST /v1/secrets/access =====
+{"error":"authentication_failed","message":"Authentication failed","correlationId":"e183da75-e237-4fa6-9d26-46d7d3ae7062"}
+```
+
+And `secret-broker` rejected that request exactly per
+contract (from
+`/tmp/t198-evidence/attempt3/audit/audit-20260417-0001.jsonl`,
+single record):
+
+```
+{"action":"secret.access.unauthenticated","actor":{"id":"unknown","type":"system"},"target":{"id":"db-password","type":"secret"},"result":{"status":"denied","reason":"session not found"}, … }
+```
+
+`secret-broker` itself is healthy — the 401 is a
+downstream symptom of the upstream `client-admin` crash,
+not an OpenBao provider defect.
+
+##### 5. Scope note — not expanded
+
+Per the Task Owner dispatch ("this is walkthrough +
+evidence only. No scope expansion — … If you hit a new
+architectural blocker, stop and post here — do NOT
+expand scope."), **no changes to `quickstart.md`,
+`deploy/postgres-init/01-create-admin-db.sh`, or
+anything under `pkg/openbao/` were attempted in this
+attempt.** HEAD remains at `282f0aea` aside from this
+single atomic evidence-append commit. The Attempt #3
+local-artifact archive under
+`/tmp/t198-evidence/*.attempt3.*` stays intentionally
+uncommitted as reviewer-side reference (matching the
+Attempt #1 and Attempt #2 conventions).
+
+##### 6. Suggested remediation shape (for Task Owner / PE — non-binding)
+
+The docs-only fix appears to be a one-line change to
+§0(a) and a symmetric one-line check in the compose §7
+path (which, as noted above, is already correct via the
+`initdb` hook but is worth confirming):
+
+- Replace `docker exec -u postgres agentkeeper-pg createdb -O agentkeeper agentkeeper_admin`
+  with `docker exec agentkeeper-pg createdb -U agentkeeper -O agentkeeper agentkeeper_admin`
+  (drop the OS-user flip; use the PG-role flip `-U` instead).
+
+That variant authenticates as PG role `agentkeeper`
+(which **does** exist and is superuser), avoids the
+non-existent `postgres` role, and produces an
+`agentkeeper_admin` database with the same ownership the
+§7 `initdb` hook already produces. No topology change,
+no service config change, no migration change. Noted
+here for escalation context only — actual authorisation
+and PR remain with the Task Owner / PE.
+
+**T198 disposition (this attempt):** RED. New,
+narrowly-scoped docs defect introduced by T207's §0(a)
+native-flow `createdb` step. T207's architectural
+split-DB decision itself remains sound and is confirmed
+effective by the clean `session-manager` migration run
+above. Escalating back to Task Owner for routing.
+
+
 ---
 
 ## Dependencies & Execution Order
