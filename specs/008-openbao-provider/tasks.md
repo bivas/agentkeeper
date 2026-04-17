@@ -859,7 +859,7 @@ than silently absorbed. See `plan.md` Theme 26 "Acceptance extension
 
 ### Phase 13f: Verification — Broker-Boundary Completeness ⚠️ BLOCKING (V-F1, V-F2, V-F3)
 
-- [ ] T143 [US1] [V-F1] Add
+- [X] T143 [US1] [V-F1] Add
   `openbaoMappedEndpointWithRetry(ctx context.Context, container
   testcontainers.Container, maxAttempts int, backoff time.Duration)
   (host string, port nat.Port, err error)` helper in
@@ -872,7 +872,7 @@ than silently absorbed. See `plan.md` Theme 26 "Acceptance extension
   pair at lines ~120-121. Extend `TestUS1_OpenBaoBroker_BoundaryHTTP`
   (tests/system/us_openbao_broker_boundary_test.go:~91) coverage so a
   port-mapping flake does not fail the run.
-- [ ] T144 [US2] [V-F2] Refactor
+- [X] T144 [US2] [V-F2] Refactor
   `TestUS2_OpenBaoBroker_JWTAuth_Claims_E2E` at
   `tests/system/us_openbao_broker_boundary_test.go:521-644` to route
   the JWT-claims assertion through the broker HTTP boundary. (a) Keep
@@ -884,7 +884,7 @@ than silently absorbed. See `plan.md` Theme 26 "Acceptance extension
   response; (d) keep every existing assertion on `iss`, `sub`, `aud`,
   `jti`, `iat`, `exp` unchanged — only the trigger path flips from
   `provider.Get` to the broker HTTP boundary.
-- [ ] T145 [US6] [V-F3] Add
+- [X] T145 [US6] [V-F3] Add
   `TestUS6_OpenBaoBroker_Healthz_TokenRevoked` alongside
   `TestUS6_OpenBaoBroker_Healthz_SealedThenRecovered` in
   `tests/system/us_openbao_broker_boundary_test.go` (~lines 268-335).
@@ -1193,7 +1193,8 @@ on `008-openbao-provider`):**
   Phase 13e code hygiene (sync cleanup, backoff clamp, Eventually)
   #ai-powered`).
 - **Phase 13f (T143–T145, Broker-Boundary Completeness)** —
-  `<pending>`.
+  `f26b359` (`feat(008): Phase 13f broker-boundary completeness
+  (T143-T145) #ai-powered`).
 - **Phase 13g (T146–T154, Final Gate Re-Run R4)** — `<pending>`.
 - **Phase 13h (T155–T158, R4-Late Overlay Self-Containment)** —
   `<pending>`.
