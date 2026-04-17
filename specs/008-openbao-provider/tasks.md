@@ -1662,9 +1662,12 @@ commit forward:**
   `c861506`
 - **Phase 14d (T167, T168, Jitter Source Modernization)** — `2c20df7`
 - **Phase 14e (T169, Memory-Hygiene Comment Correctness)** — `438cff8`
-- **Phase 14f (T170–T175, Final Gate Re-Run R5 closeout)** — recorded
-  in-commit (this entry updates with the final commit SHA when this
-  tasks.md change lands).
+- **Phase 14f (T170–T175, Final Gate Re-Run R5 closeout)** — `efb880b`
+  (gate evidence + trailer audit commit); a follow-up
+  `docs(openbao)` commit pins this SHA list into tasks.md (SHA
+  intentionally omitted to avoid self-reference recursion — see
+  `git log --format='%h %s' a4af457..HEAD` for the complete branch
+  history at the R5 hand-off).
 
 **T175 commit-metadata audit (completed immediately before the R5
 re-gate hand-off):**
