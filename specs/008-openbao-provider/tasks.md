@@ -984,7 +984,7 @@ than silently absorbed. See `plan.md` Theme 26 "Acceptance extension
 
 ### Phase 13j: R4-Late Medium — Quickstart Contract Alignment ⚠️ BLOCKING (NEW-M1)
 
-- [ ] T161 [DOC] [NEW-M1] Rewrite
+- [X] T161 [DOC] [NEW-M1] Rewrite
   `specs/008-openbao-provider/quickstart.md` to close NEW-M1 in a
   single commit:
   (a) **Step 5 (Retrieve a Secret).** Replace the
@@ -1200,7 +1200,8 @@ on `008-openbao-provider`):**
   `f68f609` (`feat(008): Phase 13h overlay self-containment
   (T155-T156) #ai-powered`).
 - **Phase 13i (T157–T160, R4-Late Postgres Helper Migration)** —
-  `<pending>`.
+  `960b822` (`feat(008): Phase 13i postgres helper migration
+  (T157-T160) #ai-powered`).
 - **Phase 13j (T161, R4-Late Quickstart Contract Alignment)** —
   `<pending>`.
 
