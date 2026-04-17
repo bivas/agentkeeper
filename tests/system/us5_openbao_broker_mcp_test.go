@@ -87,13 +87,21 @@ func TestUS5_OpenBaoBroker_MCPAuditHeaders_BoundaryE2E(t *testing.T) {
 		}
 	}
 
-	// Let the container flush the audit record.
-	time.Sleep(250 * time.Millisecond)
-
-	raw := oe.readContainerFile(t, auditPath)
-	require.NotEmpty(t, raw)
-	entries := auditEntriesForPath(t, raw, "secret/data/mcp/password")
-	require.NotEmpty(t, entries, "expected a KV read audit entry at the broker MCP boundary")
+	// Poll the container-side audit log instead of sleeping a fixed
+	// quantum (R4-L3). The audit device flushes on write but the
+	// container filesystem + docker-cp read path has a small
+	// asynchronous delay; require.Eventually makes the expectation
+	// explicit and removes a flake-prone time.Sleep.
+	var entries []auditRecord
+	require.Eventually(t, func() bool {
+		raw := oe.readContainerFile(t, auditPath)
+		if len(raw) == 0 {
+			return false
+		}
+		entries = auditEntriesForPath(t, raw, "secret/data/mcp/password")
+		return len(entries) > 0
+	}, 2*time.Second, 25*time.Millisecond,
+		"audit entry for secret/data/mcp/password not observed within 2s")
 
 	last := entries[len(entries)-1]
 	headers := map[string][]string{}

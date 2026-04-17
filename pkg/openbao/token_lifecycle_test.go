@@ -289,6 +289,114 @@ func TestTokenLifecycleManager_RecoveryAfterReauth_Deterministic(t *testing.T) {
 		"recovered after second re-auth success")
 }
 
+// TestEffectiveReauthBounds_InvertedBoundsClamped exercises the R4-L2
+// contract documented on WithReauthBackoff: when a caller specifies a
+// maxBackoff smaller than the initial backoff, the effective bounds are
+// clamped so maxBackoff == initial. The defaults branch and the zero
+// branches are covered alongside so the helper's full decision table
+// remains regression-safe.
+func TestEffectiveReauthBounds_InvertedBoundsClamped(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name        string
+		initial     time.Duration
+		maxBackoff  time.Duration
+		wantInitial time.Duration
+		wantMax     time.Duration
+	}{
+		{
+			name:        "inverted bounds clamps max up to initial",
+			initial:     500 * time.Millisecond,
+			maxBackoff:  50 * time.Millisecond,
+			wantInitial: 500 * time.Millisecond,
+			wantMax:     500 * time.Millisecond,
+		},
+		{
+			name:        "equal bounds are preserved",
+			initial:     200 * time.Millisecond,
+			maxBackoff:  200 * time.Millisecond,
+			wantInitial: 200 * time.Millisecond,
+			wantMax:     200 * time.Millisecond,
+		},
+		{
+			name:        "normal bounds are preserved",
+			initial:     1 * time.Second,
+			maxBackoff:  30 * time.Second,
+			wantInitial: 1 * time.Second,
+			wantMax:     30 * time.Second,
+		},
+		{
+			name:        "zero values fall back to package defaults",
+			initial:     0,
+			maxBackoff:  0,
+			wantInitial: reauthInitialBackoff,
+			wantMax:     reauthMaxBackoff,
+		},
+		{
+			name:        "negative values fall back to package defaults",
+			initial:     -1,
+			maxBackoff:  -1,
+			wantInitial: reauthInitialBackoff,
+			wantMax:     reauthMaxBackoff,
+		},
+	}
+
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gotInitial, gotMax := effectiveReauthBounds(tc.initial, tc.maxBackoff)
+			assert.Equal(t, tc.wantInitial, gotInitial, "initial")
+			assert.Equal(t, tc.wantMax, gotMax, "maxBackoff")
+			assert.GreaterOrEqual(t, gotMax, gotInitial,
+				"maxBackoff must never be < initial after clamping")
+		})
+	}
+}
+
+// TestTokenLifecycleManager_RetryReauth_InvertedBoundsStaysClamped wires
+// a lifecycle manager with an inverted (max < initial) backoff pair and
+// asserts recovery still completes — i.e. the clamp keeps the backoff
+// sequence well-defined and retryReauth neither wedges nor returns
+// prematurely because of the pathological configuration.
+func TestTokenLifecycleManager_RetryReauth_InvertedBoundsStaysClamped(t *testing.T) {
+	w1 := newFakeWatcher()
+	w2 := newFakeWatcher()
+	factory, _ := watcherFactory(w1, w2)
+
+	recoveryGate := make(chan struct{})
+	auth := &fakeAuthMethod{
+		results: []fakeAuthResult{
+			{err: fmt.Errorf("re-auth unavailable")},
+			{err: fmt.Errorf("re-auth unavailable")},
+			{secret: renewableAuthSecret(300), gate: recoveryGate},
+		},
+	}
+	mgr := newLifecycleManager(
+		lifecycleClient(t, "http://127.0.0.1:0"), auth,
+		zap.NewNop(), newOTelInstrumentation(nil, nil),
+	)
+	mgr.newWatcher = factory
+	// Inverted: max (1ms) < initial (10ms) — must still produce a
+	// well-defined backoff sequence clamped at initial.
+	mgr.initialBackoff = 10 * time.Millisecond
+	mgr.maxBackoff = 1 * time.Millisecond
+	mgr.start(renewableAuthSecret(300))
+	defer func() { _ = mgr.Close() }()
+
+	w1.doneCh <- fmt.Errorf("simulated expiry")
+
+	assert.Eventually(t, mgr.IsDegraded, time.Second, time.Millisecond,
+		"degraded after re-auth failure with inverted bounds")
+
+	close(recoveryGate)
+
+	assert.Eventually(t, func() bool { return !mgr.IsDegraded() },
+		2*time.Second, time.Millisecond,
+		"recovered after re-auth success with inverted-bounds clamping")
+}
+
 func TestTokenLifecycleManager_CloseStopsGoroutine(t *testing.T) {
 	srv := newRenewalServer(t, 300)
 	client := lifecycleClient(t, srv.ts.URL)

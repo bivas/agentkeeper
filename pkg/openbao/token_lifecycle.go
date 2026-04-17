@@ -221,14 +221,7 @@ func (m *TokenLifecycleManager) watchLoop(ctx context.Context, watcher lifetimeW
 // succeeds or the context is cancelled (returns nil).
 func (m *TokenLifecycleManager) retryReauth(ctx context.Context) *api.Secret {
 	attempt := 0
-	backoff := m.initialBackoff
-	if backoff <= 0 {
-		backoff = reauthInitialBackoff
-	}
-	maxBackoff := m.maxBackoff
-	if maxBackoff <= 0 {
-		maxBackoff = reauthMaxBackoff
-	}
+	backoff, maxBackoff := effectiveReauthBounds(m.initialBackoff, m.maxBackoff)
 	for {
 		attempt++
 		authCtx, cancel := context.WithTimeout(ctx, defaultReauthTimeout)
@@ -298,6 +291,27 @@ func (m *TokenLifecycleManager) nextBackoff(backoff time.Duration) time.Duration
 	m.backoffMu.Lock()
 	defer m.backoffMu.Unlock()
 	return time.Duration(m.backoffJitter.Int63n(int64(backoff) + 1))
+}
+
+// effectiveReauthBounds resolves the (initial, max) backoff pair used by
+// retryReauth. Zero or negative values fall back to the package defaults
+// (reauthInitialBackoff / reauthMaxBackoff). If the resolved maxBackoff
+// is smaller than the resolved initial we clamp maxBackoff up to initial
+// so the sequence is non-decreasing and honours WithReauthBackoff's
+// documented contract (R4-L2); callers must not otherwise depend on the
+// clamp, which exists purely to prevent a pathological caller from
+// collapsing every retry wait to near-zero.
+func effectiveReauthBounds(initial, maxBackoff time.Duration) (time.Duration, time.Duration) {
+	if initial <= 0 {
+		initial = reauthInitialBackoff
+	}
+	if maxBackoff <= 0 {
+		maxBackoff = reauthMaxBackoff
+	}
+	if maxBackoff < initial {
+		maxBackoff = initial
+	}
+	return initial, maxBackoff
 }
 
 // errEmptyAuthResponse is logged when the auth method returns no error but

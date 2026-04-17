@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -791,10 +790,6 @@ func sumCounterByResult(t *testing.T, rm metricdata.ResourceMetrics, instrumentN
 	}
 	return sum
 }
-
-// ensureSyncImported silences unused-import warnings when the sync package is
-// only referenced by helpers guarded with `//go:build system`. No behaviour.
-var _ = sync.Mutex{}
 
 func TestGet_KVv2_NilDataMap_ReturnsNotFound(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
