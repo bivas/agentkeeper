@@ -1320,7 +1320,7 @@ are already running. Plan.md Theme 37. Reuses existing binaries
 (`deploy/session-manager-config.yaml`,
 `deploy/client-admin-config.yaml`) — no new code, no new config.
 
-- [ ] T163 **[FILE: specs/008-openbao-provider/quickstart.md]** Extend
+- [X] T163 **[FILE: specs/008-openbao-provider/quickstart.md]** Extend
   the quickstart so it runs top-to-bottom on a fresh machine with
   nothing but the repo checked out, Docker, and Go 1.26+ installed.
   Three concrete edits, in order:

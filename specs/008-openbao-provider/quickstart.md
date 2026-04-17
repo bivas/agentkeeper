@@ -2,7 +2,89 @@
 
 ## Prerequisites
 
-### 0. Install Dev Tools (optional)
+### 0. Platform Prerequisites
+
+The broker is the **last** service in the dependency chain: it calls
+`session-manager` (token → client identity), `client-admin` (path-rule
+RBAC), and OpenBao (secret retrieval) on every request. Before running
+`./bin/secret-broker` you need all three upstreams reachable, plus the
+Postgres 16 instance that `session-manager` and `client-admin` share.
+The recommended dev topology below mirrors what the system tests boot
+(see `tests/system/us_openbao_broker_boundary_test.go` and
+`tests/system/broker_helpers_test.go` — the same request shapes below
+are exercised there, which IS the regression fence for this
+quickstart: if you break the bodies in §4.5a / §4.5b, the boundary
+suite fails).
+
+All four dependencies can run as plain `docker run …` / local
+processes — **no Compose, no Helm, no k8s is required** for this
+walkthrough. Alternate deployments are fine so long as:
+
+- `deploy/session-manager-config.yaml`'s `database.url` connection
+  string resolves;
+- session-manager's `server.address` (`:8082`) is reachable on
+  `localhost:8082`;
+- client-admin's `server.address` (`:8081`) is reachable on
+  `localhost:8081`;
+- OpenBao is reachable on `http://127.0.0.1:8200` with a token that
+  can write under the `secret/` KV v2 mount.
+
+#### (a) Postgres 16
+
+Both `session-manager` and `client-admin` auto-migrate their schemas
+on startup (see `migrate_on_start: true` in
+`deploy/session-manager-config.yaml:6` and
+`deploy/client-admin-config.yaml:6`; migration runners live under
+`pkg/session/postgres` and `internal/admin/postgres` respectively),
+so you only need the empty database to exist.
+
+```bash
+docker run -d --name agentkeeper-pg -p 5432:5432 \
+  -e POSTGRES_USER=agentkeeper \
+  -e POSTGRES_PASSWORD=agentkeeper \
+  -e POSTGRES_DB=agentkeeper \
+  postgres:16
+```
+
+User/password/db (`agentkeeper`/`agentkeeper`/`agentkeeper`) match
+the connection string hard-coded in
+`deploy/session-manager-config.yaml:2` and
+`deploy/client-admin-config.yaml:2`. If you override any of the
+three values you must also patch the `database.url` field in both
+`deploy/*-config.yaml` files (or pass your own overriding configs
+via each binary's `--config` flag).
+
+#### (b) session-manager (listens `0.0.0.0:8082`)
+
+```bash
+make build-session                      # → ./bin/session-manager
+./bin/session-manager --config deploy/session-manager-config.yaml
+```
+
+Schema migration runs before the HTTP listener is bound — the first
+startup against an empty Postgres will take ~1s longer than
+subsequent ones. See `deploy/session-manager-config.yaml` for the
+full `database:` / `server:` stanzas.
+
+#### (c) client-admin (listens `0.0.0.0:8081`)
+
+```bash
+make build-admin                        # → ./bin/client-admin
+./bin/client-admin --config deploy/client-admin-config.yaml
+```
+
+Same auto-migration contract as session-manager; same Postgres
+instance (both configs point at `postgres://agentkeeper:agentkeeper@localhost:5432/agentkeeper`).
+See `deploy/client-admin-config.yaml`.
+
+#### (d) OpenBao dev-server
+
+Covered by §1 below — kept unchanged so the OpenBao-specific
+walkthrough stays contiguous with §2 (seed a secret).
+
+---
+
+### Install Dev Tools (optional)
 
 The local gate is **self-bootstrapping** (Theme 26 / T126–T128): running any
 of `make fmt`, `make lint`, `make test-unit`, `make test-system`, or
@@ -131,6 +213,84 @@ make build
 ./bin/secret-broker --config config.yaml
 ```
 
+## 4.5. Bootstrap a Test Client + Session Token
+
+Before the broker will return the secret seeded in §2 it must (a)
+recognise the caller as a registered client in `client-admin`, (b)
+find a path-rule that authorises the requested secret path, and (c)
+accept the bearer token as a live session in `session-manager`. The
+two subsections below drive the three API contracts that system-test
+helper `broker_helpers_test.go` (`adminCreateClient`,
+`adminGrantPathRule`, `sessionProvisionCredentials`,
+`sessionCreateSession`) exercises for every US1/US3 scenario — if
+either pair of request bodies below drifts from what those helpers
+send, the boundary suite under `tests/system/` will fail first, so
+this walkthrough stays live against the regression fence.
+
+> **Prerequisite:** the Postgres, session-manager, and client-admin
+> processes from §0 (Platform Prerequisites) must already be up, and
+> the broker from §4 must be running against `config.yaml`.
+
+### 4.5a. Create a test client and grant it access to `db-password`
+
+Register the client with `client-admin`. The response returns the
+server-assigned UUID; capture it for the subsequent calls:
+
+```bash
+CLIENT_ID=$(curl -s -X POST http://localhost:8081/v1/clients \
+  -H "Content-Type: application/json" \
+  -d '{"displayName":"quickstart-client","metadata":{"purpose":"openbao-quickstart-walkthrough"}}' \
+  | jq -r '.id')
+echo "CLIENT_ID=$CLIENT_ID"
+```
+
+Authorise that client to read the `db-password` secret you seeded in
+§2. The grant body is two fields — `pattern` and `createdBy` — with
+no `patternType`: the server infers `exact` vs. `prefix_wildcard`
+from the pattern syntax (see
+`internal/admin/domain/path_rule.go`; trailing `/*` → wildcard, no
+trailing `/*` → exact):
+
+```bash
+curl -s -X POST "http://localhost:8081/v1/clients/$CLIENT_ID/path-rules" \
+  -H "Content-Type: application/json" \
+  -d '{"pattern":"db-password","createdBy":"quickstart"}'
+```
+
+A broader `"pattern":"*"` grant (cluster-wide read) would also work
+for this walkthrough, but the tightly scoped `db-password` rule
+matches the least-privilege posture the broker's RBAC tests fence.
+
+### 4.5b. Mint a session token
+
+Session-manager requires a two-step exchange: first provision a
+client secret (`POST /v1/credentials`), then redeem that secret for
+a short-lived session token (`POST /v1/sessions`). Both endpoints
+return 201 Created on success; the bodies you send must match the
+shapes that `sessionProvisionCredentials` and `sessionCreateSession`
+use in the system tests (see
+`tests/system/broker_helpers_test.go:298-322`):
+
+```bash
+CLIENT_SECRET=$(curl -s -X POST http://localhost:8082/v1/credentials \
+  -H "Content-Type: application/json" \
+  -d "{\"clientId\":\"$CLIENT_ID\"}" \
+  | jq -r '.secret')
+
+SESSION_TOKEN=$(curl -s -X POST http://localhost:8082/v1/sessions \
+  -H "Content-Type: application/json" \
+  -d "{\"clientId\":\"$CLIENT_ID\",\"secret\":\"$CLIENT_SECRET\"}" \
+  | jq -r '.token')
+echo "SESSION_TOKEN=$SESSION_TOKEN"
+```
+
+`$SESSION_TOKEN` is the opaque bearer token the broker will present
+to session-manager for identity resolution on every `/v1/secrets/access`
+call (see §5). TTL defaults to `session.ttl` from
+`deploy/session-manager-config.yaml` (1h); the broker's own
+identity-cache refresh window is shorter and lives under the
+`identity:` stanza in §3.
+
 ## 5. Retrieve a Secret
 
 The broker exposes a single secret-retrieval endpoint:
@@ -139,11 +299,14 @@ The broker exposes a single secret-retrieval endpoint:
 and `internal/broker/transport/http/handler.go:SecretAccess` for the
 request/response contract). The secret path is carried in the JSON
 body — **not** in the URL — so the endpoint is identical regardless of
-which secret you are fetching:
+which secret you are fetching. The `$SESSION_TOKEN` referenced below
+is the bearer minted by §4.5b; if you jumped here directly, run
+§4.5a then §4.5b first or the broker will reject the request at the
+session-manager boundary before it ever touches OpenBao:
 
 ```bash
 curl -X POST \
-     -H "Authorization: Bearer <valid-session-token>" \
+     -H "Authorization: Bearer $SESSION_TOKEN" \
      -H "Content-Type: application/json" \
      -d '{"path": "db-password"}' \
      http://localhost:8080/v1/secrets/access
