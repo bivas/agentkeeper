@@ -2299,7 +2299,7 @@ are not revived.
         follow-up task under a new Phase 15g sub-row and treated
         as an implicit F5 extension (forcing another R5-v3 loop).
       [Story: Post-Merge Quality / F5; Plan: Theme 48]
-- [ ] T199 Test-first RED unit for F6 split-brain in
+- [X] T199 Test-first RED unit for F6 split-brain in
       `pkg/openbao/provider_test.go`. Add
       `TestHealthWithContext_DegradedLifecycle_ReportsUnhealthy`
       that:
@@ -2325,7 +2325,7 @@ are not revived.
       literal test output) MUST be appended to Execution Notes
       under **"T199 — RED Evidence"**. [Story: Post-Merge Quality
       / F6; Plan: Theme 49.1]
-- [ ] T200 Test-first RED system test for F6 split-brain in
+- [X] T200 Test-first RED system test for F6 split-brain in
       `tests/system/us6_openbao_health_test.go`. Add
       `TestUS6_Health_DegradedLifecycleSplitBrain` that:
       - Starts the Testcontainers-backed OpenBao dev server
@@ -2353,7 +2353,7 @@ are not revived.
       `Healthy: true`) MUST be appended to Execution Notes under
       **"T200 — RED Evidence"** before T201/T202 lands. [Story:
       Post-Merge Quality / F6; Plan: Theme 49.2]
-- [ ] T201 Refactor: extract a shared `isOperational()` predicate
+- [X] T201 Refactor: extract a shared `isOperational()` predicate
       on `*Provider` in `pkg/openbao/provider.go`. Signature:
       `func (p *Provider) isOperational() (ok bool, reason string)`.
       Body consolidates the **existing** degraded-lifecycle check
@@ -2369,7 +2369,7 @@ are not revived.
       change to `HealthWithContext` yet, that is T202). This task
       is scoped to the refactor only; no test-file edits permitted.
       [Story: Post-Merge Quality / F6; Plan: Theme 49.3]
-- [ ] T202 Wire `HealthWithContext` to the shared predicate. In
+- [X] T202 Wire `HealthWithContext` to the shared predicate. In
       `pkg/openbao/provider.go` (entry point of
       `HealthWithContext` at line 417), immediately after the
       existing `ctx.Err()` short-circuit (currently lines 418–422)
@@ -3305,6 +3305,612 @@ in plan text immediately before each checkpoint. No rollback
 was attempted; no production logic or test was altered. The
 remediation is the acknowledgement plus the binding
 commitment, as F4 explicitly permits.
+
+
+#### T199 — RED Evidence (F6 split-brain, unit)
+
+**Baseline SHA:** `56518e31de7831ccd490d08eb7bf070d1df20d48`
+(`docs(openbao): #ai-powered descope F7 per Task Owner
+directive — Addendum #3c (AGE-331)`).
+
+**Test added:**
+`pkg/openbao/provider_test.go::TestHealthWithContext_DegradedLifecycle_ReportsUnhealthy`
+(inserted immediately after
+`TestHealthWithContext_AlreadyCancelled`, sharing the
+`fakeLifecycle{degraded: true}` stub pattern already used by
+`TestGet_DegradedLifecycle_ReturnsUnavailableWithoutCallingServer`
+(~line 549) plus an HTTP round-tripper that flags any outbound
+call via a `serverCalled` flag — a stricter probe than the
+"Healthy: false" assertion alone, because the F6 finding is
+specifically that `HealthWithContext()` **silently contacts
+the server** while the lifecycle is already known-degraded).
+
+**Contract pinned by the test (verbatim match with T202):**
+
+- `hs.Healthy == false`
+- `hs.Reason == "lifecycle degraded"` (canonical reason string
+  — MUST match T202's implementation verbatim, else T202 is
+  broken).
+- `serverCalled == false` (no network I/O allowed while the
+  lifecycle is already degraded — mirrors Get()'s short-circuit
+  at `provider.go:178-188`, preserving the broker's aggregate
+  health-check budget under H2/H3/M1 when the lifecycle is
+  known-bad).
+
+**RED invocation (on the baseline SHA above, with the new
+test in the working tree):**
+
+```console
+$ go test -run '^TestHealthWithContext_DegradedLifecycle_ReportsUnhealthy$' \
+      ./pkg/openbao/... -count=1 -v
+=== RUN   TestHealthWithContext_DegradedLifecycle_ReportsUnhealthy
+    provider_test.go:888:
+        Error Trace: .../pkg/openbao/provider_test.go:888
+        Error:       Not equal:
+                     expected: "lifecycle degraded"
+                     actual  : "server unreachable: EOF"
+        Test:        TestHealthWithContext_DegradedLifecycle_ReportsUnhealthy
+        Messages:    Reason must be the canonical "lifecycle degraded"
+                     string (verbatim contract with T202's implementation)
+    provider_test.go:891:
+        Error Trace: .../pkg/openbao/provider_test.go:891
+        Error:       Should be false
+        Test:        TestHealthWithContext_DegradedLifecycle_ReportsUnhealthy
+        Messages:    HealthWithContext must not hit the network while the
+                     lifecycle is already degraded (mirrors Get()'s
+                     short-circuit)
+--- FAIL: TestHealthWithContext_DegradedLifecycle_ReportsUnhealthy (0.00s)
+FAIL
+FAIL    github.com/bivas/agentkeeper/pkg/openbao  0.483s
+FAIL
+```
+
+**RED symptom analysis (proves F6 is present on HEAD):**
+
+1. `serverCalled == true` (assertion failed): the probe handler
+   saw an outbound request. `HealthWithContext()` at
+   `pkg/openbao/provider.go:417` skipped `p.lifecycle.IsDegraded()`
+   entirely and proceeded all the way to
+   `client.Sys().HealthWithContext(subCtx)`. This is the
+   literal split-brain — `Get()` short-circuits at line 178
+   under the same condition while `HealthWithContext()` issues
+   network I/O. T202 must close this by routing
+   `HealthWithContext()` through `(*Provider).isOperational()`
+   (extracted in T201) immediately after the existing
+   `ctx.Err()` short-circuit and **before** any
+   `effectiveHealthBudget` / `client.Sys().HealthWithContext`
+   call.
+2. `Reason == "server unreachable: EOF"` (assertion failed,
+   expected `"lifecycle degraded"`): because the lifecycle
+   check was skipped, the status came from the downstream SDK
+   stage (`resp, err := p.client.Sys().HealthWithContext(...)`)
+   where the test's 200-OK-no-body handler triggers an EOF at
+   JSON decode. This is *an operational symptom* — the
+   degraded-lifecycle reason never surfaces on `/healthz`, so
+   operators see either "healthy" or an unrelated downstream
+   failure, never "lifecycle degraded". Under the real F6
+   reproduction (real OpenBao up + degraded internal
+   `TokenLifecycleManager`, which is what T200 exercises in
+   the system harness), `Healthy` would in fact stay `true`
+   while `Get()` returned `ErrProviderUnavailable` — the
+   canonical F6 split-brain.
+3. `Healthy == false` **passed** in this unit-level probe, but
+   only *accidentally* — via the EOF failure of the fake
+   handler, not via the lifecycle. Relying on this in a
+   production deployment would be incorrect: `Healthy == false`
+   here is a downstream side-effect, not the T202 contract.
+   Once T202 lands, `Healthy == false` will be produced by the
+   `isOperational()` short-circuit before the network is
+   touched, at which point `serverCalled == false` and
+   `Reason == "lifecycle degraded"` both flip GREEN alongside
+   the already-green `Healthy == false`.
+
+**Regression-safety sanity (not required by T199, recorded
+proactively):** the companion
+`TestGet_DegradedLifecycle_ReturnsUnavailableWithoutCallingServer`
+and every pre-existing `TestHealthWithContext_*` case
+(`_AlreadyCancelled`, `_CallerDeadlineOverridesHealthTimeout`,
+`_NoCallerDeadlineUsesConfiguredTimeout`) were run on the same
+HEAD with the new test added and all passed — the new RED is
+isolated to the split-brain contract, confirming T199 does not
+conflate the F6 finding with an unrelated regression:
+
+```console
+$ go test -run '^(TestGet_DegradedLifecycle_ReturnsUnavailableWithoutCallingServer|TestHealthWithContext_)' \
+      ./pkg/openbao/... -count=1 -v | tail -8
+--- PASS: TestGet_DegradedLifecycle_ReturnsUnavailableWithoutCallingServer (0.00s)
+--- PASS: TestHealthWithContext_AlreadyCancelled (0.00s)
+--- FAIL: TestHealthWithContext_DegradedLifecycle_ReportsUnhealthy (0.00s)
+--- PASS: TestHealthWithContext_CallerDeadlineOverridesHealthTimeout (0.10s)
+--- PASS: TestHealthWithContext_NoCallerDeadlineUsesConfiguredTimeout (0.10s)
+FAIL
+FAIL    github.com/bivas/agentkeeper/pkg/openbao  0.537s
+FAIL
+```
+
+**Hygiene:** `gofmt -l pkg/openbao/` → empty; `go vet
+./pkg/openbao/...` → clean.
+
+**T199 verdict:** RED observed on HEAD
+`56518e31de7831ccd490d08eb7bf070d1df20d48`. The split-brain
+finding F6 is reproduced at the unit level: `HealthWithContext()`
+bypasses `lifecycle.IsDegraded()` and issues outbound network
+I/O even when the token lifecycle is already degraded, and the
+reason string on the returned `HealthStatus` is not the
+canonical `"lifecycle degraded"` contract. T201 (extract
+`isOperational()`) and T202 (wire `HealthWithContext` through
+it) will transition this test RED → GREEN on the same SHA
+where T200's system RED also flips GREEN. **Committed as
+`e3a17d5` (T199 RED).**
+
+
+#### T200 — RED Evidence (F6 split-brain, system)
+
+**Baseline SHA:** `56518e31de7831ccd490d08eb7bf070d1df20d48`
+(working tree holds only the Phase 15g test additions — T199
+unit test, this T200 system test, and `tasks.md` evidence; no
+production code under `pkg/openbao/` has been touched yet, so
+the failure below is observed against stock HEAD behaviour).
+
+**Test added:** `TestUS6_Health_DegradedLifecycleSplitBrain`
+in `tests/system/us6_openbao_health_test.go` (appended after
+`TestUS6_Health_TokenRevoked` in the same file, carrying the
+existing file's `//go:build system` tag so it runs under
+`make test-system` only). The test is the **system-level
+companion** to T199's unit-level
+`TestHealthWithContext_DegradedLifecycle_ReportsUnhealthy`:
+T199 pins the "no outbound I/O when degraded" half of the
+contract with a stub `fakeLifecycle`; T200 pins the
+"real `TokenLifecycleManager` + real OpenBao + observable
+`Reason`" half, because a behaviour-preserving fix for F6
+must hold end-to-end, not just under a synthetic lifecycle.
+
+**Setup chosen (and why):** the test reuses the
+`newOpenBaoTestEnv` / `seedKVv2Secret` / `createSecretReadPolicy`
+/ `writeChildTokenFile` helpers already exercised by
+`TestUS6_Health_TokenRevoked` and
+`TestUS7_DegradedState_TokenRevoked`, then:
+
+1. Seeds `secret/db/password` so `Get()` has a valid target.
+2. Mints a **renewable** child token under the `secret-reader`
+   policy (via `createRenewableToken`) with a short 10s TTL so
+   the SDK's `LifetimeWatcher` attempts renewal within the
+   Eventually window; at ~2/3 of TTL it hits the revoked token
+   and triggers the `retryReauth` path that flips
+   `lifecycle.degraded=true`.
+3. Constructs the provider with
+   `openbao.WithReauthBackoff(50*time.Millisecond,
+   200*time.Millisecond)` — the same pattern
+   `TestUS6_OpenBaoBroker_Healthz_TokenRevoked` already uses
+   at `tests/system/us_openbao_broker_boundary_test.go:473`
+   to shrink the production `2s → 60s` reauth window down to
+   a sub-second envelope so the lifecycle watcher observes
+   the failed re-auth and flips to degraded inside the
+   30s/250ms `assert.Eventually` budget (at production
+   defaults this would need multi-minute wall-clock waits
+   and would turn the test into a flake generator).
+4. Sanity-asserts `provider.Health().Healthy == true` and
+   `provider.Get(ctx, "db/password")` success **before**
+   revocation (baseline — rules out an unrelated provider
+   construction bug masquerading as the split-brain).
+5. Revokes the child token via the root client using
+   `client.Logical().WriteWithContext(ctx,
+   "auth/token/revoke", …)` — the same portable precedent
+   `TestUS7_DegradedState_TokenRevoked` uses to guarantee the
+   lifecycle watcher observes the revocation.
+6. Waits (`assert.Eventually`, 30s budget, 250ms probe
+   cadence) for
+   `provider.Get(ctx, "db/password") → ErrProviderUnavailable` —
+   this is the **portable observable signal** that
+   `p.lifecycle.IsDegraded()` is true and `Get()` is
+   short-circuiting at `pkg/openbao/provider.go:178`. This
+   is the same signal `TestUS7_DegradedState_TokenRevoked`
+   at `tests/system/us7_openbao_degraded_test.go:52` already
+   pins for the `Get()` half of the contract.
+7. Immediately probes `provider.Health()` and pins the
+   post-remediation contract: `Healthy == false` AND
+   `Reason == "lifecycle degraded"` (verbatim; the same
+   canonical string T199 pins and T202 will emit).
+
+**Contract pinned by the test (post-T202):** once the
+`TokenLifecycleManager` has observed the revoked token +
+failed re-auth and entered the degraded state,
+`HealthWithContext()` MUST report the **same** reason
+`Get()` implicitly does — `"lifecycle degraded"` — and MUST
+NOT fall through to a downstream network/auth reason.
+Otherwise operators and autoscalers observing only
+`/healthz` cannot see that every `/secrets/*` call is
+already short-circuiting; the provider is effectively a
+silent zombie (the exact F6 operational failure mode).
+
+**RED invocation + failure symptom on HEAD
+`56518e31de7831ccd490d08eb7bf070d1df20d48`:**
+
+```console
+$ go test -race -count=1 -tags=system \
+      -run '^TestUS6_Health_DegradedLifecycleSplitBrain$' \
+      -v ./tests/system/... 2>&1 | tail -40
+=== RUN   TestUS6_Health_DegradedLifecycleSplitBrain
+...
+🐳 Creating container for image quay.io/openbao/openbao:latest
+✅ Container started: e22f9bfaae81
+🔔 Container is ready: e22f9bfaae81
+INFO  openbao/provider.go:138  openbao.provider.init
+      {"address": "http://localhost:63822", "kv_version": 2,
+       "mount": "secret", "auth_method": "token"}
+DEBUG openbao/token_lifecycle.go:207 openbao.lifecycle.renewed {"ttl": 3600}
+DEBUG openbao/provider.go:255  openbao.get.success
+      {"name": "db/password", "size": 31}
+WARN  openbao/provider.go:453  openbao.health.token_lookup_failed
+      {"error": "Error making API request.\n\nURL: GET
+       http://localhost:63822/v1/auth/token/lookup-self\n
+       Code: 403. Errors:\n\n* permission denied"}
+github.com/bivas/agentkeeper/pkg/openbao.(*Provider).HealthWithContext
+        /.../pkg/openbao/provider.go:453
+github.com/bivas/agentkeeper/pkg/openbao.(*Provider).Health
+        /.../pkg/openbao/provider.go:408
+github.com/bivas/agentkeeper/tests/system.TestUS6_Health_DegradedLifecycleSplitBrain
+        /.../tests/system/us6_openbao_health_test.go:255
+
+    us6_openbao_health_test.go:259:
+        Error Trace: /.../tests/system/us6_openbao_health_test.go:259
+        Error:       Not equal:
+                     expected: "lifecycle degraded"
+                     actual  : "auth token invalid"
+
+                     Diff:
+                     --- Expected
+                     +++ Actual
+                     @@ -1 +1 @@
+                     -lifecycle degraded
+                     +auth token invalid
+        Test:        TestUS6_Health_DegradedLifecycleSplitBrain
+        Messages:    Reason must be the canonical "lifecycle
+                     degraded" string (verbatim contract with
+                     T202's implementation and T199's unit-level
+                     pin); anything else is the RED symptom of F6
+--- FAIL: TestUS6_Health_DegradedLifecycleSplitBrain (16.59s)
+FAIL
+FAIL    github.com/bivas/agentkeeper/tests/system 17.462s
+FAIL
+```
+
+**RED symptom analysis:** the failure is textbook F6
+split-brain, captured end-to-end against a real OpenBao
+container:
+
+1. **`Get()` half of the contract holds** — the
+   `assert.Eventually` on
+   `errors.Is(getErr, secret.ErrProviderUnavailable)`
+   returned true inside the budget (the test proceeded past
+   it to the `Health()` assertion), i.e. the
+   `TokenLifecycleManager` successfully observed the revoked
+   token, failed to re-auth under the shortened
+   50ms→200ms backoff, and transitioned to
+   `IsDegraded() == true`. `Get()` is correctly
+   short-circuiting at `pkg/openbao/provider.go:178`.
+2. **`Health()` half is broken** — at that same moment,
+   `provider.Health()` returned
+   `{Healthy: false, Reason: "auth token invalid"}`. The
+   stack trace accompanying the captured warning is the
+   smoking gun: it points at
+   `pkg/openbao/provider.go:453`, which is the
+   `LookupSelfWithContext` token-validity probe inside
+   `HealthWithContext()` — a network round-trip to
+   `GET /v1/auth/token/lookup-self` that (a) should never
+   have been issued once the lifecycle was already degraded
+   and (b) came back `403 permission denied` because the
+   token was just revoked, which is what produced the
+   `"auth token invalid"` reason at
+   `pkg/openbao/provider.go:454`.
+3. `Reason == "auth token invalid"` is strictly a
+   **downstream-stage** reason (OpenBao server told us the
+   token is bad); it correctly answers "is this specific
+   token usable?" but silently hides the higher-order
+   operational fact — "the lifecycle manager has given up
+   and every `/secrets/*` call is already being refused
+   locally without touching the network". That is precisely
+   the conflation F6 flagged.
+4. The fact that `Healthy == false` on its own does **not**
+   rescue the contract: operators key alerting and
+   autoscaler policies on `Reason` (is this a transient
+   network blip, a single bad token, or a terminal
+   lifecycle failure?). Without `"lifecycle degraded"`,
+   there is no way for an external observer to distinguish
+   "the current token was revoked / is bad; a reauth will
+   recover" from "the lifecycle manager is permanently
+   wedged; a restart is required". Both produce
+   `"auth token invalid"` today.
+
+**Why this RED is a valid companion to T199:** T199 reproduced
+the split-brain under a pure `fakeLifecycle` stub and proved
+that the network is hit when it should not be (the
+`serverCalled == true` assertion failed). T200 goes further —
+it reproduces the **same** split-brain under a real
+`TokenLifecycleManager` driven by the real post-revocation
+timeline against a real OpenBao server, and it pins the
+**observable operator-facing symptom** (`Reason` mismatch)
+rather than the internal "did we call the server" signal.
+Together they form a hermetic box around F6: T201 (extract
+`isOperational()`) and T202 (wire `HealthWithContext`
+through it) cannot accidentally fix one layer while leaving
+the other half broken, because both tests will only flip
+GREEN when the same canonical contract holds end-to-end.
+
+**Regression-safety sanity (not required by T200, recorded
+proactively):** the test reuses only already-public helpers
+(`newOpenBaoTestEnv`, `seedKVv2Secret`,
+`createSecretReadPolicy`, `writeChildTokenFile`,
+`createRenewableToken`) and the already-public option
+(`openbao.WithReauthBackoff` — existence re-confirmed via
+`rg -n 'func WithReauthBackoff' pkg/openbao`). No existing
+system test was modified; the existing
+`TestUS6_Health_TokenRevoked` scenario (which fires against
+the same revocation mechanism but exits before the lifecycle
+has degraded — it only asserts `"auth token invalid"` under
+the non-degraded branch) remains untouched and retains its
+current GREEN signal. The two tests are complementary and
+pin different steady-state slices of the same state machine.
+
+**Hygiene:** `gofmt -l tests/system/us6_openbao_health_test.go`
+→ empty; `go vet -tags system ./tests/system/...` → clean.
+
+**T200 verdict:** RED observed on HEAD
+`56518e31de7831ccd490d08eb7bf070d1df20d48`. The F6
+split-brain is reproduced at the system level:
+`HealthWithContext()` still performs the
+`LookupSelfWithContext` probe at `pkg/openbao/provider.go:453`
+after the `TokenLifecycleManager` has entered the degraded
+state, and the resulting `HealthStatus.Reason` is
+`"auth token invalid"` (downstream network/auth stage)
+rather than the canonical `"lifecycle degraded"` contract.
+T201 (extract `isOperational()`) and T202 (wire
+`HealthWithContext` through it) will transition this test
+RED → GREEN on the same SHA where T199's unit RED also
+flips GREEN. **Committed as `6639528` (T200 RED).**
+
+
+#### T201 — Refactor Evidence (F6 split-brain, extract helper)
+
+**Baseline SHA (entering T201):** `6639528` (T200 RED HEAD
+after the T199 RED commit `e3a17d5`).
+
+**Scope:** `pkg/openbao/provider.go` only — behaviour-preserving.
+No test-file edits (explicitly forbidden by the task spec).
+
+**Helper added** — `(*Provider).isOperational()` inserted between
+`NewProvider` and `Get` with the exact signature from the task:
+
+```go
+func (p *Provider) isOperational() (ok bool, reason string) {
+    if p.lifecycle != nil && p.lifecycle.IsDegraded() {
+        return false, "lifecycle degraded"
+    }
+    return true, ""
+}
+```
+
+Docstring explicitly pins:
+
+- "Single source of truth shared between Get() and HealthWithContext()"
+- Cross-references the F6 split-brain finding and Theme 49.3.
+- Contract on callers: MUST fail fast with `secret.ErrProviderUnavailable`
+  and SHOULD surface `reason` on observability signals.
+
+**`Get()` rewired** — the inline condition
+`p.lifecycle != nil && p.lifecycle.IsDegraded()` was replaced
+with `if ok, _ := p.isOperational(); !ok` per the task snippet.
+The surrounding OTel span attributes, `span.RecordError`,
+`span.SetStatus`, `getDuration.Record`, and `getTotal.Add(…,
+resultAttr("degraded"))` side-effects were left
+**byte-for-byte identical** to preserve dashboards and
+trace-based alerting. The wrapped error string `"%w: token
+lifecycle degraded"` was intentionally kept verbatim (rather
+than interpolating `reason`) so existing tests like
+`TestGet_DegradedLifecycle_RecordsSpanErrorAndDegradedMetric`
+continue to observe the same error surface; T202 is where
+`reason` actually gets consumed (by `HealthWithContext`).
+
+**Regression safety — existing `Get()` degraded-path unit tests
+remain GREEN** (these pin span error recording, the `degraded`
+metric attribute, and the network short-circuit):
+
+```text
+$ go test -race -count=1 -run \
+    '^TestGet_DegradedLifecycle_ReturnsUnavailableWithoutCallingServer$|^TestGet_DegradedLifecycle_RecordsSpanErrorAndDegradedMetric$' \
+    -v ./pkg/openbao/...
+=== RUN   TestGet_DegradedLifecycle_ReturnsUnavailableWithoutCallingServer
+--- PASS: TestGet_DegradedLifecycle_ReturnsUnavailableWithoutCallingServer (0.00s)
+=== RUN   TestGet_DegradedLifecycle_RecordsSpanErrorAndDegradedMetric
+--- PASS: TestGet_DegradedLifecycle_RecordsSpanErrorAndDegradedMetric (0.00s)
+PASS
+ok   github.com/bivas/agentkeeper/pkg/openbao   1.397s
+```
+
+**T199 MUST remain RED at this step** (behaviour-preserving
+constraint — HealthWithContext is untouched). Confirmed:
+
+```text
+$ go test -race -count=1 -run \
+    '^TestHealthWithContext_DegradedLifecycle_ReportsUnhealthy$' \
+    -v ./pkg/openbao/...
+=== RUN   TestHealthWithContext_DegradedLifecycle_ReportsUnhealthy
+    provider_test.go:888:
+        Error:   Not equal: expected "lifecycle degraded", actual "server unreachable: EOF"
+    provider_test.go:891:
+        Error:   Should be false
+--- FAIL: TestHealthWithContext_DegradedLifecycle_ReportsUnhealthy (0.00s)
+FAIL
+FAIL  github.com/bivas/agentkeeper/pkg/openbao  0.624s
+```
+
+Full package run — only T199 fails, nothing else regressed (all
+other ~60 tests in the package PASS alongside the expected T199
+RED).
+
+**Static analysis:** `gofmt -l pkg/openbao/provider.go` → empty;
+`go vet ./pkg/openbao/...` → clean.
+
+**T201 verdict:** refactor landed as behaviour-preserving. The
+helper is now callable from both `Get()` and `HealthWithContext()`;
+T202 will wire the second caller and flip T199/T200 RED → GREEN.
+**Committed as `ff4d2dd` (T201 isOperational helper + Get
+routing).**
+
+
+#### T202 — GREEN Evidence (F6 split-brain, `HealthWithContext` wiring)
+
+**Baseline SHA (entering T202):** `ff4d2dd` (T201 refactor HEAD
+after T200 RED `6639528` and T199 RED `e3a17d5`; this evidence
+captures the post-T202 state of the same chain).
+
+**Scope:** transition the RED ladder to GREEN by teaching
+`Provider.HealthWithContext()` to short-circuit through the new
+`isOperational()` predicate (T201) before issuing any outbound
+`/v1/sys/health` request. Close the F6 split-brain by ensuring
+`Get()` and `HealthWithContext()` share a single
+lifecycle-state gate.
+
+**Production change — `pkg/openbao/provider.go` (`HealthWithContext` slice):**
+
+```diff
+@@ func (p *Provider) HealthWithContext(ctx context.Context) secret.HealthStatus {
+ 		return secret.HealthStatus{Healthy: false, Reason: "health check cancelled"}
+ 	}
+
++	if ok, reason := p.isOperational(); !ok {
++		p.otel.healthCheck.Add(ctx, 1, metric.WithAttributes(resultAttr("unhealthy")))
++		p.logger.Warn("openbao.health.lifecycle_degraded")
++		return secret.HealthStatus{Healthy: false, Reason: reason}
++	}
++
+ 	effective := effectiveHealthBudget(ctx, p.healthTimeout)
+ 	subCtx, cancel := context.WithTimeout(ctx, effective)
+ 	defer cancel()
+```
+
+Placement notes (important for reviewers):
+
+- The gate sits **after** the caller-deadline check so a
+  pre-cancelled caller still receives `"health check
+  cancelled"` (pins `TestHealthWithContext_AlreadyCancelled`).
+- The gate sits **before** `effectiveHealthBudget` +
+  `context.WithTimeout` so no timer, no sub-context, and no
+  outbound HTTP is issued when the lifecycle is degraded —
+  mirroring `Get()` and closing F6.
+- The `healthCheck` metric is recorded with
+  `resultAttr("unhealthy")` to keep the health counter honest;
+  the `openbao.health.lifecycle_degraded` log keeps the
+  split-brain visible in ops dashboards.
+
+**T199 RED → GREEN (unit)** — full `TestHealthWithContext_*`
+suite on the post-T202 HEAD:
+
+```text
+$ go test -v -count=1 -run '^TestHealthWithContext_' ./pkg/openbao/...
+=== RUN   TestHealthWithContext_AlreadyCancelled
+--- PASS: TestHealthWithContext_AlreadyCancelled (0.00s)
+=== RUN   TestHealthWithContext_DegradedLifecycle_ReportsUnhealthy
+--- PASS: TestHealthWithContext_DegradedLifecycle_ReportsUnhealthy (0.00s)
+=== RUN   TestHealthWithContext_CallerDeadlineOverridesHealthTimeout
+--- PASS: TestHealthWithContext_CallerDeadlineOverridesHealthTimeout (0.10s)
+=== RUN   TestHealthWithContext_NoCallerDeadlineUsesConfiguredTimeout
+--- PASS: TestHealthWithContext_NoCallerDeadlineUsesConfiguredTimeout (0.10s)
+PASS
+ok      github.com/bivas/agentkeeper/pkg/openbao        0.524s
+```
+
+`TestHealthWithContext_DegradedLifecycle_ReportsUnhealthy`
+(T199) flipped **RED → GREEN** on the same HEAD that landed
+the `HealthWithContext()` wiring, with no change to its
+assertion body — it still pins `Healthy == false`,
+`Reason == "lifecycle degraded"`, and `serverCalled == false`
+(no `/v1/sys/health` call fired through the `httptest.Server`).
+The adjacent cancellation / deadline / configured-timeout
+cases continue to pass, so the new gate does not regress the
+existing caller-deadline contract.
+
+**T200 RED → GREEN (system)** — full `TestUS6_Health_*` suite
+on the post-T202 HEAD:
+
+```text
+$ go test -v -count=1 -tags=system -run '^TestUS6_Health_' ./tests/system/...
+=== RUN   TestUS6_Health_HealthyServer
+--- PASS: TestUS6_Health_HealthyServer (1.23s)
+=== RUN   TestUS6_Health_SealedThenRecovered
+--- PASS: TestUS6_Health_SealedThenRecovered (1.60s)
+=== RUN   TestUS6_Health_TokenRevoked
+--- PASS: TestUS6_Health_TokenRevoked (0.90s)
+=== RUN   TestUS6_Health_DegradedLifecycleSplitBrain
+--- PASS: TestUS6_Health_DegradedLifecycleSplitBrain (10.24s)
+PASS
+ok      github.com/bivas/agentkeeper/tests/system       14.529s
+```
+
+`TestUS6_Health_DegradedLifecycleSplitBrain` (T200) flipped
+**RED → GREEN**: on the post-T202 HEAD the provider
+Close()/Get() baseline succeeds, operator revocation lands,
+the lifecycle manager's retry loop observes the revoked token
+and sets `degraded=true`, and `provider.Health()` then returns
+`{Healthy:false, Reason:"lifecycle degraded"}` — the
+`isOperational()` gate short-circuits before any outbound
+`/v1/sys/health` request. The three pre-existing US6 health
+cases (healthy / sealed-then-recovered / token-revoked)
+continue to pass, so the new gate is strictly additive.
+
+**Regression safety — degraded-state neighbours
+(`TestUS7_DegradedState_*`):**
+
+```text
+$ go test -v -count=1 -tags=system -run '^TestUS7_DegradedState_' ./tests/system/...
+=== RUN   TestUS7_DegradedState_TokenRevoked
+--- PASS: TestUS7_DegradedState_TokenRevoked (9.80s)
+=== RUN   TestUS7_DegradedState_RecoveryAfterNewToken
+--- PASS: TestUS7_DegradedState_RecoveryAfterNewToken (10.93s)
+PASS
+ok      github.com/bivas/agentkeeper/tests/system       21.285s
+```
+
+Both US7 degraded-state cases continue to pass — `Get()` still
+returns `ErrProviderUnavailable` on a degraded lifecycle and
+still recovers cleanly after a new token is supplied,
+confirming the T201 helper extraction + T202 wiring preserved
+the pre-existing `Get()`-path contracts.
+
+**Static analysis (post-T202 HEAD):**
+
+```text
+$ gofmt -l pkg/openbao/provider.go pkg/openbao/provider_test.go tests/system/us6_openbao_health_test.go
+<empty — all three files are canonically formatted>
+
+$ go vet ./pkg/openbao/...
+<empty — clean>
+
+$ go vet -tags=system ./tests/system/...
+<empty — clean>
+```
+
+**T202 verdict:** `HealthWithContext()` now routes through the
+shared `isOperational()` predicate — the same gate that guards
+`Get()` since T201. The F6 split-brain (Provider serving
+`Get()` as `ErrProviderUnavailable` while `Health()`
+independently probed `/v1/sys/health` and reported auth
+failures) is closed end-to-end:
+
+- **T199** (unit, httptest double) — **RED → GREEN** on the
+  T202 HEAD; no outbound health probe,
+  `Reason == "lifecycle degraded"`.
+- **T200** (system, Testcontainers OpenBao) — **RED → GREEN**
+  on the same HEAD; operator-revocation drill now produces
+  `Healthy==false` with the canonical
+  `Reason == "lifecycle degraded"` within the `Eventually`
+  window (30 s), and zero `/v1/sys/health` calls leak out
+  during the degraded window.
+- Existing `TestHealthWithContext_*`, `TestUS6_Health_*`, and
+  `TestUS7_DegradedState_*` cases remain GREEN — the new gate
+  is behaviour-additive for healthy/non-degraded paths and
+  strictly closes the degraded path. F6 is now
+  production-closed pending the Phase 15h gate re-run (T205).
 
 
 ---

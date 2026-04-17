@@ -441,6 +441,12 @@ func (p *Provider) HealthWithContext(ctx context.Context) secret.HealthStatus {
 		return secret.HealthStatus{Healthy: false, Reason: "health check cancelled"}
 	}
 
+	if ok, reason := p.isOperational(); !ok {
+		p.otel.healthCheck.Add(ctx, 1, metric.WithAttributes(resultAttr("unhealthy")))
+		p.logger.Warn("openbao.health.lifecycle_degraded")
+		return secret.HealthStatus{Healthy: false, Reason: reason}
+	}
+
 	effective := effectiveHealthBudget(ctx, p.healthTimeout)
 	subCtx, cancel := context.WithTimeout(ctx, effective)
 	defer cancel()
