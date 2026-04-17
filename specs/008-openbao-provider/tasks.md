@@ -1511,7 +1511,7 @@ Go's string heap that user code cannot zero. The defense-in-depth
 value is real (CWE-316 posture is still improved); the comment must
 not overstate the guarantee. Plan.md Theme 40.
 
-- [ ] T169 **[FILE: pkg/openbao/auth.go]** Rewrite the comment block
+- [X] T169 **[FILE: pkg/openbao/auth.go]** Rewrite the comment block
   at lines 193-198 (the `defer zeroBytes(data)` neighborhood) to
   describe exactly what the mechanism does:
   - Zeroing the `[]byte` file-read buffer before it returns to the

@@ -190,8 +190,30 @@ func readTrimmedFile(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// CISO M1 / CWE-316: ensure the raw credential bytes do not linger in
-	// the heap past the function return.
+	// CWE-316 defense-in-depth — NOT a complete credential-lifetime
+	// guarantee (R5 Code Reviewer AGE-322 / L3 / T169).
+	//
+	// What `defer zeroBytes(data)` does: on function return, it overwrites
+	// the []byte file-read buffer with zeros before that backing array is
+	// handed back to Go's allocator free pool. That narrows the window in
+	// which a later allocation on the same arena could read a stale copy
+	// of the credential bytes.
+	//
+	// What it does NOT do: the `strings.TrimSpace(string(data))` on the
+	// next line performs a *separate* allocation in Go's string heap
+	// (strings are immutable in Go — the conversion copies). Callers
+	// (today: the OpenBao SDK's AppRole/token login inputs) retain that
+	// string for the duration of the authenticated request, and it
+	// becomes GC-reclaimable only once the last live reference drops.
+	// Go gives us no portable primitive to zero a string's backing
+	// storage, so the returned secret's in-memory lifetime is bounded by
+	// GC, not by this defer.
+	//
+	// The string return type is load-bearing: the OpenBao SDK's AppRole
+	// and token auth methods accept `string`; changing the signature
+	// would force a fork of an SDK surface we do not own. The defer still
+	// pays for itself by shrinking the exposure of the raw file buffer,
+	// which is the part we *can* control.
 	defer zeroBytes(data)
 	s := strings.TrimSpace(string(data))
 	if s == "" {
@@ -200,8 +222,17 @@ func readTrimmedFile(path string) (string, error) {
 	return s, nil
 }
 
-// zeroBytes overwrites the slice with zeros. Kept here (not imported from
-// jwtissuer) so pkg/openbao has no cross-package memory-hygiene dependency.
+// zeroBytes overwrites the slice in place with zeros. Used by
+// readTrimmedFile to scrub the raw file-read buffer before it is released
+// to Go's allocator free pool — a CWE-316 defense-in-depth step that
+// reduces (but does not eliminate) post-use credential exposure. See the
+// readTrimmedFile comment for the exact scope and limits of this
+// guarantee, in particular the separate immutable `string` allocation we
+// cannot zero from here.
+//
+// Kept local to this package (rather than imported from jwtissuer) so
+// pkg/openbao does not take a cross-package dependency on an unexported
+// memory-hygiene helper.
 func zeroBytes(b []byte) {
 	for i := range b {
 		b[i] = 0
