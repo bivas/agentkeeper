@@ -1181,7 +1181,8 @@ on `008-openbao-provider`):**
   (`feat(008): make gate self-consistency — workspace-local tool
   bootstrap #ai-powered`).
 - **Phase 13b (T130–T133, Lifecycle Cleanup on Server Exit)** —
-  `<pending commit on 008-openbao-provider>`.
+  `7ce6c34` (`feat(008): lifecycle cleanup on server exit —
+  shutdownAll helper + errors.Join #ai-powered`).
 - **Phase 13c (T134–T136, Health Context Budget)** — `<pending>`.
 - **Phase 13d (T137–T139, Config Validation + Helper Cleanup)** —
   `<pending>`.
