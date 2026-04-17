@@ -1,5 +1,26 @@
 # Quickstart: OpenBao Secret Provider
 
+> **Closure update (AGE-341).** This quickstart has been revised to
+> reflect the LLD closure for AGE-342:
+>
+> - **FR-090** — the broker's `provider.openbao.*` config block is
+>   nested (Option A). Flat keys (`kv_mount`, `kv_version`,
+>   `path_prefix`, `timeout`, shared `auth.mount_path`, flat TLS
+>   `*_file` keys, `signing_key_file`, `subject`) are removed. A new
+>   top-level `namespace` field is opt-in. `auth.jwt.audience` and
+>   `auth.jwt.role` are required.
+> - **FR-101** — every OpenBao container reference in this document
+>   now pulls `ghcr.io/openbao/openbao:latest` (GHCR is the canonical
+>   distribution channel; `quay.io` is deprecated for OpenBao).
+> - **FR-103** — the Kustomize overlay has moved from
+>   `deploy/kustomize/secret-broker/openbao/` to
+>   `deploy/kustomize/secret-broker/overlays/openbao/`. All overlay
+>   references in this document point at the new path.
+> - **FR-104 / FR-105** — the overlay now ships a `certmanager.yaml`
+>   manifest for the broker's JWT signing key and mTLS client
+>   certificate. See the **cert-manager prerequisites** stanza below
+>   before deploying the overlay.
+
 ## Prerequisites
 
 ### 0. Platform Prerequisites
@@ -221,10 +242,13 @@ make tools
 ## 1. Start OpenBao Dev Server
 
 ```bash
+# FR-101 (AGE-341 closure): the canonical OpenBao image now lives on
+# GHCR; quay.io is deprecated upstream and has shown elevated rate
+# limiting / pull-through gaps for CI.
 docker run -d --name openbao-dev \
   -p 8200:8200 \
   -e BAO_DEV_ROOT_TOKEN_ID=dev-root-token \
-  quay.io/openbao/openbao:latest \
+  ghcr.io/openbao/openbao:latest \
   server -dev
 ```
 
@@ -242,14 +266,18 @@ bao kv put secret/agentkeeper/db-password value="s3cret"
 
 The example block below mirrors the `provider:` stanza rendered by the
 Theme 33 Kustomize overlay at
-`deploy/kustomize/secret-broker/openbao/configmap.yaml` (see also D-8
-*Kustomize Overlay* and Theme 33 / T155–T156 for overlay
-self-containment). Keep these two in sync whenever the overlay
-contract changes — the golden manifest at
-`deploy/kustomize/secret-broker/openbao/overlay-rendered.golden.yaml`
+`deploy/kustomize/secret-broker/overlays/openbao/configmap.yaml` (moved
+under FR-103 — see also D-8 *Kustomize Overlay* and Theme 33 /
+T155–T156 for overlay self-containment). Keep these two in sync
+whenever the overlay contract changes — the golden manifest at
+`deploy/kustomize/secret-broker/overlays/openbao/overlay-rendered.golden.yaml`
 is the authoritative source for field names and defaults; this
 quickstart swaps only the auth stanza (`token` for local dev vs. `jwt`
-in the cluster overlay).
+in the cluster overlay). The YAML uses the nested FR-090 schema;
+`kv.version` is the string `"v2"` (not an integer), and flat keys from
+previous revisions (`kv_mount`, `kv_version`, `path_prefix`, `timeout`)
+are no longer valid and will fail schema validation with a diagnostic
+pointing at the new key.
 
 Create `config.yaml`:
 
@@ -258,10 +286,11 @@ provider:
   type: "openbao"
   openbao:
     address: "http://127.0.0.1:8200"
-    kv_mount: "secret"
-    kv_version: 2
-    path_prefix: "agentkeeper"
-    timeout: "10s"
+    # namespace: ""            # FR-090 — optional; set for OpenBao namespaces
+    kv:
+      mount: "secret"
+      version: "v2"             # string; see FR-090 in contracts/broker-config.md
+      path_prefix: "agentkeeper"
     auth:
       method: "token"
       token:
@@ -285,7 +314,8 @@ server:
 audit:
   # Repo-relative throwaway demo directory — created by `mkdir -p
   # .audit` in §4 below. Production deployments use the Kustomize
-  # overlay (deploy/kustomize/secret-broker/openbao/) which renders
+  # overlay (deploy/kustomize/secret-broker/overlays/openbao/ —
+  # moved under FR-103) which renders
   # output_dir: /var/lib/agentkeeper/audit backed by a PVC — see
   # deploy/kustomize/base/ for the durable mount contract.
   output_dir: "./.audit"
@@ -324,10 +354,12 @@ make build
 
 > **Production note.** The repo-relative `./.audit` path is a
 > demo-only convenience. Production deployments use the Kustomize
-> overlay at `deploy/kustomize/secret-broker/openbao/` which renders
-> `output_dir: /var/lib/agentkeeper/audit` backed by a PVC. See
-> `deploy/kustomize/base/` for the durable mount contract and D-8
-> *Kustomize Overlay* in `plan.md` for the rationale.
+> overlay at `deploy/kustomize/secret-broker/overlays/openbao/`
+> (moved under FR-103 — see also the cert-manager prereq section
+> below) which renders `output_dir: /var/lib/agentkeeper/audit`
+> backed by a PVC. See `deploy/kustomize/base/` for the durable
+> mount contract and D-8 *Kustomize Overlay* in `plan.md` for the
+> rationale.
 
 ## 4.5. Bootstrap a Test Client + Session Token
 
@@ -549,7 +581,9 @@ services:
     # Name MUST be openbao-dev so §1 / §2 / §0(e)'s
     # `docker exec openbao-dev …` references keep working against
     # the Compose-managed server.
-    image: quay.io/openbao/openbao:latest
+    # FR-101 (AGE-341 closure): GHCR is the canonical distribution
+    # channel; quay.io is deprecated upstream.
+    image: ghcr.io/openbao/openbao:latest
     container_name: openbao-dev
     command: server -dev
     environment:
@@ -679,19 +713,36 @@ docker compose -f docker-compose.quickstart.yml down -v
 
 ## Auth Method Quick Reference
 
+> All auth-method snippets below use the **nested FR-090 schema**
+> (AGE-341 closure): each method owns its own `mount_path`
+> (defaulted when omitted — `jwt` / `approle`; token auth is
+> mount-less). The pre-closure shared `auth.mount_path` key has been
+> removed. For JWT, `audience` and `role` are required — there is no
+> `subject` field (the JWT's `sub` claim is derived at issue time as
+> `"<issuer>/<role>"`; see
+> `specs/008-openbao-provider/contracts/auth-method.md`).
+
 ### JWT Auth (Production)
 
 ```yaml
 auth:
   method: "jwt"
   jwt:
-    signing_key_file: "/path/to/private.pem"
+    mount_path: "jwt"                    # optional; default "jwt"
+    key_file: "/path/to/private.pem"     # renamed from signing_key_file
     algorithm: "RS256"
-    role: "broker"
+    issuer: "agentkeeper-broker"         # optional; default shown
+    audience: "openbao"                  # REQUIRED (FR-090 PRD addition)
+    role: "broker"                       # REQUIRED; OpenBao JWT role name
+    ttl: "5m"                             # optional; default 5m
 ```
 
-Requires OpenBao JWT auth mount pre-configured with the corresponding public key.
-This is the default rendered by the Theme 33 Kustomize overlay.
+Requires OpenBao JWT auth mount pre-configured with the corresponding public key
+**and** the role's `bound_audiences` / `bound_subject` aligned with the config
+above (the overlay's cert-manager-issued key is consumed via `key_file` — see
+§Cert-manager prerequisites below). This is the default rendered by the
+Theme 33 Kustomize overlay at
+`deploy/kustomize/secret-broker/overlays/openbao/`.
 
 ### AppRole Auth (CI)
 
@@ -699,6 +750,7 @@ This is the default rendered by the Theme 33 Kustomize overlay.
 auth:
   method: "approle"
   approle:
+    mount_path: "approle"                # optional; default "approle"
     role_id_file: "/path/to/role-id"
     secret_id_file: "/path/to/secret-id"
 ```
@@ -710,4 +762,49 @@ auth:
   method: "token"
   token:
     token_file: "/path/to/token"
+    # Token auth is mount-less — no mount_path field.
 ```
+
+## Cert-manager Prerequisites (Production Overlay)
+
+> Applies only to the Kustomize overlay at
+> `deploy/kustomize/secret-broker/overlays/openbao/`. Dev walkthroughs
+> §1–§6 use the static token file in `/tmp/openbao-token` and do not
+> need cert-manager.
+
+The overlay assumes **cert-manager ≥ v1.13** is already installed in
+the cluster and that an `Issuer` (or `ClusterIssuer`) named
+`agentkeeper-ca` is reachable from the broker's namespace. cert-manager
+is **not vendored into the overlay** — operators install it once per
+cluster using the upstream manifest or Helm chart, same as any other
+CRD-backed platform add-on:
+
+```bash
+# cert-manager v1.13.x — CRDs + controllers + webhook
+kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.13.5/cert-manager.yaml
+kubectl -n cert-manager rollout status deploy/cert-manager-webhook --timeout=120s
+```
+
+Once cert-manager is up, apply (or adapt) the sample
+`Issuer` / `ClusterIssuer` shipped with the overlay:
+
+```bash
+# Overlay ships both Issuer and ClusterIssuer samples; pick one and
+# adapt its CA bundle + name. The broker expects whatever you pick to
+# be named `agentkeeper-ca` (overridable via kustomize patch).
+kubectl apply -k deploy/kustomize/secret-broker/overlays/openbao/
+```
+
+The overlay then renders two `Certificate` resources
+(`deploy/kustomize/secret-broker/overlays/openbao/certmanager.yaml` —
+new under FR-104 / FR-105):
+
+| Certificate (kind)      | Purpose                           | Consumes-via            |
+|-------------------------|-----------------------------------|-------------------------|
+| `broker-jwt-signing-key` | RS256 private key for `auth.jwt` | `auth.jwt.key_file`     |
+| `broker-openbao-client`  | mTLS client cert for OpenBao     | `tls.client.{cert,key}` |
+
+Each `Certificate` targets a `Secret` of the same name, mounted into
+the broker Pod. See
+`deploy/kustomize/secret-broker/overlays/openbao/README.md` for the
+exact `Secret` ↔ ConfigMap path mapping and rotation semantics.

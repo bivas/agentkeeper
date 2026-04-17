@@ -11,4 +11,16 @@ This project is bootstrapped with Spec Kit v0.6.1. Use the installed `speckit-*`
 - OpenBao KV v2/v1 (external, network-accessed) (008-openbao-provider)
 
 ## Recent Changes
+- 008-openbao-provider (AGE-341 closure / AGE-342): Reshaped OpenBao
+  provider config to nested schema (FR-090 — `kv.mount`/`kv.version`/
+  `kv.path_prefix`, per-method `auth.{jwt,approle,token}.mount_path`,
+  top-level `namespace`); dropped flat `mount`/`kv_version`/`path`/
+  `subject` keys and the shared `auth.mount_path`. Added OTel counter
+  `openbao_token_renewal_errors_total` (FR-041), granular
+  `HealthWithContext` reasons from `*api.ResponseError.StatusCode`
+  (FR-060), GHCR image pin in Testcontainers (FR-101), Kustomize
+  overlay renamed to `deploy/kustomize/secret-broker/overlays/openbao/`
+  (FR-103), and cert-manager `Certificate` manifests + overlay README
+  for JWT signing key + OpenBao mTLS client (FR-104 / FR-105). No new
+  external Go dependencies.
 - 004-secret-provider: Added Go 1.26+ (per go.mod; latest stable per constitution) + existing repo deps (viper, zap, OTel SDK, testify, Testcontainers-go, google/uuid) + Go stdlib `crypto/aes`, `crypto/cipher`, `crypto/rand`, `encoding/base64`, `os`, `path/filepath`, `sync` — no new external dependencies

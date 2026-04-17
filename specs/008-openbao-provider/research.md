@@ -136,17 +136,28 @@ re-authentication also fails, enter degraded state.
 
 ## R-5: Testcontainers for OpenBao (OQ-3)
 
-**Decision**: Use `quay.io/openbao/openbao:latest` Docker image with
+**Decision**: Use `ghcr.io/openbao/openbao:latest` Docker image with
 Testcontainers generic container API (no dedicated module exists).
 
-**Rationale**: OpenBao publishes official images to `quay.io`. There is no
+> **Revised under AGE-341 / Closure / FR-101.** The pull source was
+> previously `quay.io/openbao/openbao:latest`. Per the OpenBao project's
+> registry consolidation, `quay.io` is no longer the primary distribution
+> channel and has shown elevated rate-limiting and pull-through caching
+> gaps for CI. GHCR (`ghcr.io/openbao/openbao`) is the new canonical
+> source. The test helper `tests/system/openbao_helpers_test.go` carries
+> an inline comment pointing back to FR-101 / AGE-341 so future readers
+> understand why the registry differs from older OpenBao snippets.
+
+**Rationale**: OpenBao publishes official images to GHCR. There is no
 dedicated `testcontainers-go/modules/openbao` module, so we use
 `testcontainers.GenericContainer` with custom startup configuration.
 
 **Container setup pattern**:
 ```go
 req := testcontainers.ContainerRequest{
-    Image:        "quay.io/openbao/openbao:latest",
+    // FR-101 (AGE-341 closure): use ghcr.io — quay.io is no longer
+    // the canonical OpenBao distribution channel.
+    Image:        "ghcr.io/openbao/openbao:latest",
     ExposedPorts: []string{"8200/tcp"},
     Env: map[string]string{
         "BAO_DEV_ROOT_TOKEN_ID": "test-root-token",
@@ -212,12 +223,128 @@ already covered by `ValidateName()` in `pkg/secret/name.go`.
 for CA cert, client cert, client key, and insecure skip verify. This maps
 directly to the spec's FR-010.
 
-**Config mapping**:
+**Config mapping** (post-FR-090 nested schema; previously flat `ca_cert_file`
+/ `client_cert_file` / `client_key_file` keys are removed):
 ```yaml
 openbao:
   tls:
-    ca_cert_file: "/etc/agentkeeper/tls/ca.crt"       # → TLSConfig.CACert
-    client_cert_file: "/etc/agentkeeper/tls/tls.crt"   # → TLSConfig.ClientCert
-    client_key_file: "/etc/agentkeeper/tls/tls.key"    # → TLSConfig.ClientKey
-    skip_verify: false                                  # → TLSConfig.Insecure
+    ca:
+      file: "/etc/agentkeeper/tls/ca.crt"              # → TLSConfig.CA.File
+    client:
+      cert_file: "/etc/agentkeeper/tls/tls.crt"         # → TLSConfig.Client.CertFile
+      key_file: "/etc/agentkeeper/tls/tls.key"          # → TLSConfig.Client.KeyFile
+    skip_verify: false                                  # → TLSConfig.SkipVerify
 ```
+
+---
+
+## R-9: cert-manager as Overlay Prerequisite (FR-104 / FR-105, AGE-341 closure)
+
+**Decision**: Declare **cert-manager ≥ v1.13** as a prerequisite for the
+`deploy/kustomize/secret-broker/overlays/openbao` overlay. The overlay
+ships a `certmanager.yaml` manifest that declares a `Certificate` for
+the broker's JWT signing key and a `Certificate` for mTLS client
+material, plus `Issuer` / `ClusterIssuer` samples the operator can copy
+into their cluster.
+
+**Rationale**: FR-104 and FR-105 close the "operator has to hand-roll
+PEM generation" gap left by R1–R5. cert-manager is the de-facto
+Kubernetes certificate-management primitive (CNCF graduated, ≥ v1.13
+ships stable `spec.privateKey.encoding: PKCS1` for RSA keys the broker
+needs for RS256). Requiring it as a prereq is consistent with how
+Istio, Linkerd, and Paperclip's own control-plane services already
+ship. The overlay is deploy- and docs-only — no `pkg/openbao/*` Go
+code changes accompany the cert-manager integration.
+
+**`Secret` names and ConfigMap mapping** (documented in
+`deploy/kustomize/secret-broker/overlays/openbao/README.md`):
+
+| cert-manager `Secret` | Consumer in broker ConfigMap |
+|-----------------------|------------------------------|
+| `openbao-jwt-signing-key` | `provider.openbao.auth.jwt.key_file: /etc/agentkeeper/openbao/signing-key.pem` (projected via `volumeMounts`) |
+| `openbao-mtls-client` | `provider.openbao.tls.client.cert_file`, `.tls.client.key_file`, `.tls.ca.file` (projected as a three-file volume) |
+
+**Prerequisites stanza** (prepended to `quickstart.md`):
+
+> **Prerequisites (AGE-341 / FR-104, FR-105).**
+> - Kubernetes ≥ 1.27
+> - cert-manager ≥ v1.13 installed cluster-wide with at least one
+>   `ClusterIssuer` (or a namespace-scoped `Issuer`) the operator can
+>   reference from the `Certificate` manifests shipped in the
+>   `deploy/kustomize/secret-broker/overlays/openbao/certmanager.yaml`
+>   overlay.
+
+**Alternatives considered**:
+- Ship raw `Secret` stubs the operator fills in: Rejected — reintroduces
+  the "copy/paste a private key into a YAML file" anti-pattern FR-005
+  already forbids.
+- Bake `cert-manager` chart into the overlay via `helmCharts`: Rejected
+  — Kustomize's `helmCharts` field is experimental; prerequisite model
+  keeps the overlay declarative and Flux/Argo-friendly.
+
+---
+
+## R-10: OpenBao Namespace Propagation (FR-090 top-level `namespace`)
+
+**Decision**: Add a top-level `namespace` field to `OpenBaoConfig`.
+When non-empty, `pkg/openbao/provider.go` calls
+`client.SetNamespace(ns)` during provider construction so every
+subsequent SDK call carries the `X-Vault-Namespace` header.
+
+**Rationale**: Customers running OpenBao in a Vault-Enterprise-compatible
+namespace (`admin/prod/secret-broker`, etc.) previously had no way to
+route requests through the namespace boundary — the broker always hit
+the root namespace. The field is opt-in (empty string = no namespace
+header), so existing deployments are unaffected.
+
+**Interaction with per-request header cloning (R-6)**: `SetNamespace`
+is set on the base client once at construction. The per-request clone
+used for `SessionContext` header propagation inherits the namespace
+header automatically because `client.CloneWithHeaders()` starts from
+the base client's header snapshot.
+
+**Alternatives considered**:
+- Per-request namespace override: Rejected — no requirement for
+  per-request namespace switching; single-tenant-per-provider model
+  keeps the auth token's policy surface predictable.
+- Prefix the namespace onto `path_prefix`: Rejected — path prefixes and
+  namespaces are semantically different in OpenBao (namespace isolates
+  mounts; path prefix is a string concat inside a mount), and conflating
+  them would break path-resolver unit tests.
+
+---
+
+## R-11: Token-Renewal Error Observability (FR-041)
+
+**Decision**: Add a dedicated OTel `metric.Int64Counter`
+`openbao_token_renewal_errors_total` to the `otelInstrumentation` struct
+in `pkg/openbao/otel.go` and increment it from `retryReauth` on every
+failed re-authentication attempt, attributed with a `reason` string
+label taken from a fixed enum: `login_failed`, `empty_token`,
+`empty_auth`, `context_cancelled`, `other`.
+
+**Rationale**: The existing `renewalTotal` counter tracks successful
+and failed renewals but does not distinguish *why* a renewal failed.
+Operators running OpenBao at scale need to page on `login_failed`
+(OpenBao unavailable or policy revoked) but can tolerate a burst of
+`context_cancelled` (shutdown in progress). A reason-attributed counter
+makes this queryable without grepping logs.
+
+**Label enum derivation**: `retryReauth` in
+`pkg/openbao/token_lifecycle.go` already classifies each failure into
+one of five buckets (`login_failed`, `empty_auth`, `empty_token`,
+`context_cancelled`, `other`) via its `capturedReason` local — the
+counter reuses that exact string, so the enum is guaranteed to match
+what the logs already emit under `retryReauth.failure_reason`.
+
+**Cardinality**: Reason is a 5-value enum — well under OTel's 1000-label
+ceiling even aggregated across dozens of replicas.
+
+**Alternatives considered**:
+- Promote `renewalTotal` to carry the reason attribute: Rejected —
+  the success path shares that counter, and overloading it would make
+  the label set inconsistent (`reason: "success"` is awkward).
+- Emit error reasons only as structured log fields: Rejected — logs
+  are already there; FR-016 requires first-class metrics-side
+  observability, and Prometheus `sum by (reason)` is the canonical
+  alerting surface.

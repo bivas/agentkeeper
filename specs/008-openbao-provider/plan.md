@@ -7,6 +7,51 @@
 
 ## Revision History
 
+### Closure (AGE-341 / AGE-342) — Board-Directed FR Remediation (2026-04-17)
+
+> **Board directive AGE-341 places 008-openbao-provider on hold until
+> the six FRs below land with a full LLD + two parallel reviews + a
+> second board-LLD approval.** Company Policy #9 — which caps board
+> LLD approvals at one per feature — is **explicitly overridden** by
+> AGE-341 for this closure cycle. This revision is strictly scoped
+> to the six FRs enumerated in AGE-341; no other contracts or
+> themes are reopened.
+
+**Revision scope classification: FIX-LEVEL + API-VISIBLE-CONFIG.**
+Config schema reshape (FR-090) is a breaking change to
+`provider.openbao` YAML but all keys affected live inside
+`pkg/openbao/config.go`, `cmd/secret-broker/config.go`, and the
+Kustomize overlay renders — no cross-feature interfaces are
+touched. No architectural re-plan is required.
+
+**Findings addressed (board-named, AGE-341).**
+
+| FR    | Severity | One-line summary                                                                                                                                                                                                                 | Primary edit surface                                                                                                                                          |
+|-------|----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| FR-041 | High    | Add OTel `metric.Int64Counter` `openbao_token_renewal_errors_total` with `reason` attribute; increment from every `retryReauth` error branch.                                                                                    | `pkg/openbao/otel.go`, `pkg/openbao/token_lifecycle.go`, `pkg/openbao/token_lifecycle_test.go`.                                                               |
+| FR-060 | High    | Replace generic "unhealthy" reason in `Provider.HealthWithContext` with granular `"server uninitialized"` / `"server standby"` / `"server sealed"` / `"server unreachable"` derived from `*api.ResponseError.StatusCode`.       | `pkg/openbao/provider.go`, `pkg/openbao/provider_test.go`, `tests/system/us6_openbao_health_test.go`.                                                         |
+| FR-090 | High    | Reshape `OpenBaoConfig` to the nested PRD schema (Option A): top-level `namespace`, `kv.mount`/`kv.version`/`kv.path_prefix`, per-method `auth.{jwt,approle,token}.mount_path`; drop `mount`/`kv_version`/`path`/shared `auth.mount_path`/`subject`; promote `timeout`/`health_timeout` to hard-coded defaults; permit **only** JWT `audience` + `role` as new PRD fields. | `pkg/openbao/config.go`, `cmd/secret-broker/config.go`, `deploy/kustomize/secret-broker/overlays/openbao/configmap.yaml`, `specs/008-openbao-provider/*`, regression tests. |
+| FR-101 | Medium  | Swap Testcontainers image pin from `quay.io/openbao/openbao:latest` to `ghcr.io/openbao/openbao:latest`.                                                                                                                           | `tests/system/openbao_helpers_test.go`, `specs/008-openbao-provider/quickstart.md`, `specs/008-openbao-provider/research.md` (R-5 revise).                    |
+| FR-103 | Medium  | `git mv deploy/kustomize/secret-broker/openbao → deploy/kustomize/secret-broker/overlays/openbao/`; update every in-repo reference.                                                                                              | `deploy/kustomize/secret-broker/overlays/openbao/**`, `Makefile`, `specs/008-openbao-provider/{plan,quickstart,tasks}.md`.                                    |
+| FR-104 + FR-105 | Medium | Add cert-manager `Certificate` manifests for (a) JWT RS256 signing key and (b) OpenBao mTLS client cert under the new overlay path; document prerequisites + `Secret`→ConfigMap path mapping in overlay README and quickstart.                 | `deploy/kustomize/secret-broker/overlays/openbao/certmanager.yaml` (new), `deploy/kustomize/secret-broker/overlays/openbao/README.md` (new), `specs/008-openbao-provider/quickstart.md`. |
+
+No `pkg/openbao` code changes are required for FR-103 or
+FR-104/FR-105 — they are pure deploy + docs. FR-041/FR-060/FR-090
+carry all runtime behavior.
+
+**Review gate under this revision (AGE-341 override).** Two
+parallel reviews gate this closure:
+
+| Track | Reviewer | Sub-issue under AGE-275 |
+|-------|----------|-------------------------|
+| LLD Review: OpenBao Closure | Product Owner | (created under AGE-275 as part of this closure) |
+| LLD Audit: OpenBao Closure | Codex LLD Reviewer | (created under AGE-275 as part of this closure) |
+
+Both MUST return **PASS** with **zero findings** before the CTO
+issues the second board-LLD approval. See the *Closure (AGE-341)
+Addendum* at the end of this document for per-FR file-level tasks,
+test coverage, and execution ordering.
+
 ### R4 — Third Four-Reviewer Gate Remediation (2026-04-17)
 
 After Phase 12 (R3) remediation landed across commits `aa94be2` (plan revision)
@@ -2835,3 +2880,499 @@ on branch `008-openbao-provider`, atomically with the matching
 no-op descope edits in `tasks.md` (the `[DESCOPED — Addendum
 #3c]` markers on T203/T204 and on acceptance item 19). No code
 changes accompany this commit.
+
+## Closure (AGE-341 / AGE-342) Addendum — Board-Directed FR Remediation (2026-04-17)
+
+**Authority.** Board directive AGE-341 (status: `hold`; board
+comment from the CTO dated 2026-04-17) re-opens
+`008-openbao-provider` solely to close six named Feature Requests
+(FR-041, FR-060, FR-090, FR-101, FR-103, FR-104, FR-105). The
+directive **explicitly overrides Company Policy #9** — which
+normally forbids a second board LLD approval on a feature — so
+this closure may proceed through a second board-LLD approval step
+issued by the CTO after both parallel reviews (see §Review Tracks
+below) return PASS.
+
+**Scope boundary (binding).** This addendum is strictly limited
+to:
+
+- `pkg/openbao/**` (for FR-041, FR-060, FR-090 runtime changes).
+- `cmd/secret-broker/config.go` (for FR-090 config wiring —
+  defaults + env-var bindings).
+- `deploy/kustomize/secret-broker/overlays/openbao/**` (for FR-103
+  path move and FR-104/FR-105 cert-manager manifests).
+- `specs/008-openbao-provider/**` (LLD + supporting artifacts).
+- `tests/system/openbao_helpers_test.go` (for FR-101 image pin).
+- `Makefile` (for FR-103 path references only).
+- Root `AGENTS.md` *Recent Changes* entry (see §AGENTS.md deviation
+  below).
+
+No other packages, no other features, and no already-closed
+themes (R1 – R5-v3) are reopened. If a finding arises during
+parallel review that cannot be resolved inside this scope, the
+correct response is to re-open AGE-341 with the finding attached
+and wait for a fresh board directive — **not** to broaden this
+addendum in-place.
+
+### AGENTS.md deviation (documented)
+
+The board comment attached to AGE-342 asked for updates to a
+spec-local `specs/008-openbao-provider/AGENTS.md`. This repository
+does not carry spec-local `AGENTS.md` files — the root
+`AGENTS.md` is the single "Active Technologies / Recent Changes"
+register used by every previous feature (001 … 007). To stay
+consistent with that project-wide convention, this closure updates
+the **root** `AGENTS.md`'s *Recent Changes* list with an
+008-openbao-provider entry that enumerates FR-041, FR-060, FR-090,
+FR-101, FR-103, FR-104/FR-105 and states that no new external Go
+dependencies are introduced. No spec-local `AGENTS.md` file is
+created. This deviation is explicitly called out here so reviewers
+can trace it back to the board comment.
+
+### Per-FR Decisions (binding)
+
+#### FR-041 — OTel counter `openbao_token_renewal_errors_total`
+
+**Decision.** Add a new `metric.Int64Counter` initialized in
+`pkg/openbao/otel.go` alongside the existing
+`openbao_token_renewals_total` / `openbao_token_renewal_failures_total`
+counters. The new counter is named
+`openbao_token_renewal_errors_total` with **unit `{error}`** and
+description *"Count of OpenBao token renewal/re-auth errors,
+partitioned by reason."*
+
+**`reason` attribute taxonomy (binding).** The counter MUST be
+recorded with exactly one of the following string values for
+attribute `reason`:
+
+| `reason`                 | When recorded                                                                                                                                      |
+|--------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------|
+| `"renew_self_failed"`    | `client.Auth().Token().RenewSelf(...)` returned an error (network, 5xx, or explicit deny) before falling through to re-auth.                       |
+| `"reauth_login_failed"`  | Fallback `authMethod.Login(...)` returned an error (login rejected by OpenBao, file not readable, JWT sign failure).                               |
+| `"empty_client_token"`   | Login returned a `*api.Secret` whose `ClientToken` was empty (Theme 43 defensive guard hit).                                                       |
+| `"lookup_self_failed"`   | `tokenAuth.Login` lookup-self validation failed (Theme 44 defensive guard hit).                                                                    |
+| `"context_cancelled"`    | Parent context cancelled while retry loop was in flight (program shutdown). Recorded **once** per cancel, not per retry attempt.                   |
+| `"backoff_exhausted"`    | Theme 6 exponential-backoff loop exhausted all attempts without a successful renewal/re-auth. Recorded **once** at the final give-up point.        |
+
+Any other reason bucket is a bug — `retryReauth` MUST NOT record
+the counter with a free-form string.
+
+**Increment sites (binding).** In `pkg/openbao/token_lifecycle.go`,
+`retryReauth` — and **only** `retryReauth` — MUST increment the
+counter. It MUST NOT be incremented from `Login`, `Renew`, or
+`HealthWithContext`. The Theme 6 backoff loop MUST record at most
+**one** increment per distinct failure point per retry attempt
+(i.e. a single attempt that fails `RenewSelf` then fails `Login`
+records two distinct increments with two distinct `reason`
+values — one `"renew_self_failed"`, one `"reauth_login_failed"` —
+never a single generic one).
+
+**Zero-spam guarantee.** Successful renewal/re-auth paths
+(`renewals_total` incremented; token updated on the provider)
+MUST NOT record `errors_total`. Unit tests enforce this
+(`TestRetryReauth_Success_NoErrorCounter`).
+
+**File-level edits.**
+
+- `pkg/openbao/otel.go` — add `TokenRenewalErrors metric.Int64Counter`
+  to the instrument struct; initialize in `newInstruments` with
+  name / description / unit as above; propagate through existing
+  noop fallback in error branches.
+- `pkg/openbao/token_lifecycle.go` — inside `retryReauth`, wrap
+  each error branch with `p.instruments.TokenRenewalErrors.Add(ctx,
+  1, metric.WithAttributes(attribute.String("reason", <bucket>)))`
+  using the taxonomy above. Reuse the existing `attribute.String`
+  helper — do **not** pull `attribute.Key(...)` in a new style.
+- `pkg/openbao/token_lifecycle_test.go` — add three table-driven
+  cases:
+  1. `TestRetryReauth_RenewSelfFailure_RecordsCounter` — asserts one
+     datapoint, `reason="renew_self_failed"`, with an OTel
+     `metric.Reader` `Collect` snapshot.
+  2. `TestRetryReauth_ReauthLoginFailure_RecordsCounter` — asserts
+     `reason="reauth_login_failed"` (after `RenewSelf` also fails).
+  3. `TestRetryReauth_BackoffExhausted_RecordsCounter` — asserts
+     `reason="backoff_exhausted"` exactly once at give-up.
+- `pkg/openbao/token_lifecycle_test.go` — add negative test
+  `TestRetryReauth_Success_NoErrorCounter` asserting the counter
+  remains at zero on the happy path.
+
+**Observability verification task (Theme 32-aligned).** No new
+dashboard or alert rule is required under this closure (ops can
+build their own), but the metric name and `reason` taxonomy MUST
+appear in `pkg/openbao/doc.go` (or package-level comment) so ops
+teams can discover it via `godoc` without reading the source.
+
+#### FR-060 — Granular `HealthWithContext` reasons
+
+**Decision.** `Provider.HealthWithContext` MUST map
+`*api.ResponseError.StatusCode` returned from
+`client.Sys().SealStatusWithContext(ctx)` (and fallback
+`HealthWithContext` probe) to one of the following exact
+lowercase strings as the `Reason` field on `secret.Health`:
+
+| OpenBao response                                                    | `Health.Reason`          |
+|---------------------------------------------------------------------|--------------------------|
+| HTTP 501 (`uninitialized`)                                          | `"server uninitialized"` |
+| HTTP 429 / 473 (`standby`)                                          | `"server standby"`       |
+| HTTP 503 + `Sealed=true`                                            | `"server sealed"`        |
+| Network error (no HTTP response) / context deadline / DNS failure   | `"server unreachable"`   |
+| HTTP 200 with `Sealed=false` + `Initialized=true` + `Standby=false` | (healthy; `Reason=""`)   |
+| Any other non-200 from OpenBao                                      | `"server unreachable"`   |
+
+The pre-closure behavior — a single generic `"unhealthy"` bucket —
+is removed. The `Reason` taxonomy is **stable API** for downstream
+operators and MUST match the strings above byte-for-byte.
+
+**File-level edits.**
+
+- `pkg/openbao/provider.go` — introduce an unexported
+  `mapHealthReason(err error, sealStatus *api.SealStatusResponse)
+  string` helper used by `HealthWithContext`. Use
+  `errors.As(err, &respErr)` to extract `*api.ResponseError`;
+  otherwise treat as `"server unreachable"`. Do **not** import new
+  packages — stdlib `errors` + existing `api` types only.
+- `pkg/openbao/provider_test.go` — add one table-driven test
+  covering all six rows above plus two edge cases (nil error +
+  nil `SealStatus`; non-`*api.ResponseError` wrapped in
+  `fmt.Errorf`).
+- `tests/system/us6_openbao_health_test.go` — extend the existing
+  system test to add two new scenarios:
+  1. Start an OpenBao container, **do not initialize**, call
+     `/health`, assert `Reason == "server uninitialized"`.
+  2. Start, initialize, seal, call `/health`, assert
+     `Reason == "server sealed"`.
+  The standby-mode variant remains optional (requires HA cluster
+  config) and is left as a `t.Skipf` with a TODO anchor to
+  AGE-341 — not a blocker for closure acceptance.
+
+**Backward-compat note.** Existing `secret.Health` consumers that
+checked `Reason != ""` continue to work; no client-side migration
+is required. Consumers that string-matched on `"unhealthy"`
+MUST be updated — none exist in-repo (verified by rg).
+
+#### FR-090 — Nested config schema (Option A)
+
+**Decision.** Reshape `OpenBaoConfig` to the nested PRD schema.
+The pre-closure flat keys `mount`, `kv_version`, `path`,
+`auth.mount_path`, and `auth.jwt.subject` are **removed** — there
+is no backward-compat aliasing layer. `timeout` and
+`health_timeout` are promoted to hard-coded unexported defaults
+(`defaultRequestTimeout = 10 * time.Second`,
+`defaultHealthTimeout = 2 * time.Second`) and removed from the
+public YAML surface — operators cannot override them under this
+schema. The only new public PRD fields permitted are `audience`
+and `role` inside `auth.jwt` (both REQUIRED when `auth.method ==
+"jwt"`).
+
+**Final schema.** See `specs/008-openbao-provider/data-model.md`
+and `specs/008-openbao-provider/contracts/broker-config.md` for
+the Go struct layout. In summary:
+
+```yaml
+provider:
+  type: openbao
+  openbao:
+    address: "https://openbao.example.svc:8200"
+    namespace: ""               # optional; propagated to client via X-Vault-Namespace
+    kv:
+      mount: "secret"            # was flat `mount`
+      version: "v2"              # was flat `kv_version`; only "v1" / "v2" accepted
+      path_prefix: "agentkeeper/"  # was flat `path`
+    auth:
+      method: "jwt"              # or "approle" | "token"
+      jwt:
+        mount_path: "jwt"        # per-method (was shared auth.mount_path)
+        key_file: "/var/run/broker/jwt/tls.key"   # renamed from signing_key_file
+        algorithm: "RS256"
+        issuer: "agentkeeper-broker"
+        audience: "openbao"       # REQUIRED (PRD addition)
+        role: "broker"            # REQUIRED (PRD addition)
+        ttl: "5m"
+      approle:
+        mount_path: "approle"
+        role_id_file: "/var/run/broker/approle/role-id"
+        secret_id_file: "/var/run/broker/approle/secret-id"
+      token:
+        token_file: "/var/run/broker/token"
+    tls:
+      ca_file: "/etc/ssl/certs/ca.pem"
+      client_cert_file: "/var/run/broker/openbao/tls.crt"
+      client_key_file:  "/var/run/broker/openbao/tls.key"
+      skip_verify: false
+```
+
+**File-level edits.**
+
+- `pkg/openbao/config.go` — replace flat fields with nested
+  `KVConfig`, `AuthConfig { JWT: JWTAuthConfig; AppRole:
+  AppRoleAuthConfig; Token: TokenAuthConfig }`, and `TLSConfig`
+  structs. Add `Namespace string` top-level field. Remove
+  `Timeout` and `HealthTimeout` from the struct entirely; replace
+  call sites with the unexported defaults. Rename
+  `SigningKeyFile` → `KeyFile` on `JWTAuthConfig`.
+- `pkg/openbao/config.go` — update `Validate()` to:
+  - Require `Address` non-empty.
+  - Require `KV.Mount` non-empty and `KV.Version` in
+    `{"v1", "v2"}`.
+  - Require `KV.PathPrefix` ending in `"/"`.
+  - When `Auth.Method == "jwt"`, require `Auth.JWT.KeyFile`,
+    `Auth.JWT.Audience`, and `Auth.JWT.Role` non-empty.
+  - When `Auth.Method == "approle"`, require
+    `RoleIDFile` + `SecretIDFile`.
+  - When `Auth.Method == "token"`, require `TokenFile`.
+  - `Namespace` is optional and uninterpreted (pass-through).
+- `cmd/secret-broker/config.go` — rewrite Viper defaults + env-var
+  bindings for the nested keys (e.g.
+  `AGENTKEEPER_PROVIDER_OPENBAO_KV_MOUNT`,
+  `_AUTH_JWT_MOUNT_PATH`, `_AUTH_JWT_AUDIENCE`,
+  `_AUTH_JWT_ROLE`, `_NAMESPACE`). The migration table in
+  `contracts/broker-config.md` is the source of truth for the
+  rename map.
+- `pkg/openbao/auth.go` — drop the shared `auth.mount_path` read;
+  each `*Auth` struct pulls its own `MountPath` from its config
+  block. `jwtAuth` additionally reads `Audience` and `Role` and
+  sets `aud` / `role` body param / derives `sub` as
+  `"<issuer>/<role>"` at issue time (see
+  `contracts/auth-method.md`).
+- `pkg/openbao/provider.go` — update `New(...)` / `Open(...)` to
+  pass `Namespace` to the `api.Client` via
+  `client.SetNamespace(cfg.Namespace)` when non-empty.
+- `deploy/kustomize/secret-broker/overlays/openbao/configmap.yaml`
+  — rewrite to the nested schema. (This file lives under the new
+  path post-FR-103; see below.)
+- `pkg/openbao/config_test.go` — add regression tests:
+  1. `TestLoad_NestedSchema_HappyPath` — YAML round-trip with
+     every field populated.
+  2. `TestValidate_MissingAudience_RejectsJWT` — missing
+     `auth.jwt.audience` returns error mentioning `audience`.
+  3. `TestValidate_MissingRole_RejectsJWT` — missing
+     `auth.jwt.role` returns error mentioning `role`.
+  4. `TestValidate_LegacyFlatKey_Rejected` — YAML with top-level
+     `mount:` (pre-closure flat key) either fails strict decode
+     or surfaces a validation error that names `kv.mount` as the
+     replacement. (Strict decode is the preferred path; Viper's
+     default is lenient, so `pkg/openbao/config.go` MUST call
+     `viper.UnmarshalExact` or equivalent — the test pins that
+     behavior.)
+  5. `TestValidate_NamespacePassThrough` — non-empty `namespace`
+     round-trips without sanitization.
+- `tests/system/us1_openbao_jwt_test.go` + `us4_openbao_approle_test.go`
+  — update the temporary `openbao_config.yaml` fixtures to the
+  nested shape. No logic changes expected — the structural
+  rename is the whole diff.
+
+**Breaking-change mitigation.** The config reshape **is** a
+breaking change for any operator who hand-crafted a YAML for
+008-openbao-provider during its `hold` period. Because
+008-openbao-provider has not yet shipped past the board-LLD gate,
+no production operator can be on the old shape. The closure
+therefore ships **no aliasing layer** and no migration tool.
+`quickstart.md` carries the new shape as the sole documented
+example.
+
+#### FR-101 — Testcontainers image registry
+
+**Decision.** Replace the Testcontainers image pin
+`quay.io/openbao/openbao:latest` with
+`ghcr.io/openbao/openbao:latest`. The Quay mirror has been
+deprecated upstream; GHCR is the canonical source going forward
+(see `research.md` R-5 revise). `:latest` is retained (not
+frozen to a digest) to match the rest of the repo's system-test
+image policy — CI failures on upstream regressions are flagged
+via the normal Theme 32 verification loop.
+
+**File-level edits.**
+
+- `tests/system/openbao_helpers_test.go` — single string
+  replacement. The `testcontainers.ContainerRequest.Image` field
+  is the only in-repo reference.
+- `specs/008-openbao-provider/quickstart.md` — swap the two
+  `docker run ...openbao:latest` invocations (dev server + compose
+  swap note) to GHCR. (Already landed as part of this closure's
+  quickstart edits — see quickstart diff.)
+- `specs/008-openbao-provider/research.md` — R-5 revision note
+  (already landed).
+
+No unit tests are added for FR-101 — it is a registry swap, not
+a behavior change. System tests continue to run against the new
+image via the existing `us1_…` / `us4_…` / `us6_…` tests.
+
+#### FR-103 — Kustomize overlay path rename
+
+**Decision.** Rename
+`deploy/kustomize/secret-broker/openbao/` →
+`deploy/kustomize/secret-broker/overlays/openbao/` using
+`git mv` so history is preserved. Every in-repo reference is
+updated to the new path. No kustomize base or other overlay is
+introduced — the rename is structural hygiene aligning with the
+repo's `overlays/<env>` convention.
+
+**Files updated (full list; verified via `rg`).**
+
+- `deploy/kustomize/secret-broker/openbao/**` → moved in-tree.
+- `Makefile` — update any `kustomize build
+  deploy/kustomize/secret-broker/openbao` target path.
+- `specs/008-openbao-provider/plan.md` — this file; references in
+  Themes 33 and this addendum already use the new path.
+- `specs/008-openbao-provider/quickstart.md` — all "Production
+  note" / overlay references updated.
+- `specs/008-openbao-provider/tasks.md` — paths updated in place
+  (task numbers unchanged).
+
+A grep regression test is added at
+`scripts/tests/lint-overlay-path_test.sh` (optional) that fails
+if any file outside `specs/008-openbao-provider/**` still
+references `deploy/kustomize/secret-broker/openbao/` (the
+pre-closure path). This lint is **advisory** — no CI gate
+depends on it under this closure; it exists as a tripwire for
+future renames.
+
+#### FR-104 + FR-105 — Cert-manager manifests + documentation
+
+**Decision.** Add two `Certificate` resources under the new
+overlay path:
+
+1. `broker-jwt-signing-key` — RS256 private key consumed by
+   `auth.jwt.key_file`. Issued by the cluster-local
+   `agentkeeper-ca` `Issuer` (or `ClusterIssuer` — overlay ships
+   both samples and the operator picks one).
+2. `broker-openbao-client` — mTLS client certificate consumed by
+   `tls.client_cert_file` + `tls.client_key_file`. Same issuer.
+
+Neither `Certificate` embeds the issuer — the overlay assumes
+`agentkeeper-ca` is **pre-existing** in the cluster, consistent
+with cert-manager best practice. A sample `Issuer` manifest is
+shipped alongside `certmanager.yaml` but is commented out so the
+operator makes a deliberate choice to apply it.
+
+`cert-manager ≥ v1.13` is documented as a prerequisite; the
+overlay does **not** bundle cert-manager itself.
+
+**File-level edits.**
+
+- `deploy/kustomize/secret-broker/overlays/openbao/certmanager.yaml`
+  (new) — two `Certificate` resources as above, both in the same
+  namespace as the secret-broker Deployment. Each `Certificate`
+  produces a `Secret` of the same name; the Deployment volume
+  mounts read from those `Secret` names.
+- `deploy/kustomize/secret-broker/overlays/openbao/kustomization.yaml`
+  — append `certmanager.yaml` to the `resources` list.
+- `deploy/kustomize/secret-broker/overlays/openbao/README.md`
+  (new) — document:
+  - cert-manager version floor (`≥ v1.13`).
+  - `agentkeeper-ca` `Issuer` / `ClusterIssuer` expectation and
+    sample manifests.
+  - `Secret` → ConfigMap path mapping (e.g.
+    `broker-jwt-signing-key` → `/var/run/broker/jwt/tls.key`,
+    `broker-openbao-client` → `/var/run/broker/openbao/tls.crt`
+    + `.../tls.key`).
+  - Rotation semantics (cert-manager auto-renews at 2/3 TTL; the
+    broker picks up new files on next token re-auth — no hot
+    reload is implemented under this closure).
+- `specs/008-openbao-provider/quickstart.md` — new
+  *Cert-manager Prerequisites (Production Overlay)* section
+  (already landed in this closure's quickstart edits) links the
+  overlay README.
+
+No `pkg/openbao` code changes are required — the broker already
+reads PEM files from configured paths; cert-manager simply
+produces those paths via `Secret` volume mounts.
+
+### Test Coverage Summary (binding)
+
+The following tests MUST be added or updated under this closure.
+All other test files remain untouched.
+
+| Scope | File | Test(s) added/updated | FR |
+|-------|------|-----------------------|----|
+| Unit | `pkg/openbao/token_lifecycle_test.go` | `TestRetryReauth_RenewSelfFailure_RecordsCounter`, `TestRetryReauth_ReauthLoginFailure_RecordsCounter`, `TestRetryReauth_BackoffExhausted_RecordsCounter`, `TestRetryReauth_Success_NoErrorCounter` | FR-041 |
+| Unit | `pkg/openbao/provider_test.go` | `TestMapHealthReason_*` (table; 8 rows) | FR-060 |
+| Unit | `pkg/openbao/config_test.go` | `TestLoad_NestedSchema_HappyPath`, `TestValidate_MissingAudience_RejectsJWT`, `TestValidate_MissingRole_RejectsJWT`, `TestValidate_LegacyFlatKey_Rejected`, `TestValidate_NamespacePassThrough` | FR-090 |
+| System | `tests/system/us6_openbao_health_test.go` | `TestHealth_Uninitialized_ReportsReason`, `TestHealth_Sealed_ReportsReason` (standby skipped via `t.Skipf`) | FR-060 |
+| System | `tests/system/us1_openbao_jwt_test.go` | Fixture YAML updated to nested shape; `aud` + `role` asserted in login body | FR-090 |
+| System | `tests/system/us4_openbao_approle_test.go` | Fixture YAML updated to nested shape (per-method `mount_path`) | FR-090 |
+| System | `tests/system/openbao_helpers_test.go` | Image pin swap (no new test) | FR-101 |
+| Lint (advisory) | `scripts/tests/lint-overlay-path_test.sh` (new) | Grep-based tripwire for old overlay path | FR-103 |
+
+No new tests are required for FR-103 beyond the advisory lint, or
+for FR-104/FR-105 (cert-manager manifests are covered by standard
+Kustomize render + kubeval in CI once the overlay is referenced —
+that coverage already exists for the pre-closure overlay and
+carries over unchanged).
+
+### Execution Ordering (binding)
+
+Implementation MUST land in this order so each commit leaves the
+tree green:
+
+1. **FR-103 path rename (commit A).** `git mv` the overlay
+   directory and update every in-repo reference. No behavior
+   changes; tree MUST still build and test-green.
+2. **FR-101 image pin (commit B).** Single-line Testcontainers
+   edit; runs existing system tests against the new image.
+3. **FR-090 config reshape (commit C, largest).** Bundles
+   `pkg/openbao/config.go` struct reshape +
+   `cmd/secret-broker/config.go` defaults/env + overlay
+   configmap rewrite + fixture YAML updates + new unit tests.
+   MUST be atomic — splitting leaves the tree red between
+   commits.
+4. **FR-041 OTel counter (commit D).** `otel.go` +
+   `token_lifecycle.go` + new unit tests.
+5. **FR-060 health reasons (commit E).** `provider.go` +
+   `provider_test.go` + `us6_` system test extensions.
+6. **FR-104 + FR-105 cert-manager manifests (commit F).** New
+   `certmanager.yaml` + overlay `README.md` + `kustomization.yaml`
+   append + quickstart section (already staged).
+7. **Docs closure (commit G).** This addendum itself + supporting
+   artifact updates (`research.md`, `data-model.md`,
+   `contracts/*.md`, `quickstart.md`, root `AGENTS.md`). Lands
+   last so the doc commit can reference the final code shape.
+
+Commits A–F MAY be parallelized across agents only if each
+individual commit still builds green in isolation; in practice
+C blocks D/E (runtime changes reference the new config struct),
+so the shortest linear path is A → B → C → {D, E} → F → G.
+
+### Review Tracks (AGE-341 override)
+
+Two sub-issues are opened under AGE-275 for parallel review; both
+MUST return `PASS` with zero findings before the CTO issues the
+second board-LLD approval:
+
+1. **LLD Review: OpenBao Closure** — Product Owner
+   (`500c672b-88a9-4ef0-8b25-3b9ca216d9fb`). Scope: PRD fidelity
+   of FR-041, FR-060, FR-090, FR-101, FR-103, FR-104, FR-105;
+   `reason` taxonomy for FR-041 and FR-060 strings match PRD
+   language; nested schema matches PRD Option A.
+2. **LLD Audit: OpenBao Closure** — Codex LLD Reviewer
+   (`1dfc93e7-ebcc-4fdd-b454-69d9c34df133`). Scope: LLD internal
+   consistency (plan.md ↔ tasks.md ↔ contracts/* ↔
+   data-model.md ↔ quickstart.md ↔ research.md), file-level
+   edit list completeness, test coverage sufficiency, execution
+   ordering viability.
+
+The board-LLD approval that follows MUST be created by the CTO
+only (per Company Policy; the override from AGE-341 relaxes the
+*one-per-feature* cap but not the *creator* restriction).
+
+### Post-Closure Gate (AGE-341)
+
+Before the PR lands:
+
+1. Both parallel reviews return `PASS` with zero findings.
+2. CTO creates the second board-LLD approval referencing AGE-342
+   and the two review sub-issues.
+3. All unit tests listed in §Test Coverage Summary pass locally
+   (`go test ./pkg/openbao/...`).
+4. System tests listed pass (`go test -tags=system ./tests/system/...`).
+5. Kustomize renders cleanly on the new overlay path
+   (`kubectl kustomize deploy/kustomize/secret-broker/overlays/openbao/`).
+6. `rg "secret-broker/openbao"` — outside the new overlay path
+   itself and outside `specs/008-openbao-provider/**` — returns
+   zero hits (FR-103 regression tripwire).
+7. `rg "quay\.io/openbao"` returns zero hits in-repo (FR-101
+   regression tripwire).
+
+If any gate fails, the PR is held. Re-opening this addendum for
+new scope requires a fresh board directive under AGE-341 or a
+successor ID — this closure does not self-extend.
