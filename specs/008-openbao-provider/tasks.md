@@ -4344,6 +4344,257 @@ re-walk §0(a)–§5 against the T206-patched quickstart and
 replace the Attempt #1 block with a GREEN capture on a
 subsequent commit.
 
+#### T198 — Clean-Host Quickstart Walkthrough Evidence (Attempt #2 — Newly-Surfaced Blocker: `client-admin` / `session-manager` migrations schema collision)
+
+**Disposition: RED — NOT a repeat of the Attempt #1
+blockers.** The two Attempt #1 blockers (invalid `bao` CLI
+asset URL + missing `make` prerequisite) were remediated by
+commit `376c9bc` (T206 GREEN) and did **not** recur in
+Attempt #2. Attempt #2 walked past those gates cleanly and
+then exposed a pre-existing but previously-masked defect:
+`client-admin` crashes during its startup migrations because
+the quickstart prescribes a single shared Postgres database
+(`agentkeeper`) for both `session-manager` and
+`client-admin`, and the two services share the default
+`schema_migrations` table without any namespacing. Attempt
+#1 could never reach this gate because it failed earlier at
+§0(e) / §0(b).
+
+Per the Task Owner's Attempt #1 instruction at line 4182
+("Capture the rerun as T198 Attempt #2 evidence ...
+REPLACING this Attempt #1 block, NOT appending"), the
+Attempt #1 block would have been replaced *if* Attempt #2
+had gone GREEN. Because Attempt #2 surfaces a **different**
+blocker (architectural, not documentation), and the Task
+Owner's F5-extension pattern from Attempt #1 was to
+authorise a separate ticket (T206) before retry, this
+Attempt #2 block is **additive** — Attempt #1 remains intact
+above as locked-in evidence of the T206-authorising failure.
+
+**Execution context:**
+
+- Branch: `008-openbao-provider`, HEAD
+  `376c9bc3f7b29442520307bf0afa279a68708be2` (T206 GREEN).
+- Container: `ubuntu:24.04 --platform linux/amd64`,
+  `--network=host`, host `/var/run/docker.sock` mount, host
+  repo bind-mounted read-only at `/host/agentkeeper` and
+  cloned to `/work/agentkeeper` then checked out at
+  `376c9bc3f7b29442520307bf0afa279a68708be2`.
+- Orchestration script:
+  `/tmp/t198-evidence/run.attempt2.sh` (adapted from
+  Attempt #1's `run.attempt1.sh`; updated to pin T206 HEAD,
+  install `make`, use `bao 2.5.2` + `_Linux_x86_64` asset,
+  and tag client metadata
+  `purpose=openbao-quickstart-walkthrough-attempt2`).
+- Evidence archive (intentionally kept off-repo per the
+  Attempt #1 convention):
+  - `/tmp/t198-evidence/run.attempt2.sh` (9 484 bytes)
+  - `/tmp/t198-evidence/orchestrator.attempt2.log`
+    (55 240 bytes; 1 150 lines)
+  - `/tmp/t198-evidence/attempt2/walkthrough.log`
+    (55 319 bytes; 1 149 lines)
+  - `/tmp/t198-evidence/attempt2/logs/session-manager.log`
+    (25 lines; **GREEN** — full startup + HTTP 200 on
+    `/v1/sessions/validate`)
+  - `/tmp/t198-evidence/attempt2/logs/client-admin.log`
+    (5 lines; **RED** — migration crash, see below)
+  - `/tmp/t198-evidence/attempt2/logs/secret-broker.log`
+    (15 lines; started but 401 on `/v1/secrets/access`
+    because no session could be minted)
+  - `/tmp/t198-evidence/attempt2/audit/audit-20260417-0001.jsonl`
+    (1 unauthenticated-access event emitted by
+    `secret-broker` — structurally sound, semantically not
+    the round-trip the quickstart promises)
+
+**What Attempt #2 confirmed GREEN (T206 closures):**
+
+1. §0 prerequisite `make` works against `ubuntu:24.04
+   --platform linux/amd64`:
+
+   ```text
+   ===== §0 Runtime prerequisites — install GNU make (new in T206 quickstart) =====
+   + apt-get install -y --no-install-recommends make
+   ...
+   + make --version | head -n 1
+   GNU Make 4.3
+   + command -v make
+   /usr/bin/make
+   ```
+
+2. §0(e) `bao` CLI install succeeds with the T206-patched
+   URL:
+
+   ```text
+   ===== §0(e) — install bao CLI (Debian/Ubuntu block from T206-patched quickstart) =====
+   + curl -fsSL 'https://github.com/openbao/openbao/releases/download/v2.5.2/bao_2.5.2_Linux_x86_64.tar.gz' | tar -xz -C /usr/local/bin bao
+   + bao --version
+   OpenBao v2.5.2 ('4a8aa2da02b1a3b7d57dbdec40b9fab16275c7fb')
+   ```
+
+3. `session-manager` comes up cleanly under the quickstart
+   config (`deploy/session-manager-config.yaml`, same DSN
+   the quickstart prescribes):
+
+   ```text
+   {"level":"info","caller":"session-manager/main.go:61","msg":"starting session-manager","address":":8082","database":"postgres://agentkeeper:xxxxx@localhost:5432/agentkeeper?sslmode=disable"}
+   {"level":"info","caller":"session-manager/main.go:88","msg":"running database migrations"}
+   {"level":"info","caller":"session-manager/main.go:92","msg":"database migrations complete"}
+   {"level":"info","caller":"session-manager/main.go:204","msg":"HTTP server listening","addr":":8082"}
+   ```
+
+**What Attempt #2 exposed RED (new F5-extension-2
+blocker — `client-admin` migrate-on-start crash against
+session-manager-already-migrated `agentkeeper` DB):**
+
+After `session-manager` successfully applied its two
+migrations (`001_initial` + `002_api_keys`) to the
+`agentkeeper` database, `client-admin` started against the
+**same** DSN — exactly as the quickstart instructs (line
+11: "Postgres 16 instance that `session-manager` and
+`client-admin` share"; lines 77, 540, 553 repeat the
+single-DB DSN) — and crashed immediately:
+
+```text
+{"level":"info","caller":"client-admin/main.go:58","msg":"starting client-admin","address":":8081","database":"postgres://agentkeeper:xxxxx@localhost:5432/agentkeeper?sslmode=disable"}
+{"level":"info","caller":"client-admin/main.go:70","msg":"OTel providers initialised","enabled":true,"metric_exporter":"stdout","trace_exporter":"stdout"}
+{"level":"info","caller":"client-admin/main.go:87","msg":"running database migrations"}
+{"level":"error","caller":"client-admin/main.go:89","msg":"running migrations","error":"apply migrations: no migration found for version 2: read down for version 2 migrations: file does not exist"}
+Error: running migrations: apply migrations: no migration found for version 2: read down for version 2 migrations: file does not exist
+```
+
+Cascade (documented in `walkthrough.log`):
+
+- The script's `nc -z localhost 8081` readiness loop
+  timed out silently (30 s). Line 910 captures
+  `client-admin PID=7959`; no matching
+  `client-admin listening on :8081 after Ns` line is ever
+  emitted because the process exited during migrate.
+- §4.5a client registration: `POST /v1/clients` →
+  connection refused → empty body → `jq -r '.id'` yields
+  empty:
+
+  ```text
+  ===== §4.5a — Register a test client + grant path-rule =====
+  + CLIENT_ID=$(curl -s -X POST http://localhost:8081/v1/clients ...)
+  CLIENT_ID=
+  ```
+
+- §4.5b credential / session minting:
+  `POST /v1/credentials` → HTTP 400 (malformed body because
+  `clientId` is empty); `POST /v1/sessions` → HTTP 400
+  (same).
+- §5 secret access: `POST /v1/secrets/access` → HTTP 401
+  ("invalid session") — audit correctly records the
+  `unauthenticated` event, which is structurally evidence
+  that the audit path still behaves under duress, but is
+  not the quickstart's promised round-trip.
+
+**Round-trip check (script diagnostic):**
+
+```text
+ROUND-TRIP MISMATCH (expected s3cret, got null)
+ATTEMPT2_STATUS=RED
+```
+
+Script exit code: `1`.
+
+**Root cause (code-level):**
+
+Both services use `golang-migrate/v4` with embedded SQL
+migrations (`//go:embed migrations/*.sql`) and neither
+overrides the default `schema_migrations` table:
+
+- `internal/session/postgres/migrate.go:14-43` embeds
+  `migrations/` (ships `001_initial.up.sql`,
+  `001_initial.down.sql`, `002_api_keys.up.sql`,
+  `002_api_keys.down.sql`) and calls
+  `migrate.NewWithSourceInstance("iofs", source,
+  migrateURL)` + `m.Up()` with no migrations-table
+  override.
+- `internal/admin/postgres/migrate.go` is structurally
+  identical but ships **only** `001_initial.up.sql` and
+  `001_initial.down.sql`.
+
+When both services point at the same DB and start in order
+(`session-manager` first per the quickstart), the first
+run advances `schema_migrations.version` to `2`.
+`client-admin` then invokes `m.Up()` against a database
+already at version `2`; `golang-migrate` resolves the
+current version as `2` and tries to read the corresponding
+`down` migration from `client-admin`'s embedded source so
+it can reconcile — but `client-admin`'s embed ships only
+version `1`, so `iofs.ReadDown(2)` returns
+`file does not exist`, which surfaces as the exact error
+text above.
+
+**Architectural evidence (service-level intent):** the
+system-test harness — the closest thing the repo has to
+the quickstart's "both services in one process/DB" model —
+deliberately provisions **two separate Postgres databases**
+for the admin + session pair:
+
+```text
+$ rg -n 'startPostgresContainer\(' tests/system/ | head
+tests/system/admin_helpers_test.go:46:  pgContainer, connStr := startPostgresContainer(t, ctx, "agentkeeper_test")
+tests/system/broker_helpers_test.go:91:  adminPG, adminConnStr := startPostgresContainer(t, ctx, "agentkeeper_admin_broker_test")
+tests/system/broker_helpers_test.go:101: sessionPG, sessionConnStr := startPostgresContainer(t, ctx, "agentkeeper_session_broker_test")
+tests/system/broker_helpers_test.go:419: adminPG, adminConnStr := startPostgresContainer(t, ctx, "agentkeeper_admin_mcp_test")
+tests/system/broker_helpers_test.go:429: sessionPG, sessionConnStr := startPostgresContainer(t, ctx, "agentkeeper_session_mcp_test")
+tests/system/broker_helpers_test.go:627: adminPG, adminConnStr := startPostgresContainer(t, ctx, "agentkeeper_admin_id_test")
+tests/system/broker_helpers_test.go:638: sessionPG, sessionConnStr := startPostgresContainer(t, ctx, "agentkeeper_session_id_test")
+```
+
+So the two services have never been validated against a
+shared database in the test suite, and the quickstart's
+single-DB instruction is a genuine defect — just one that
+Attempt #1 never reached.
+
+**Scope call-out (explicitly deferring to Task Owner):**
+this blocker is **orthogonal** to the F1–F6 remediation
+R5-v3 was scoped for (the split-brain `HealthWithContext`
+work landed GREEN at HEAD `9f30b09`, unchanged by this
+finding). It is, however, the same *class* of F5 gap T206
+addressed: the quickstart as written cannot close §5 on a
+clean host. Two candidate remediations exist — **this
+block does not implement either; no `quickstart.md` edits,
+no service code edits, and no new task row have been added
+to `tasks.md` beyond this evidence**:
+
+1. **Docs-only (quickstart split-DB)** — mirror the
+   system-test harness: have the quickstart provision two
+   Postgres databases (e.g. `agentkeeper_session` +
+   `agentkeeper_admin`) in §0(a) and split the `database:`
+   DSNs in the §0(b)/§0(c) configs accordingly. Purely a
+   `quickstart.md` + (possibly) `deploy/*-config.yaml`
+   change. Lowest risk; matches existing test intent.
+2. **Service-level (namespaced migrations table)** — add
+   `x-migrations-table=session_schema_migrations` /
+   `x-migrations-table=admin_schema_migrations` to the
+   `migrateURL` in each service's `RunMigrations` so the
+   shared-DB configuration in the quickstart (and any
+   future deployment that shares a DB) becomes correct by
+   construction. Wider blast radius (touches
+   `internal/session/postgres/migrate.go` and
+   `internal/admin/postgres/migrate.go` + existing
+   system-test DBs get a new table on next run), so it's
+   an option, not a default.
+
+Per the T206 precedent (Task Owner authorised the
+F5-extension patch before the agent implemented anything),
+the agent is pausing here, committing **only** this
+Attempt #2 RED evidence block, and surfacing the finding
+on AGE-339 / AGE-289 for an explicit scope decision before
+touching docs or code further. T198 remains `[ ]`. The
+Attempt #2 local-artifact archive under
+`/tmp/t198-evidence/*.attempt2.*` stays intentionally
+uncommitted as reviewer-side reference (matching the
+Attempt #1 convention).
+
+**T198 disposition (this attempt):** RED. Evidence
+captured per the Attempt #1 capture convention. Attempt #1
+blockers (T206) are not reachable regressions — they stay
+fixed. A new, architectural blocker surfaces at §0(c).
+
 
 ---
 
