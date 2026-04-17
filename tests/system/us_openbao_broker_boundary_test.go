@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -103,6 +104,81 @@ func TestUS1_OpenBaoBroker_BoundaryHTTP(t *testing.T) {
 	payload := decodeBrokerSecretJSON(t, resp)
 	assert.Equal(t, "us1-http-boundary", payload["password"])
 }
+
+// TestUS1_OpenBaoBroker_MappedPortRetry_ClassifiesTransientErrors
+// (R4-V/F1 / T143) pins the contract of isOpenBaoMappedPortTransient so
+// TestUS1_OpenBaoBroker_BoundaryHTTP (and every other OpenBao-backed
+// broker-boundary test that goes through newOpenBaoTestEnv) does not
+// flake when testcontainers' dynamic port publication lags behind
+// `Started: true`.
+//
+// The helper MUST:
+//   - classify `invalid port ""` (Docker's bare-empty-spec error) as
+//     transient — retryable,
+//   - classify `port "8200/tcp" not found` (testcontainers' own lookup
+//     miss) as transient — retryable,
+//   - treat anything else (connection refused, permission denied, nil,
+//     etc.) as a fail-fast error so real failures aren't masked by the
+//     retry loop.
+//
+// If any of these invariants drift, TestUS1 and its siblings start
+// flaking on CI in ways that are notoriously hard to reproduce locally.
+// Locking the classifier at the system-test boundary is the cheapest
+// way to keep US1's broker-HTTP coverage deterministic.
+func TestUS1_OpenBaoBroker_MappedPortRetry_ClassifiesTransientErrors(t *testing.T) {
+	cases := []struct {
+		name      string
+		err       error
+		transient bool
+	}{
+		{
+			name:      "invalid_port_empty_spec",
+			err:       &stringErr{msg: `invalid port ""`},
+			transient: true,
+		},
+		{
+			name:      "port_not_found_in_inspection",
+			err:       &stringErr{msg: `port "8200/tcp" not found`},
+			transient: true,
+		},
+		{
+			name:      "wrapped_invalid_port",
+			err:       &stringErr{msg: `mapped port lookup: invalid port "": parse failure`},
+			transient: true,
+		},
+		{
+			name:      "connection_refused_is_not_transient",
+			err:       &stringErr{msg: "connect: connection refused"},
+			transient: false,
+		},
+		{
+			name:      "permission_denied_is_not_transient",
+			err:       &stringErr{msg: "permission denied"},
+			transient: false,
+		},
+		{
+			name:      "nil_error_is_not_transient",
+			err:       nil,
+			transient: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := isOpenBaoMappedPortTransient(tc.err)
+			assert.Equal(t, tc.transient, got,
+				"isOpenBaoMappedPortTransient(%v) transient classification must match contract",
+				tc.err)
+		})
+	}
+}
+
+// stringErr is a minimal error with a deterministic message so the
+// table above can exercise isOpenBaoMappedPortTransient without
+// depending on any specific Docker / testcontainers error type.
+type stringErr struct{ msg string }
+
+func (e *stringErr) Error() string { return e.msg }
 
 // TestUS1_OpenBaoBroker_EmitsBrokerAuditOnSuccess (T103 / R2-H4a) extends
 // the US1 broker-boundary coverage with an assertion that the broker emits
@@ -334,6 +410,117 @@ func TestUS6_OpenBaoBroker_Healthz_SealedThenRecovered(t *testing.T) {
 	assert.Empty(t, recovered.body.Provider.Reason)
 }
 
+// TestUS6_OpenBaoBroker_Healthz_TokenRevoked (T145 / V-F3) is the
+// broker-boundary expression of the out-of-band token revocation drill
+// that US6's /healthz surface must observe. The sibling test
+// TestUS7_OpenBaoBroker_TokenRevokedThenRecovered already verifies the
+// secret-fetch path flips to 503 when the provider's token is revoked;
+// this test closes the R4 V-F3 gap by asserting the same transition is
+// visible on the aggregate /healthz endpoint that the readiness probe
+// hits.
+//
+// Scenario:
+//  1. Boot the broker with a revocable child token (child of the root
+//     token, TTL=1h, renewable) written to a file-backed token source.
+//  2. Assert /healthz returns 200 with provider.healthy=true and no
+//     reason, confirming the happy path before the degradation.
+//  3. Revoke the token by accessor through the OpenBao root client —
+//     the same mechanism `bao token revoke-accessor` uses, but driven
+//     through the Go SDK so we do not shell out to the container.
+//  4. Poll /healthz via require.Eventually until it flips to 503 with a
+//     provider.reason that matches the documented revocation-class
+//     contract in specs/008-openbao-provider/contracts/provider-interface.md
+//     (currently "auth token invalid"). The regex is kept loose so that
+//     future tightening of the reason string (e.g. "token revoked",
+//     "permission denied") still satisfies the contract without
+//     requiring a cascade of test edits.
+//
+// Tight WithReauthBackoff is used so the lifecycle watcher observes the
+// revocation inside a few hundred milliseconds, keeping the test well
+// under the 10s Eventually budget in CI.
+func TestUS6_OpenBaoBroker_Healthz_TokenRevoked(t *testing.T) {
+	oe := newOpenBaoTestEnv(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	trueVal := true
+	child, err := oe.client.Auth().Token().CreateWithContext(ctx, &api.TokenCreateRequest{
+		Policies:  []string{"root"},
+		TTL:       "1h",
+		Renewable: &trueVal,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, child)
+	require.NotNil(t, child.Auth)
+	childToken := child.Auth.ClientToken
+	childAccessor := child.Auth.Accessor
+
+	tokenFile := writeChildTokenFile(t, childToken)
+
+	cfg := openbao.Config{
+		Address:   oe.address,
+		KVMount:   "secret",
+		KVVersion: 2,
+		Timeout:   10 * time.Second,
+		Auth: openbao.AuthConfig{
+			Method: "token",
+			Token:  openbao.TokenAuthConfig{TokenFile: tokenFile},
+		},
+	}
+	provider, err := openbao.NewProvider(cfg,
+		openbao.WithLogger(oe.logger),
+		openbao.WithReauthBackoff(50*time.Millisecond, 200*time.Millisecond),
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = provider.Close() })
+
+	env := setupOpenBaoBrokerEnv(t, provider, oe)
+	healthURL := env.broker.brokerURL + "/healthz"
+
+	happy := doGETJSON[brokerHealthJSON](t, healthURL)
+	assert.Equal(t, http.StatusOK, happy.status,
+		"broker /healthz must report 200 while the child token is still valid")
+	assert.True(t, happy.body.Healthy,
+		"aggregate broker health must be healthy before revocation")
+	assert.True(t, happy.body.Provider.Healthy,
+		"provider component must be healthy before revocation")
+	assert.Empty(t, happy.body.Provider.Reason)
+
+	revCtx, revCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer revCancel()
+	require.NoError(t,
+		oe.client.Auth().Token().RevokeAccessorWithContext(revCtx, childAccessor),
+		"revoke the child token via accessor (operator revocation drill)")
+
+	// Revocation reason must match the documented provider contract.
+	// contracts/provider-interface.md pins "auth token invalid" for the
+	// invalid/expired token case; we accept a superset of tokens that
+	// might appear if the contract tightens (revoked/forbidden/unauth/
+	// permission denied) so the regression stays green without churning
+	// every time the reason string is refined.
+	revokedReasonRE := regexp.MustCompile(
+		`(?i)(auth\s+token\s+invalid|revoked|forbidden|unauth|permission\s+denied)`,
+	)
+
+	var lastStatus int
+	var lastReason string
+	require.Eventually(t, func() bool {
+		resp := doGETJSON[brokerHealthJSON](t, healthURL)
+		lastStatus = resp.status
+		lastReason = resp.body.Provider.Reason
+		if resp.status != http.StatusServiceUnavailable {
+			return false
+		}
+		if resp.body.Healthy || resp.body.Provider.Healthy {
+			return false
+		}
+		return revokedReasonRE.MatchString(resp.body.Provider.Reason)
+	}, 10*time.Second, 200*time.Millisecond,
+		"broker /healthz must flip to 503 with a revocation-class provider.reason after token revocation (last status=%d, last reason=%q)",
+		lastStatus, lastReason)
+}
+
 // brokerHealthJSON is a test-only mirror of the broker's /healthz JSON shape.
 // We intentionally decode only the fields we assert on; extra fields (audit,
 // sessionManager, clientAdmin) are allowed to drift without breaking this
@@ -502,12 +689,16 @@ func (r *jwtLoginRecorder) seenRequests() []string {
 	return out
 }
 
-// TestUS2_OpenBaoBroker_JWTAuth_Claims_E2E (T104 / R2-H4b) verifies the
-// broker's issued JWT claims end-to-end at the broker boundary. A
-// recording HTTP transport sits on the provider's outbound OpenBao client
-// and captures every jwt-login body; the test then decodes the captured
-// JWT with github.com/golang-jwt/jwt/v5 and asserts the spec-level claim
-// contract:
+// TestUS2_OpenBaoBroker_JWTAuth_Claims_E2E (T104 / R2-H4b, R4-V/F2 / T144)
+// verifies the broker's issued JWT claims end-to-end THROUGH THE BROKER
+// HTTP BOUNDARY. A recording HTTP transport sits on each provider's
+// outbound OpenBao client and captures every jwt-login body; the test
+// drives fetches via `POST /v1/secrets/access` on the broker so the
+// claims pipeline is validated at the contract surface downstream
+// clients actually use.
+//
+// The test asserts the spec-level JWT claim contract against every
+// captured login body:
 //
 //   - iss == configured issuer
 //   - sub == configured subject
@@ -516,8 +707,12 @@ func (r *jwtLoginRecorder) seenRequests() []string {
 //   - iat is within ±5s of test start (loose to accommodate clock skew)
 //   - exp > iat
 //
-// This is the broker-boundary assertion Codex H4b required: the provider
-// actually issues the claims the spec promises.
+// To force TWO distinct JWT issuances without brittle mid-test re-auth
+// plumbing the test wires two parallel (broker, provider) pairs — each
+// broker drives its own provider's login on startup. Every secret
+// fetch that confirms the pipeline still works flows through
+// `brokerAccessSecret`, which is the broker HTTP boundary Codex R4-V/F2
+// required.
 func TestUS2_OpenBaoBroker_JWTAuth_Claims_E2E(t *testing.T) {
 	oe := newOpenBaoTestEnv(t)
 	oe.seedKVv2Secret(t, "apps/jwt-e2e", map[string]interface{}{"password": "us2-jwt-e2e"})
@@ -568,14 +763,26 @@ func TestUS2_OpenBaoBroker_JWTAuth_Claims_E2E(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = provider.Close() })
 
-	// Two sequential fetches; the first one happens at provider
-	// construction (Login), so to observe a SECOND distinct login we
-	// either re-auth or accept that subsequent Get() calls reuse the
-	// client token. To force a second issued JWT we construct a second
-	// provider sharing the recorder.
-	_, err = provider.Get(context.Background(), "apps/jwt-e2e")
-	require.NoError(t, err, "happy-path Get must succeed after JWT login")
+	// Broker #1 wraps provider #1. Provider construction already
+	// emitted a JWT login (captured in `recorder`); the broker fetch
+	// confirms the full HTTP pipeline stays green end-to-end using the
+	// token obtained from that login.
+	env1 := setupOpenBaoBrokerEnv(t, provider, oe)
+	token1, _ := env1.provisionBrokerClient(t, "us2-jwt-e2e-1", "apps/*")
 
+	resp1 := brokerAccessSecret(t, env1.broker.brokerURL, token1, "apps/jwt-e2e")
+	require.Equal(t, http.StatusOK, resp1.StatusCode,
+		"broker #1 must serve the secret over the HTTP boundary after JWT login")
+	payload1 := decodeBrokerSecretJSON(t, resp1)
+	assert.Equal(t, "us2-jwt-e2e", payload1["password"],
+		"broker #1 response payload must carry the seeded KVv2 secret")
+
+	// Broker #2 wraps a fresh provider #2 so we observe a SECOND,
+	// distinct JWT issuance (needed to prove `jti` uniqueness across
+	// sequential fetches). Subsequent `provider.Get` calls would reuse
+	// the already-obtained OpenBao client token and not mint a new
+	// outbound JWT, so this two-provider split is the cheapest way to
+	// exercise the claim contract without brittle mid-test re-auth.
 	recorder2 := &jwtLoginRecorder{mountPath: jwtMount, next: http.DefaultTransport}
 	httpClient2 := &http.Client{Transport: recorder2, Timeout: 10 * time.Second}
 	provider2, err := openbao.NewProvider(cfg,
@@ -584,6 +791,16 @@ func TestUS2_OpenBaoBroker_JWTAuth_Claims_E2E(t *testing.T) {
 	)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = provider2.Close() })
+
+	env2 := setupOpenBaoBrokerEnv(t, provider2, oe)
+	token2, _ := env2.provisionBrokerClient(t, "us2-jwt-e2e-2", "apps/*")
+
+	resp2 := brokerAccessSecret(t, env2.broker.brokerURL, token2, "apps/jwt-e2e")
+	require.Equal(t, http.StatusOK, resp2.StatusCode,
+		"broker #2 must serve the secret over the HTTP boundary after JWT login")
+	payload2 := decodeBrokerSecretJSON(t, resp2)
+	assert.Equal(t, "us2-jwt-e2e", payload2["password"],
+		"broker #2 response payload must carry the seeded KVv2 secret")
 
 	jwts1 := recorder.capturedJWTs()
 	jwts2 := recorder2.capturedJWTs()

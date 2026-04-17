@@ -11,6 +11,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/moby/moby/api/types/network"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	tcexec "github.com/testcontainers/testcontainers-go/exec"
@@ -49,6 +51,23 @@ const (
 	// surfaces when the wait strategy times out; we retry once on this class
 	// before failing the test (Codex H6c — OpenBao flake retry).
 	openbaoContainerNotReadyHint = "container did not become ready"
+
+	// R4-V/F1 / T143 — port-mapping retry constants. Mirrors the
+	// postgresConnectionStringWithRetry pattern so the broker-boundary
+	// OpenBao tests do not flake when testcontainers' dynamic port
+	// publication lags behind `Started: true`. The two error hints below
+	// are the substrings Docker/testcontainers surface when the mapped
+	// port isn't yet visible; anything else fails fast so real
+	// misconfiguration is not masked.
+	openbaoMappedPortInvalidHint  = "invalid port"
+	openbaoMappedPortNotFoundHint = `port "8200/tcp" not found`
+	// openbaoMappedPortRetryAttempts / openbaoMappedPortRetryBackoff are
+	// the default retry budget: 10 × 500ms ≈ 5s worst case before we give
+	// up and fail the test. This is well inside the 120s startup budget
+	// but generous enough to ride out a slow Docker daemon pulling port
+	// bindings.
+	openbaoMappedPortRetryAttempts = 10
+	openbaoMappedPortRetryBackoff  = 500 * time.Millisecond
 )
 
 // openbaoStartupWaitStrategy returns the hardened dev-mode wait strategy:
@@ -89,6 +108,95 @@ func startOpenBaoContainer(
 	})
 }
 
+// openbaoMappedEndpointWithRetry resolves the OpenBao container's host and
+// mapped 8200/tcp port, retrying on the narrow class of "port not yet
+// published" errors that testcontainers surfaces between `Started: true`
+// and the docker daemon's port-mapping table actually reflecting the
+// reservation. Mirrors postgresConnectionStringWithRetry (R4-V/F1 / T143):
+//
+//   - Only `"invalid port"`, `port "8200/tcp" not found`, and ctx.Err()
+//     deadline classes are retried; any other error fails fast so real
+//     misconfiguration (bad image, bad port, auth failure) isn't masked
+//     behind silent retries.
+//   - Budget is `maxAttempts × backoff` (default 10 × 500 ms). Pass 0 for
+//     either argument to inherit the package defaults.
+//   - Context cancellation is honoured between attempts; the last
+//     underlying error is joined with ctx.Err() so the test failure
+//     message names both the transport cause and the cancellation cause.
+//
+// Callers are expected to use this in place of the
+// `container.Host(ctx) + container.MappedPort(ctx, "8200")` pair; see
+// newOpenBaoTestEnv / newOpenBaoNonDevTestEnv for the canonical wiring.
+func openbaoMappedEndpointWithRetry(
+	ctx context.Context,
+	container testcontainers.Container,
+	maxAttempts int,
+	backoff time.Duration,
+) (string, network.Port, error) {
+	if maxAttempts <= 0 {
+		maxAttempts = openbaoMappedPortRetryAttempts
+	}
+	if backoff <= 0 {
+		backoff = openbaoMappedPortRetryBackoff
+	}
+
+	var lastErr error
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		host, port, err := openbaoResolveEndpoint(ctx, container)
+		if err == nil {
+			return host, port, nil
+		}
+		lastErr = err
+		if !isOpenBaoMappedPortTransient(err) {
+			return "", network.Port{}, err
+		}
+		if attempt == maxAttempts {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return "", network.Port{}, errors.Join(lastErr, ctx.Err())
+		case <-time.After(backoff):
+		}
+	}
+	return "", network.Port{}, fmt.Errorf(
+		"resolve openbao mapped endpoint after %d attempts: %w",
+		maxAttempts, lastErr,
+	)
+}
+
+// openbaoResolveEndpoint is a one-shot helper extracted for readability:
+// Host() + MappedPort() with a single error surface. No retry — retry
+// lives in openbaoMappedEndpointWithRetry.
+func openbaoResolveEndpoint(
+	ctx context.Context,
+	container testcontainers.Container,
+) (string, network.Port, error) {
+	host, err := container.Host(ctx)
+	if err != nil {
+		return "", network.Port{}, err
+	}
+	port, err := container.MappedPort(ctx, "8200")
+	if err != nil {
+		return "", network.Port{}, err
+	}
+	return host, port, nil
+}
+
+// isOpenBaoMappedPortTransient identifies the narrow error class we retry
+// on. Matches both the `invalid port` variant (docker returns an empty
+// port spec while the mapping propagates) and the `port "8200/tcp" not
+// found` variant (testcontainers' own error when the port isn't yet in
+// the inspection payload).
+func isOpenBaoMappedPortTransient(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, openbaoMappedPortInvalidHint) ||
+		strings.Contains(msg, openbaoMappedPortNotFoundHint)
+}
+
 // openbaoTestEnv holds the infrastructure for OpenBao system tests.
 type openbaoTestEnv struct {
 	address   string
@@ -123,10 +231,7 @@ func newOpenBaoTestEnv(t *testing.T) *openbaoTestEnv {
 		_ = container.Terminate(context.Background())
 	})
 
-	host, err := container.Host(ctx)
-	require.NoError(t, err)
-
-	mappedPort, err := container.MappedPort(ctx, "8200")
+	host, mappedPort, err := openbaoMappedEndpointWithRetry(ctx, container, 0, 0)
 	require.NoError(t, err)
 
 	address := fmt.Sprintf("http://%s:%s", host, mappedPort.Port())
@@ -282,9 +387,7 @@ func newOpenBaoTestEnvWithFileAudit(t *testing.T, containerAuditPath string) *op
 		_ = container.Terminate(context.Background())
 	})
 
-	host, err := container.Host(ctx)
-	require.NoError(t, err)
-	mappedPort, err := container.MappedPort(ctx, "8200")
+	host, mappedPort, err := openbaoMappedEndpointWithRetry(ctx, container, 0, 0)
 	require.NoError(t, err)
 
 	address := fmt.Sprintf("http://%s:%s", host, mappedPort.Port())
@@ -445,10 +548,7 @@ func newOpenBaoNonDevTestEnv(t *testing.T) *openbaoNonDevTestEnv {
 		_ = container.Terminate(context.Background())
 	})
 
-	host, err := container.Host(ctx)
-	require.NoError(t, err)
-
-	mappedPort, err := container.MappedPort(ctx, "8200")
+	host, mappedPort, err := openbaoMappedEndpointWithRetry(ctx, container, 0, 0)
 	require.NoError(t, err)
 
 	address := fmt.Sprintf("http://%s:%s", host, mappedPort.Port())
