@@ -117,6 +117,14 @@ func NewProvider(cfg Config, opts ...Option) (*Provider, error) {
 	if authSecret == nil || authSecret.Auth == nil {
 		return nil, fmt.Errorf("openbao: initial login returned nil auth secret")
 	}
+	// R1-new / Phase 15 / plan.md Theme 43 point 3: never hand an empty
+	// ClientToken to api.Client.SetToken — that would silently downgrade
+	// every subsequent request to unauthenticated. Fail the startup path
+	// with a typed sentinel so callers (and tests) can assert on it via
+	// errors.Is.
+	if authSecret.Auth.ClientToken == "" {
+		return nil, fmt.Errorf("openbao: initial login: %w: method=%q", errEmptyClientToken, authMethod.Name())
+	}
 	client.SetToken(authSecret.Auth.ClientToken)
 
 	lifecycle := NewTokenLifecycleManager(client, authMethod, authSecret, o.logger, otelInstr)

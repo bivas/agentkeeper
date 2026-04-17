@@ -3,6 +3,7 @@ package openbao
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -11,6 +12,44 @@ import (
 	"github.com/bivas/agentkeeper/pkg/jwtissuer"
 	api "github.com/openbao/openbao/api/v2"
 )
+
+// errEmptyClientToken is returned when an auth method yields a non-nil
+// SecretAuth whose ClientToken is the empty string. Wrapping this
+// sentinel lets callers (NewProvider, retryReauth, regression tests)
+// distinguish "login accepted the request but produced no usable token"
+// from a transport or protocol error via errors.Is, so we never
+// silently fall through to client.SetToken(""). (Phase 15 / R1-new /
+// plan.md Theme 43 / T184)
+var errEmptyClientToken = errors.New("empty client token returned by auth method")
+
+// errLookupSelfEmpty is returned by tokenAuth.Login when the
+// /auth/token/lookup-self response body is syntactically valid but
+// contains no usable data (nil *api.Secret, nil Secret.Data, etc.).
+// Today tokenAuth.Login silently synthesises a SecretAuth{Renewable:
+// false, LeaseDuration: 0} from that empty shell, which is
+// indistinguishable downstream from "the token really is non-renewable
+// with zero TTL". Failing loudly via this sentinel restores the
+// protocol invariant that Login only reports success when OpenBao has
+// positively confirmed the token. (Phase 15 / R2-new / plan.md
+// Theme 44 point 1 / T189)
+var errLookupSelfEmpty = errors.New("lookup-self returned empty payload")
+
+// errLookupSelfTokenMismatch is returned by tokenAuth.Login when the
+// `id` field in the lookup-self response does not match (and is not a
+// prefix of) the token the caller supplied. Vault/OpenBao can return
+// the SHA-256 prefix of a service token as `id`, so we tolerate the
+// hashed-prefix form before flagging a mismatch. A genuine mismatch
+// typically indicates a client-pool confusion or a compromised token
+// path and MUST NOT be silently accepted. (plan.md Theme 44 point 2 /
+// T189)
+var errLookupSelfTokenMismatch = errors.New("lookup-self id does not match supplied token")
+
+// errLookupSelfMissingAccessor is returned by tokenAuth.Login when the
+// lookup-self payload is otherwise well-formed but carries an empty
+// `accessor`. Every real OpenBao token has an accessor; an empty value
+// signals either a malformed payload or a proxy/fake response we must
+// not trust. (plan.md Theme 44 point 3 / T189)
+var errLookupSelfMissingAccessor = errors.New("lookup-self response missing accessor")
 
 // AuthMethod abstracts the authentication strategy for OpenBao.
 type AuthMethod interface {
@@ -45,6 +84,9 @@ func (a *jwtAuth) Login(ctx context.Context, client *api.Client) (*api.Secret, e
 	}
 	if secret == nil || secret.Auth == nil {
 		return nil, fmt.Errorf("openbao: jwt auth: empty auth response")
+	}
+	if secret.Auth.ClientToken == "" {
+		return nil, fmt.Errorf("openbao: jwt auth: %w: role=%q", errEmptyClientToken, a.role)
 	}
 	return secret, nil
 }
@@ -88,6 +130,9 @@ func (a *appRoleAuth) Login(ctx context.Context, client *api.Client) (*api.Secre
 	if secret == nil || secret.Auth == nil {
 		return nil, fmt.Errorf("openbao: approle auth: empty auth response")
 	}
+	if secret.Auth.ClientToken == "" {
+		return nil, fmt.Errorf("openbao: approle auth: %w: role_id=%q", errEmptyClientToken, roleID)
+	}
 	return secret, nil
 }
 
@@ -115,26 +160,55 @@ func (a *tokenAuth) Login(ctx context.Context, client *api.Client) (*api.Secret,
 		return nil, fmt.Errorf("openbao: token auth: lookup-self: %w", err)
 	}
 
-	ttl := 0
-	renewable := false
-	if secret != nil && secret.Data != nil {
-		if v, ok := secret.Data["ttl"]; ok {
-			parsed, err := parseTTL(v)
-			if err != nil {
-				return nil, fmt.Errorf("openbao: token auth: parsing ttl: %w", err)
-			}
-			ttl = parsed
+	// Phase 15 / R2-new / plan.md Theme 44: positive lookup-self proof.
+	//
+	// The prior implementation would silently synthesise a SecretAuth
+	// with a non-renewable, zero-TTL fallback whenever the lookup-self
+	// payload was absent or partial. Downstream, the
+	// TokenLifecycleManager interprets a non-renewable auth as "don't
+	// start a renew watcher", so a degraded or spoofed lookup-self
+	// response would permanently disable token renewal without any
+	// signal. We now require the lookup to positively confirm the
+	// token (1) exists, (2) matches the supplied string (with the
+	// hashed-service-token prefix tolerance Vault Agent uses), and
+	// (3) has an accessor — then populate SecretAuth from the live
+	// data instead of fabricating a fallback. See T192 structural
+	// sanity check (rg 'Renewable:\s*false' pkg/openbao/auth.go must
+	// return empty) for the post-condition pinned by plan.md
+	// Post-R5-v2 Gate item 12.
+	if secret == nil || secret.Data == nil {
+		requestID := ""
+		if secret != nil {
+			requestID = secret.RequestID
 		}
-		if v, ok := secret.Data["renewable"]; ok {
-			if b, boolOK := v.(bool); boolOK {
-				renewable = b
-			}
-		}
+		return nil, fmt.Errorf("openbao: token auth: %w: request_id=%s", errLookupSelfEmpty, requestID)
 	}
+
+	id := ifaceString(secret.Data, "id")
+	if id == "" {
+		return nil, fmt.Errorf("openbao: token auth: %w: id field missing or empty", errLookupSelfEmpty)
+	}
+	trimToken := strings.TrimSpace(token)
+	trimID := strings.TrimSpace(id)
+	if trimID != trimToken && !strings.HasPrefix(trimToken, trimID) {
+		return nil, fmt.Errorf("openbao: token auth: %w", errLookupSelfTokenMismatch)
+	}
+
+	accessor := ifaceString(secret.Data, "accessor")
+	if accessor == "" {
+		return nil, fmt.Errorf("openbao: token auth: %w", errLookupSelfMissingAccessor)
+	}
+
+	ttl, err := ifaceInt(secret.Data, "ttl")
+	if err != nil {
+		return nil, fmt.Errorf("openbao: token auth: parsing ttl: %w", err)
+	}
+	renewable := ifaceBool(secret.Data, "renewable")
 
 	return &api.Secret{
 		Auth: &api.SecretAuth{
 			ClientToken:   token,
+			Accessor:      accessor,
 			LeaseDuration: ttl,
 			Renewable:     renewable,
 		},
@@ -237,6 +311,56 @@ func zeroBytes(b []byte) {
 	for i := range b {
 		b[i] = 0
 	}
+}
+
+// ifaceString extracts a string field from the untyped `map[string]interface{}`
+// that the OpenBao Go SDK produces when it decodes a lookup-self payload.
+// Returns "" if the key is absent or the value is not a string — callers
+// are expected to validate non-emptiness. (Phase 15 / T190)
+func ifaceString(m map[string]interface{}, key string) string {
+	if m == nil {
+		return ""
+	}
+	v, ok := m[key]
+	if !ok {
+		return ""
+	}
+	s, _ := v.(string)
+	return s
+}
+
+// ifaceInt extracts an integer field from the untyped lookup-self payload,
+// tolerating the three numeric shapes the SDK may return depending on
+// json.Decoder configuration: `float64` (default), `int64`, and
+// `json.Number` (when UseNumber() is enabled). Returns 0 with no error
+// when the key is absent so callers can treat "not set" as the zero
+// value; returns an error only when the key is present but decodes to
+// an unsupported type. (Phase 15 / T190)
+func ifaceInt(m map[string]interface{}, key string) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	v, ok := m[key]
+	if !ok {
+		return 0, nil
+	}
+	return parseTTL(v)
+}
+
+// ifaceBool extracts a boolean field from the untyped lookup-self payload.
+// Returns false if the key is absent or the value is not a bool — callers
+// that need to distinguish "absent" from "present and false" should read
+// the map directly. (Phase 15 / T190)
+func ifaceBool(m map[string]interface{}, key string) bool {
+	if m == nil {
+		return false
+	}
+	v, ok := m[key]
+	if !ok {
+		return false
+	}
+	b, _ := v.(bool)
+	return b
 }
 
 // parseTTL accepts the TTL value shapes OpenBao's SDK returns

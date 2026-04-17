@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -434,7 +435,9 @@ func TestTokenAuth_Login_HappyPath_WithRenewableTTL(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/v1/auth/token/lookup-self") {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"data":{"ttl":3600,"renewable":true}}`))
+			// Phase 15 / T190: lookup-self must include id + accessor for the
+			// positive-proof gate (R2-new / Theme 44) to accept the response.
+			_, _ = w.Write([]byte(`{"data":{"id":"s.token-value","accessor":"acc-123","ttl":3600,"renewable":true}}`))
 			return
 		}
 		w.WriteHeader(http.StatusNotFound)
@@ -457,6 +460,7 @@ func TestTokenAuth_Login_HappyPath_WithRenewableTTL(t *testing.T) {
 	secret, err := am.Login(context.Background(), client)
 	require.NoError(t, err)
 	assert.Equal(t, "s.token-value", secret.Auth.ClientToken)
+	assert.Equal(t, "acc-123", secret.Auth.Accessor)
 	assert.Equal(t, 3600, secret.Auth.LeaseDuration)
 	assert.True(t, secret.Auth.Renewable)
 }
@@ -465,7 +469,7 @@ func TestTokenAuth_Login_UnparseableTTL_Errors(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/v1/auth/token/lookup-self") {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"data":{"ttl":"not-a-number"}}`))
+			_, _ = w.Write([]byte(`{"data":{"id":"s.token-value","accessor":"acc-123","ttl":"not-a-number"}}`))
 			return
 		}
 		w.WriteHeader(http.StatusNotFound)
@@ -503,4 +507,213 @@ func TestTokenAuth_Login_MissingTokenFile(t *testing.T) {
 	_, err = am.Login(context.Background(), client)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "reading token")
+}
+
+// tokenLookupServer is a shared helper for the T191 regression tests. It
+// spins up an httptest server that responds to /v1/auth/token/lookup-self
+// with the supplied raw JSON body (status 200) and returns 404 for any
+// other path. Centralising the plumbing keeps each table entry focused on
+// the payload shape that exercises one specific failure mode from
+// plan.md Theme 44 (R2-new). (Phase 15 / T191)
+func tokenLookupServer(t *testing.T, body string) *httptest.Server {
+	t.Helper()
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/v1/auth/token/lookup-self") {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(body))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
+	ts := httptest.NewServer(handler)
+	t.Cleanup(ts.Close)
+	return ts
+}
+
+// tokenLoginForTest wires a tokenAuth against the supplied httptest server
+// and returns the Login result plus the resolved *api.Secret so each T191
+// regression test can assert on both the typed sentinel and (for the
+// happy-path test) the populated fields. (Phase 15 / T191)
+func tokenLoginForTest(t *testing.T, ts *httptest.Server, token string) (*api.Secret, error) {
+	t.Helper()
+
+	cfg := api.DefaultConfig()
+	cfg.Address = ts.URL
+	cfg.MaxRetries = 0
+	client, err := api.NewClient(cfg)
+	require.NoError(t, err)
+
+	am, err := NewAuthMethod(AuthConfig{
+		Method: "token",
+		Token:  TokenAuthConfig{TokenFile: writeFile(t, token)},
+	})
+	require.NoError(t, err)
+
+	return am.Login(context.Background(), client)
+}
+
+// TestTokenAuth_Login_RejectsEmptyLookupPayload pins the first leg of
+// R2-new / plan.md Theme 44 point 1: when /v1/auth/token/lookup-self
+// returns HTTP 200 with a `data: null` body, tokenAuth.Login must refuse
+// to synthesise a SecretAuth and instead surface errLookupSelfEmpty so
+// callers can distinguish "lookup accepted the request but produced no
+// usable data" from a transport error. Prior to T190 this payload was
+// silently downgraded to Renewable: false, LeaseDuration: 0. (Phase 15 / T191)
+func TestTokenAuth_Login_RejectsEmptyLookupPayload(t *testing.T) {
+	ts := tokenLookupServer(t, `{"data":null}`)
+
+	secret, err := tokenLoginForTest(t, ts, "s.token-value")
+
+	require.Error(t, err)
+	assert.Nil(t, secret)
+	assert.ErrorIs(t, err, errLookupSelfEmpty)
+}
+
+// TestTokenAuth_Login_RejectsTokenMismatch pins plan.md Theme 44 point 2:
+// when the lookup-self payload returns an `id` that neither equals the
+// supplied token nor is a prefix of it (the hashed-service-token form
+// OpenBao/Vault Agent emit for some token types), tokenAuth.Login must
+// fail with errLookupSelfTokenMismatch rather than trust the response.
+// A genuine mismatch typically indicates a client-pool confusion or a
+// compromised-token path and MUST NOT silently succeed. (Phase 15 / T191)
+func TestTokenAuth_Login_RejectsTokenMismatch(t *testing.T) {
+	ts := tokenLookupServer(t, `{"data":{"id":"totally-different-token","accessor":"acc-1","ttl":60,"renewable":true}}`)
+
+	secret, err := tokenLoginForTest(t, ts, "s.token-value")
+
+	require.Error(t, err)
+	assert.Nil(t, secret)
+	assert.ErrorIs(t, err, errLookupSelfTokenMismatch)
+}
+
+// TestTokenAuth_Login_RejectsMissingAccessor pins plan.md Theme 44
+// point 3: every real OpenBao token has an accessor, so a well-formed
+// lookup-self payload that matches the supplied token but carries an
+// empty `accessor` field is either malformed or the response of a proxy
+// we must not trust. tokenAuth.Login must surface
+// errLookupSelfMissingAccessor in that case. (Phase 15 / T191)
+func TestTokenAuth_Login_RejectsMissingAccessor(t *testing.T) {
+	ts := tokenLookupServer(t, `{"data":{"id":"s.token-value","accessor":"","ttl":60,"renewable":true}}`)
+
+	secret, err := tokenLoginForTest(t, ts, "s.token-value")
+
+	require.Error(t, err)
+	assert.Nil(t, secret)
+	assert.ErrorIs(t, err, errLookupSelfMissingAccessor)
+}
+
+// TestTokenAuth_Login_PopulatesSecretAuthFromLookup is the positive-
+// path counterpart to the three rejection tests above: when lookup-self
+// returns a well-formed payload, tokenAuth.Login MUST propagate the
+// real `ttl`, `renewable`, and `accessor` fields into the returned
+// *api.Secret.Auth instead of the pre-T190 synthesised
+// Renewable: false, LeaseDuration: 0 placeholder. That placeholder used
+// to permanently disable the TokenLifecycleManager's renew watcher for
+// any degraded lookup; this test ensures the live values win.
+// (Phase 15 / T191 / plan.md Theme 44)
+func TestTokenAuth_Login_PopulatesSecretAuthFromLookup(t *testing.T) {
+	ts := tokenLookupServer(t, `{"data":{"id":"s.token-value","accessor":"acc-abc","ttl":7200,"renewable":true}}`)
+
+	secret, err := tokenLoginForTest(t, ts, "s.token-value")
+
+	require.NoError(t, err)
+	require.NotNil(t, secret)
+	require.NotNil(t, secret.Auth)
+	assert.Equal(t, "s.token-value", secret.Auth.ClientToken)
+	assert.Equal(t, "acc-abc", secret.Auth.Accessor)
+	assert.Equal(t, 7200, secret.Auth.LeaseDuration)
+	assert.True(t, secret.Auth.Renewable)
+}
+
+// TestAuthMethods_RejectEmptyClientToken is the T188 regression guard for
+// R1-new (plan.md Theme 43 point 1). Each Login path whose payload crosses
+// the network (jwt, approle) must refuse a protocol-valid response that
+// pairs a non-nil SecretAuth with a zero-length ClientToken: handing that
+// token to api.Client.SetToken would silently downgrade every subsequent
+// request to unauthenticated. The tests pin the typed errEmptyClientToken
+// sentinel via errors.Is so callers (NewProvider, retryReauth) and any
+// future refactor keep the same contract; tokenAuth has its own positive
+// lookup-self proof in Phase 15d and is intentionally out of scope here.
+func TestAuthMethods_RejectEmptyClientToken(t *testing.T) {
+	cases := []struct {
+		name       string
+		loginPath  string
+		buildAuth  func(t *testing.T) AuthConfig
+		wantSubstr string
+	}{
+		{
+			name:      "jwt",
+			loginPath: "/v1/auth/jwt/login",
+			buildAuth: func(t *testing.T) AuthConfig {
+				return AuthConfig{
+					Method: "jwt",
+					JWT: JWTAuthConfig{
+						SigningKeyFile: rsaKeyFileForAuth(t),
+						Algorithm:      "RS256",
+						Issuer:         "agentkeeper-broker",
+						Subject:        "secret-broker",
+						Audience:       "openbao",
+						TTL:            5 * time.Minute,
+						Role:           "broker",
+					},
+				}
+			},
+			wantSubstr: "jwt auth",
+		},
+		{
+			name:      "approle",
+			loginPath: "/v1/auth/approle/login",
+			buildAuth: func(t *testing.T) AuthConfig {
+				return AuthConfig{
+					Method: "approle",
+					AppRole: AppRoleAuthConfig{
+						RoleIDFile:   writeFile(t, "role-id-value"),
+						SecretIDFile: writeFile(t, "secret-id-value"),
+					},
+				}
+			},
+			wantSubstr: "approle auth",
+		},
+	}
+
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, tc.loginPath) {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write([]byte(`{
+						"request_id": "r",
+						"auth": {"client_token":"","lease_duration":60,"renewable":true}
+					}`))
+					return
+				}
+				w.WriteHeader(http.StatusNotFound)
+			})
+			ts := httptest.NewServer(handler)
+			defer ts.Close()
+
+			cfg := api.DefaultConfig()
+			cfg.Address = ts.URL
+			cfg.MaxRetries = 0
+			client, err := api.NewClient(cfg)
+			require.NoError(t, err)
+
+			am, err := NewAuthMethod(tc.buildAuth(t))
+			require.NoError(t, err)
+			defer func() {
+				if c, ok := am.(io.Closer); ok {
+					_ = c.Close()
+				}
+			}()
+
+			secret, err := am.Login(context.Background(), client)
+			require.Error(t, err, "Login must refuse an empty client_token")
+			require.Nil(t, secret, "no *api.Secret must leak past the guard")
+			assert.True(t, errors.Is(err, errEmptyClientToken),
+				"error must wrap errEmptyClientToken (got %q)", err)
+			assert.Contains(t, err.Error(), tc.wantSubstr,
+				"error must identify the auth method in its message")
+		})
+	}
 }

@@ -9,6 +9,7 @@ package openbao
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +22,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // --- T041: Test helpers for TokenLifecycleManager ---
@@ -459,4 +462,123 @@ func TestNextBackoff_JitterRange(t *testing.T) {
 	}
 	assert.True(t, sawNonZero,
 		"over %d trials nextBackoff must produce at least one non-zero draw — always-zero would mean the RNG seam is dead", trials)
+}
+
+// TestRetryReauth_RejectsEmptyClientToken is the T188 regression guard for
+// R1-new (plan.md Theme 43 point 4). When the configured auth method answers
+// retryReauth with a protocol-valid *api.Secret whose SecretAuth.ClientToken
+// is the empty string, the lifecycle loop must:
+//  1. route through the same degraded-state + backoff ladder as any other
+//     re-auth failure (so operators see a uniform audit surface),
+//  2. tag the failure with reason="empty_client_token" and a zap.Error whose
+//     chain contains errEmptyClientToken (errors.Is must report true), and
+//  3. crucially, NEVER call client.SetToken("") — doing so would silently
+//     downgrade every subsequent OpenBao request to unauthenticated.
+//
+// We drive the loop deterministically via the fake-watcher + fakeAuthMethod
+// scaffolding: the first Login returns an empty-token secret (no gate), then
+// once the manager has reported degraded we open a gate that releases a
+// healthy renewable secret so we can prove the recovery path writes a real
+// token back onto the client.
+func TestRetryReauth_RejectsEmptyClientToken(t *testing.T) {
+	const (
+		initialToken   = "test-token"
+		recoveredToken = "recovered-token"
+	)
+
+	w1 := newFakeWatcher()
+	w2 := newFakeWatcher()
+	factory, _ := watcherFactory(w1, w2)
+
+	recoveryGate := make(chan struct{})
+	emptyTokenSecret := &api.Secret{
+		Auth: &api.SecretAuth{
+			ClientToken:   "",
+			Renewable:     true,
+			LeaseDuration: 60,
+		},
+	}
+	recoverySecret := &api.Secret{
+		Auth: &api.SecretAuth{
+			ClientToken:   recoveredToken,
+			Renewable:     true,
+			LeaseDuration: 300,
+		},
+	}
+	auth := &fakeAuthMethod{
+		results: []fakeAuthResult{
+			{secret: emptyTokenSecret}, // empty ClientToken — must be rejected
+			{secret: recoverySecret, gate: recoveryGate},
+		},
+	}
+
+	core, obs := observer.New(zapcore.DebugLevel)
+	client := lifecycleClient(t, "http://127.0.0.1:0")
+	require.Equal(t, initialToken, client.Token(),
+		"lifecycleClient must start with the sentinel initial token so we can "+
+			"prove retryReauth never overwrites it with the empty string")
+
+	mgr := newLifecycleManager(
+		client, auth,
+		zap.New(core), newOTelInstrumentation(nil, nil),
+	)
+	mgr.newWatcher = factory
+	mgr.initialBackoff = time.Millisecond
+	mgr.maxBackoff = 5 * time.Millisecond
+	mgr.start(renewableAuthSecret(300))
+	defer func() { _ = mgr.Close() }()
+
+	w1.doneCh <- fmt.Errorf("simulated expiry")
+
+	assert.Eventually(t, mgr.IsDegraded, time.Second, time.Millisecond,
+		"manager must enter degraded state after retryReauth rejects empty ClientToken")
+
+	// R1-new assertion A: the live token must NOT have been overwritten with
+	// the empty string. This is the load-bearing invariant — every downstream
+	// OpenBao request still needs a usable token while we retry.
+	assert.Equal(t, initialToken, client.Token(),
+		"client.SetToken must NOT be called with an empty ClientToken; "+
+			"live token must still be %q while degraded", initialToken)
+
+	// R1-new assertion B: the reauth_failed log must carry the typed sentinel
+	// in its error chain and label the reason so operators can tell an empty
+	// token apart from a transport error or a structurally empty auth
+	// response.
+	assert.Eventually(t, func() bool {
+		for _, e := range obs.FilterMessage("openbao.lifecycle.reauth_failed").All() {
+			var (
+				reason   string
+				errField error
+			)
+			for _, f := range e.Context {
+				switch f.Key {
+				case "reason":
+					reason = f.String
+				case "error":
+					if ferr, ok := f.Interface.(error); ok {
+						errField = ferr
+					}
+				}
+			}
+			if reason == "empty_client_token" && errField != nil && errors.Is(errField, errEmptyClientToken) {
+				return true
+			}
+		}
+		return false
+	}, time.Second, time.Millisecond,
+		"expected a reauth_failed log with reason=empty_client_token and an error wrapping errEmptyClientToken")
+
+	// Open the gate — the next Login returns a renewable secret with a real
+	// ClientToken and retryReauth must recover.
+	close(recoveryGate)
+
+	assert.Eventually(t, func() bool { return !mgr.IsDegraded() },
+		time.Second, time.Millisecond,
+		"manager must recover from degraded state once auth method returns a non-empty ClientToken")
+
+	assert.Equal(t, recoveredToken, client.Token(),
+		"client token must be overwritten with the recovered ClientToken on re-auth success")
+
+	assert.GreaterOrEqual(t, auth.callCount(), 2,
+		"retryReauth must have called Login at least twice (empty-token rejection, then recovery)")
 }

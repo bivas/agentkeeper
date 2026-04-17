@@ -2,6 +2,7 @@ package openbao
 
 import (
 	"context"
+	"fmt"
 	"math/rand/v2"
 	"sync"
 	"sync/atomic"
@@ -222,7 +223,7 @@ func (m *TokenLifecycleManager) retryReauth(ctx context.Context) *api.Secret {
 		authSecret, err := m.authMethod.Login(authCtx, m.client)
 		cancel()
 
-		if err == nil && authSecret != nil && authSecret.Auth != nil {
+		if err == nil && authSecret != nil && authSecret.Auth != nil && authSecret.Auth.ClientToken != "" {
 			m.client.SetToken(authSecret.Auth.ClientToken)
 			m.otel.authTotal.Add(ctx, 1, metric.WithAttributes(
 				attribute.String("method", m.authMethod.Name()),
@@ -241,11 +242,24 @@ func (m *TokenLifecycleManager) retryReauth(ctx context.Context) *api.Secret {
 		}
 
 		// Capture the reason we will retry so operators can distinguish a
-		// transport error from a structurally-empty auth response.
+		// transport error from a structurally-empty auth response vs. an
+		// empty ClientToken (R1-new / Phase 15 / plan.md Theme 43 point 4).
+		// An empty ClientToken is NOT transient — the upstream auth method
+		// answered but refused to issue a usable token — but the lifecycle
+		// manager still routes it through the same backoff ladder so the
+		// degraded-state + audit surface stays uniform; operators see the
+		// typed sentinel in the log and reason="empty_client_token" on
+		// metrics.
 		reason := "login_error"
 		if err == nil {
-			reason = "empty_auth_response"
-			err = errEmptyAuthResponse
+			switch {
+			case authSecret == nil || authSecret.Auth == nil:
+				reason = "empty_auth_response"
+				err = errEmptyAuthResponse
+			default:
+				reason = "empty_client_token"
+				err = fmt.Errorf("openbao: reauth: %w: method=%q", errEmptyClientToken, m.authMethod.Name())
+			}
 		}
 
 		m.logger.Error("openbao.lifecycle.reauth_failed",

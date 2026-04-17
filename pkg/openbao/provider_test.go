@@ -3,9 +3,11 @@ package openbao
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -935,4 +937,66 @@ func TestHealth_DelegatesToHealthWithContext(t *testing.T) {
 	hs = p.HealthWithContext(context.Background())
 	assert.True(t, hs.Healthy)
 	assert.Empty(t, hs.Reason)
+}
+
+// TestNewProvider_RejectsEmptyClientToken is the T188 regression guard for
+// R1-new (plan.md Theme 43 point 3). If the configured auth method returns
+// a protocol-valid login response whose SecretAuth.ClientToken is the empty
+// string, NewProvider must fail the startup path rather than quietly handing
+// the empty token to api.Client.SetToken (which would downgrade every
+// subsequent request to unauthenticated). The returned error must wrap the
+// typed errEmptyClientToken sentinel so callers can assert on it via
+// errors.Is, and no downstream OpenBao call (lookup-self, KV read, renew)
+// may fire — we verify that by counting requests on the mock server, which
+// also acts as the in-package proxy for "auditor Close happens exactly once"
+// (the end-to-end auditor/broker cleanup contract is separately pinned by
+// cmd/secret-broker's TestRun_OpenBaoProviderError_ClosesAuditorExactlyOnce).
+func TestNewProvider_RejectsEmptyClientToken(t *testing.T) {
+	var loginCalls, otherCalls int32
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/v1/auth/jwt/login"):
+			atomic.AddInt32(&loginCalls, 1)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{
+				"request_id": "r",
+				"auth": {"client_token":"","lease_duration":60,"renewable":true}
+			}`))
+		default:
+			atomic.AddInt32(&otherCalls, 1)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	ts := httptest.NewServer(handler)
+	defer ts.Close()
+
+	cfg := Config{
+		Address:   ts.URL,
+		KVMount:   "secret",
+		KVVersion: 2,
+		Timeout:   5 * time.Second,
+		Auth: AuthConfig{
+			Method: "jwt",
+			JWT: JWTAuthConfig{
+				SigningKeyFile: rsaKeyFileForAuth(t),
+				Algorithm:      "RS256",
+				Issuer:         "agentkeeper-broker",
+				Subject:        "secret-broker",
+				Audience:       "openbao",
+				TTL:            5 * time.Minute,
+				Role:           "broker",
+			},
+		},
+	}
+
+	p, err := NewProvider(cfg)
+	require.Error(t, err, "NewProvider must refuse an empty client_token")
+	assert.Nil(t, p, "no *Provider must be returned when startup fails")
+	assert.True(t, errors.Is(err, errEmptyClientToken),
+		"error must wrap errEmptyClientToken (got %q)", err)
+
+	assert.Equal(t, int32(1), atomic.LoadInt32(&loginCalls),
+		"exactly one login attempt must have fired")
+	assert.Equal(t, int32(0), atomic.LoadInt32(&otherCalls),
+		"no downstream OpenBao call may fire after the empty-token guard trips")
 }
