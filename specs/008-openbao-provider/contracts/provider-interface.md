@@ -59,9 +59,10 @@ already-unhealthy Table A reason does not override — the Table A
 reason wins so operators see the root cause.
 
 **Table A — `sys/health` → `Reason` mapping (mirrors `plan.md`
-§FR-060 byte-for-byte, 6 rows; row numbering is part of the
-contract and is cited by `plan.md` §Audit Checklist Proof Matrices
-→ Matrix 2 (Error Mapping))**:
+§Per-FR Decisions — FR-060 byte-for-byte, 6 rows; row numbering is
+part of the contract and is cited by `plan.md` §Appendix B —
+Cross-Artifact Traceability row FR-060 (the reviewer anchor set
+that replaces the retired Audit Checklist Proof Matrices))**:
 
 | Row | OpenBao `sys/health` response                                                                                   | `Healthy` | `Reason` (bare token — no `{error}` suffix) |
 |-----|-----------------------------------------------------------------------------------------------------------------|-----------|---------------------------------------------|
