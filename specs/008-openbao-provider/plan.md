@@ -7,6 +7,106 @@
 
 ## Revision History
 
+### R5.7 — Codex LLD Audit Re-plan #5 (AGE-344) (2026-04-19)
+
+> **Re-plan trigger.** Codex LLD Reviewer re-audit on sub-issue
+> AGE-344 (verdict comment `832fe1c8-6508-41f4-8710-f2841e81a0db`,
+> 2026-04-19T07:36Z, run against the post-R5.6 HEAD `160bc77`)
+> returned **FAIL** with 3 findings:
+>
+> 1. **High — wrong test-surface citations.** `plan.md` named
+>    `test/system/openbao_provider_test.go` (in §Source Code), and
+>    `tests/system/us1_openbao_jwt_test.go` +
+>    `tests/system/us4_openbao_approle_test.go` (in §FR-090 file-level
+>    edits, §Test Coverage Summary rows 5–6, §Matrix 1 row I,
+>    §Matrix 4 row 2). The repo's actual planned JWT/AppRole system-test
+>    surfaces are `tests/system/us2_openbao_jwt_test.go` and
+>    `tests/system/us3_openbao_approle_test.go` (per `tasks.md`
+>    T027/T030 and the existing on-disk files), and the OpenBao
+>    system-test directory is `tests/system/`, not `test/system/`.
+>    The "concrete-artifact" + "test-coverage" ledgers were therefore
+>    not executable as written.
+> 2. **High — FR-090 inconsistent legacy-key set.** §Closure
+>    (AGE-341 / AGE-342) Addendum table FR-090 row, §FR-090 Decision
+>    paragraph, §FR-090 canonical YAML comments, §FR-090 Validate()
+>    deny-list bullet, the `TestValidate_LegacyFlatKey_Rejected` test
+>    description, and root `AGENTS.md` *Recent Changes* all named
+>    `mount` / `path` as the pre-closure flat keys removed under
+>    FR-090. The actual pre-closure code (`pkg/openbao/config.go`
+>    `mapstructure` tags) and the canonical migration table in
+>    `contracts/broker-config.md` use `kv_mount` / `path_prefix`. The
+>    LLD therefore did not give a single authoritative reject /
+>    migration set for `Validate()`. Compounding this, the deny-list
+>    listed `tls.ca_file` (which never existed) instead of the actual
+>    pre-closure `tls.ca_cert_file` and omitted the `signing_key_file`
+>    rename + `subject` removal that the migration table treats as
+>    first-class deny entries.
+> 3. **Low — one-way traceability.** §Revision History entry
+>    *Closure (AGE-341 / AGE-342) — Board-Directed FR Remediation
+>    (2026-04-17)* (≈ line 345) forward-links to the trailing
+>    *Closure (AGE-341 / AGE-342) Addendum* (≈ line 3242) but the
+>    addendum had no back-pointer. The audit-checklist hygiene rule
+>    that the two cross-reference each other was therefore only half
+>    satisfied.
+>
+> R5.7 remediates every finding **in place**, inside the same
+> sections that carry the drift, without broadening scope beyond
+> the nine matrices introduced by R5.1 or the six-FR boundary
+> declared in the closure addendum.
+
+**Findings addressed (Codex LLD re-audit #4, AGE-344).**
+
+| # | Severity | Finding summary | Fix surface |
+|---|----------|------------------|-------------|
+| 1 | High     | `plan.md` §Source Code listed `test/system/openbao_provider_test.go` (wrong directory + wrong file — the consolidated single-file form has not existed in this repo since US1 split); §FR-090 file-level edits, §Test Coverage Summary rows 5–6, §Matrix 1 row I, and §Matrix 4 row 2 cited `tests/system/us1_openbao_jwt_test.go` + `tests/system/us4_openbao_approle_test.go`, but the on-disk JWT and AppRole system-test files are `tests/system/us2_openbao_jwt_test.go` (per `tasks.md` T027) and `tests/system/us3_openbao_approle_test.go` (per `tasks.md` T030). §FR-101 file-level edits also generically referenced `us1_…` / `us4_…` / `us6_…`. | §Source Code tree rewritten to enumerate the actual per-US split under `tests/system/` (`us1_openbao_read_test.go` / `us2_openbao_jwt_test.go` / `us3_openbao_approle_test.go` / `us4_openbao_token_test.go` / `us5_openbao_audit_test.go` / `us6_openbao_health_test.go` / `us7_openbao_degraded_test.go`) plus the shared `openbao_helpers_test.go` harness; §Source Code Structure-Decision sentence corrected from `test/system/` to `tests/system/`. §FR-090 file-level edits + §Test Coverage Summary rows 5–6 + §Matrix 1 row I + §Matrix 4 row 2 corrected to the real `us2_openbao_jwt_test.go` + `us3_openbao_approle_test.go` paths. §FR-101 file-level edits enumerate the seven OpenBao system-test files explicitly so no abbreviation can drift again. R5.5 historical entry preserved verbatim (R5.5 cited the wrong filename in good faith — R5.7 corrects the active ledger forward; the §Revision History R5.5 narrative remains as factual record of the R5.5 fix attempt). |
+| 2 | High     | §Closure (AGE-341 / AGE-342) — Board-Directed FR Remediation table FR-090 row, §FR-090 Decision paragraph, §FR-090 canonical YAML comments, §FR-090 Validate() deny-list bullet (in §FR-090 file-level edits), `TestValidate_LegacyFlatKey_Rejected` test description, and root `AGENTS.md` *Recent Changes* entry named `mount` / `path` as the pre-closure flat keys. Actual pre-closure code (`pkg/openbao/config.go` mapstructure tags) and `contracts/broker-config.md` migration table use `kv_mount` / `path_prefix`. Deny-list also incorrectly listed `tls.ca_file` (never existed) instead of `tls.ca_cert_file` and omitted the `signing_key_file` rename + `subject` removal as first-class entries. | All five plan-side sites + the root `AGENTS.md` entry rewritten to the canonical migration set sourced from `contracts/broker-config.md` §Removed vs. Old Schema (the binding migration table per §FR-090 file-level edits): pre-closure flat keys are `kv_mount`, `kv_version`, `path_prefix`, `timeout`, `health_timeout`, shared `auth.mount_path`, `auth.jwt.signing_key_file`, `auth.jwt.subject`, `tls.ca_cert_file`, `tls.client_cert_file`, `tls.client_key_file`. `TestValidate_LegacyFlatKey_Rejected` description rewritten to use `kv_mount:` as the canonical example and explicitly enumerate the full deny-list with cross-reference to the migration table. §FR-090 canonical YAML inline comments corrected (`was flat 'mount'` → `was flat 'kv_mount'`; `was flat 'path'` → `was flat 'path_prefix'`). Root `AGENTS.md` *Recent Changes* entry brought into byte-parity with `contracts/broker-config.md`. |
+| 3 | Low      | §Closure (AGE-341 / AGE-342) Addendum at the tail of `plan.md` had no back-pointer to the §Revision History *Closure (AGE-341 / AGE-342) — Board-Directed FR Remediation (2026-04-17)* entry that opens the closure cycle. The audit-checklist requirement that the two reference each other was only half satisfied. | New first paragraph in §Closure (AGE-341 / AGE-342) Addendum explicitly back-references §Revision History entry *Closure (AGE-341 / AGE-342) — Board-Directed FR Remediation (2026-04-17)*. Existing forward link in the §Revision History entry ("See the *Closure (AGE-341) Addendum* at the end of this document …") is preserved verbatim, so traceability is now bidirectional. |
+
+**No PRD mutation.** R5.7 fixes are confined to test-surface
+naming, the FR-090 legacy-key set, and a single addendum
+back-pointer. The closure FR set (FR-041, FR-060, FR-090, FR-101,
+FR-103, FR-104/FR-105) is unchanged. The §FR-041 6-bucket `reason`
+taxonomy, the §FR-060 4-bucket health-reason enum, and the
+PRD-fidelity surface owned by Track A (Product Owner / AGE-343)
+are all untouched.
+
+**No scope drift.** No new matrix, no new §Test Coverage Summary
+row, no new §Post-Closure Gate item. Edits land inside the
+existing §Source Code tree, the existing §FR-090 + §FR-101 file-level
+edits + §Closure (AGE-341 / AGE-342) Addendum FR-090 table row,
+the existing §Test Coverage Summary rows 5–6, the existing
+§Matrix 1 row I + §Matrix 4 row 2, and the existing §Closure
+(AGE-341 / AGE-342) Addendum opening section. One ancillary edit
+to root `AGENTS.md` *Recent Changes* (canonical migration set
+parity with `contracts/broker-config.md`).
+
+**No code change.** Consistent with the AGE-341 NO-CODE lock,
+R5.7 is strictly documentation. `pkg/openbao/**`,
+`cmd/secret-broker/**`, `deploy/kustomize/**`, and
+`tests/system/**` are untouched. §Test Coverage Summary rows are
+unchanged at the test-name level — only the file paths on rows 5
++ 6 are corrected.
+
+**Review gate impact.** Per the CTO's AGE-341 gate-procedure
+clarification, any `plan.md` modification re-triggers the Codex
+LLD audit (Track B / AGE-344). Product Owner (Track A /
+AGE-343) already returned PASS on R5.2 and is **not**
+re-triggered by R5.7 — R5.7 touches only the test-surface
+citations, the FR-090 legacy-key set, and a single addendum
+back-pointer, none of which mutate the PRD-fidelity surface that
+PO owns. This re-plan therefore:
+
+1. Re-requests Codex LLD audit on AGE-344 (Track B) pointing at
+   the R5.7 diff and the updated §Source Code tree + §FR-090 file-level
+   edits + §FR-101 file-level edits + §Test Coverage Summary
+   rows 5–6 + §Matrix 1 row I + §Matrix 4 row 2 + §Closure
+   (AGE-341 / AGE-342) Addendum FR-090 table row + §Closure
+   Addendum opening back-pointer paragraph + root `AGENTS.md`
+   *Recent Changes* entry.
+2. Posts a status update on AGE-342 enumerating the R5.7
+   re-plan and the single re-triggered review track — this is
+   a *loop status* update, not a board-approval readiness ping.
+
 ### R5.6 — Codex LLD Audit Re-plan #4 (AGE-344) (2026-04-18)
 
 > **Re-plan trigger.** Codex LLD Reviewer re-audit #3 on
@@ -365,7 +465,7 @@ touched. No architectural re-plan is required.
 |-------|----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | FR-041 | High    | Add OTel `metric.Int64Counter` `openbao_token_renewal_errors_total` with `reason` attribute; increment from every `retryReauth` error branch.                                                                                    | `pkg/openbao/otel.go`, `pkg/openbao/token_lifecycle.go`, `pkg/openbao/token_lifecycle_test.go`.                                                               |
 | FR-060 | High    | Replace generic "unhealthy" reason in `Provider.HealthWithContext` with granular `"server uninitialized"` / `"server standby"` / `"server sealed"` / `"server unreachable"` derived from `*api.ResponseError.StatusCode`.       | `pkg/openbao/provider.go`, `pkg/openbao/provider_test.go`, `tests/system/us6_openbao_health_test.go`.                                                         |
-| FR-090 | High    | Reshape `OpenBaoConfig` to the nested PRD schema (Option A): top-level `namespace`, `kv.mount`/`kv.version`/`kv.path_prefix`, per-method `auth.{jwt,approle,token}.mount_path`; drop `mount`/`kv_version`/`path`/shared `auth.mount_path`/`subject`; promote `timeout`/`health_timeout` to hard-coded defaults; permit **only** JWT `audience` (REQUIRED) + `role` (OPTIONAL, Viper default `"broker"` — R5.2) as new PRD fields. | `pkg/openbao/config.go`, `cmd/secret-broker/config.go`, `deploy/kustomize/secret-broker/overlays/openbao/configmap.yaml`, `specs/008-openbao-provider/*`, regression tests. |
+| FR-090 | High    | Reshape `OpenBaoConfig` to the nested PRD schema (Option A): top-level `namespace`, `kv.mount`/`kv.version`/`kv.path_prefix`, per-method `auth.{jwt,approle,token}.mount_path`; drop the canonical pre-closure flat keys per `contracts/broker-config.md` §Removed vs. Old Schema (`kv_mount`, `kv_version`, `path_prefix`, `timeout`, `health_timeout`, shared `auth.mount_path`, `auth.jwt.signing_key_file`, `auth.jwt.subject`, `tls.ca_cert_file`, `tls.client_cert_file`, `tls.client_key_file`); promote `timeout`/`health_timeout` to hard-coded defaults; permit **only** JWT `audience` (REQUIRED) + `role` (OPTIONAL, Viper default `"broker"` — R5.2) as new PRD fields. (R5.7 — `mount`/`path` shorthand replaced with the canonical `kv_mount`/`path_prefix` mapstructure-tag names sourced from `pkg/openbao/config.go` + `contracts/broker-config.md` migration table.) | `pkg/openbao/config.go`, `cmd/secret-broker/config.go`, `deploy/kustomize/secret-broker/overlays/openbao/configmap.yaml`, `specs/008-openbao-provider/*`, regression tests. |
 | FR-101 | Medium  | Swap Testcontainers image pin from `quay.io/openbao/openbao:latest` to `ghcr.io/openbao/openbao:latest`.                                                                                                                           | `tests/system/openbao_helpers_test.go`, `specs/008-openbao-provider/quickstart.md`, `specs/008-openbao-provider/research.md` (R-5 revise).                    |
 | FR-103 | Medium  | `git mv deploy/kustomize/secret-broker/openbao → deploy/kustomize/secret-broker/overlays/openbao/`; update every in-repo reference.                                                                                              | `deploy/kustomize/secret-broker/overlays/openbao/**`, `Makefile`, `specs/008-openbao-provider/{plan,quickstart,tasks}.md`.                                    |
 | FR-104 + FR-105 | Medium | Add cert-manager `Certificate` manifests for (a) JWT RS256 signing key and (b) OpenBao mTLS client cert under the new overlay path; document prerequisites + `Secret`→ConfigMap path mapping in overlay README and quickstart.                 | `deploy/kustomize/secret-broker/overlays/openbao/certmanager.yaml` (new), `deploy/kustomize/secret-broker/overlays/openbao/README.md` (new), `specs/008-openbao-provider/quickstart.md`. |
@@ -755,8 +855,15 @@ cmd/secret-broker/
 ├── config.go                  # MODIFIED: +OpenBaoConfig in ProviderConfig + defaults
 └── main.go                    # MODIFIED: +openbao provider construction + io.Closer shutdown
 
-test/system/
-└── openbao_provider_test.go   # Testcontainers system tests (all 7 user stories)
+tests/system/                                       # path corrected R5.7 — was 'test/system/' which never existed in this repo
+├── openbao_helpers_test.go    # Testcontainers harness shared by all OpenBao US tests (image pin lives here per FR-101)
+├── us1_openbao_read_test.go   # US1: KV v2 read with static-token auth
+├── us2_openbao_jwt_test.go    # US2: JWT auth → secret retrieval (FR-090 fixture YAML updated to nested shape)
+├── us3_openbao_approle_test.go # US3: AppRole auth → secret retrieval (FR-090 fixture YAML updated to nested shape)
+├── us4_openbao_token_test.go  # US4: static-token auth E2E
+├── us5_openbao_audit_test.go  # US5: audit-trail correlation
+├── us6_openbao_health_test.go # US6: health-state reporting (FR-060 reason taxonomy)
+└── us7_openbao_degraded_test.go # US7: degraded-state token-revocation recovery
 
 deploy/kustomize/secret-broker/overlays/openbao/   # path renamed per FR-103 / Closure R5.1
 ├── kustomization.yaml         # Overlay extending base
@@ -771,7 +878,8 @@ deploy/kustomize/secret-broker/overlays/openbao/   # path renamed per FR-103 / C
 convention. `pkg/openbao/` isolates the `openbao/api/v2` dependency from the
 rest of the codebase. `pkg/jwtissuer/` is a standalone utility usable by other
 services. Existing files are modified in place (errors, broker service, config,
-main). System tests co-locate with existing tests in `test/system/`.
+main). System tests co-locate with existing tests in `tests/system/` (R5.7
+correction — pre-R5.7 prose mistakenly named `test/system/`).
 
 ## Complexity Tracking
 
@@ -3241,6 +3349,19 @@ changes accompany this commit.
 
 ## Closure (AGE-341 / AGE-342) Addendum — Board-Directed FR Remediation (2026-04-17)
 
+**Cross-reference (R5.7).** This addendum is the file-level
+companion to the §Revision History entry *Closure (AGE-341 /
+AGE-342) — Board-Directed FR Remediation (2026-04-17)* at the top
+of this document. The two MUST be read together: the §Revision
+History entry sets the governance authority (board directive,
+Company Policy #9 override, two-track parallel review) and the
+addendum here binds the per-FR file-level edits, test coverage,
+and execution ordering. The §Revision History entry forward-links
+to this addendum ("See the *Closure (AGE-341) Addendum* at the
+end of this document …"); this paragraph is the matching
+back-pointer so the audit-checklist hygiene rule (matching
+forward + back references) is satisfied bidirectionally.
+
 **Authority.** Board directive AGE-341 (status: `hold`; board
 comment from the CTO dated 2026-04-17) re-opens
 `008-openbao-provider` solely to close six named Feature Requests
@@ -3411,9 +3532,21 @@ MUST be updated — none exist in-repo (verified by rg).
 #### FR-090 — Nested config schema (Option A)
 
 **Decision.** Reshape `OpenBaoConfig` to the nested PRD schema.
-The pre-closure flat keys `mount`, `kv_version`, `path`,
-`auth.mount_path`, and `auth.jwt.subject` are **removed** — there
-is no backward-compat aliasing layer. `timeout` and
+The canonical pre-closure flat-key set sourced from
+`pkg/openbao/config.go` `mapstructure` tags (the actual on-disk
+shape) and the migration table in
+`contracts/broker-config.md` §Removed vs. Old Schema is
+**removed** — there is no backward-compat aliasing layer. The
+removed set is, in full: `kv_mount`, `kv_version`, `path_prefix`,
+`timeout`, `health_timeout`, shared `auth.mount_path`,
+`auth.jwt.signing_key_file` (renamed to `auth.jwt.key_file` under
+the nested JWT block), `auth.jwt.subject`, `tls.ca_cert_file`,
+`tls.client_cert_file`, `tls.client_key_file`. (R5.7 corrected the
+pre-R5.7 shorthand `mount`/`path` — which never matched the
+mapstructure tags — to the canonical `kv_mount`/`path_prefix` form,
+and added the missing `signing_key_file` rename + flat TLS keys
+that the migration table treats as first-class deny entries.)
+`timeout` and
 `health_timeout` are promoted to hard-coded unexported defaults
 (`defaultRequestTimeout = 10 * time.Second`,
 `defaultHealthTimeout = 2 * time.Second`) and removed from the
@@ -3439,9 +3572,9 @@ provider:
     address: "https://openbao.example.svc:8200"
     namespace: ""               # optional; propagated to client via X-Vault-Namespace
     kv:
-      mount: "secret"            # was flat `mount`
+      mount: "secret"            # was flat `kv_mount` (R5.7 — corrected from `mount`; pre-closure mapstructure tag is `kv_mount`)
       version: "v2"              # was flat `kv_version`; only "v1" / "v2" accepted
-      path_prefix: "agentkeeper"   # was flat `path`; validation: no leading "/", no trailing "/", no "//", no ".." (M1 rules preserved)
+      path_prefix: "agentkeeper"   # was flat `path_prefix` (R5.7 — corrected from `path`; pre-closure mapstructure tag is `path_prefix`); validation: no leading "/", no trailing "/", no "//", no ".." (M1 rules preserved)
     auth:
       method: "jwt"              # or "approle" | "token"
       jwt:
@@ -3515,16 +3648,25 @@ reviewer-blocking drift. In particular:
     `RoleIDFile` + `SecretIDFile`.
   - When `Auth.Method == "token"`, require `TokenFile`.
   - `Namespace` is optional and uninterpreted (pass-through).
-  - Reject any legacy flat keys found in the decoded map
-    (`address`-peer-level `mount`, `kv_version`, `path`, `mount_path`,
-    `signing_key_file`, `timeout`, `health_timeout`, `tls.ca_file`,
-    `tls.client_cert_file`, `tls.client_key_file`) with a
-    `fmt.Errorf("openbao: legacy flat key %q is not supported after
-    FR-090 reshape; see specs/008-openbao-provider/contracts/broker-config.md",
+  - Reject any legacy flat keys found in the decoded map. The
+    deny-list is sourced byte-for-byte from
+    `contracts/broker-config.md` §Removed vs. Old Schema (the
+    binding migration table per §FR-090 file-level edits) and is the
+    single canonical reject set for `Validate()`: `address`-peer-level
+    `kv_mount`, `kv_version`, `path_prefix`, `timeout`,
+    `health_timeout`, shared `auth.mount_path`,
+    `auth.jwt.signing_key_file` (renamed to `auth.jwt.key_file`),
+    `auth.jwt.subject` (removed entirely), `tls.ca_cert_file`,
+    `tls.client_cert_file`, `tls.client_key_file`. Each rejection
+    surfaces `fmt.Errorf("openbao: legacy flat key %q is not supported
+    after FR-090 reshape; see specs/008-openbao-provider/contracts/broker-config.md",
     key)`. Enforced via viper's `AllowEmptyEnv(false)` + an explicit
-    `sliceContains`-style check inside `Validate()` against a frozen
-    deny-list. Unit-tested in `pkg/openbao/config_test.go`
-    (`TestValidate_LegacyFlatKey_Rejected`).
+    `sliceContains`-style check inside `Validate()` against the
+    frozen deny-list above. Unit-tested in `pkg/openbao/config_test.go`
+    (`TestValidate_LegacyFlatKey_Rejected`). (R5.7 — pre-R5.7 list
+    used `mount` / `path` shorthand and `tls.ca_file` which never
+    existed in `pkg/openbao/config.go`; the corrected names match the
+    actual mapstructure tags and the migration table.)
 - `cmd/secret-broker/config.go` — rewrite Viper defaults + env-var
   bindings for the nested keys (e.g.
   `AGENTKEEPER_PROVIDER_OPENBAO_KV_MOUNT`,
@@ -3561,18 +3703,32 @@ reviewer-blocking drift. In particular:
      with `"openbao: auth.jwt.role must be non-empty when explicitly set"`
      (R5.2 PO-fidelity fix, 2026-04-17).
   4. `TestValidate_LegacyFlatKey_Rejected` — YAML with top-level
-     `mount:` (pre-closure flat key) either fails strict decode
-     or surfaces a validation error that names `kv.mount` as the
-     replacement. (Strict decode is the preferred path; Viper's
-     default is lenient, so `pkg/openbao/config.go` MUST call
-     `viper.UnmarshalExact` or equivalent — the test pins that
-     behavior.)
+     `kv_mount:` (the canonical pre-closure flat key per
+     `pkg/openbao/config.go` mapstructure tags + the
+     `contracts/broker-config.md` migration table) either fails
+     strict decode or surfaces a validation error that names
+     `kv.mount` as the replacement. The same test exercises the
+     full canonical deny-list — `kv_mount`, `kv_version`,
+     `path_prefix`, `timeout`, `health_timeout`,
+     `auth.mount_path`, `auth.jwt.signing_key_file`,
+     `auth.jwt.subject`, `tls.ca_cert_file`, `tls.client_cert_file`,
+     `tls.client_key_file` — as table-driven sub-cases so any
+     future drift between the YAML reject-list and the migration
+     table fails the test. (R5.7 corrected the example key from
+     `mount:` to `kv_mount:` to match the actual pre-closure
+     mapstructure tag.) Strict decode is the preferred path;
+     Viper's default is lenient, so `pkg/openbao/config.go` MUST
+     call `viper.UnmarshalExact` or equivalent — the test pins
+     that behavior.
   5. `TestValidate_NamespacePassThrough` — non-empty `namespace`
      round-trips without sanitization.
-- `tests/system/us1_openbao_jwt_test.go` + `us4_openbao_approle_test.go`
+- `tests/system/us2_openbao_jwt_test.go` + `tests/system/us3_openbao_approle_test.go`
   — update the temporary `openbao_config.yaml` fixtures to the
   nested shape. No logic changes expected — the structural
-  rename is the whole diff.
+  rename is the whole diff. (R5.7 — pre-R5.7 wrongly referenced
+  `us1_openbao_jwt_test.go` + `us4_openbao_approle_test.go`; the
+  on-disk JWT/AppRole files are `us2_…` + `us3_…` per `tasks.md`
+  T027/T030.)
 
 **Breaking-change mitigation.** The config reshape **is** a
 breaking change for any operator who hand-crafted a YAML for
@@ -3608,7 +3764,18 @@ via the normal Theme 32 verification loop.
 
 No unit tests are added for FR-101 — it is a registry swap, not
 a behavior change. System tests continue to run against the new
-image via the existing `us1_…` / `us4_…` / `us6_…` tests.
+image via the existing OpenBao system-test fleet (R5.7 — full
+enumeration to prevent abbreviation drift):
+`tests/system/us1_openbao_read_test.go`,
+`tests/system/us2_openbao_jwt_test.go`,
+`tests/system/us3_openbao_approle_test.go`,
+`tests/system/us4_openbao_token_test.go`,
+`tests/system/us5_openbao_audit_test.go`,
+`tests/system/us6_openbao_health_test.go`, and
+`tests/system/us7_openbao_degraded_test.go`. All seven share the
+single Testcontainers harness in
+`tests/system/openbao_helpers_test.go` (the only file edited under
+FR-101).
 
 #### FR-103 — Kustomize overlay path rename
 
@@ -3703,8 +3870,8 @@ All other test files remain untouched.
 | Unit | `pkg/openbao/provider_test.go` | `TestMapHealthReason_*` (table; 8 rows — 6 canonical reasons + nil-error/nil-SealStatus + non-ResponseError-wrapped error) | FR-060 | `make test-unit` / `go test ./pkg/openbao/...` |
 | Unit | `pkg/openbao/config_test.go` | `TestLoad_NestedSchema_HappyPath`, `TestValidate_MissingAudience_RejectsJWT`, `TestValidate_MissingRole_UsesDefault`, `TestValidate_ExplicitEmptyRole_Rejected`, `TestValidate_LegacyFlatKey_Rejected`, `TestValidate_NamespacePassThrough`, `TestValidate_TLSClient_RequiresBothCertAndKey` (R5.5 — formerly orphan-cited by Matrix 4 row 3), `TestValidate_SkipVerifyWithoutCA_Rejected` (R5.5 — formerly orphan-cited by Matrix 4 row 4), `TestValidate_KVPathPrefix_RejectsTraversal` (R5.5 — formerly orphan-cited by Matrix 4 row 7) | FR-090 (TLS rows additionally pin the FR-104 cert-manager surface under Validate()) | `make test-unit` / `go test ./pkg/openbao/...` |
 | System | `tests/system/us6_openbao_health_test.go` | `TestHealth_Uninitialized_ReportsReason`, `TestHealth_Sealed_ReportsReason` (standby skipped via `t.Skipf`) | FR-060 | `make test-system` / `go test -tags=system ./tests/system/...` |
-| System | `tests/system/us1_openbao_jwt_test.go` | Fixture YAML updated to nested shape; `aud` + `role` asserted in login body | FR-090 | `make test-system` |
-| System | `tests/system/us4_openbao_approle_test.go` | Fixture YAML updated to nested shape (per-method `mount_path`) | FR-090 | `make test-system` |
+| System | `tests/system/us2_openbao_jwt_test.go` | Fixture YAML updated to nested shape; `aud` + `role` asserted in login body (R5.7 — file path corrected from pre-R5.7 `us1_openbao_jwt_test.go`; the on-disk JWT system test is `us2_…` per `tasks.md` T027) | FR-090 | `make test-system` |
+| System | `tests/system/us3_openbao_approle_test.go` | Fixture YAML updated to nested shape (per-method `mount_path`) (R5.7 — file path corrected from pre-R5.7 `us4_openbao_approle_test.go`; the on-disk AppRole system test is `us3_…` per `tasks.md` T030) | FR-090 | `make test-system` |
 | System | `tests/system/openbao_helpers_test.go` | Image pin swap (no new test); system suite exercises GHCR image end-to-end | FR-101 | `make test-system` |
 | Kustomize render | `deploy/kustomize/secret-broker/overlays/openbao/` | `kubectl kustomize` MUST render cleanly under the new overlay path; this is the existing Theme 10 / Theme 33 coverage (pre-closure) applied to the renamed path. | FR-103 | `make kustomize-overlays` (new — `kubectl kustomize deploy/kustomize/secret-broker/overlays/openbao/ > /dev/null`) / existing `make verify-deploy` |
 | Kustomize render + kubeval | `deploy/kustomize/secret-broker/overlays/openbao/certmanager.yaml` (+ updated `kustomization.yaml`) | Overlay render MUST include both `Certificate` resources (`broker-jwt-signing-key`, `broker-openbao-client`); `kubeval` (or `kubeconform`) accepts the manifest. | FR-104 + FR-105 | `make kustomize-overlays` + `make kubeval-overlays` (both covered by the existing overlay verification target). |
@@ -3871,7 +4038,7 @@ only (per Company Policy; the override from AGE-341 relaxes the
 
 | Principle | How this closure satisfies it | Proof (file + anchor) |
 |-----------|-------------------------------|-----------------------|
-| I. Test-First Delivery | Every runtime FR ships its unit tests in the SAME commit as the runtime change (C/D/E in §Execution Ordering); system tests cover every closure user story (US1/US4/US6); §Execution Ordering forbids interim red trees. §Test Coverage Summary is binding and lists every added/updated test by name with its make-target. | `plan.md` §Execution Ordering commits C, D, E; §Test Coverage Summary table (10 rows across `pkg/openbao/{config,provider,token_lifecycle}_test.go` + `tests/system/us{1,4,6}_openbao_*_test.go` + `tests/system/openbao_helpers_test.go`); §Post-Closure Gate items 3–4 (`make test-unit`, `make test-system` are mandatory pre-merge gates). |
+| I. Test-First Delivery | Every runtime FR ships its unit tests in the SAME commit as the runtime change (C/D/E in §Execution Ordering); system tests cover every closure user story (US2 JWT / US3 AppRole / US6 Health); §Execution Ordering forbids interim red trees. §Test Coverage Summary is binding and lists every added/updated test by name with its make-target. (R5.7 — closure user-story enumeration corrected from pre-R5.7 `US1/US4/US6`; the on-disk JWT/AppRole tests are `us2_…`/`us3_…` per `tasks.md` T027/T030.) | `plan.md` §Execution Ordering commits C, D, E; §Test Coverage Summary table (10 rows across `pkg/openbao/{config,provider,token_lifecycle}_test.go` + `tests/system/us{2,3,6}_openbao_*_test.go` + `tests/system/openbao_helpers_test.go`); §Post-Closure Gate items 3–4 (`make test-unit`, `make test-system` are mandatory pre-merge gates). |
 | II. Simple, Production-Grade Design | No new external Go dependencies beyond the two already declared in Technical Context (`github.com/openbao/openbao/api/v2`, `github.com/golang-jwt/jwt/v5`); `timeout` / `health_timeout` promoted to unexported `defaultRequestTimeout = 10s` / `defaultHealthTimeout = 2s` constants (no speculative YAML knobs); FR-090 nested schema reuses `viper.UnmarshalExact` + a legacy-flat-key deny-list (no custom parser, no silent aliasing layer); FR-103 keeps the overlay self-contained with no new kustomize base. No hidden state — all config is viper-decoded and `Validate()` rejects legacy keys with a pointer to `contracts/broker-config.md`. | `plan.md` §Technical Context (dependency list); §FR-090 Decision paragraph (unexported timeout constants) + Validate() deny-list bullet 8 + `defaultRequestTimeout` / `defaultHealthTimeout` named constants; §FR-103 Decision ("No kustomize base or other overlay is introduced"); §Matrix 6 (Startup Validation) rows 8–10. |
 | III. Explicit Layer Boundaries | Provider (`pkg/openbao`), config surface (`cmd/secret-broker/config.go`), transport (broker HTTP + MCP — untouched under this closure), deploy (`deploy/kustomize/secret-broker/overlays/openbao/`), and contracts (`contracts/*.md`) each own their seam; no layer mixes concerns under this closure. Contracts are updated in lockstep with the runtime plan — Matrix 8 enforces byte-parity across artifacts so the layer boundary is not silently crossed via drift. | `plan.md` §Source Code directory listing; §FR-103 overlay-path rename (deploy seam only); `contracts/broker-config.md` (FR-090 YAML canonical), `contracts/provider-interface.md` §Health (FR-060), `contracts/auth-method.md` (FR-090 JWT); §Matrix 8 (Artifact Consistency) 11 cross-artifact rows. |
 | IV. Interface-Driven Composition | `SecretProvider` + `HealthWithContext` interfaces unchanged under this closure — FR-060 adds a stable-API `Reason` string at the existing `Health` seam rather than widening it; FR-041 adds the OTel counter through the existing metrics seam; D-2 "io.Closer without interface change" invariant preserved; no new Go interfaces introduced; JWT `role` binds an OpenBao-policy seam without broker-side interface coupling. | `plan.md` §D-2 "io.Closer Without Interface Change"; §FR-041 "Increment sites (binding)" paragraph (uses existing metrics seam); §FR-060 (Reason field as "stable API"); `contracts/provider-interface.md` §Health reason-taxonomy rules (binding). |
@@ -3922,7 +4089,7 @@ Result: **PASS** — every observability commitment has a cited plan/research/co
 | Area                              | Rule under this closure                                                                 | CWE / OWASP                                                                                                       | Proof                                                                                                                                                                                 |
 |-----------------------------------|-----------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | JWT key material                  | Read from `auth.jwt.key_file` (PEM); **never** logged; never embedded in YAML.          | CWE-532 *Insertion of Sensitive Information into Log File*; OWASP **A09:2021 — Security Logging and Monitoring Failures**. | `plan.md` §FR-090 schema block (`key_file: "/var/run/broker/jwt/tls.key"` — a filesystem path, not the key itself); §Theme 14 "Credential Memory Hygiene" (never-log invariant, preserved); existing file-hygiene unit tests `TestReadTrimmedFile_*` in `pkg/openbao/auth_test.go` cover the secret-path-to-string boundary (R5.5 — re-anchored; the pre-R5.5 reference to `TestSignToken_NeverLogsKeyMaterial` cited a test that was never introduced under this closure, because the closure adds no new log-emission site and Theme 14 preserves the never-log invariant verbatim). |
-| JWT claims                        | `aud = audience` (REQUIRED), `role = role` (OPTIONAL, Viper default `"broker"` — R5.2), `sub = "<issuer>/<role>"` derived at sign time from the resolved role. No shared pre-closure `auth.jwt.subject`. | CWE-798 *Use of Hard-coded Credentials* (role default is a policy-handle, not a credential); OWASP **A07:2021 — Identification and Authentication Failures**. | `plan.md` §FR-090 (`pkg/openbao/auth.go` claim-build edit); `contracts/auth-method.md` §JWT login body (post-FR-090, R5.2); unit tests `TestValidate_MissingAudience_RejectsJWT`, `TestValidate_MissingRole_UsesDefault`, `TestValidate_ExplicitEmptyRole_Rejected` (Test Coverage Summary row 3 — `pkg/openbao/config_test.go`); system-test coverage via `tests/system/us1_openbao_jwt_test.go` "Fixture YAML updated to nested shape; `aud` + `role` asserted in login body" (Test Coverage Summary row 5) (R5.5 — re-anchored: dropped fictional `TestLogin_BindsConfiguredRole`; the us1 fixture-YAML change on the existing `us1_openbao_jwt_test.go` already covers the claim assertion, and the Test Coverage Summary row pointer was also off-by-two — row 1 is `token_lifecycle_test.go`, not `config_test.go`). |
+| JWT claims                        | `aud = audience` (REQUIRED), `role = role` (OPTIONAL, Viper default `"broker"` — R5.2), `sub = "<issuer>/<role>"` derived at sign time from the resolved role. No shared pre-closure `auth.jwt.subject`. | CWE-798 *Use of Hard-coded Credentials* (role default is a policy-handle, not a credential); OWASP **A07:2021 — Identification and Authentication Failures**. | `plan.md` §FR-090 (`pkg/openbao/auth.go` claim-build edit); `contracts/auth-method.md` §JWT login body (post-FR-090, R5.2); unit tests `TestValidate_MissingAudience_RejectsJWT`, `TestValidate_MissingRole_UsesDefault`, `TestValidate_ExplicitEmptyRole_Rejected` (Test Coverage Summary row 3 — `pkg/openbao/config_test.go`); system-test coverage via `tests/system/us2_openbao_jwt_test.go` "Fixture YAML updated to nested shape; `aud` + `role` asserted in login body" (Test Coverage Summary row 5) (R5.7 — file path corrected from pre-R5.7 `us1_openbao_jwt_test.go`; on-disk JWT system test is `us2_…` per `tasks.md` T027). The R5.5 anchoring decision (drop fictional `TestLogin_BindsConfiguredRole`; rely on the JWT fixture-YAML change to assert `aud` + `role` in the login body) is preserved verbatim. |
 | mTLS client cert / key            | Read from `tls.client.cert_file` + `tls.client.key_file`; issued by cert-manager (`broker-openbao-client`). | CWE-295 *Improper Certificate Validation*; OWASP **A02:2021 — Cryptographic Failures**. | `plan.md` §FR-090 (TLS paths in canonical YAML); §FR-104/FR-105 (cert-manager manifest `broker-openbao-client`); unit test `TestValidate_TLSClient_RequiresBothCertAndKey` (Test Coverage Summary row 3 — `pkg/openbao/config_test.go`, R5.5 — formerly orphan-cited); §Post-Closure Gate item 5 (`kubectl kustomize` renders cleanly). |
 | CA trust material                 | Read from `tls.ca.file`; `skip_verify: false` by default — explicit opt-out only.       | CWE-295 *Improper Certificate Validation*; OWASP **A02:2021 — Cryptographic Failures**. | `plan.md` §FR-090 schema block + Validate() rule "Reject `tls.skip_verify: true` with no CA override in production"; unit test `TestValidate_SkipVerifyWithoutCA_Rejected` (Test Coverage Summary row 3 — `pkg/openbao/config_test.go`, R5.5 — formerly orphan-cited); §Matrix 6 (Startup Validation) row 4. |
 | Cert rotation                     | cert-manager auto-renews at 2/3 TTL; broker picks up new PEMs on next token re-auth (no hot reload). | CWE-321 *Use of Hard-coded Cryptographic Key* (prevented by rotation); OWASP **A02:2021 — Cryptographic Failures**. | `plan.md` §FR-104/FR-105 overlay `README.md` "Rotation semantics" bullet; manifest `broker-jwt-signer.yaml` `renewBefore: 720h` + `broker-openbao-client.yaml` `renewBefore: 240h`; §Post-Closure Gate item 5. |
@@ -3958,7 +4125,7 @@ Result: **PASS** — all deploy-level invariants map to either a file-level edit
 | `Auth.Method == "approle"` ⇒ `RoleIDFile` + `SecretIDFile` non-empty                                          | `plan.md` §FR-090 Validate() bullet 5.                                                                                                      |
 | `Auth.Method == "token"` ⇒ `TokenFile` non-empty                                                              | `plan.md` §FR-090 Validate() bullet 6.                                                                                                      |
 | `Namespace` optional + uninterpreted pass-through                                                             | `plan.md` §FR-090 Validate() bullet 7.                                                                                                      |
-| Legacy flat keys (`mount`, `kv_version`, `path`, shared `mount_path`, `signing_key_file`, `timeout`, `health_timeout`, `tls.ca_file`, `tls.client_cert_file`, `tls.client_key_file`) rejected at decode/Validate time. | `plan.md` §FR-090 Validate() bullet 8 + canonical-form reminders bullet 2; test `TestValidate_LegacyFlatKey_Rejected`.                    |
+| Legacy flat keys (full canonical set sourced from `contracts/broker-config.md` §Removed vs. Old Schema: `kv_mount`, `kv_version`, `path_prefix`, `timeout`, `health_timeout`, shared `auth.mount_path`, `auth.jwt.signing_key_file`, `auth.jwt.subject`, `tls.ca_cert_file`, `tls.client_cert_file`, `tls.client_key_file`) rejected at decode/Validate time. (R5.7 — pre-R5.7 used shorthand `mount`/`path`/`tls.ca_file` which never matched the `pkg/openbao/config.go` mapstructure tags; corrected to the canonical migration-table form and the previously-missing `auth.jwt.subject` entry added.) | `plan.md` §FR-090 Validate() bullet 8 + canonical-form reminders bullet 2; test `TestValidate_LegacyFlatKey_Rejected`.                    |
 | Strict-decode requirement — `viper.UnmarshalExact` (or equivalent) — pinned by regression test.               | `plan.md` §FR-090 config_test.go list item 4 commentary.                                                                                    |
 | `defaultRequestTimeout = 10s` / `defaultHealthTimeout = 2s` unexported — not tunable via YAML.                | `plan.md` §FR-090 Decision paragraph (timeout/health_timeout promoted to unexported defaults).                                              |
 

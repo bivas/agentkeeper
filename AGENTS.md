@@ -14,8 +14,13 @@ This project is bootstrapped with Spec Kit v0.6.1. Use the installed `speckit-*`
 - 008-openbao-provider (AGE-341 closure / AGE-342): Reshaped OpenBao
   provider config to nested schema (FR-090 — `kv.mount`/`kv.version`/
   `kv.path_prefix`, per-method `auth.{jwt,approle,token}.mount_path`,
-  top-level `namespace`); dropped flat `mount`/`kv_version`/`path`/
-  `subject` keys and the shared `auth.mount_path`. Added OTel counter
+  top-level `namespace`); dropped the canonical pre-closure flat keys
+  sourced from `specs/008-openbao-provider/contracts/broker-config.md`
+  §Removed vs. Old Schema: `kv_mount`, `kv_version`, `path_prefix`,
+  `timeout`, `health_timeout`, shared `auth.mount_path`,
+  `auth.jwt.signing_key_file` (renamed to `auth.jwt.key_file`),
+  `auth.jwt.subject`, `tls.ca_cert_file`, `tls.client_cert_file`, and
+  `tls.client_key_file`. Added OTel counter
   `openbao_token_renewal_errors_total` (FR-041), granular
   `HealthWithContext` reasons from `*api.ResponseError.StatusCode`
   (FR-060), GHCR image pin in Testcontainers (FR-101), Kustomize
