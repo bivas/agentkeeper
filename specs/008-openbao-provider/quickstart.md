@@ -776,38 +776,118 @@ auth:
 > need cert-manager.
 
 The overlay assumes **cert-manager ≥ v1.13** is already installed in
-the cluster and that an `Issuer` (or `ClusterIssuer`) named
-`agentkeeper-ca` is reachable from the broker's namespace. cert-manager
-is **not vendored into the overlay** — operators install it once per
-cluster using the upstream manifest or Helm chart, same as any other
-CRD-backed platform add-on:
+the cluster and that a `ClusterIssuer` named `agentkeeper-ca` is
+reachable from the broker's namespace. cert-manager is **not vendored
+into the overlay** — operators install it once per cluster using the
+upstream manifest or Helm chart, same as any other CRD-backed platform
+add-on:
 
 ```bash
-# cert-manager v1.13.x — CRDs + controllers + webhook
+# cert-manager v1.13.x — CRDs + controllers + webhook.
 kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.13.5/cert-manager.yaml
 kubectl -n cert-manager rollout status deploy/cert-manager-webhook --timeout=120s
 ```
 
-Once cert-manager is up, apply (or adapt) the sample
-`Issuer` / `ClusterIssuer` shipped with the overlay:
+### Bring your own `agentkeeper-ca` `ClusterIssuer`
+
+The overlay's two `Certificate` resources reference
+`issuerRef: {name: agentkeeper-ca, kind: ClusterIssuer}` and the overlay
+does **not** materialize the issuer itself — cluster-scoped issuers are a
+platform concern, not a workload concern. The operator MUST create the
+`agentkeeper-ca` `ClusterIssuer` before applying the overlay, or the
+two `Certificate` resources will sit in the `Pending` state indefinitely.
+
+Three sample `ClusterIssuer` manifests ship as **commented-out** blocks
+at the bottom of
+`deploy/kustomize/secret-broker/overlays/openbao/certmanager.yaml`.
+Uncomment the block that matches your cluster topology, move it into a
+separate manifest (keep `certmanager.yaml` issuer-less by design), and
+`kubectl apply -f` it before the overlay.
+
+**(a) Self-signed `ClusterIssuer` — dev / demo only.** Zero external
+dependencies; trust anchors never leave the cluster.
+
+```yaml
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: agentkeeper-ca
+spec:
+  selfSigned: {}
+```
+
+**(b) Internal-CA `ClusterIssuer` — production (recommended).** Bring
+your own PEM-encoded CA cert+key as a `Secret` in the `cert-manager`
+namespace and reference it from a CA-backed `ClusterIssuer`. This is
+the standard production path aligned with `plan.md` §FR-104 Decision.
+
+```yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: agentkeeper-ca-key-pair
+  namespace: cert-manager
+type: kubernetes.io/tls
+data:
+  tls.crt: <base64-encoded CA certificate>
+  tls.key: <base64-encoded CA private key>
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: agentkeeper-ca
+spec:
+  ca:
+    secretName: agentkeeper-ca-key-pair
+```
+
+**(c) Let's Encrypt `ClusterIssuer` — publicly-resolvable workloads only.**
+Let's Encrypt signs server certs for public DNS names; it is **not** a
+substitute for `agentkeeper-ca` because the broker's `Certificate`
+resources target in-cluster SANs (`broker.<namespace>.svc*`) that Let's
+Encrypt cannot sign. Use Let's Encrypt only if you front the broker
+with a public Gateway / Ingress that *also* consumes cert-manager, and
+ship it alongside `agentkeeper-ca` as a second `ClusterIssuer`.
+
+```yaml
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-prod
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    email: platform@example.com
+    privateKeySecretRef:
+      name: letsencrypt-prod-account-key
+    solvers:
+      - http01:
+          ingress:
+            class: nginx
+```
+
+Once cert-manager and the `agentkeeper-ca` `ClusterIssuer` are up, apply
+the overlay:
 
 ```bash
-# Overlay ships both Issuer and ClusterIssuer samples; pick one and
-# adapt its CA bundle + name. The broker expects whatever you pick to
-# be named `agentkeeper-ca` (overridable via kustomize patch).
 kubectl apply -k deploy/kustomize/secret-broker/overlays/openbao/
 ```
 
-The overlay then renders two `Certificate` resources
+### Rendered `Certificate` resources
+
+The overlay renders two `Certificate` resources
 (`deploy/kustomize/secret-broker/overlays/openbao/certmanager.yaml` —
 new under FR-104 / FR-105):
 
 | Certificate (kind)      | Purpose                           | Consumes-via            |
 |-------------------------|-----------------------------------|-------------------------|
 | `broker-jwt-signing-key` | RS256 private key for `auth.jwt` | `auth.jwt.key_file`     |
-| `broker-openbao-client`  | mTLS client cert for OpenBao     | `tls.client.{cert,key}` |
+| `broker-openbao-client`  | mTLS client cert for OpenBao     | `tls.client.{cert,key}` + `tls.ca.file` |
 
 Each `Certificate` targets a `Secret` of the same name, mounted into
-the broker Pod. See
-`deploy/kustomize/secret-broker/overlays/openbao/README.md` for the
-exact `Secret` ↔ ConfigMap path mapping and rotation semantics.
+the broker Pod at `/var/run/broker/jwt/` and `/var/run/broker/openbao/`
+respectively. See the overlay's
+[`README.md`](../../deploy/kustomize/secret-broker/overlays/openbao/README.md)
+for the exact `Secret` ↔ ConfigMap path mapping and rotation semantics
+(cert-manager auto-renews at 2/3 TTL; broker picks up new material on
+the next token re-authentication — no in-process hot reload).

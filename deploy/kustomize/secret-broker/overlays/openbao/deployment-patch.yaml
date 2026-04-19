@@ -12,22 +12,22 @@ spec:
               $patch: delete
             - mountPath: /etc/agentkeeper/keys
               $patch: delete
-            - name: openbao-auth
-              mountPath: /etc/agentkeeper/openbao
+            - name: broker-jwt-signing-key
+              mountPath: /var/run/broker/jwt
               readOnly: true
-            - name: openbao-tls
-              mountPath: /etc/agentkeeper/openbao-tls
+            - name: broker-openbao-client
+              mountPath: /var/run/broker/openbao
               readOnly: true
       volumes:
         - name: secrets
           $patch: delete
         - name: encryption-key
           $patch: delete
-        - name: openbao-auth
+        - name: broker-jwt-signing-key
           secret:
-            secretName: secret-broker-openbao
+            secretName: broker-jwt-signing-key
             defaultMode: 0400
-        - name: openbao-tls
+        - name: broker-openbao-client
           secret:
-            secretName: secret-broker-openbao-tls
+            secretName: broker-openbao-client
             defaultMode: 0400

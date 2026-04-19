@@ -5,6 +5,7 @@ resources:
   - ../../base
   - secret.yaml
   - networkpolicy.yaml
+  - certmanager.yaml
 
 patches:
   - path: configmap.yaml

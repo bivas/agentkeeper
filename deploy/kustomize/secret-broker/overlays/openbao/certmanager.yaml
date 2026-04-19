@@ -1,0 +1,145 @@
+# Cert-manager manifests for the secret-broker OpenBao overlay.
+#
+# Scope: FR-104 (JWT signing-key Certificate) + FR-105 (OpenBao mTLS client
+# Certificate) of the AGE-341 closure for AGE-275 / GH #15. Both Certificates
+# assume an already-reconciled `agentkeeper-ca` ClusterIssuer — the overlay
+# does NOT materialize the issuer itself (cert-manager best practice: issuers
+# are a platform concern, owned by the cluster operator, not the workload).
+#
+# Sample Issuer / ClusterIssuer manifests are included at the bottom of this
+# file as commented-out blocks (self-signed for dev; internal-CA / Let's
+# Encrypt for prod) so the operator makes a deliberate choice rather than
+# picking up an unintended default. See
+# deploy/kustomize/secret-broker/overlays/openbao/README.md for the Secret →
+# ConfigMap path mapping and rotation semantics.
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: broker-jwt-signing-key
+  labels:
+    app: secret-broker
+    component: jwt-signing-key
+spec:
+  # Cert-manager writes the PEM-encoded private key into the
+  # generated Secret's `tls.key` entry, which the overlay mounts at
+  # /var/run/broker/jwt/tls.key — consumed by the broker via
+  # provider.openbao.auth.jwt.key_file (see configmap.yaml).
+  secretName: broker-jwt-signing-key
+  duration: 2160h # 90d — cert-manager auto-renews at 2/3 TTL
+  renewBefore: 720h # 30d
+  privateKey:
+    algorithm: RSA
+    size: 2048
+    encoding: PKCS1
+    rotationPolicy: Always
+  usages:
+    - digitalSignature
+  # commonName is required by cert-manager for non-CA Certificates. The
+  # broker does not treat the signing-key Certificate as a peer cert — only
+  # its private key is consumed — so commonName is cosmetic here.
+  commonName: broker-jwt-signing-key
+  issuerRef:
+    name: agentkeeper-ca
+    kind: ClusterIssuer
+    group: cert-manager.io
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: broker-openbao-client
+  labels:
+    app: secret-broker
+    component: openbao-client
+spec:
+  # Cert-manager writes the client cert + key into the generated Secret's
+  # `tls.crt` + `tls.key` entries, plus the CA bundle into `ca.crt`. The
+  # overlay mounts the Secret at /var/run/broker/openbao/ — consumed by the
+  # broker via provider.openbao.tls.client.{cert_file,key_file} and
+  # provider.openbao.tls.ca.file (see configmap.yaml).
+  secretName: broker-openbao-client
+  duration: 2160h # 90d — cert-manager auto-renews at 2/3 TTL
+  renewBefore: 720h # 30d
+  privateKey:
+    algorithm: RSA
+    size: 2048
+    encoding: PKCS1
+    rotationPolicy: Always
+  usages:
+    - digitalSignature
+    - keyEncipherment
+    - clientAuth
+  commonName: secret-broker
+  dnsNames:
+    # SANs covering the broker Pod DNS inside the cluster; matches the
+    # `broker` Service that OpenBao's JWT/mTLS policy binds against.
+    - broker.secret-broker.svc
+    - broker.secret-broker.svc.cluster.local
+  issuerRef:
+    name: agentkeeper-ca
+    kind: ClusterIssuer
+    group: cert-manager.io
+# -----------------------------------------------------------------------------
+# Sample Issuer / ClusterIssuer manifests (commented out by design).
+#
+# The overlay assumes `agentkeeper-ca` already exists as a ClusterIssuer in the
+# cluster. Operators who do NOT have an issuer yet can copy one of the blocks
+# below into a separate manifest (NOT this file — keep the overlay issuer-less
+# so cluster-scoped policy stays out of the workload overlay).
+#
+# --- (a) Self-signed ClusterIssuer — dev / demo only ------------------------
+#
+# apiVersion: cert-manager.io/v1
+# kind: ClusterIssuer
+# metadata:
+#   name: agentkeeper-ca
+# spec:
+#   selfSigned: {}
+#
+# --- (b) Internal-CA ClusterIssuer — prod (recommended) ---------------------
+#
+# Bring your own PEM-encoded CA cert + key as a Secret in the cert-manager
+# namespace, then reference it here. This is the default production path
+# (aligns with plan.md §FR-104 Decision).
+#
+# apiVersion: v1
+# kind: Secret
+# metadata:
+#   name: agentkeeper-ca-key-pair
+#   namespace: cert-manager
+# type: kubernetes.io/tls
+# data:
+#   tls.crt: <base64-encoded CA certificate>
+#   tls.key: <base64-encoded CA private key>
+# ---
+# apiVersion: cert-manager.io/v1
+# kind: ClusterIssuer
+# metadata:
+#   name: agentkeeper-ca
+# spec:
+#   ca:
+#     secretName: agentkeeper-ca-key-pair
+#
+# --- (c) Let's Encrypt ClusterIssuer — prod (public-DNS workloads only) ------
+#
+# Let's Encrypt issues server certs for publicly-resolvable DNS names; NOT
+# suitable for the broker Pod's in-cluster SANs above (the broker is
+# internal-only). Use this block only if you are fronting the broker with a
+# public Gateway/Ingress that ALSO consumes cert-manager. Not a substitute for
+# `agentkeeper-ca`; ship a SEPARATE ClusterIssuer alongside it.
+#
+# apiVersion: cert-manager.io/v1
+# kind: ClusterIssuer
+# metadata:
+#   name: letsencrypt-prod
+# spec:
+#   acme:
+#     server: https://acme-v02.api.letsencrypt.org/directory
+#     email: platform@example.com
+#     privateKeySecretRef:
+#       name: letsencrypt-prod-account-key
+#     solvers:
+#       - http01:
+#           ingress:
+#             class: nginx
+# -----------------------------------------------------------------------------

@@ -26,7 +26,7 @@ data:
           method: "jwt"
           jwt:
             mount_path: "jwt"
-            key_file: "/etc/agentkeeper/openbao/signing-key.pem"
+            key_file: "/var/run/broker/jwt/tls.key"
             algorithm: "RS256"
             issuer: "agentkeeper-broker"
             audience: "openbao"
@@ -34,7 +34,10 @@ data:
             role: "broker"
         tls:
           ca:
-            file: "/etc/agentkeeper/openbao-tls/ca.crt"
+            file: "/var/run/broker/openbao/ca.crt"
+          client:
+            cert_file: "/var/run/broker/openbao/tls.crt"
+            key_file: "/var/run/broker/openbao/tls.key"
           skip_verify: false
 
     audit:

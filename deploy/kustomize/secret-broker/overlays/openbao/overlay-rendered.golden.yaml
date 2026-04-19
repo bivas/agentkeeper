@@ -21,7 +21,7 @@ data:
           method: "jwt"
           jwt:
             mount_path: "jwt"
-            key_file: "/etc/agentkeeper/openbao/signing-key.pem"
+            key_file: "/var/run/broker/jwt/tls.key"
             algorithm: "RS256"
             issuer: "agentkeeper-broker"
             audience: "openbao"
@@ -29,7 +29,10 @@ data:
             role: "broker"
         tls:
           ca:
-            file: "/etc/agentkeeper/openbao-tls/ca.crt"
+            file: "/var/run/broker/openbao/ca.crt"
+          client:
+            cert_file: "/var/run/broker/openbao/tls.crt"
+            key_file: "/var/run/broker/openbao/tls.key"
           skip_verify: false
 
     audit:
@@ -160,11 +163,11 @@ spec:
             - ALL
           readOnlyRootFilesystem: true
         volumeMounts:
-        - mountPath: /etc/agentkeeper/openbao
-          name: openbao-auth
+        - mountPath: /var/run/broker/jwt
+          name: broker-jwt-signing-key
           readOnly: true
-        - mountPath: /etc/agentkeeper/openbao-tls
-          name: openbao-tls
+        - mountPath: /var/run/broker/openbao
+          name: broker-openbao-client
           readOnly: true
         - mountPath: /etc/agentkeeper
           name: config
@@ -177,20 +180,73 @@ spec:
         runAsNonRoot: true
         runAsUser: 65534
       volumes:
-      - name: openbao-auth
+      - name: broker-jwt-signing-key
         secret:
           defaultMode: 256
-          secretName: secret-broker-openbao
-      - name: openbao-tls
+          secretName: broker-jwt-signing-key
+      - name: broker-openbao-client
         secret:
           defaultMode: 256
-          secretName: secret-broker-openbao-tls
+          secretName: broker-openbao-client
       - configMap:
           name: secret-broker-config
         name: config
       - name: audit
         persistentVolumeClaim:
           claimName: secret-broker-audit
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  labels:
+    app: secret-broker
+    component: jwt-signing-key
+  name: broker-jwt-signing-key
+spec:
+  commonName: broker-jwt-signing-key
+  duration: 2160h
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: agentkeeper-ca
+  privateKey:
+    algorithm: RSA
+    encoding: PKCS1
+    rotationPolicy: Always
+    size: 2048
+  renewBefore: 720h
+  secretName: broker-jwt-signing-key
+  usages:
+  - digitalSignature
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  labels:
+    app: secret-broker
+    component: openbao-client
+  name: broker-openbao-client
+spec:
+  commonName: secret-broker
+  dnsNames:
+  - broker.secret-broker.svc
+  - broker.secret-broker.svc.cluster.local
+  duration: 2160h
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: agentkeeper-ca
+  privateKey:
+    algorithm: RSA
+    encoding: PKCS1
+    rotationPolicy: Always
+    size: 2048
+  renewBefore: 720h
+  secretName: broker-openbao-client
+  usages:
+  - digitalSignature
+  - keyEncipherment
+  - clientAuth
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
