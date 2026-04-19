@@ -999,17 +999,31 @@ As-Is below.
 
 ### Phase 17 Findings — Merged, De-duped, Severity-Normalized
 
+Reviewer sources and timestamps: Code Reviewer ([AGE-354](/AGE/issues/AGE-354)
+R? 19:20:19Z), Codex Code Reviewer ([AGE-355](/AGE/issues/AGE-355) — **updated**
+19:38:51Z re-review supersedes 19:20:19Z verdict; Task Owner reconciliation
+addendum on [AGE-359](/AGE/issues/AGE-359) at 19:44:01Z), Quality Reviewer
+([AGE-356](/AGE/issues/AGE-356) 19:20:19Z), CISO ([AGE-357](/AGE/issues/AGE-357)
+R? 19:20:19Z + [AGE-358](/AGE/issues/AGE-358) binding follow-up comment
+`88a13fc4` at 19:36:37Z). The Codex 19:38 re-review replaces the 19:20 Codex
+bill (1 Critical + 2 High) with the refined Codex bill (Verification drift +
+1 High FR-060 `503` taxonomy + 1 Medium mTLS-cert rotation docs). Dropped
+19:20 Codex items (C1 overlay `http://`, H1 JWT-rotation-docs half, H2 FR-090
+system-test) are **not** de-scoped — they are carried forward in Phase 17a /
+17b / 17c per the zero-deferral policy until Phase 17g re-verifies HEAD.
+
 | ID | Severity | Title | Source lanes | Decision |
 | -- | -------- | ----- | ------------ | -------- |
-| C1 | Critical | Production overlay ships plain `http://` while mounting mTLS material — FR-105 never exercised | Codex | Fix in 17a (scheme flip + overlay-lint tripwire) |
-| C2 | Critical | Commit-format violations (`tasks(...)` not in whitelist; `4e50c60` missing `#ai-powered`) | Quality | Fix in 17f via **option (primary)** — `git rebase -i reword` (message-only, zero tree diff per CISO constraint) |
-| H1 | High | Cert-rotation docs vs. implementation — multi-document drift (README + plan.md:745 + quickstart.md) | CISO + Codex + Quality | Fix in 17b via **option (b)** — docs-only rewrite + Stakater Reloader annotation on Deployment patch |
-| H2 | High | Missing FR-090 system-test coverage (derived `sub` + non-default AppRole `mount_path`) | Codex | Fix in 17c |
+| C1 | Critical | Production overlay ships plain `http://` while mounting mTLS material — FR-105 never exercised | Codex 19:20 (carried forward per zero-deferral; Codex 19:38 did not re-flag) | Fix in 17a (scheme flip on configmap `:20` **and** `:35` + overlay-lint tripwire + sibling sweep + CISO binding 5-criteria) |
+| C2 | Critical | Commit-format violations (`tasks(...)` not in whitelist; `4e50c60` missing `#ai-powered`) | Quality | Fix in 17f via **option (primary)** — `git rebase -i reword` (message-only, zero tree diff per CISO constraint); rebase + SHA-pin refresh **atomic within Phase 17f** per CISO R10.2 tamper-detection constraint |
+| H1 | High | Cert-rotation docs vs. implementation — multi-document drift (README + plan.md + quickstart.md) — covers **both** halves: (a) JWT signing-key re-read requires Pod restart via Stakater Reloader, and (b) mTLS client cert is **not** re-read on token re-auth — rollout is mandatory (Codex 19:38 Codex-M1 refinement) | CISO + Codex 19:20 + Codex 19:38 Codex-M1 (mTLS half) + Quality | Fix in 17b via **option (b)** — docs-only rewrite that explicitly distinguishes JWT (re-read on Pod restart) from mTLS client cert (NOT re-read; cached `*api.Client`) + Stakater Reloader annotation on Deployment patch |
+| H2 | High | Missing FR-090 system-test coverage (derived `sub` + non-default AppRole `mount_path`) | Codex 19:20 (carried forward per zero-deferral; Codex 19:38 did not re-flag; CISO acceptance criterion #3 now also anchors wire-level mTLS evidence into the same system-test scope) | Fix in 17c — extended to add a **wire-level mTLS handshake assertion** (CISO C1 criterion #3) |
+| H3 | High | `mapHealthReason` classifies every `*api.ResponseError.StatusCode == 503` as `"server sealed"`; OpenBao normalizes real sealed/uninitialized/standby into the decoded health body — a raw `503` at this layer is the upstream/proxy-unavailable case and must fall through to `"server unreachable"` (`pkg/openbao/provider.go:558-560` + `pkg/openbao/provider_test.go:430` test fixture) | **Codex 19:38 (new)** | Fix in 17e — drop the `case http.StatusServiceUnavailable: return "server sealed"` branch so non-2xx without a specific taxonomy row falls through to `"server unreachable"`; add regression test asserting a proxy/LB 503 maps to `"server unreachable"`; update `pkg/openbao/provider_test.go` `TestMapHealthReason_Sealed` to assert the happy path via `resp.Sealed=true` health-body flag only |
 | M1 | Medium | Broker loader `cmd/secret-broker/config.go:115` uses `v.Unmarshal` instead of `v.UnmarshalExact` | CISO | Fix in 17e via **option (i)** — switch to `UnmarshalExact` + regression test |
 | M2 | Medium | Orphan `secret.yaml` (+ `secret-broker-openbao-tls`) in overlay | CISO | Fix in 17a (delete + kustomization.yaml update + golden regen + README table) |
 | M3 | Medium | FR-041 positive-firing test coverage gap on 3 of 6 reason buckets | Quality | Fix in 17d |
-| L1 | Low | `plan.md:446` `mapHealthReason` signature drift (plan said `*api.SealStatusResponse`; code uses `*api.HealthResponse`) | Code | Fixed in this re-plan commit (see §File-level edits — FR-060 above) |
-| L2 | Low | `tasks.md` checkbox drift — 48 of 71 Phase 16 closure tasks still `[ ]` despite green gates | Code + Codex Verification | Fix in 17f (trailing doc-only commit after rebase) |
+| L1 | Low | FR-060 artifact-vs-code drift — extends to **three** locations: `plan.md:410-446` §Per-FR Decisions FR-060 (Decision wording + Table A row for HTTP 503 + helper file-level-edits signature), `tasks.md:5514` T252 (HTTP 503 + `SealStatus.Sealed=true` test assertion is pre-H3 logic), and `tasks.md:5524` T259 (helper signature `*api.SealStatusResponse` is the pre-Phase-16e pre-closure signature — code is `*api.HealthResponse`) | Code + **Codex 19:38 Verification drift (extension)** | **Fixed in this re-plan commit for plan.md:444-449** (file-level edits FR-060); remaining L1 scope (plan.md:410-427 Decision+Table, tasks.md:5514 T252, tasks.md:5524 T259) addressed as part of **Phase 17f Step 6.5 L1 artifact-refresh commit** (message-only artifact refresh, not part of the rebased commits) |
+| L2 | Low | `tasks.md` checkbox drift — 48 of 71 Phase 16 closure tasks still `[ ]` despite green gates | Code + Codex Verification (both 19:20 and 19:38) | Fix in 17f (trailing doc-only commit after rebase) |
 | L3 | Low | AppRole `role_id` leaked into error interpolation (`pkg/openbao/auth.go:145`) | CISO | Fix in 17e |
 | L4 | Low | Testcontainers image uses mutable `:latest` (`tests/system/openbao_helpers_test.go:36`) | CISO (advisory) | **Accepted as-is per PRD §FR-101** — see §Findings Accepted As-Is |
 | L5 | Low | `tls.skip_verify=true && ca.file!=""` silently ignores CA | CISO (advisory) | Fix in 17e (startup INFO log) |
@@ -1017,10 +1031,88 @@ As-Is below.
 | L7 | Low | `tryReauthLogin` empty-token switch has redundant cases | Quality (cosmetic) | Fix in 17e (flatten switch to if/else) |
 | L8 | Low | `mapError` 401/403 branches structurally identical | Quality (cosmetic) | Fix in 17e (merge into one case) |
 
-Severity rollup after de-dup: **2 Critical, 2 High, 3 Medium, 8 Low** —
-all fix-level, no deferrals (the L4 advisory is *scoped out*, not
-deferred — see the scope-vs-deferral distinction documented in Revision
-History row R5.10 and re-affirmed here).
+Severity rollup after de-dup: **2 Critical, 3 High, 3 Medium, 8 Low** = 16
+fix-level items — all fix-level, no deferrals (the L4 advisory is *scoped
+out*, not deferred — see the scope-vs-deferral distinction documented in
+Revision History row R5.10 and re-affirmed here). Rollup increases by 1
+compared to my 19:43 pre-reconciliation commit because H3 was added by the
+Codex 19:38:51Z re-review.
+
+### CISO Binding C1 Acceptance Criteria (from AGE-358 comment `88a13fc4` §3)
+
+The CISO follow-up comment at 19:36:37Z enumerates five mandatory verification
+items that CISO will check on post-Phase-17 HEAD before issuing a C1 PASS.
+These are acceptance gates, not optional:
+
+1. **Configmap scheme** — `deploy/kustomize/secret-broker/overlays/openbao/configmap.yaml`
+   lines `:20` **and** `:35` both use `https://openbao:8200`. (Scope note:
+   both lines must change; my 19:43 pre-reconciliation commit only called out
+   `:20`.)
+2. **TLS-enable gate still scheme-predicated** — `pkg/openbao/provider.go`
+   (around the `NewProvider` TLS init block near line 70) retains the
+   `strings.HasPrefix(cfg.Address, "https://")` gate and has **no silent
+   plaintext fallback path**. The gate is exercised by the new configmap.
+3. **mTLS client cert presented on the wire** — integration/system-test
+   evidence that the first `/sys/health` probe against a TLS-terminating
+   Testcontainers OpenBao **succeeds with the mounted client cert and fails
+   without it**. Unit-test coverage of "cert file loads" is explicitly
+   insufficient for this criterion.
+4. **NetworkPolicy egress matches scheme/port** — if FR-105 shifts from
+   8200/http to 8200/https or a different port, `deploy/kustomize/**/networkpolicy*.yaml`
+   egress rules are updated accordingly.
+5. **Sibling sweep** — one-shot ripgrep on the new HEAD:
+   `rg "http://" deploy/kustomize/ -n | rg -v "^\s*#"` — any hit targeting
+   a credential backend (openbao, vault, aws-kms, etc.) blocks closure.
+
+Acceptance criterion #3 is **load-bearing**: the C1 root cause is "material
+provisioned but never exercised", so a PASS requires wire-level evidence that
+the mTLS handshake actually happens. Phase 17c file-level edits are extended
+to cover this criterion (see §Phase 17c — FR-090 system-test coverage (H2 +
+CISO C1 criterion #3)). Phase 17a file-level edits are extended to cover
+criteria 1 + 2; Phase 17g gates cover criterion 5 (sibling sweep) and
+wire-level mTLS integrity check. Criterion 4 is a new §File-level edit in
+Phase 17a conditional on the current overlay shipping a NetworkPolicy that
+references `openbao:8200` — if none exists, the criterion is satisfied
+vacuously and the SE records that finding in `tasks.md` §Phase 17 Execution
+Notes.
+
+### CISO C2 Atomicity Contract (from AGE-358 comment `88a13fc4` §4)
+
+Quoted verbatim:
+
+> Rebase without atomic pin refresh across `plan.md` / `tasks.md` creates a
+> window where the SHAs I reviewed no longer match the SHAs the plan
+> documents reference — that's a **tamper-detection blind spot** in my lane,
+> not just a Quality concern. Landing rebase + pin refresh in a single
+> PE-coordinated commit series (or one atomic squash) is the correct
+> remediation shape. No objection.
+
+Two independent reviewers (Quality for live-anchor provenance, CISO for
+tamper-detection) now require the C2 remediation to land rebase + SHA-pin
+refresh **atomically within Phase 17f**. Combined with the pre-existing
+"message-only, zero tree diff" constraint, the C2 remediation produces
+exactly three commits in a tight sequence within Phase 17f (all within the
+same SE phase, no other work interleaved):
+
+1. `git rebase -i` reword on `4e50c60` + `e36fb87` — **zero tree diff**
+   (message-only). Verified with `git diff --stat phase17-pre-rebase..HEAD`
+   producing empty output.
+2. `docs(008-openbao-provider): #ai-powered refresh SHA pins in plan.md /
+   tasks.md to post-rebase equivalents` — **sole purpose** is SHA-pin refresh
+   (if any drift is discovered by the post-rebase ripgrep scan). If the scan
+   reports zero drift, this commit is **not** created (the atomicity contract
+   is satisfied vacuously; document the zero-drift scan result in
+   Execution Notes).
+3. `docs(008-openbao-provider): #ai-powered flip 48 Phase 16 closure task
+   checkboxes after Phase 17 remediation` — the L2 checkbox-flip trailing
+   commit that lives **outside** the rebased range per the CISO message-only
+   constraint.
+
+The three commits land in the SE's Phase 17f work unit with no other work
+interleaved — this is the "single PE-coordinated commit series" the CISO
+endorses. If a Phase 17f SHA-pin refresh is needed (commit 2), it MUST land
+before any other agent activity against the branch so the `plan.md` /
+`tasks.md` SHAs stay self-consistent with the rebased history.
 
 ### Per-Phase Decisions (binding)
 
@@ -1058,7 +1150,19 @@ change; the overlay lint prevents the same drift from reappearing.
 **File-level edits.**
 
 - `deploy/kustomize/secret-broker/overlays/openbao/configmap.yaml` —
-  line 20: `address: "http://openbao:8200"` → `address: "https://openbao:8200"`.
+  **both** line 20 `address: "http://openbao:8200"` **and** line 35 (any
+  second scheme reference — e.g. health-probe target or peer URL)
+  `http://openbao:8200` → `https://openbao:8200` (CISO acceptance
+  criterion #1). The SE MUST `rg '"http://openbao:8200"' deploy/kustomize/secret-broker/overlays/openbao/configmap.yaml`
+  before committing and assert the scan returns zero hits.
+- `pkg/openbao/provider.go` — **no code edit**; the existing TLS-enable
+  gate (`strings.HasPrefix(cfg.Address, "https://")` around line 70)
+  remains and is now exercised end-to-end by the new configmap. CISO
+  acceptance criterion #2 is satisfied by virtue of the gate not having
+  a plaintext fallback path — the Phase 17g gates include a `rg`-based
+  assertion that no branch in `NewProvider` accepts `cfg.Address` without
+  the `https://` prefix when a cert path is configured (see Phase 17g
+  Gate 11).
 - `deploy/kustomize/secret-broker/overlays/openbao/secret.yaml` —
   deleted (one file, two stanzas).
 - `deploy/kustomize/secret-broker/overlays/openbao/kustomization.yaml` —
@@ -1069,30 +1173,67 @@ change; the overlay lint prevents the same drift from reappearing.
 - `deploy/kustomize/secret-broker/overlays/openbao/README.md` — drop the
   `secret.yaml` row from the Contents table (if present); update any
   address examples from `http://openbao:8200` → `https://openbao:8200`.
-- `scripts/tests/lint-overlay-http-scheme_test.sh` (new) — advisory
-  `sh` tripwire that `rg`-greps the overlay configmap for
-  `address: "http://openbao` and fails non-zero. Mirrors the pattern of
-  `scripts/tests/lint-overlay-path_test.sh` (FR-103 tripwire). Pattern
-  MUST self-exclude so it does not flag itself.
+- `deploy/kustomize/secret-broker/overlays/openbao/networkpolicy*.yaml` —
+  **conditional (CISO acceptance criterion #4)**: run `rg -l
+  "openbao" deploy/kustomize/secret-broker/overlays/openbao/networkpolicy*.yaml 2>/dev/null`;
+  if any file exists and references the previous `http://openbao:8200`
+  port/scheme, update egress rules to match the new `https://openbao:8200`.
+  If the overlay does not ship a NetworkPolicy manifest that references
+  `openbao` egress, record the vacuous-satisfaction result in
+  `tasks.md` §Phase 17 Execution Notes and skip this edit.
+- `scripts/tests/lint-overlay-http-scheme_test.sh` (new) — `sh` tripwire
+  with **two** assertions (CISO acceptance criterion #5 — sibling sweep):
+  (a) `rg "address: \"http://openbao"` in the overlay configmap returns
+  zero hits; (b) `rg "http://" deploy/kustomize/ -n | rg -v "^\\s*#"`
+  returns zero hits for any line matching credential-backend hostnames
+  (`openbao|vault|aws-kms|azure-kv|gcp-kms`). The script MUST self-exclude
+  so it does not flag its own comment-embedded regex literals. Mirrors
+  the pattern of `scripts/tests/lint-overlay-path_test.sh` (FR-103
+  tripwire) for self-exclusion.
 
-#### Phase 17b — Docs-vs-code rotation drift (H1)
+#### Phase 17b — Docs-vs-code rotation drift (H1, two halves: JWT + mTLS)
 
 **Decision (option b, AGE-341-scope-matching).** The broker does NOT
-hot-reload PEM materials: `jwtissuer.NewIssuer` reads `keyFile` once and
-zeros the bytes at startup; `provider.NewProvider` calls
-`apiCfg.ConfigureTLS(...)` once with file paths at startup;
-`token_lifecycle.retryReauth` reuses the cached `*api.Client` and never
-rebuilds its HTTP transport. Rewriting the docs to match this reality is
-the AGE-341 scope-matching fix; adding `fsnotify` / `SIGHUP` / in-process
-reloader hooks would be pure code scope-creep and is NOT chosen.
+hot-reload PEM materials in-process — but the drift is **two-sided** and
+the docs MUST say so explicitly to close Codex-19:38 Codex-M1 alongside
+the original Codex-19:20 H1 / CISO rotation-docs finding:
+
+- **JWT signing-key half (re-read on process startup).**
+  `jwtissuer.NewIssuer` reads `keyFile` once at startup, zeros the
+  in-memory bytes, and caches the parsed key. Every `tryReauthLogin` call
+  then uses the cached in-memory key — it is **not** re-read from disk on
+  token re-auth. A cert-manager rewrite of `broker-jwt-signing-key`
+  produces fresh PEM on disk; a Pod restart (via Stakater Reloader or
+  manual `kubectl rollout restart`) is required before the broker starts
+  signing with the new key. Until the restart, the broker keeps minting
+  JWTs signed with the stale private key.
+- **mTLS client cert half (NOT re-read, ever — Codex 19:38 Codex-M1).**
+  `provider.NewProvider` calls `apiCfg.ConfigureTLS(...)` **once** with
+  file paths at startup, which bakes the cert into the cached
+  `*api.Client`'s HTTP transport. `token_lifecycle.retryReauth` reuses
+  the same `*api.Client` and **never rebuilds its HTTP transport**, so a
+  cert-manager rewrite of `broker-openbao-client` produces fresh PEM on
+  disk that the broker cannot see until the provider is recreated —
+  which only happens on Pod restart. The README must state this
+  explicitly: **"mTLS client cert rotation requires Pod restart (via
+  Reloader or rollout); re-auth alone will NOT pick up rotated cert
+  material."** The two halves share the same mitigation (Pod restart via
+  Stakater Reloader), but the root-cause is different — JWT is "re-read
+  on startup, cached in-process"; mTLS is "configured on transport
+  creation, never re-read". Rewriting the docs to match this reality is
+  the AGE-341 scope-matching fix; adding `fsnotify` / `SIGHUP` /
+  in-process reloader hooks or rebuilding `*api.Client` on re-auth would
+  be pure code scope-creep and is NOT chosen (per Codex 19:38 remediation
+  option "either correct README OR implement client rebuild-on-reauth" —
+  the docs-correction option is chosen for AGE-341 scope fidelity).
 
 Add `reloader.stakater.com/auto: "true"` to the secret-broker Deployment
 spec.template.metadata.annotations so Stakater Reloader (documented as a
 cluster-wide prerequisite, same tier as cert-manager ≥ v1.13) rolls the
-broker whenever cert-manager rewrites `broker-jwt-signing-key` or
+broker whenever cert-manager rewrites `broker-jwt-signing-key` **or**
 `broker-openbao-client`. The rollout consumes fresh PEM material on the
-next `NewIssuer` / `NewProvider` invocation; no in-process reload is
-promised.
+next `NewIssuer` / `NewProvider` invocation for **both** halves
+simultaneously; no in-process reload is promised for either half.
 
 **Rationale.** Day 60 (JWT keypair rotation) currently produces
 `reauth_login_failed` because the broker keeps minting JWTs signed with
@@ -1127,11 +1268,15 @@ reloader loop inside the broker.
   plan / README byte-for-byte (no hot-reload, Pod restart required
   within cert duration, Stakater Reloader recommendation).
 
-#### Phase 17c — FR-090 system-test coverage (H2)
+#### Phase 17c — FR-090 system-test coverage (H2 + CISO C1 criterion #3)
 
 **Decision.** Add end-to-end positive assertions for the most drift-prone
 schema/auth contract so `us2` and `us3` inspect actual OpenBao login
-payloads instead of trusting unit-level fakes.
+payloads instead of trusting unit-level fakes. Additionally, add a
+**wire-level mTLS handshake assertion** to close CISO acceptance
+criterion #3 (C1 PASS requires wire-level evidence that the mounted
+mTLS client cert is actually presented on the TLS handshake, not just
+a "cert file loads" unit check).
 
 **File-level edits.**
 
@@ -1147,6 +1292,28 @@ payloads instead of trusting unit-level fakes.
 - `pkg/openbao/auth_test.go` — extend `jwtAuth.Login` unit coverage so
   the asserted login body is the full derived-`sub` shape (`issuer`,
   `aud`, `role` all inspected), not only `role` + presence-of-`jwt`.
+- `tests/system/us0_openbao_mtls_test.go` (new, CISO acceptance
+  criterion #3) — start an OpenBao Testcontainer fronted by a TLS
+  termination proxy (e.g. `nginx` or `stunnel` in a second container)
+  configured with `ssl_verify_client on` + a trusted CA that accepts the
+  broker's mTLS client cert only. Two sub-tests:
+  1. **Positive — cert presented.** Start the broker with
+     `tls.cert.file` + `tls.key.file` pointed at a freshly issued pair
+     signed by the trusted CA. Assert the first `/sys/health` probe
+     succeeds (broker `Healthy=true`), i.e. the mTLS handshake
+     completed with the client cert.
+  2. **Negative — cert absent.** Start the broker with
+     `tls.cert.file`/`tls.key.file` unset. Assert the first `/sys/health`
+     probe fails with `Healthy=false` + `Reason="server unreachable"`
+     (TLS handshake rejects the client; no cert presented).
+
+  This test closes CISO acceptance criterion #3 by proving the cert is
+  **presented on the wire**, not merely "loaded from disk at startup".
+  It complements H2's login-body assertions by anchoring the TLS
+  transport layer in a system test. Note that this test exercises the
+  happy path of `pkg/openbao/provider.go`'s TLS-enable gate (CISO
+  acceptance criterion #2) — any regression that silently falls back to
+  plaintext would fail the negative sub-test.
 
 #### Phase 17d — FR-041 reason-bucket coverage (M3)
 
@@ -1167,10 +1334,41 @@ contract) has at least one end-to-end assertion.
   returns `(&api.Secret{Auth: &api.SecretAuth{ClientToken: ""}}, nil)`;
   assert the `reason="empty_client_token"` counter fires exactly once.
 
-#### Phase 17e — Defense-in-depth + cosmetic clean-up (M1, L3, L5, L6, L7, L8)
+#### Phase 17e — Defense-in-depth + cosmetic clean-up (H3 + M1, L3, L5, L6, L7, L8)
 
 Decisions per finding:
 
+- **H3 (Codex 19:38 new code finding).** Drop the explicit
+  `case http.StatusServiceUnavailable: return "server sealed"` branch
+  from `pkg/openbao/provider.go` `mapHealthReason` (currently at line
+  558-560 on HEAD `f463194`). Rationale: OpenBao surfaces real
+  `Sealed=true` / `Initialized=false` / `Standby=true` in the **decoded
+  health body** returned on HTTP 200, not on HTTP 503. A raw 503 at the
+  `*api.ResponseError` error path is the upstream/proxy-unavailable
+  case (LB, sidecar, istio-envoy, kube-proxy) and must fall through to
+  `"server unreachable"` per the FR-060 Table A row "Any other non-200
+  → server unreachable". The happy-path sealed detection (lines 567-572:
+  `if resp.Sealed { return "server sealed" }` when `err == nil` and
+  `resp != nil`) is unchanged and continues to provide the correct
+  classification when OpenBao returns 200 + `Sealed=true`. File-level
+  edits:
+  - `pkg/openbao/provider.go` `mapHealthReason` — delete the
+    `case http.StatusServiceUnavailable: return "server sealed"` line
+    inside the `switch respErr.StatusCode` block. The remaining
+    taxonomy rows (501 → uninitialized; 429/473 → standby) stay.
+    Default fallthrough becomes `"server unreachable"` for all
+    unmapped status codes including 503.
+  - `pkg/openbao/provider_test.go` — update `TestMapHealthReason_Sealed`
+    to assert the happy path (err=nil, `resp.Sealed=true` → `"server
+    sealed"`); add a new row **`TestMapHealthReason_ProxyUnavailable503`**
+    asserting a raw `*api.ResponseError{StatusCode: 503}` (no decoded
+    body, e.g. from an upstream LB or proxy) maps to `"server
+    unreachable"` — this is the regression test Codex 19:38 calls for.
+  - No plan.md FR-060 Table A row changes in Phase 17e; the "HTTP 503
+    + Sealed=true → server sealed" row is replaced in Phase 17f Step 6.5
+    (L1 artifact refresh) so plan.md §Per-FR Decisions FR-060 is kept
+    byte-for-byte consistent with the code AND with the broader L1
+    scope extension flagged by Codex 19:38 Verification drift.
 - **M1** — change `cmd/secret-broker/config.go:115` from
   `v.Unmarshal(&cfg)` to `v.UnmarshalExact(&cfg)` so the top-level
   broker config enforces FR-090 allow-list semantics end-to-end (not a
@@ -1258,46 +1456,103 @@ well-understood by the SE pipeline.
 5. Run `git diff --stat phase17-pre-rebase..HEAD` — MUST be empty
    output. Capture into Execution Notes as the CISO tree-only integrity
    check.
-6. Flip the 48 `[ ]`→`[X]` checkboxes in
-   `specs/008-openbao-provider/tasks.md` for Phase 16 closure tasks
+6. **Step 6 — Checkbox flip (L2).** Flip the 48 `[ ]`→`[X]` checkboxes
+   in `specs/008-openbao-provider/tasks.md` for Phase 16 closure tasks
    actually completed by commits Phase 16a–Phase 16g (T214-T241,
    T250-T262, T271-T273, T275-T278; T274 already flipped post-amended-rg
    re-run). Land as a **separate trailing `docs(...)` commit** with a
    standard conventional-commit message and the mandatory trailer.
    This commit is NOT part of the rebase — the CISO binding constraint
    prohibits any tree change inside the rebased range.
-7. Push force-with-lease to `origin/008-openbao-provider` (Task Owner
-   coordinates; Software Engineer executes under the standard `git push
-   --force-with-lease` policy). The force-push is constrained to the
-   feature branch; `main` is untouched.
+7. **Step 6.5 — L1 artifact refresh (Codex 19:38 Verification drift
+   extension).** In a **separate `docs(...)` commit** inside the same
+   atomic Phase 17f commit series (CISO C2 atomicity contract), refresh:
+   - `specs/008-openbao-provider/plan.md:410-427` §Per-FR Decisions
+     FR-060 — update the Decision sentence from "MUST map
+     `*api.ResponseError.StatusCode`..." to explicitly state the
+     body-flag-preferred taxonomy (error-path 501/429/473 taxonomy +
+     default fallthrough "server unreachable"; 200 happy-path with
+     `resp.Sealed/Initialized/Standby` body flags for operational
+     state). Remove the "HTTP 503 + `Sealed=true` → server sealed" row
+     (it was already dead code per H3 — OpenBao normalizes sealed into
+     the 200 body, not the 503 error path).
+   - `specs/008-openbao-provider/tasks.md:5514` T252 — rewrite
+     `TestMapHealthReason_Sealed` assertion text from "HTTP 503 with
+     `SealStatus.Sealed=true` returns `server sealed`" to "HTTP 200
+     with `resp.Sealed=true` returns `server sealed`" (matches H3
+     Phase 17e code change).
+   - `specs/008-openbao-provider/tasks.md:5524` T259 — rewrite the
+     helper signature from `mapHealthReason(err error, sealStatus
+     *api.SealStatusResponse) string` to `mapHealthReason(err error,
+     resp *api.HealthResponse) string` (matches the Phase 16e
+     implementation that is already shipped on HEAD). This is a
+     T259-closure task-description refresh, not a re-open of T259
+     itself.
 
-**SHA-pin refresh.** Search `specs/008-openbao-provider/plan.md` and
-`specs/008-openbao-provider/tasks.md` for any explicit SHA references in
-`ad3fa01..HEAD` range and rewrite them to the post-rebase equivalents.
-Baseline check at plan-time (HEAD `f463194`): no existing SHA references
-in plan.md or tasks.md point at Phase 16 commits — the `ad3fa01` anchor
-(R10.2 live-anchor contract) is *upstream* of the rebase target and is
-preserved. Nevertheless, the SE MUST re-run
-`rg '\b[0-9a-f]{7,}\b' specs/008-openbao-provider/plan.md specs/008-openbao-provider/tasks.md`
-after the rebase and fix any drift, because the rebase invalidates
-Phase 17a/17b/17c/17d/17e SHAs the moment they reference each other in
-their own Execution Notes.
+   These three artifact refreshes are semantic continuations of the
+   19:43 re-plan commit's plan.md:444-449 fix — same root cause,
+   broader scope exposed by Codex 19:38 Verification drift. Land them
+   **together** in one `docs(...)` commit so the L1 closure is atomic
+   and the pre-/post-refresh diff is trivially auditable.
+8. **Step 7 — SHA-pin refresh (CISO C2 atomicity contract).** Run
+   `rg '\b[0-9a-f]{7,}\b' specs/008-openbao-provider/plan.md
+   specs/008-openbao-provider/tasks.md` and rewrite any post-rebase
+   drift. Baseline check at plan-time (HEAD `f463194`): no existing
+   SHA references in plan.md or tasks.md point at Phase 16 commits —
+   the `ad3fa01` anchor (R10.2 live-anchor contract) is *upstream* of
+   the rebase target and is preserved. Land in a **dedicated commit**
+   (separate from 6 and 6.5) titled `docs(008-openbao-provider):
+   #ai-powered refresh post-rebase SHA pins in plan.md / tasks.md`
+   **only if** the ripgrep scan reports non-zero drift. If the scan
+   reports zero drift, skip this commit and record the
+   `zero-drift` scan result verbatim in `tasks.md` §Phase 17 Execution
+   Notes (the atomicity contract is satisfied vacuously — CISO
+   acceptance of R10.2 is preserved because the rebased range's
+   upstream anchor `ad3fa01` never moves).
+9. **Step 8 — Force-push.** `git push --force-with-lease
+   origin 008-openbao-provider` (Task Owner coordinates; Software
+   Engineer executes under the standard `git push --force-with-lease`
+   policy). The force-push is constrained to the feature branch; `main`
+   is untouched.
 
-### Phase 17g — Post-Phase-17 Gate (AGE-359) — 10-gate Pre-Re-Review Verification
+**Atomicity contract (binding, CISO AGE-358 comment `88a13fc4` §4).**
+Steps 3 + 6 + 6.5 + (conditional) 7 land as a **single Phase 17f commit
+series** with no other agent activity interleaved against the
+`008-openbao-provider` branch. The series satisfies the CISO "rebase +
+pin refresh in a single PE-coordinated commit series" requirement. The
+SE MUST hold the branch lock (or equivalent sequencing agreement with
+the Task Owner) for the full duration of the Phase 17f work unit. If
+any external push lands between Step 3 and Step 7, the SE MUST re-run
+the `rg` scan, reconcile the drift, and amend Step 7 — do NOT leave the
+branch with stale SHA pins.
 
-Before the Task Owner re-runs the parallel four-reviewer gate, all ten
-gates below MUST pass locally on HEAD after Phase 17f lands:
+### Phase 17g — Post-Phase-17 Gate (AGE-359) — 12-gate Pre-Re-Review Verification
+
+Before the Task Owner re-runs the parallel four-reviewer gate, all 12
+gates below MUST pass locally on HEAD after Phase 17f lands. Gates 11 +
+12 were added in the 19:44Z Codex delta / 19:36Z CISO criteria
+reconciliation commit — gate count grew from 10 to 12:
 
 1. `make fmt` leaves the tree clean (`gofmt -s -w .` + `goimports -w .`
    produce zero diff).
 2. `make lint` reports zero warnings.
 3. `make test-unit` PASS — includes new M3 tests (three
-   `TestRetryReauth_*_RecordsCounter`), new M1 regression test, and
-   updated `pkg/openbao/auth_test.go` derived-`sub` coverage.
+   `TestRetryReauth_*_RecordsCounter`), new M1 regression test,
+   updated `pkg/openbao/auth_test.go` derived-`sub` coverage, and
+   **new H3 regression test** (`TestMapHealthReason_ProxyUnavailable503`
+   — Codex 19:38 H3 remediation) plus updated `TestMapHealthReason_Sealed`
+   (happy-path-only, body-flag-based).
 4. `make test-system` PASS — includes updated `us2` derived-`sub`
-   assertions and `us3` non-default `mount_path` run.
-5. `make kustomize-check` PASS — golden-diff reflects C1 scheme flip,
-   M2 `secret.yaml` removal, and H1 Stakater Reloader annotation.
+   assertions, `us3` non-default `mount_path` run, and the **new
+   `us0_openbao_mtls_test.go` wire-level mTLS handshake test** with
+   both sub-tests (cert presented → Healthy=true; cert absent →
+   Healthy=false with `"server unreachable"` Reason) — closes CISO C1
+   acceptance criterion #3.
+5. `make kustomize-check` PASS — golden-diff reflects C1 scheme flip
+   on **both** configmap lines 20 and 35 (CISO criterion #1),
+   M2 `secret.yaml` removal, H1 Stakater Reloader annotation, and any
+   NetworkPolicy egress changes if the overlay ships one (CISO
+   criterion #4; vacuous if no NetworkPolicy is present).
 6. `make vulncheck` zero High/Critical.
 7. FR-103 tripwire
    (`rg "secret-broker/openbao" --glob '!deploy/kustomize/secret-broker/overlays/openbao/**' --glob '!specs/008-openbao-provider/**' --glob '!scripts/tests/lint-overlay-path_test.sh' .`) —
@@ -1305,15 +1560,34 @@ gates below MUST pass locally on HEAD after Phase 17f lands:
 8. FR-101 tripwire
    (`rg "quay\.io/openbao" --glob '!specs/008-openbao-provider/**' .`) —
    zero hits (Phase 16g T275, unchanged).
-9. Phase 17a C1 overlay-scheme tripwire
+9. Phase 17a C1 overlay-scheme tripwire + sibling sweep
    (`scripts/tests/lint-overlay-http-scheme_test.sh`) — exits 0 (zero
-   hits for `address: "http://openbao` outside the lint script itself).
+   hits for `address: "http://openbao` in the overlay configmap **and**
+   zero hits for `http://` lines targeting credential-backend hostnames
+   across `deploy/kustomize/` excluding the lint script itself — CISO
+   acceptance criterion #5).
 10. Phase 17f CISO tree-only integrity check
-    (`git diff --stat phase17-pre-rebase..HEAD` — captured in Execution
-    Notes) — empty output. This gate is *reviewer-facing*, not a fresh
-    command run: the SE records the stored Execution Notes line and the
-    Task Owner confirms byte-for-byte before routing to the
-    four-reviewer gate.
+    (`git diff --stat phase17-pre-rebase..HEAD` — captured in
+    Execution Notes) — empty output. This gate is *reviewer-facing*,
+    not a fresh command run: the SE records the stored Execution Notes
+    line and the Task Owner confirms byte-for-byte before routing to
+    the four-reviewer gate.
+11. **Phase 17a CISO C1 criterion #2 — TLS-enable gate integrity.** Run
+    `rg -n "strings.HasPrefix\(cfg.Address, \"https://\"\)" pkg/openbao/`
+    and assert exactly one hit in `pkg/openbao/provider.go` at the
+    `NewProvider` TLS-init block (no plaintext fallback path exists).
+    Additionally run `rg -n "// NOSONAR|// nolint:|// nosec" pkg/openbao/provider.go`
+    and assert the TLS-init block carries no lint-silencer that might
+    mask a plaintext-fallback branch added in a future patch. This gate
+    is a static-scan check, not a test run — output captured into
+    `tasks.md` §Phase 17 Execution Notes verbatim.
+12. **CISO C2 atomicity contract verification.** Run `git log --oneline
+    ad3fa01..HEAD | head -20` and assert the Phase 17f commit sequence
+    is exactly the tight series defined in §Phase 17f (rebased reword
+    pair → optional SHA-pin refresh → L2 checkbox-flip doc commit →
+    L1 artifact refresh doc commit) with **no interleaved commits from
+    other agents**. Capture the full `git log` output into Execution
+    Notes as the CISO tamper-detection proof.
 
 If any gate fails, HALT. Open a Phase 17 re-plan sub-issue on the Task
 Owner coordination issue — do not silently defer (zero-deferral policy
@@ -1341,16 +1615,25 @@ window:
    `scripts/tests/lint-overlay-http-scheme_test.sh`. Standalone green.
 2. **17b** — Docs-vs-code rotation drift (H1). Mostly `deploy/**/README.md`
    + `deployment-patch.yaml` + `quickstart.md`. Standalone green.
-3. **17c** — FR-090 system-test coverage (H2). `tests/system/us2_*` +
-   `tests/system/us3_*` + `pkg/openbao/auth_test.go`. Standalone green.
+3. **17c** — FR-090 system-test coverage (H2 + CISO C1 criterion #3
+   wire-level mTLS). `tests/system/us2_*` + `tests/system/us3_*` +
+   `tests/system/us0_openbao_mtls_test.go` (new) +
+   `pkg/openbao/auth_test.go`. Standalone green. Depends only on
+   Testcontainers + existing broker — no cross-phase coupling.
 4. **17d** — FR-041 reason-bucket coverage (M3). `pkg/openbao/token_lifecycle_test.go`
    only. Standalone green.
-5. **17e** — Defense-in-depth + cosmetic (M1, L3, L5, L6, L7, L8).
-   `pkg/openbao/**` + `cmd/secret-broker/**`. Standalone green.
-6. **17f** — Commit reword + checkbox flip (C2 + L2). Rebase +
-   trailing `docs(...)` commit.
-7. **17g** — Post-Phase-17 Gate (10-gate). No commit; verification
-   only.
+5. **17e** — Defense-in-depth + cosmetic (**H3** + M1, L3, L5, L6, L7,
+   L8). `pkg/openbao/**` + `cmd/secret-broker/**`. Standalone green.
+   H3 touches `pkg/openbao/provider.go` `mapHealthReason` (single-line
+   case removal) + `pkg/openbao/provider_test.go` (regression test
+   addition + existing sealed-test rewrite). All 17e touchpoints are
+   disjoint from 17a/17b/17c/17d so 17e remains parallel-safe.
+6. **17f** — Commit reword + L2 checkbox flip + L1 artifact refresh +
+   optional SHA-pin refresh (C2 + L2 + L1 scope-extension). Rebase +
+   up-to-three trailing `docs(...)` commits in a single atomic series.
+7. **17g** — Post-Phase-17 Gate (**12-gate** — was 10, +2 for CISO
+   criterion #2 TLS-gate integrity and CISO C2 atomicity
+   verification). No commit; verification only.
 
 17a / 17b / 17c / 17d / 17e MAY be parallelized across SE workers
 because their file touchpoints are disjoint. 17f MUST be sequential and
@@ -1363,10 +1646,10 @@ four-reviewer gate on the post-rebase HEAD:
 
 | Lane | Assignee | Scope |
 | ---- | -------- | ----- |
-| Code Reviewer | `code-reviewer` | `/speckit-verify-run` + `/speckit-review-run` on Phase 17 delta |
-| Codex Code Reviewer | `codex-code-reviewer` | `/speckit-verify-run` + `/speckit-review-run` on Phase 17 delta |
-| Quality Reviewer | `quality-reviewer` | Manual audit — Phase 17 delta + CISO tree-only integrity check + commit-format compliance |
-| CISO | `ciso` | Security review — C1 FR-105 enforcement end-to-end, M1 FR-090 allow-list end-to-end, rotation-doc parity |
+| Code Reviewer | `code-reviewer` | `/speckit-verify-run` + `/speckit-review-run` on Phase 17 delta — L1 artifact refresh + L2 checkbox flip + tree-only integrity of Phase 17f |
+| Codex Code Reviewer | `codex-code-reviewer` | `/speckit-verify-run` + `/speckit-review-run` on Phase 17 delta — **H3 503 taxonomy fix (regression test + code branch removal)**, Codex-M1 mTLS rotation-doc split, Codex Verification drift closure (plan.md:410-427 + tasks.md:5514/5524 L1 refresh), all 19:20 Codex items re-verified dropped-or-resolved on new HEAD |
+| Quality Reviewer | `quality-reviewer` | Manual audit — Phase 17 delta + CISO tree-only integrity check + commit-format compliance + atomicity check (rebase + SHA-pin refresh in single commit series) |
+| CISO | `ciso` | Security review — **C1 FR-105 enforcement end-to-end per binding acceptance criteria #1–#5**, M1 FR-090 allow-list end-to-end, H1 rotation-doc parity (both JWT + mTLS halves), H3 proxy/LB 503 handling (no false-positive "server sealed" masking upstream outages), C2 atomicity of rebase + SHA-pin refresh |
 
 Zero findings at any severity across all four lanes is required before
 the Principal Engineer runs `make fmt / lint / test-unit / test-system /
@@ -1406,6 +1689,7 @@ in the linked commit messages and in the referenced `tasks.md` phase.
 | 2026-04-19 | **Plan-Reset Remediation (R10.1)** | Post-reset Codex audit (HEAD `0deb4c1`) FAILed with three High + one Medium cross-artifact drift findings in the supporting artifacts preserved by the reset. Remediation, in place: (H1) `contracts/broker-config.md` env-var table corrected from `AK_PROVIDER_OPENBAO_*` to `AGENTKEEPER_PROVIDER_OPENBAO_*` — matches `cmd/secret-broker/config.go:95` (`v.SetEnvPrefix("AGENTKEEPER")`) and plan §FR-090 file-level edits; full binding list expanded to match plan §Test Coverage Summary row 4. (H2) Stale configurable-`subject` text brought into parity with the PO-PASSED FR-090 derived-`sub` decision across `spec.md` US-2 scenario 2, `research.md` §JWT claims, and `contracts/jwt-issuer.md` (removed `Config.Subject` field, updated `Issue()` signature note and payload example); `contracts/jwt-issuer.md` anchored in Appendix B under FR-090. (H3) `research.md` cert-manager Secret/Certificate names corrected from `openbao-jwt-signing-key` / `openbao-mtls-client` to `broker-jwt-signing-key` / `broker-openbao-client` — matches plan §FR-104 + FR-105 decision, §Post-Closure Gate items 4–5, §Test Coverage Summary rows 9–10, quickstart §Cert-manager Prerequisites, and Appendix B rows FR-104/FR-105. (M1) `contracts/broker-config.md` §Regression Tests rewritten to match the plan TCS inventory byte-for-byte — nine tests in `pkg/openbao/config_test.go` plus three tests in `cmd/secret-broker/config_test.go`, with all prior stale test names (`TestConfig_Validate_RejectsFlatKeys`, `TestConfig_Validate_RejectsIntVersion`, `TestConfig_NamespacePropagatesToClient`, `TestViperDefaults_PostFR090`, `TestConfig_NamespaceDefaultEmpty`, `TestConfig_Validate_DefaultsJWTRoleToBroker`, `TestConfig_Validate_RequiresJWTAudience`) retired. No per-FR decision, no test-coverage scope, no Makefile target binding, and no scope boundary is changed by the remediation — it closes artifact drift only. NO-CODE lock from AGE-341 remains in force. | — (supporting-artifact alignment only) |
 | 2026-04-19 | **Plan-Reset Remediation (R10.2)** | Second post-reset Codex audit ([comment `5801a1ed`](/AGE/issues/AGE-344#comment-5801a1ed-ce59-4144-b738-76630ea4075f), HEAD `4a8e375`) FAILed with two Medium artifact-traceability defects. Remediation, in place: (M1) `contracts/provider-interface.md` Table A row-numbering citation rebound from the retired `§Audit Checklist Proof Matrices → Matrix 2 (Error Mapping)` to the live `§Appendix B — Cross-Artifact Traceability row FR-060`, with the byte-for-byte mirror claim rebound to `§Per-FR Decisions — FR-060`. (M2) Closure Addendum preamble now carries a leading **Revision-history anchor** paragraph pointing back to `§Appendix A — Revision History` row `Closure Addendum` (2026-04-17), establishing bidirectional linkage; the paragraph also codifies the forward rule that any subsequent re-plan touching the addendum appends a new Revision History row (this R10.2 entry) rather than mutating the `Closure Addendum` row in place. No per-FR decision, no test-coverage scope, no Makefile target binding, and no scope boundary is changed by the remediation — it closes artifact-only traceability drift. NO-CODE lock from AGE-341 remains in force. | — (supporting-artifact alignment only) |
 | 2026-04-19 | **R11 (AGE-359)** (`f463194`)       | Merged four-reviewer gate FAIL on Phase 16 closure HEAD `f463194` ([AGE-354](/AGE/issues/AGE-354) Code FAIL / [AGE-355](/AGE/issues/AGE-355) Codex FAIL Critical / [AGE-356](/AGE/issues/AGE-356) Quality FAIL High×2 / [AGE-357](/AGE/issues/AGE-357) CISO FAIL High). Merged remediation plan produced per zero-deferral policy: 2 Critical (C1 overlay `http://`→`https://`, C2 commit-format reword) + 2 High (H1 rotation docs-vs-code drift, H2 FR-090 system-test gap) + 3 Medium (M1 broker-loader `UnmarshalExact`, M2 orphan `secret.yaml`, M3 FR-041 positive-firing tests) + 8 Low (L1 plan.md signature drift, L2 tasks.md checkbox drift, L3 `role_id` redaction, L4 `:latest` advisory accepted-as-is per PRD §FR-101, L5 `skip_verify+ca` INFO-log, L6 `openbao_auth_total` attribute parity, L7 switch flatten, L8 401/403 branch merge). Phase 17a–17g added with binding execution ordering (17c rebase last per CISO message-only scope constraint from AGE-358 comment `d681ece4`). L1 signature and FR-104/FR-105 rotation language corrected in-place in this re-plan commit. | Phase 17a–17g (T279+) |
+| 2026-04-19 | **R11.1 (AGE-359 reconciliation)** (`<this-commit>`) | Reconciliation of the Codex Code Reviewer 19:38:51Z re-review verdict ([AGE-355](/AGE/issues/AGE-355) supersedes 19:20:19Z) and the CISO 19:36:37Z binding C1 acceptance criteria ([AGE-358](/AGE/issues/AGE-358) comment `88a13fc4`), per Task Owner addendum on [AGE-359](/AGE/issues/AGE-359) at 19:44:01Z. Changes: (a) new **H3** code finding — `mapHealthReason` 503 → "server unreachable" taxonomy fix + regression test, folded into Phase 17e; (b) **L1 scope extended** to cover plan.md:410-427 §Per-FR Decisions FR-060 + tasks.md:5514 T252 + tasks.md:5524 T259 artifact-vs-code drift (Codex 19:38 Verification drift), addressed via Phase 17f Step 6.5 L1 artifact-refresh commit; (c) **H1 decision split** into JWT signing-key half (re-read on startup) and mTLS client cert half (NOT re-read on re-auth, Codex 19:38 Codex-M1 refinement); (d) **Phase 17a** extended to cover configmap lines `:20` AND `:35`, sibling sweep, NetworkPolicy conditional check, TLS-enable gate integrity (CISO criteria #1, #2, #4, #5); (e) **Phase 17c** extended with new `us0_openbao_mtls_test.go` wire-level mTLS handshake assertion (CISO criterion #3); (f) **Phase 17f** Step sequence refactored into atomic 3-commit series (rebase + optional SHA-pin refresh + L2 checkbox + L1 artifact refresh) per CISO C2 atomicity contract (AGE-358 comment `88a13fc4` §4); (g) **Phase 17g** expanded from 10 gates to 12 (added Gate 11 TLS-enable gate integrity per CISO #2, Gate 12 CISO C2 atomicity verification). Severity rollup: **2 Critical, 3 High (was 2), 3 Medium, 8 Low** = 16 fix-level items. **Zero deferrals** — 19:20 Codex items (C1/H1/H2) carried forward for re-verification per Task Owner addendum even though they dropped from the 19:38 re-review. | Phase 17a–17g (T279+ with additions) |
 
 ## Appendix B — Cross-Artifact Traceability
 
