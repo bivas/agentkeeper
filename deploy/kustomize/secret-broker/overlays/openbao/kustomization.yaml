@@ -3,7 +3,6 @@ kind: Kustomization
 
 resources:
   - ../../base
-  - secret.yaml
   - networkpolicy.yaml
   - certmanager.yaml
 

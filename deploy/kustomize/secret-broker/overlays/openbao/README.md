@@ -15,7 +15,6 @@ on the host filesystem).
 |------|---------|
 | `kustomization.yaml` | Overlay entrypoint — composes `base/` + the resources below. |
 | `configmap.yaml` | `secret-broker-config` patch with the nested `provider.openbao.*` schema (FR-090). |
-| `secret.yaml` | Placeholder `Secret` declarations (non-cert-manager paths; kept for backward-compat discovery). |
 | `deployment-patch.yaml` | Strategic-merge patch that mounts cert-manager-generated Secrets at `/var/run/broker/{jwt,openbao}/`. |
 | `networkpolicy.yaml` | Egress policy permitting traffic to the `openbao` Service. |
 | `certmanager.yaml` | **FR-104 + FR-105** — two `Certificate` resources that produce the broker's JWT signing key and OpenBao mTLS client cert. |

@@ -17,7 +17,7 @@ data:
     provider:
       type: "openbao"
       openbao:
-        address: "http://openbao:8200"
+        address: "https://openbao:8200"
         kv:
           mount: "secret"
           version: "v2"
