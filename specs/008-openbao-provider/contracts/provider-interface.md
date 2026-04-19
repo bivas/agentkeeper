@@ -48,14 +48,38 @@ Combines two checks:
 **Result (binding — must match `plan.md` §Closure (AGE-341 / AGE-342)
 Addendum → FR-060 taxonomy byte-for-byte)**:
 
-| `sys/health` signal (+ status code)                           | Token state           | `Healthy` | `Reason` (bare token — no `{error}` suffix) |
-|---------------------------------------------------------------|-----------------------|-----------|---------------------------------------------|
-| 200 (active, unsealed, initialised)                            | `lookup-self` valid   | `true`    | `""` (empty string — no reason on success)  |
-| 200 (active, unsealed, initialised)                            | `lookup-self` invalid | `false`   | `"auth token invalid"`                      |
-| 501 (uninitialised — `*api.ResponseError.StatusCode == 501`)   | any                   | `false`   | `"server uninitialized"`                    |
-| 429 (standby — `*api.ResponseError.StatusCode == 429`)         | any                   | `false`   | `"server standby"`                          |
-| 503 (sealed — `*api.ResponseError.StatusCode == 503`)          | any                   | `false`   | `"server sealed"`                           |
-| network error / non-`ResponseError` / connection refused       | any                   | `false`   | `"server unreachable"`                      |
+The combined `HealthWithContext` output is computed in two stages:
+first `sys/health` maps to a `Reason` via **Table A**; then
+`auth/token/lookup-self` is consulted via **Table B**, but **only
+when Table A yields `Healthy=true`** (i.e. the server is reachable
+and active). A failed lookup-self on top of a healthy server
+downgrades the result to `Healthy=false` with
+`Reason = "auth token invalid"`; a failed lookup-self on top of an
+already-unhealthy Table A reason does not override — the Table A
+reason wins so operators see the root cause.
+
+**Table A — `sys/health` → `Reason` mapping (mirrors `plan.md`
+§FR-060 byte-for-byte, 6 rows; row numbering is part of the
+contract and is cited by `plan.md` §Audit Checklist Proof Matrices
+→ Matrix 2 (Error Mapping))**:
+
+| Row | OpenBao `sys/health` response                                                                                   | `Healthy` | `Reason` (bare token — no `{error}` suffix) |
+|-----|-----------------------------------------------------------------------------------------------------------------|-----------|---------------------------------------------|
+| 1   | HTTP 501 (uninitialised — `*api.ResponseError.StatusCode == 501`)                                               | `false`   | `"server uninitialized"`                    |
+| 2   | HTTP 429 / 473 (standby — `*api.ResponseError.StatusCode ∈ {429, 473}`)                                         | `false`   | `"server standby"`                          |
+| 3   | HTTP 503 (sealed — `*api.ResponseError.StatusCode == 503`) AND `SealStatus.Sealed == true`                       | `false`   | `"server sealed"`                           |
+| 4   | Network error / non-`ResponseError` / connection refused / DNS failure / context deadline (no HTTP response)    | `false`   | `"server unreachable"`                      |
+| 5   | HTTP 200 with `SealStatus.Sealed == false`, `Initialized == true`, `Standby == false`                            | `true`    | `""` (empty string — no reason on success)  |
+| 6   | Any other non-200 from OpenBao (status codes outside the rows 1–5 set)                                           | `false`   | `"server unreachable"`                      |
+
+**Table B — `auth/token/lookup-self` outcome (applied only when
+Table A yields `Healthy=true`; overrides to `Healthy=false` with
+`Reason = "auth token invalid"` when the token check fails)**:
+
+| Row | Token state           | `Healthy` | `Reason`               |
+|-----|-----------------------|-----------|------------------------|
+| 7   | `lookup-self` valid   | `true`    | `""`                   |
+| 8   | `lookup-self` invalid | `false`   | `"auth token invalid"` |
 
 **Reason-taxonomy rules (binding)**:
 
@@ -64,17 +88,22 @@ Addendum → FR-060 taxonomy byte-for-byte)**:
    detail flows through `HealthStatus.Error` (if present on the
    struct) or is logged via the structured logger, never the
    `Reason` field.
-2. The six reasons above are the **complete enum** — any code path
-   that would produce a different string is a bug and must be
-   reclassified into one of the six buckets before merge.
+2. The five non-empty reasons —
+   `"server uninitialized"`, `"server standby"`, `"server sealed"`,
+   `"server unreachable"`, and `"auth token invalid"` — plus the
+   empty string `""` constitute the **complete enum**. Any code
+   path that would produce a different string is a bug and must be
+   reclassified into one of these buckets before merge.
 3. `*api.ResponseError.StatusCode` is the **authoritative signal**
    for distinguishing sealed / standby / uninitialised — the
    provider MUST NOT parse the OpenBao response body for these
    signals (fragile across versions).
-4. Connection-layer failures (DNS, TCP refused, TLS handshake) all
+4. Connection-layer failures (DNS, TCP refused, TLS handshake) and
+   any non-200 HTTP response that does not match Table A rows 1–3
    collapse to `"server unreachable"` regardless of the underlying
-   Go error type. The underlying error is logged but not leaked to
-   `Reason`.
+   Go error type (Table A row 4 for connection-layer, Table A row 6
+   for unmatched non-200). The underlying error is logged but not
+   leaked to `Reason`.
 
 ## io.Closer Contract (Concrete Type Only)
 

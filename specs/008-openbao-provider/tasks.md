@@ -1,6 +1,6 @@
 # Tasks: OpenBao Secret Provider
 
-> **Closure (AGE-341 / AGE-342) Override Block — R5.2 Re-plan (2026-04-17).**
+> **Closure (AGE-341 / AGE-342) Override Block — R5.8 Re-plan (2026-04-19).**
 >
 > This tasks file pre-dates the closure cycle that produced the
 > six-FR plan addendum in `plan.md` §Closure (AGE-341 / AGE-342).
@@ -9,15 +9,30 @@
 > pins, or config shapes, the closure addendum supersedes them. In
 > particular:
 >
-> 1. **FR-090 config shape.** Any task below that references flat
->    config keys (`mount`, `kv_version`, `path`, `mount_path`,
->    `signing_key_file`, `timeout`, `health_timeout`, `tls.ca_file`,
->    `tls.client_cert_file`, `tls.client_key_file`) is superseded by
->    the nested schema in `plan.md` §FR-090, `data-model.md`
->    §KVConfig/§TLSConfig, `contracts/broker-config.md` §YAML
->    Example, and `quickstart.md` §Step 3 / §Appendix Secret-key
->    mappings. Downstream implementation tasks MUST use the nested
->    form and MUST reject the legacy flat keys in `Validate()`.
+> 1. **FR-090 config shape.** Any task below that references the
+>    canonical pre-closure flat config keys — sourced byte-for-byte
+>    from `contracts/broker-config.md` §Removed vs. Old Schema (the
+>    binding migration table per `plan.md` §FR-090 file-level edits)
+>    — is superseded by the nested schema. The full legacy-flat-key
+>    deny-set is:
+>    `kv_mount`, `kv_version`, `path_prefix`, `timeout`,
+>    `health_timeout`, shared `auth.mount_path`,
+>    `auth.jwt.signing_key_file` (renamed to `auth.jwt.key_file`
+>    under the nested JWT block), `auth.jwt.subject` (removed),
+>    `tls.ca_cert_file`, `tls.client_cert_file`, `tls.client_key_file`.
+>    All downstream implementation tasks MUST use the nested schema
+>    in `plan.md` §FR-090, `data-model.md` §KVConfig/§TLSConfig,
+>    `contracts/broker-config.md` §YAML Example, and `quickstart.md`
+>    §Step 3 / §Appendix Secret-key mappings, and MUST reject every
+>    legacy flat key in this list at decode/Validate time. (R5.8 —
+>    pre-R5.8 list used shorthand/non-canonical tokens `mount`,
+>    `path`, `mount_path`, `signing_key_file`, and `tls.ca_file`
+>    which never matched the `pkg/openbao/config.go` mapstructure
+>    tags, and omitted `auth.jwt.subject` as a first-class deny
+>    entry; the corrected set above is byte-identical to
+>    `contracts/broker-config.md` §Removed vs. Old Schema and to
+>    `plan.md` §FR-090 Validate() bullet 8 + §Matrix 6 Legacy
+>    flat-keys row.)
 > 2. **FR-101 Testcontainers image.** Any reference below to
 >    `quay.io/openbao/openbao:latest` is superseded by
 >    `ghcr.io/openbao/openbao:latest` (single source of truth:
