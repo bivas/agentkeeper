@@ -7,6 +7,172 @@
 
 ## Revision History
 
+### R5.11 — Codex LLD Audit Re-plan #9 (AGE-344) (2026-04-19)
+
+> **Re-plan trigger.** Codex LLD Reviewer re-audit on sub-issue
+> AGE-344 (verdict comment `15230707-9a84-41c5-ae05-b5776abb4c3d`,
+> 2026-04-19T10:37Z, run against the post-R5.10 HEAD `becfade`)
+> returned **FAIL** with three internal-consistency findings
+> that R5.10 did not close:
+>
+> 1. **§Post-Closure Gate and §Make-target contract still
+>    substitute `make test-unit` for the constitution's named
+>    `make test`.** R5.10 rewrote the §Post-Closure Gate preamble
+>    to claim alignment with `.specify/memory/constitution.md`
+>    §Delivery Workflow lines 107–108 and enumerated the required
+>    set verbatim as `make fmt`, `make lint`, `make test`,
+>    `make test-system`, `make vulncheck` — but item 3 binds
+>    `make test-unit`, not `make test`. The two are not the same
+>    Makefile phony: `Makefile:93` defines
+>    `test: test-unit test-system` (aggregator), while
+>    `Makefile:99–100` is the `test-unit` recipe alone. Since
+>    item 3 literally invokes `make test-unit`, the gate does
+>    not invoke the constitution-named target, leaving the
+>    "aligns with §Delivery Workflow line 108" claim verifiable
+>    only by re-reading the Makefile aggregator definition
+>    rather than the gate text directly. Codex flagged this as
+>    the gate being weaker than the constitution it cites. The
+>    same substitution appears in §Make-target contract target 1.
+> 2. **§Test Coverage Summary row for `cmd/secret-broker/config_test.go`
+>    contradicts §FR-090.** The row (added by R5.10) asserts
+>    `TestLoadConfig_OpenBaoNestedDefaults` checks
+>    `provider.openbao.kv.version == 2` (integer) and also
+>    checks the resolved `provider.openbao.timeout` /
+>    `provider.openbao.health_timeout` constants as public YAML
+>    keys. But §FR-090 defines `kv.version` as the string values
+>    `"v1"`/`"v2"` (matching `contracts/broker-config.md`
+>    §Removed vs. Old Schema row `kv_version (int) → kv.version
+>    (string "v1"/"v2")` and §FR-090 Validate() bullet 2
+>    `KV.Version ∈ {"v1", "v2"}`), and the same migration table
+>    records `timeout → (removed)` and `health_timeout → (removed)`
+>    — the two keys are not fields of `OpenBaoConfig` under the
+>    nested schema, so they cannot be asserted as Viper defaults
+>    by a broker-wiring test. A broker-wiring unit test asserting
+>    public `timeout` / `health_timeout` keys would either fail
+>    at compile time (no struct field to bind) or silently assert
+>    against an unbound Viper key, neither of which matches the
+>    §FR-090 Decision.
+> 3. **Matrix 1 row I and Matrix 4 rows mTLS + Cert-rotation and
+>    Matrix 5 row 5 still carry pre-R5.10 citations.** Matrix 1
+>    row I's proof text still says "10 rows" even though R5.10
+>    added the `cmd/secret-broker/config_test.go` row to bring
+>    the total to 11 (Matrix 9 row 8 has already been updated to
+>    11, but Matrix 1 row I was not), and the enumeration does
+>    not list the new `cmd/secret-broker/config_test.go`. Matrix 4's
+>    mTLS-client-cert and Cert-rotation rows and Matrix 5 row 5
+>    still cite "§Post-Closure Gate item 5 (`kubectl kustomize`
+>    renders cleanly)" even though R5.10 rebound item 5 from raw
+>    `kubectl kustomize` to `make kustomize-check`'s golden-diff.
+>    The proof-matrix citations therefore do not match the gate
+>    they point at.
+>
+> R5.11 remediates all three findings **in place**, inside the
+> sections that carry the drift, without broadening scope beyond
+> the nine matrices introduced by R5.1 or the six-FR boundary
+> declared in the closure addendum. Finding 1 is closed by
+> rebinding §Post-Closure Gate item 3 and §Make-target contract
+> target 1 from `make test-unit` to the constitution-named
+> `make test` (which `Makefile:93` defines as
+> `test: test-unit test-system`, so the same unit + system test
+> surface still runs, but the gate now names the constitution's
+> target verbatim). Item 4 / target 2 (`make test-system`) are
+> retained as separately-named gates for (a) constitution
+> line-108 enumeration parity and (b) item-numbering stability
+> (Matrix 4 row 5 cites "Post-Closure Gate item 5"; Matrix 9
+> row 11 cites "items 6 + 7" — renumbering any of items 1–7
+> would break those citations). Finding 2 is closed by
+> rewriting §Test Coverage Summary row 4 to (a) assert
+> `kv.version == "v2"` (string, per migration table) and (b)
+> drop the `provider.openbao.timeout` / `provider.openbao.health_timeout`
+> public-key assertions from `TestLoadConfig_OpenBaoNestedDefaults`
+> while folding the two removed keys into
+> `TestLoadConfig_OpenBaoLegacyFlatKey_Rejected`'s explicit
+> legacy-flat-key deny-list — preserving the negative assertion
+> that these keys are gone while aligning the positive
+> assertions with the nested-schema shape. Finding 3 is closed
+> by updating Matrix 1 row I to "11 rows" and including
+> `cmd/secret-broker/config_test.go` in its enumeration (matching
+> Matrix 9 row 8's existing 11-row claim), and by rebinding
+> Matrix 4 rows mTLS-client-cert + Cert-rotation and Matrix 5
+> row 5 from `kubectl kustomize` to `make kustomize-check`'s
+> golden-diff (matching §Post-Closure Gate item 5's R5.10
+> rebind and §Make-target contract target 3).
+
+**Findings addressed (Codex LLD re-audit #9, AGE-344).**
+
+| # | Severity | Finding summary | Fix surface |
+|---|----------|------------------|-------------|
+| 1 | High     | `plan.md` §Post-Closure Gate item 3 binds `make test-unit` while the §Post-Closure Gate preamble claims alignment with the constitution's `make fmt / lint / test / test-system / vulncheck` set (which names `make test`, not `make test-unit`). Same drift in §Make-target contract target 1. | §Post-Closure Gate item 3 rebound from `make test-unit` to `make test` (per `Makefile:93`'s `test: test-unit test-system` aggregator — the same unit + system tests run, but the gate now names the constitution-named target verbatim). §Post-Closure Gate item 4 (`make test-system`) retained for (a) constitution line-108 enumeration parity and (b) item-numbering stability (renumbering would break Matrix 4 row 5 + Matrix 9 row 11 downstream citations). §Make-target contract target 1 rebound to `make test` with a parenthetical noting target 2 (`make test-system`) is functionally subsumed by target 1's aggregator but retained for the same two reasons. §Post-Closure Gate preamble gains an R5.11 sentence calling out the item-3 rebind. Matrix 1 row I's proof-text parenthetical updated from "`make test-unit`, `make test-system`" to "`make test`, `make test-system`" with R5.11 attribution. |
+| 2 | High     | §Test Coverage Summary row 4 (`cmd/secret-broker/config_test.go`, added by R5.10) asserts `TestLoadConfig_OpenBaoNestedDefaults` checks `provider.openbao.kv.version == 2` (integer) and the `provider.openbao.timeout` / `provider.openbao.health_timeout` public keys — both contradict §FR-090 + `contracts/broker-config.md` §Removed vs. Old Schema, which fixes `kv.version` as the string `"v1"`/`"v2"` and removes `timeout` / `health_timeout` from the public YAML surface entirely (the two defaults are unexported constants in `pkg/openbao/config.go`, not fields of `OpenBaoConfig`). | TCS row 4 rewritten to (a) assert `kv.version == "v2"` (string — matches migration table row `kv_version (int) → kv.version (string "v1"/"v2")` and FR-090 Validate() bullet 2 `KV.Version ∈ {"v1", "v2"}`) and (b) drop the `provider.openbao.timeout` / `provider.openbao.health_timeout` public-key assertions from `TestLoadConfig_OpenBaoNestedDefaults`; those two keys are added to `TestLoadConfig_OpenBaoLegacyFlatKey_Rejected`'s explicit legacy-flat-key deny-list so the negative assertion (they are NOT part of the public YAML surface) is still enforced end-to-end. |
+| 3 | Medium   | `plan.md` Matrix 1 row I still says "10 rows" even though R5.10 added the `cmd/secret-broker/config_test.go` row (Matrix 9 row 8 and the TCS table now have 11 rows) and the row-I enumeration omits the new broker-wiring test file. Matrix 4 rows mTLS-client-cert + Cert-rotation and Matrix 5 row 5 still cite "§Post-Closure Gate item 5 (`kubectl kustomize` renders cleanly)" even though R5.10 rebound item 5 from raw `kubectl kustomize` to `make kustomize-check`'s golden-diff. | Matrix 1 row I's proof text updated: "10 rows" → "11 rows" and the test-file enumeration extended with `cmd/secret-broker/config_test.go` (R5.10 — FR-090 broker-side wiring). Matrix 4 row mTLS-client-cert citation rewritten: `kubectl kustomize` renders cleanly → `make kustomize-check` golden-diff pins the `broker-openbao-client` `Certificate` resource structure byte-for-byte. Matrix 4 row Cert-rotation citation rewritten: `kubectl kustomize` renders cleanly → `make kustomize-check` golden-diff pins both `broker-jwt-signing-key` + `broker-openbao-client` `Certificate` structures byte-for-byte. Matrix 5 row "`kubectl kustomize deploy/.../overlays/openbao/` renders cleanly" rewritten to "`make kustomize-check` golden-diff passes on `deploy/.../overlays/openbao/`". Matrix 9 row 9 description + expected-result + one-liner extended with the R5.11 entry; count 10 → 11. |
+
+**No PRD mutation.** R5.11 is strictly a `plan.md` internal-
+consistency fix. The closure FR set (FR-041, FR-060, FR-090,
+FR-101, FR-103, FR-104 / FR-105) is unchanged. The FR-041
+6-bucket `reason` taxonomy, the FR-060 4-bucket `sys/health`
+reason enum + Table B composition, the FR-090 nested schema
+(Option A, per R5.2/R5.7/R5.8), and the FR-104/FR-105 cert-
+manager surface are all untouched — R5.11 only rewrites the
+gate target names, the TCS row-4 assertions, and the proof-
+matrix citations to reflect the R5.10 rewrites.
+
+**No scope drift.** No new matrix, no new §Test Coverage Summary
+row (row 4's `cmd/secret-broker/config_test.go` content is
+rewritten in place; row count stays at 11). No new §Post-Closure
+Gate items (item 3's target name rewritten; items 1–10 preserved
+by number so Matrix 4 row 5 + Matrix 9 row 11 citations stay
+stable). No new Makefile target is introduced — R5.11 uses
+`make test` which already exists at `Makefile:93` as the
+`test-unit test-system` aggregator. The §Scope boundary
+declaration "Makefile (for FR-103 path references only)" is
+preserved verbatim.
+
+**No code change.** Consistent with the AGE-341 NO-CODE lock,
+R5.11 is strictly documentation. `pkg/openbao/**`,
+`cmd/secret-broker/**`, `deploy/kustomize/**`, `Makefile`, and
+`tests/system/**` are untouched. The FR-090 broker-wiring unit
+tests listed in the revised §Test Coverage Summary row 4
+(`TestLoadConfig_OpenBaoNestedDefaults` with
+`kv.version == "v2"`; `TestLoadConfig_OpenBaoLegacyFlatKey_Rejected`
+with `provider.openbao.timeout` / `provider.openbao.health_timeout`
+added to the legacy-key deny-list alongside the pre-existing
+`kv_mount` / `path_prefix` / etc.) land in Commit C per
+§Execution Ordering — the same commit that reshapes
+`cmd/secret-broker/config.go` Viper defaults + env bindings —
+so TDD ordering is preserved.
+
+**Review gate impact.** Per the CTO's AGE-341 gate-procedure
+clarification, any `plan.md` modification re-triggers the Codex
+LLD audit (Track B / AGE-344). Product Owner (Track A /
+AGE-343) already returned PASS on R5.2 and is **not**
+re-triggered by R5.11 — R5.11 touches only §Post-Closure Gate
+item 3 + preamble, §Make-target contract targets 1–2,
+§Test Coverage Summary row 4, Matrix 1 row I, Matrix 4 rows
+mTLS-client-cert + Cert-rotation, Matrix 5 row 5, and Matrix 9
+preamble + row 9 description/expected-result/one-liner. None
+of these mutate the PRD-fidelity surface that PO owns
+(FR-taxonomy strings, nested-schema shape, method names, role
+defaults). This re-plan therefore:
+
+1. Re-requests Codex LLD audit on AGE-344 (Track B) pointing
+   at the R5.11 diff (new §Revision History top entry +
+   §Post-Closure Gate item 3 + §Make-target contract targets
+   1–2 + §Test Coverage Summary row 4 + Matrix 1 row I +
+   Matrix 4 rows mTLS + Cert-rotation + Matrix 5 row 5 +
+   Matrix 9 row 9 citations).
+2. Does NOT re-trigger Product Owner — no PRD-fidelity surface
+   is touched.
+3. Does NOT re-trigger Task Owner, Software Engineer, Code
+   Reviewer, Quality Reviewer, or CISO — no task file and no
+   code has changed.
+4. Does NOT require a new board LLD approval yet — the board
+   has not granted LLD approval; this is continued pre-board
+   audit remediation. If the Codex LLD Auditor returns PASS
+   on R5.11, the Principal Engineer follows the AGENTS.md
+   §LLD REVIEW POLICY handoff pattern: post an "LLD ready for
+   board approval" comment on the parent PRD issue and
+   reassign to the CTO for board approval creation.
+
 ### R5.10 — Codex LLD Audit Re-plan #8 (AGE-344) (2026-04-19)
 
 > **Re-plan trigger.** Codex LLD Reviewer re-audit on sub-issue
@@ -4346,7 +4512,7 @@ All other test files remain untouched.
 | Unit | `pkg/openbao/token_lifecycle_test.go` | `TestRetryReauth_RenewSelfFailure_RecordsCounter`, `TestRetryReauth_ReauthLoginFailure_RecordsCounter`, `TestRetryReauth_BackoffExhausted_RecordsCounter`, `TestRetryReauth_Success_NoErrorCounter` | FR-041 | `make test-unit` (picks up `./pkg/...` per `Makefile:99–100`) |
 | Unit | `pkg/openbao/provider_test.go` | `TestMapHealthReason_*` (table; 8 rows — 6 canonical reasons + nil-error/nil-SealStatus + non-ResponseError-wrapped error) | FR-060 | `make test-unit` (picks up `./pkg/...` per `Makefile:99–100`) |
 | Unit | `pkg/openbao/config_test.go` | `TestLoad_NestedSchema_HappyPath`, `TestValidate_MissingAudience_RejectsJWT`, `TestValidate_MissingRole_UsesDefault`, `TestValidate_ExplicitEmptyRole_Rejected`, `TestValidate_LegacyFlatKey_Rejected`, `TestValidate_NamespacePassThrough`, `TestValidate_TLSClient_RequiresBothCertAndKey` (R5.5 — formerly orphan-cited by Matrix 4 row 3), `TestValidate_SkipVerifyWithoutCA_Rejected` (R5.5 — formerly orphan-cited by Matrix 4 row 4), `TestValidate_KVPathPrefix_RejectsTraversal` (R5.5 — formerly orphan-cited by Matrix 4 row 7) | FR-090 (TLS rows additionally pin the FR-104 cert-manager surface under Validate()) | `make test-unit` (picks up `./pkg/...` per `Makefile:99–100`) |
-| Unit (R5.10 — FR-090 broker-side wiring) | `cmd/secret-broker/config_test.go` | `TestLoadConfig_OpenBaoNestedDefaults` (asserts Viper defaults for the nested schema — `provider.openbao.auth.jwt.role == "broker"` per R5.2, `provider.openbao.kv.version == 2`, the resolved `provider.openbao.timeout` / `provider.openbao.health_timeout` constants per §FR-090 "promote `timeout`/`health_timeout` to hard-coded defaults"), `TestLoadConfig_OpenBaoNestedEnvBindings` (asserts env vars `AGENTKEEPER_PROVIDER_OPENBAO_AUTH_JWT_{AUDIENCE,ROLE,KEY_FILE,MOUNT_PATH}`, `AGENTKEEPER_PROVIDER_OPENBAO_KV_{MOUNT,VERSION,PATH_PREFIX}`, `AGENTKEEPER_PROVIDER_OPENBAO_TLS_{CA_FILE,CLIENT_CERT_FILE,CLIENT_KEY_FILE,SKIP_VERIFY}`, and `AGENTKEEPER_PROVIDER_OPENBAO_NAMESPACE` bind to the nested struct fields via `viper.BindEnv`), `TestLoadConfig_OpenBaoLegacyFlatKey_Rejected` (asserts that a legacy flat-key YAML — e.g. `provider.openbao.kv_mount`, `provider.openbao.path_prefix`, `provider.openbao.auth.mount_path`, `provider.openbao.auth.jwt.signing_key_file`, `provider.openbao.auth.jwt.subject`, `provider.openbao.tls.ca_cert_file` — produces a clear loader error rather than silently binding into an adjacent field, giving operators a one-line grep pattern to fix the YAML) | FR-090 (broker-side wiring — closes the R5.10 Finding 1(c) gap between the §Scope boundary declaration of `cmd/secret-broker/config.go` as an in-scope edit target and the absence of a named verification path in §Post-Closure Gate pre-R5.10) | `make test-unit` (includes `./cmd/...` per T128 and `Makefile:99–100`) |
+| Unit (R5.10 — FR-090 broker-side wiring; R5.11 — `kv.version` type + removed-key assertions corrected) | `cmd/secret-broker/config_test.go` | `TestLoadConfig_OpenBaoNestedDefaults` (asserts Viper defaults for the nested schema — `provider.openbao.auth.jwt.role == "broker"` per R5.2 and `provider.openbao.kv.version == "v2"` per `contracts/broker-config.md` §Removed vs. Old Schema row `kv_version (int) → kv.version (string "v1"/"v2")` and §FR-090 Validate() bullet 2 `KV.Version ∈ {"v1", "v2"}`; R5.11 — pre-R5.11 row asserted `kv.version == 2` (integer) and also cited `provider.openbao.timeout` / `provider.openbao.health_timeout` as public-key default assertions, but FR-090 removes those two keys from the public YAML surface entirely per `contracts/broker-config.md` §Removed vs. Old Schema rows `timeout → (removed)` + `health_timeout → (removed)`; the request-timeout and health-timeout defaults live as unexported constants inside `pkg/openbao/config.go` per §FR-090 Decision and are no longer fields of `OpenBaoConfig` or the broker-side Viper schema, so the TCS row drops those assertions from the positive-defaults test and folds the negative assertion into the `…LegacyFlatKey_Rejected` test below), `TestLoadConfig_OpenBaoNestedEnvBindings` (asserts env vars `AGENTKEEPER_PROVIDER_OPENBAO_AUTH_JWT_{AUDIENCE,ROLE,KEY_FILE,MOUNT_PATH}`, `AGENTKEEPER_PROVIDER_OPENBAO_KV_{MOUNT,VERSION,PATH_PREFIX}`, `AGENTKEEPER_PROVIDER_OPENBAO_TLS_{CA_FILE,CLIENT_CERT_FILE,CLIENT_KEY_FILE,SKIP_VERIFY}`, and `AGENTKEEPER_PROVIDER_OPENBAO_NAMESPACE` bind to the nested struct fields via `viper.BindEnv`), `TestLoadConfig_OpenBaoLegacyFlatKey_Rejected` (asserts that a legacy flat-key YAML — `provider.openbao.kv_mount`, `provider.openbao.path_prefix`, `provider.openbao.auth.mount_path`, `provider.openbao.auth.jwt.signing_key_file`, `provider.openbao.auth.jwt.subject`, `provider.openbao.tls.ca_cert_file`, `provider.openbao.timeout` (R5.11 — FR-090 removes the public YAML `timeout` key entirely; the internal request-timeout default is hard-coded per §FR-090 Decision and is not tunable via YAML, so presence at the public YAML surface MUST produce a clear loader error rather than silently binding into an adjacent field), and `provider.openbao.health_timeout` (R5.11 — same FR-090 treatment as `timeout`; the internal health-timeout default is hard-coded and not tunable via YAML) — produces a clear loader error rather than silently binding into an adjacent field, giving operators a one-line grep pattern to fix the YAML) | FR-090 (broker-side wiring — closes the R5.10 Finding 1(c) gap between the §Scope boundary declaration of `cmd/secret-broker/config.go` as an in-scope edit target and the absence of a named verification path in §Post-Closure Gate pre-R5.10; R5.11 — `kv.version` string-type and `timeout`/`health_timeout` removed-key assertions now align with `contracts/broker-config.md` §Removed vs. Old Schema) | `make test-unit` (includes `./cmd/...` per T128 and `Makefile:99–100`) |
 | System | `tests/system/us6_openbao_health_test.go` | `TestHealth_Uninitialized_ReportsReason`, `TestHealth_Sealed_ReportsReason` (standby skipped via `t.Skipf`) | FR-060 | `make test-system` (runs `kustomize-check` as prerequisite per `Makefile:127`) |
 | System | `tests/system/us2_openbao_jwt_test.go` | Fixture YAML updated to nested shape; `aud` + `role` asserted in login body (R5.7 — file path corrected from pre-R5.7 `us1_openbao_jwt_test.go`; the on-disk JWT system test is `us2_…` per `tasks.md` T027) | FR-090 | `make test-system` (runs `kustomize-check` as prerequisite per `Makefile:127`) |
 | System | `tests/system/us3_openbao_approle_test.go` | Fixture YAML updated to nested shape (per-method `mount_path`) (R5.7 — file path corrected from pre-R5.7 `us4_openbao_approle_test.go`; the on-disk AppRole system test is `us3_…` per `tasks.md` T030) | FR-090 | `make test-system` (runs `kustomize-check` as prerequisite per `Makefile:127`) |
@@ -4363,15 +4529,36 @@ no new Makefile targets are introduced by this closure, so the
 §Scope boundary declaration *"Makefile (for FR-103 path
 references only)"* holds):
 
-1. `make test-unit` (`Makefile:99–100`) — runs `./pkg/...`,
-   `./internal/...`, and `./cmd/...` (T128 extension) so both
-   the `pkg/openbao/*_test.go` closure units and the new
-   `cmd/secret-broker/config_test.go` FR-090 broker-wiring units
-   execute on the same gate. Bound at §Post-Closure Gate item 3.
+1. `make test` (`Makefile:93`) — the constitution-named
+   aggregator target; `Makefile:93` defines
+   `test: test-unit test-system`, so a single `make test`
+   invocation runs both halves of the constitution-required
+   test pair from one gate. The `test-unit` half
+   (`Makefile:99–100`) covers `./pkg/...`, `./internal/...`,
+   and `./cmd/...` (T128 extension) so both the
+   `pkg/openbao/*_test.go` closure units and the new
+   `cmd/secret-broker/config_test.go` FR-090 broker-wiring
+   units execute under it; the `test-system` half
+   (`Makefile:127–128`) runs `-tags=system` with
+   `kustomize-check` as a prerequisite. Bound at §Post-Closure
+   Gate item 3. (R5.11 — rebound from the pre-R5.11 target
+   name `make test-unit` to the constitution-named `make test`
+   per `.specify/memory/constitution.md` §Delivery Workflow
+   line 108; the unit-test surface and the binding recipe are
+   unchanged because `test-unit` is still the delegate, but
+   the gate now names the target the constitution names.)
 2. `make test-system` (`Makefile:127–128`) — runs `-tags=system`
    Go tests and has `kustomize-check` as a prerequisite, so the
    overlay render + golden-diff gate runs implicitly on every
    system-test invocation. Bound at §Post-Closure Gate item 4.
+   (R5.11 — functionally subsumed by target 1's `make test`
+   aggregator but retained as a separately-named gate because
+   (a) the constitution's §Delivery Workflow line 108
+   enumeration explicitly lists `make test-system` alongside
+   `make test` and (b) item numbering 4 is referenced by
+   downstream Matrix/Gate citations; renumbering to merge
+   items 3 + 4 would break Matrix 4 row 5 + Matrix 9 row 11
+   downstream references.)
 3. `make kustomize-check` (`Makefile:110–117`) — renders the
    `deploy/kustomize/secret-broker/overlays/openbao/` overlay
    and diffs against the committed golden manifest. Covers FR-103
@@ -4565,7 +4752,7 @@ only (per Company Policy; the override from AGE-341 relaxes the
 
 | Principle | How this closure satisfies it | Proof (file + anchor) |
 |-----------|-------------------------------|-----------------------|
-| I. Test-First Delivery | Every runtime FR ships its unit tests in the SAME commit as the runtime change (C/D/E in §Execution Ordering); system tests cover every closure user story (US2 JWT / US3 AppRole / US6 Health); §Execution Ordering forbids interim red trees. §Test Coverage Summary is binding and lists every added/updated test by name with its make-target. (R5.7 — closure user-story enumeration corrected from pre-R5.7 `US1/US4/US6`; the on-disk JWT/AppRole tests are `us2_…`/`us3_…` per `tasks.md` T027/T030.) | `plan.md` §Execution Ordering commits C, D, E; §Test Coverage Summary table (10 rows across `pkg/openbao/{config,provider,token_lifecycle}_test.go` + `tests/system/us{2,3,6}_openbao_*_test.go` + `tests/system/openbao_helpers_test.go`); §Post-Closure Gate items 3–4 (`make test-unit`, `make test-system` are mandatory pre-merge gates). |
+| I. Test-First Delivery | Every runtime FR ships its unit tests in the SAME commit as the runtime change (C/D/E in §Execution Ordering); system tests cover every closure user story (US2 JWT / US3 AppRole / US6 Health); §Execution Ordering forbids interim red trees. §Test Coverage Summary is binding and lists every added/updated test by name with its make-target. (R5.7 — closure user-story enumeration corrected from pre-R5.7 `US1/US4/US6`; the on-disk JWT/AppRole tests are `us2_…`/`us3_…` per `tasks.md` T027/T030.) | `plan.md` §Execution Ordering commits C, D, E; §Test Coverage Summary table (11 rows across `pkg/openbao/{config,provider,token_lifecycle}_test.go` + `cmd/secret-broker/config_test.go` + `tests/system/us{2,3,6}_openbao_*_test.go` + `tests/system/openbao_helpers_test.go` — R5.10 added the `cmd/secret-broker/config_test.go` row to close the R5.10 Finding 1(c) FR-090 broker-wiring verification gap, bringing the total to 11); §Post-Closure Gate items 3–4 (`make test`, `make test-system` are mandatory pre-merge gates — R5.11 item 3 target-name corrected from pre-R5.11 `make test-unit` to the constitution-named `make test` per `.specify/memory/constitution.md` §Delivery Workflow line 108; `Makefile:93` defines this as the aggregator `test: test-unit test-system`, so the unit surface is still covered). |
 | II. Simple, Production-Grade Design | No new external Go dependencies beyond the two already declared in Technical Context (`github.com/openbao/openbao/api/v2`, `github.com/golang-jwt/jwt/v5`); `timeout` / `health_timeout` promoted to unexported `defaultRequestTimeout = 10s` / `defaultHealthTimeout = 2s` constants (no speculative YAML knobs); FR-090 nested schema reuses `viper.UnmarshalExact` + a legacy-flat-key deny-list (no custom parser, no silent aliasing layer); FR-103 keeps the overlay self-contained with no new kustomize base. No hidden state — all config is viper-decoded and `Validate()` rejects legacy keys with a pointer to `contracts/broker-config.md`. | `plan.md` §Technical Context (dependency list); §FR-090 Decision paragraph (unexported timeout constants) + Validate() deny-list bullet 8 + `defaultRequestTimeout` / `defaultHealthTimeout` named constants; §FR-103 Decision ("No kustomize base or other overlay is introduced"); §Matrix 6 (Startup Validation) rows 8–10. |
 | III. Explicit Layer Boundaries | Provider (`pkg/openbao`), config surface (`cmd/secret-broker/config.go`), transport (broker HTTP + MCP — untouched under this closure), deploy (`deploy/kustomize/secret-broker/overlays/openbao/`), and contracts (`contracts/*.md`) each own their seam; no layer mixes concerns under this closure. Contracts are updated in lockstep with the runtime plan — Matrix 8 enforces byte-parity across artifacts so the layer boundary is not silently crossed via drift. | `plan.md` §Source Code directory listing; §FR-103 overlay-path rename (deploy seam only); `contracts/broker-config.md` (FR-090 YAML canonical), `contracts/provider-interface.md` §Health (FR-060), `contracts/auth-method.md` (FR-090 JWT); §Matrix 8 (Artifact Consistency) 11 cross-artifact rows. |
 | IV. Interface-Driven Composition | `SecretProvider` + `HealthWithContext` interfaces unchanged under this closure — FR-060 adds a stable-API `Reason` string at the existing `Health` seam rather than widening it; FR-041 adds the OTel counter through the existing metrics seam; D-2 "io.Closer without interface change" invariant preserved; no new Go interfaces introduced; JWT `role` binds an OpenBao-policy seam without broker-side interface coupling. | `plan.md` §D-2 "io.Closer Without Interface Change"; §FR-041 "Increment sites (binding)" paragraph (uses existing metrics seam); §FR-060 (Reason field as "stable API"); `contracts/provider-interface.md` §Health reason-taxonomy rules (binding). |
@@ -4618,9 +4805,9 @@ Result: **PASS** — every observability commitment has a cited plan/research/co
 |-----------------------------------|-----------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | JWT key material                  | Read from `auth.jwt.key_file` (PEM); **never** logged; never embedded in YAML.          | CWE-532 *Insertion of Sensitive Information into Log File*; OWASP **A09:2021 — Security Logging and Monitoring Failures**. | `plan.md` §FR-090 schema block (`key_file: "/var/run/broker/jwt/tls.key"` — a filesystem path, not the key itself); §Theme 14 "Credential Memory Hygiene" (never-log invariant, preserved); existing file-hygiene unit tests `TestReadTrimmedFile_*` in `pkg/openbao/auth_test.go` cover the secret-path-to-string boundary (R5.5 — re-anchored; the pre-R5.5 reference to `TestSignToken_NeverLogsKeyMaterial` cited a test that was never introduced under this closure, because the closure adds no new log-emission site and Theme 14 preserves the never-log invariant verbatim). |
 | JWT claims                        | `aud = audience` (REQUIRED), `role = role` (OPTIONAL, Viper default `"broker"` — R5.2), `sub = "<issuer>/<role>"` derived at sign time from the resolved role. No shared pre-closure `auth.jwt.subject`. | CWE-798 *Use of Hard-coded Credentials* (role default is a policy-handle, not a credential); OWASP **A07:2021 — Identification and Authentication Failures**. | `plan.md` §FR-090 (`pkg/openbao/auth.go` claim-build edit); `contracts/auth-method.md` §JWT login body (post-FR-090, R5.2); unit tests `TestValidate_MissingAudience_RejectsJWT`, `TestValidate_MissingRole_UsesDefault`, `TestValidate_ExplicitEmptyRole_Rejected` (Test Coverage Summary row 3 — `pkg/openbao/config_test.go`); system-test coverage via `tests/system/us2_openbao_jwt_test.go` "Fixture YAML updated to nested shape; `aud` + `role` asserted in login body" (Test Coverage Summary row 5) (R5.7 — file path corrected from pre-R5.7 `us1_openbao_jwt_test.go`; on-disk JWT system test is `us2_…` per `tasks.md` T027). The R5.5 anchoring decision (drop fictional `TestLogin_BindsConfiguredRole`; rely on the JWT fixture-YAML change to assert `aud` + `role` in the login body) is preserved verbatim. |
-| mTLS client cert / key            | Read from `tls.client.cert_file` + `tls.client.key_file`; issued by cert-manager (`broker-openbao-client`). | CWE-295 *Improper Certificate Validation*; OWASP **A02:2021 — Cryptographic Failures**. | `plan.md` §FR-090 (TLS paths in canonical YAML); §FR-104/FR-105 (cert-manager manifest `broker-openbao-client`); unit test `TestValidate_TLSClient_RequiresBothCertAndKey` (Test Coverage Summary row 3 — `pkg/openbao/config_test.go`, R5.5 — formerly orphan-cited); §Post-Closure Gate item 5 (`kubectl kustomize` renders cleanly). |
+| mTLS client cert / key            | Read from `tls.client.cert_file` + `tls.client.key_file`; issued by cert-manager (`broker-openbao-client`). | CWE-295 *Improper Certificate Validation*; OWASP **A02:2021 — Cryptographic Failures**. | `plan.md` §FR-090 (TLS paths in canonical YAML); §FR-104/FR-105 (cert-manager manifest `broker-openbao-client`); unit test `TestValidate_TLSClient_RequiresBothCertAndKey` (Test Coverage Summary row 3 — `pkg/openbao/config_test.go`, R5.5 — formerly orphan-cited); §Post-Closure Gate item 5 (`make kustomize-check` passes — `Makefile:110–117` renders `deploy/kustomize/secret-broker/overlays/openbao/` and diffs against the committed golden manifest, which pins the `broker-openbao-client` `Certificate` resource name + spec fields byte-for-byte; any structural drift fails the gate). (R5.11 — pre-R5.11 citation read "`kubectl kustomize` renders cleanly" which only proved the overlay parses as valid kustomize YAML; R5.11 rebinds to §Post-Closure Gate item 5's R5.10-rebound `make kustomize-check` golden-diff, which is strictly stronger because it pins the `Certificate` resource names + spec fields byte-for-byte rather than merely validating the kustomize schema envelope, matching §Post-Closure Gate item 5's current binding and §Make-target contract target 3.) |
 | CA trust material                 | Read from `tls.ca.file`; `skip_verify: false` by default — explicit opt-out only.       | CWE-295 *Improper Certificate Validation*; OWASP **A02:2021 — Cryptographic Failures**. | `plan.md` §FR-090 schema block + Validate() rule "Reject `tls.skip_verify: true` with no CA override in production"; unit test `TestValidate_SkipVerifyWithoutCA_Rejected` (Test Coverage Summary row 3 — `pkg/openbao/config_test.go`, R5.5 — formerly orphan-cited); §Matrix 6 (Startup Validation) row 4. |
-| Cert rotation                     | cert-manager auto-renews at 2/3 TTL; broker picks up new PEMs on next token re-auth (no hot reload). | CWE-321 *Use of Hard-coded Cryptographic Key* (prevented by rotation); OWASP **A02:2021 — Cryptographic Failures**. | `plan.md` §FR-104/FR-105 file-level edits (`deploy/kustomize/secret-broker/overlays/openbao/certmanager.yaml` — **one** manifest holding two `Certificate` resources: `broker-jwt-signing-key` for the JWT RS256 signing key and `broker-openbao-client` for the OpenBao mTLS client cert, both relying on cert-manager's default 2/3-TTL renewal semantics); §FR-104/FR-105 Decision paragraph + overlay `README.md` "Rotation semantics" bullet (`cert-manager auto-renews at 2/3 TTL; the broker picks up new files on next token re-auth — no hot reload is implemented under this closure`); §Post-Closure Gate item 5 (`kubectl kustomize` renders cleanly). (R5.8 — pre-R5.8 citations named `broker-jwt-signer.yaml` + `broker-openbao-client.yaml` with `renewBefore: 720h` / `240h` values that are not part of the declared closure artifact set; the declared surface is a single `certmanager.yaml` holding the two `Certificate` resources named above, and no per-manifest `renewBefore` override has ever been committed to the plan — cert-manager's default 2/3-TTL renewal governs both.) |
+| Cert rotation                     | cert-manager auto-renews at 2/3 TTL; broker picks up new PEMs on next token re-auth (no hot reload). | CWE-321 *Use of Hard-coded Cryptographic Key* (prevented by rotation); OWASP **A02:2021 — Cryptographic Failures**. | `plan.md` §FR-104/FR-105 file-level edits (`deploy/kustomize/secret-broker/overlays/openbao/certmanager.yaml` — **one** manifest holding two `Certificate` resources: `broker-jwt-signing-key` for the JWT RS256 signing key and `broker-openbao-client` for the OpenBao mTLS client cert, both relying on cert-manager's default 2/3-TTL renewal semantics); §FR-104/FR-105 Decision paragraph + overlay `README.md` "Rotation semantics" bullet (`cert-manager auto-renews at 2/3 TTL; the broker picks up new files on next token re-auth — no hot reload is implemented under this closure`); §Post-Closure Gate item 5 (`make kustomize-check` passes — `Makefile:110–117` renders `deploy/kustomize/secret-broker/overlays/openbao/` and diffs against the committed golden manifest, which pins both `Certificate` resources' `metadata.name` values (`broker-jwt-signing-key` + `broker-openbao-client`) and `spec.issuerRef` bindings byte-for-byte; any rename or spec drift fails the gate). (R5.11 — pre-R5.11 citation read "`kubectl kustomize` renders cleanly" which only proved the overlay parses as valid kustomize YAML; R5.11 rebinds to §Post-Closure Gate item 5's R5.10-rebound `make kustomize-check` golden-diff, which is strictly stronger for the cert-rotation invariant because it pins the two `Certificate` resource names + spec fields byte-for-byte — the rename of either resource, or any drift in `spec.issuerRef` away from `agentkeeper-ca`, would fail the golden-diff even though the raw `kubectl kustomize` render would still succeed. R5.8 — pre-R5.8 citations named `broker-jwt-signer.yaml` + `broker-openbao-client.yaml` with `renewBefore: 720h` / `240h` values that are not part of the declared closure artifact set; the declared surface is a single `certmanager.yaml` holding the two `Certificate` resources named above, and no per-manifest `renewBefore` override has ever been committed to the plan — cert-manager's default 2/3-TTL renewal governs both.) |
 | Legacy flat keys                  | Explicitly rejected at `Validate()` with a `fmt.Errorf` that points to `contracts/broker-config.md`. No silent aliasing. | CWE-1188 *Insecure Default Initialization of Resource*; OWASP **A05:2021 — Security Misconfiguration**. | `plan.md` §FR-090 Validate() deny-list bullet 8; unit test `TestValidate_LegacyFlatKey_Rejected` (Test Coverage Summary row 3 — `pkg/openbao/config_test.go`, R5.5 — row pointer corrected from pre-R5.5 "row 1" which pointed at `token_lifecycle_test.go`); §Matrix 6 (Startup Validation) row 5 "Legacy-flat-keys" + §Matrix 9 row 4 tripwire. |
 | `kv.path_prefix` injection guards | Shared `validatePathPrefix()` helper rejects leading `/`, trailing `/`, `//`, `..`.       | CWE-22 *Improper Limitation of a Pathname to a Restricted Directory ("Path Traversal")*; OWASP **A03:2021 — Injection**. | `plan.md` §FR-090 canonical-form reminders bullet 1; `data-model.md` §KVConfig validation; unit test `TestValidate_KVPathPrefix_RejectsTraversal` (Test Coverage Summary row 3 — `pkg/openbao/config_test.go`, R5.5 — formerly orphan-cited); §Matrix 6 (Startup Validation) row 6. |
 | `namespace` passthrough           | Uninterpreted; set via `api.Client.SetNamespace`; not logged or mutated.                  | CWE-20 *Improper Input Validation* (pass-through is explicit, not parsed); OWASP **A04:2021 — Insecure Design**. | `plan.md` §FR-090 (`Namespace` optional and uninterpreted (pass-through) — `SetNamespace` call site pinned in the `pkg/openbao/provider.go` change block); unit test `TestValidate_NamespacePassThrough` (Test Coverage Summary row 3 — `pkg/openbao/config_test.go`); runtime-header passthrough is covered indirectly by the existing us1 system-test fleet (any successful KVv2 / KVv1 retrieval with `namespace` set implies the header reached OpenBao unmutated — a bad header would produce `permission denied` and fail the suite) (R5.5 — re-anchored: dropped fictional `TestClient_NamespaceHeader_Passthrough`; no dedicated system test for header-passthrough is in scope for this closure, and the unit-test row pointer was off-by-two — row 1 is `token_lifecycle_test.go`, not `config_test.go`). |
@@ -4636,7 +4823,7 @@ Result: **PASS** — no credential leaks, no wildcard trust, no hidden aliasing 
 | Overlay contains `certmanager.yaml` + updated `kustomization.yaml` + new `README.md`.                               | `plan.md` §FR-104/FR-105 file-level edits; §Source Code directory listing (post-R5.1, lines 426-430).                                  |
 | Overlay ships commented-out `Issuer` sample; `agentkeeper-ca` must pre-exist in the cluster.                         | `plan.md` §FR-104/FR-105 Decision "Neither Certificate embeds the issuer" paragraph.                                                    |
 | Cert-manager version floor ≥ v1.13 documented in overlay `README.md` and `quickstart.md`.                           | `plan.md` §FR-104/FR-105 file-level edits (overlay `README.md`, quickstart `Cert-manager Prerequisites` section).                     |
-| `kubectl kustomize deploy/kustomize/secret-broker/overlays/openbao/` renders cleanly.                                | §Post-Closure Gate item 5.                                                                                                             |
+| `make kustomize-check` passes — `Makefile:110–117` renders `deploy/kustomize/secret-broker/overlays/openbao/` and diffs against the committed golden manifest, which enforces the `certmanager.yaml` + `kustomization.yaml` + configmap/secret wiring byte-for-byte (R5.11 — pre-R5.11 row cited `kubectl kustomize deploy/kustomize/secret-broker/overlays/openbao/` rendering cleanly, which only proved the overlay parses as valid kustomize YAML; R5.11 rebinds to §Post-Closure Gate item 5's R5.10-rebound `make kustomize-check` golden-diff, which is strictly stronger because it also pins the `Certificate` resource names + spec fields + issuerRef bindings — matching §Post-Closure Gate item 5's current binding and §Make-target contract target 3). | §Post-Closure Gate item 5.                                                                                                             |
 | No kustomize base is introduced — overlay is self-contained (R4-Late Theme 33 invariant preserved).                  | `plan.md` §FR-103 Decision ("No kustomize base or other overlay is introduced").                                                        |
 | System-test image pin uses GHCR exclusively; advisory lint at `scripts/tests/lint-overlay-path_test.sh`.            | `plan.md` §FR-103 + §FR-101; §Post-Closure Gate items 6–7.                                                                              |
 
@@ -4695,13 +4882,19 @@ Result: **PASS** — every cross-artifact claim has a concrete line/range anchor
 #### Matrix 9 — Reviewer Self-Check Playbook
 
 > For the Codex LLD Reviewer (AGE-344) re-audit after
-> R5.1/R5.3/R5.4/R5.5/R5.6/R5.7 and the Product Owner (AGE-343 /
-> AGE-344) re-review after R5.2 / R5.8. Each row is a yes/no check
-> the reviewer can run with a single grep or one-line glance. Row 7
-> tracks the R5.2 PO-fidelity fix (role-optional + Viper default
-> `"broker"`) and row 9 tracks all eight revision entries
-> (R5.8 + R5.7 + R5.6 + R5.5 + R5.4 + R5.3 + R5.2 + R5.1,
-> newest-first). Rows 6 + 7 carry R5.5 corrections: the `rg`
+> R5.1/R5.3/R5.4/R5.5/R5.6/R5.7/R5.10/R5.11 and the Product Owner
+> (AGE-343 / AGE-344) re-review after R5.2 / R5.8. Each row is a
+> yes/no check the reviewer can run with a single grep or one-line
+> glance. Row 7 tracks the R5.2 PO-fidelity fix (role-optional +
+> Viper default `"broker"`) and row 9 tracks all eleven revision
+> entries (R5.11 + R5.10 + R5.9 + R5.8 + R5.7 + R5.6 + R5.5 + R5.4
+> + R5.3 + R5.2 + R5.1, newest-first — R5.11 closed Codex's R5.10
+> audit-finding carry-over on the `make test-unit`→`make test`
+> target-name drift, the §TCS `cmd/secret-broker/config_test.go`
+> assertion drift, and the Matrix 1 / Matrix 4 / Matrix 5
+> `kubectl kustomize`→`make kustomize-check` citation drift; see
+> the R5.11 revision-history entry for the three-finding remediation
+> map). Rows 6 + 7 carry R5.5 corrections: the `rg`
 > one-liners previously used `\|` alternation, which `rg` matches as
 > a literal pipe; both rows now use split `-e` patterns and (row 7
 > only) also reword the `subject` claim to acknowledge legitimate
@@ -4743,7 +4936,30 @@ Result: **PASS** — every cross-artifact claim has a concrete line/range anchor
 > Re-plan #6` instead of `### R5.8 — PO LLD Audit Re-plan #6`, per
 > the canonical `plan.md` §Review Tracks mapping (Track A =
 > Product Owner = AGE-343; Track B = Codex LLD Reviewer =
-> AGE-344).
+> AGE-344). R5.10 mutates Matrix 9 row 8 (test-row count widened
+> from `10` to `11` to reflect the new `cmd/secret-broker/config_test.go`
+> FR-090 broker-wiring row added to §Test Coverage Summary) and
+> row 9 (regex widened from `R5\.[1-9]` to `R5\.(1[0-9]\|[1-9])`
+> to cover the two-digit R5.10 identifier alongside R5.1 … R5.9;
+> expected-result clause widened from nine entries to ten with
+> R5.10 newest-first; description list updated to include R5.10's
+> entry describing the constitution five-make-targets expansion +
+> TCS new row + §Make-target contract rebind + zero-deferral scope
+> narrowing + Scope Authority scoping-vs-deferral distinction).
+> R5.11 mutates Matrix 9 row 9 only (regex `R5\.(1[0-9]\|[1-9])`
+> already covers R5.11 — no regex widening required — but the
+> expected-result clause is widened from ten entries to eleven
+> with R5.11 newest-first, and the description list is updated to
+> include R5.11's entry describing the §Post-Closure Gate item 3
+> + §Make-target contract target 1 rebind from `make test-unit`
+> to the constitution-named `make test` + §TCS row 4 assertion
+> correction + Matrix 1 row I / Matrix 4 rows mTLS + Cert-rotation
+> / Matrix 5 row 5 `kubectl kustomize`→`make kustomize-check`
+> citation rebind). Row 8's `11` test-row count is unchanged
+> under R5.11 (R5.11 makes no additions or removals to the TCS
+> row list; it only rewrites the `cmd/secret-broker/config_test.go`
+> row-4 cell in place to correct the `kv.version` string-type +
+> removed-keys-deny-list drift flagged in Codex's R5.10 Finding 2).
 
 | # | Check                                                                                                                        | Expected result                                                                                                                | One-liner to verify                                                                                                        |
 |---|------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------|
@@ -4755,7 +4971,7 @@ Result: **PASS** — every cross-artifact claim has a concrete line/range anchor
 | 6 | FR-060 Health reason enum is bare-token and identical between `plan.md` §FR-060 and `contracts/provider-interface.md` §Health Table A (4 non-empty sys/health reasons + healthy empty string); contract Table B additionally carries the orthogonal `"auth token invalid"` token-lookup reason which is outside `plan.md` §FR-060's scope. | Both files mention exactly `"server uninitialized"`, `"server standby"`, `"server sealed"`, `"server unreachable"` (plus healthy empty string) in the sys/health → Reason mapping; the contract additionally carries `"auth token invalid"` in §Health Table B (token lookup). | `rg -n -e '"server uninitialized"' -e '"server standby"' -e '"server sealed"' -e '"server unreachable"' specs/008-openbao-provider/plan.md specs/008-openbao-provider/contracts/provider-interface.md` → **≥ 4 hits in each file** (R5.5 — was broken `rg` alternation `'"server (uninitialized\|standby\|sealed\|unreachable)"'` which `rg` interprets as a literal pipe and matches nothing; split to four `-e` patterns per `rg` regex-escaping rules); `rg -n '"auth token invalid"' specs/008-openbao-provider/contracts/provider-interface.md` → **exactly 1 hit** (Table B row 8). (R5.8 — tripwire widened to also grep the Table B row so the `"auth token invalid"` enum member is anchored; pre-R5.8 did not grep for this string because pre-R5.8 plan.md §FR-060 did not acknowledge the Table B row, and Matrix 2 overstated byte-parity against a contract that was missing the `{429, 473}` standby widening and the "any other non-200" row — both now materialized in `contracts/provider-interface.md` §Health Table A rows 2 + 6.) |
 | 7 | JWT `audience` is REQUIRED when method is `jwt`; `role` is OPTIONAL with Viper default `"broker"` (R5.2 PO-fidelity fix); post-closure user-facing schema carries **no** `subject:` key (R5.5 — prior R5.4 phrasing "shared `subject` is NOT present" / "`subject` does not appear anywhere" was too strong: the identifier legitimately survives in `contracts/auth-method.md` inside (a) the deprecation note "no longer takes a `subject`", (b) the pre-closure foot-gun audit-trail prose, and (c) the counterpart OpenBao role-binding field `bound_subject` — these are documentation of the removal and of OpenBao's role-side contract, not user-facing broker schema). | `audience` + `role` appear in the canonical FR-090 YAML with the R5.2 wording (`audience REQUIRED` / `role OPTIONAL — Viper default "broker"`); zero indented `subject:` YAML keys in `plan.md`, `contracts/auth-method.md`, or `contracts/broker-config.md`; `viper.SetDefault(".../role", "broker")` appears in `contracts/broker-config.md` §Viper defaults; the 4 legitimate `subject` hits in `contracts/auth-method.md` are ONLY at lines 6 (deprecation note), 46–47 (foot-gun audit-trail prose), and 57 (`bound_subject` role-binding counterpart). | `rg -n -e '\s+audience:' -e '\s+role:' specs/008-openbao-provider/plan.md` → **exactly 2 hits** (lines 3376 + 3377 at time of R5.5 write — canonical FR-090 YAML block in "Schema (YAML — R5.2 PO-fidelity wording)"; exact line numbers will drift with future edits, so reviewers should confirm both hits land inside that block rather than pin on numbers); `rg -n -e '^\s+subject:' specs/008-openbao-provider/plan.md specs/008-openbao-provider/contracts/auth-method.md specs/008-openbao-provider/contracts/broker-config.md` → **zero hits** (proves no active YAML `subject:` key in any canonical artifact); `rg -n 'SetDefault.*jwt\.role' specs/008-openbao-provider/contracts/broker-config.md` → **exactly 1 hit** (`viper.SetDefault("provider.openbao.auth.jwt.role", "broker")`, line 130 — the `jwt\.role` anchor disambiguates against `approle.mount_path`, which also contains the substring "role"); `rg -n 'subject' specs/008-openbao-provider/contracts/auth-method.md` → **exactly 4 hits** (lines 6, 46, 47, 57), all in deprecation / audit-trail / `bound_subject` contexts per claim above. (R5.5 — was broken `rg` alternation `'(audience\|role):'` which `rg` matches as a literal pipe; split to two `-e` patterns. Also tightened `SetDefault.*role` → `SetDefault.*jwt\.role` so the hit count matches the "exactly 1" claim rather than accidentally pulling in `approle.mount_path`.) |
 | 8 | Test Coverage Summary lists all FR-041/FR-060/FR-090 tests by name.                                                           | 11 test rows present (see §Test Coverage Summary table). (R5.10 — pre-R5.10 row count was 10; R5.10 adds a new `cmd/secret-broker/config_test.go` FR-090 broker-wiring row between the existing `pkg/openbao/config_test.go` row and the first system-test row, closing the Finding 1(c) gap between the §Scope boundary declaration of `cmd/secret-broker/config.go` as an in-scope edit target and the absence of a named verification path in §Post-Closure Gate pre-R5.10.)                                                                       | Read `plan.md` §Test Coverage Summary; count rows.                                                                         |
-| 9 | R5.1 (AGE-344), R5.2 (AGE-343), R5.3 (AGE-344 pre-impl tightening), R5.4 (AGE-344), R5.5 (AGE-344 Matrix-4/Matrix-9 remediation), R5.6 (AGE-344 last-orphan closure — §Matrix 2 row 11 `context_cancelled` proof re-anchored on `TestRetryReauth_BackoffExhausted_RecordsCounter`), R5.7 (AGE-344 test-surface + FR-090 legacy-key drift + bidirectional addendum link), R5.8 (AGE-344 Codex LLD Audit Re-plan #6 — FR-090 canonical-form reminder canonicalisation + FR-060 contract byte-parity restructure + Matrix 4 row 5 cert-rotation proof re-anchoring), R5.9 (AGE-344 Codex LLD Audit Re-plan #7 — R5.8 audit-track-attribution correction: seven R5.8-section sites + this Matrix 9 row 9 citation relabeled from "PO LLD Audit" to "Codex LLD Audit Re-plan #6" per `plan.md` §Review Tracks Track A = PO / AGE-343, Track B = Codex / AGE-344), and R5.10 (AGE-344 Codex LLD Audit Re-plan #8 — §Post-Closure Gate expansion to constitution's five make targets + §Test Coverage Summary new row for `cmd/secret-broker/config_test.go` FR-090 broker-wiring tests + §Make-target contract rebind from invented `make kustomize-overlays`/`make kubeval-overlays` to the real `make kustomize-check` + R5 Addendum #2 zero-deferral scope narrowing + R5 Addendum #3c §Scope Authority scoping-vs-deferral distinction) revision history entries all exist. | All ten entries present; order is **newest-first** (R5.10 → R5.9 → R5.8 → R5.7 → R5.6 → R5.5 → R5.4 → R5.3 → R5.2 → R5.1); R5.10 begins with `### R5.10 — Codex LLD Audit Re-plan #8`; R5.9 begins with `### R5.9 — Codex LLD Audit Re-plan #7`; R5.8 begins with `### R5.8 — Codex LLD Audit Re-plan #6`; R5.7 begins with `### R5.7 — Codex LLD Audit Re-plan #5`; R5.6 begins with `### R5.6 — Codex LLD Audit Re-plan #4`; R5.5 begins with `### R5.5 — Codex LLD Audit Re-plan #3`; R5.4 begins with `### R5.4 — Codex LLD Audit Re-plan #2`; R5.3 begins with `### R5.3`; R5.2 begins with `### R5.2 — PO-Fidelity Re-plan`; R5.1 begins with `### R5.1 — Codex LLD Audit Re-plan`. | `grep -nE '^### R5\.(1[0-9]\|[1-9]) ' specs/008-openbao-provider/plan.md` → exactly ten hits, R5.10 first. (R5.10 — regex widened from `R5\.[1-9]` to `R5\.(1[0-9]\|[1-9])` to cover the two-digit R5.10 identifier alongside the existing single-digit R5.1 … R5.9 entries; expected-result clause widened from nine entries to ten (R5.10 newest). Note the `grep -E` switch is required for the RE2 alternation — plain `grep -n` would escape the parentheses; the `[1-9]` branch matches R5.1 … R5.9 and the `1[0-9]` branch matches R5.10 … R5.19, giving a 19-entry ceiling that is sufficient for any plausible future re-plan volume on this closure before it either ships or is reopened under a fresh addendum ID.) |
+| 9 | R5.1 (AGE-344), R5.2 (AGE-343), R5.3 (AGE-344 pre-impl tightening), R5.4 (AGE-344), R5.5 (AGE-344 Matrix-4/Matrix-9 remediation), R5.6 (AGE-344 last-orphan closure — §Matrix 2 row 11 `context_cancelled` proof re-anchored on `TestRetryReauth_BackoffExhausted_RecordsCounter`), R5.7 (AGE-344 test-surface + FR-090 legacy-key drift + bidirectional addendum link), R5.8 (AGE-344 Codex LLD Audit Re-plan #6 — FR-090 canonical-form reminder canonicalisation + FR-060 contract byte-parity restructure + Matrix 4 row 5 cert-rotation proof re-anchoring), R5.9 (AGE-344 Codex LLD Audit Re-plan #7 — R5.8 audit-track-attribution correction: seven R5.8-section sites + this Matrix 9 row 9 citation relabeled from "PO LLD Audit" to "Codex LLD Audit Re-plan #6" per `plan.md` §Review Tracks Track A = PO / AGE-343, Track B = Codex / AGE-344), R5.10 (AGE-344 Codex LLD Audit Re-plan #8 — §Post-Closure Gate expansion to constitution's five make targets + §Test Coverage Summary new row for `cmd/secret-broker/config_test.go` FR-090 broker-wiring tests + §Make-target contract rebind from invented `make kustomize-overlays`/`make kubeval-overlays` to the real `make kustomize-check` + R5 Addendum #2 zero-deferral scope narrowing + R5 Addendum #3c §Scope Authority scoping-vs-deferral distinction), and R5.11 (AGE-344 Codex LLD Audit Re-plan #9 — §Post-Closure Gate item 3 + §Make-target contract target 1 rebind from `make test-unit` to the constitution-named `make test` per `.specify/memory/constitution.md` §Delivery Workflow line 108 + §Test Coverage Summary row 4 `cmd/secret-broker/config_test.go` assertion correction (`kv.version == "v2"` string per `contracts/broker-config.md` §Removed vs. Old Schema, and `timeout`/`health_timeout` moved from the `…NestedDefaults` positive-defaults test into the `…LegacyFlatKey_Rejected` deny-list — both keys are removed from the public YAML surface per FR-090) + Matrix 1 row I "10 rows"→"11 rows" update with `cmd/secret-broker/config_test.go` added to the row enumeration + Matrix 4 rows mTLS + Cert-rotation and Matrix 5 row 5 `kubectl kustomize`→`make kustomize-check` citation rebind per §Post-Closure Gate item 5's R5.10 binding) revision history entries all exist. | All eleven entries present; order is **newest-first** (R5.11 → R5.10 → R5.9 → R5.8 → R5.7 → R5.6 → R5.5 → R5.4 → R5.3 → R5.2 → R5.1); R5.11 begins with `### R5.11 — Codex LLD Audit Re-plan #9`; R5.10 begins with `### R5.10 — Codex LLD Audit Re-plan #8`; R5.9 begins with `### R5.9 — Codex LLD Audit Re-plan #7`; R5.8 begins with `### R5.8 — Codex LLD Audit Re-plan #6`; R5.7 begins with `### R5.7 — Codex LLD Audit Re-plan #5`; R5.6 begins with `### R5.6 — Codex LLD Audit Re-plan #4`; R5.5 begins with `### R5.5 — Codex LLD Audit Re-plan #3`; R5.4 begins with `### R5.4 — Codex LLD Audit Re-plan #2`; R5.3 begins with `### R5.3`; R5.2 begins with `### R5.2 — PO-Fidelity Re-plan`; R5.1 begins with `### R5.1 — Codex LLD Audit Re-plan`. | `grep -nE '^### R5\.(1[0-9]\|[1-9]) ' specs/008-openbao-provider/plan.md` → exactly eleven hits, R5.11 first. (R5.11 — regex `R5\.(1[0-9]\|[1-9])` already matches R5.11 via the `1[0-9]` branch, so no regex widening is required; only the expected-result clause is widened from ten entries to eleven (R5.11 newest) and the description list above adds the R5.11 entry. R5.10 — regex widened from `R5\.[1-9]` to `R5\.(1[0-9]\|[1-9])` to cover the two-digit R5.10 identifier alongside the existing single-digit R5.1 … R5.9 entries. Note the `grep -E` switch is required for the RE2 alternation — plain `grep -n` would escape the parentheses; the `[1-9]` branch matches R5.1 … R5.9 and the `1[0-9]` branch matches R5.10 … R5.19, giving a 19-entry ceiling that is sufficient for any plausible future re-plan volume on this closure before it either ships or is reopened under a fresh addendum ID.) |
 | 10 | §Audit Checklist Proof Matrices section exists and contains exactly 9 matrices.                                              | 9 `#### Matrix N — ...` subheadings under this section.                                                                        | `grep -nE '^#### Matrix [1-9]' specs/008-openbao-provider/plan.md \| wc -l` → `9`                                            |
 | 11 | Post-Closure Gate items 6 + 7 name the two regression tripwires (overlay path + `quay.io`).                                   | Both tripwires explicitly listed.                                                                                              | Read `plan.md` §Post-Closure Gate items 6–7.                                                                                |
 
@@ -4771,22 +4987,53 @@ row I "items 3–4") stay valid; items 8–10 were added at the end
 under R5.10 to bring the gate into alignment with
 `.specify/memory/constitution.md` §Delivery Workflow lines
 107–108 (`make fmt`, `make lint`, `make test`, `make test-system`,
-`make vulncheck`):
+`make vulncheck`). R5.11 — item 3 is rebound from the pre-R5.11
+target name `make test-unit` to the constitution-named
+`make test` (`Makefile:93` defines this as
+`test: test-unit test-system`, so the unit + system surface
+both run from a single gate) so the gate text literally names
+the target the constitution names; item 4 is retained as a
+separately-named `make test-system` gate for (a) constitution
+§Delivery Workflow line 108 enumeration parity and (b)
+downstream Matrix 4 row 5 / Matrix 9 row 11 citation
+stability — renumbering items 3–7 to merge items 3 + 4 would
+break those citations:
 
 1. Both parallel reviews return `PASS` with zero findings.
 2. CTO creates the second board-LLD approval referencing AGE-342
    and the two review sub-issues.
-3. `make test-unit` passes locally (the pre-closure `test-unit`
-   recipe at `Makefile:99–100` runs `go test … ./pkg/... ./internal/...
-   ./cmd/...` so **all** unit tests listed in §Test Coverage Summary
-   execute — including the new FR-090 broker-wiring tests in
-   `cmd/secret-broker/config_test.go` per R5.10, which rely on
-   T128's `./cmd/...` extension). (R5.10 — pre-R5.10 wording bound
-   this item to the raw `go test ./pkg/openbao/...` command, which
-   skipped the `./cmd/...` broker-wiring tests and therefore left
-   FR-090's broker-side verification path unbound; R5.10 rebinds
-   the item to the constitution's `make test-unit` target so the
-   `./cmd/secret-broker/...` surface is covered by the same gate.)
+3. `make test` passes locally — `Makefile:93` defines this as
+   the aggregator `test: test-unit test-system`, so a single
+   `make test` invocation runs both the unit surface (the
+   `test-unit` recipe at `Makefile:99–100` which runs `go test
+   … ./pkg/... ./internal/... ./cmd/...` — covering **all** unit
+   tests listed in §Test Coverage Summary, including the new
+   FR-090 broker-wiring tests in `cmd/secret-broker/config_test.go`
+   per R5.10, which rely on T128's `./cmd/...` extension) and
+   the system surface (the `test-system` recipe at
+   `Makefile:127–128` which has `kustomize-check` as a
+   prerequisite). (R5.11 — pre-R5.11 wording bound this item
+   to `make test-unit` alone, which ran only the unit half of
+   the constitution's §Delivery Workflow line 108 pair — the
+   system-test surface was still covered by item 4 below, so
+   the closure was not at risk of skipping any tests, but the
+   gate item's wording did not name the constitution's
+   `make test` target verbatim; R5.11 rebinds this item to the
+   constitution-named `make test` aggregator per
+   `.specify/memory/constitution.md` §Delivery Workflow line
+   108. Item 4 is retained as a separately-named gate because
+   (a) the constitution explicitly enumerates both `make test`
+   and `make test-system` on lines 107–108, and (b) Matrix 4
+   row 5 cites "Post-Closure Gate item 5" and Matrix 9 row 11
+   cites "items 6 + 7" — renumbering items 3–7 to merge items
+   3 + 4 would break those downstream citations. R5.10 — pre-R5.10
+   wording bound this item to the raw `go test ./pkg/openbao/...`
+   command, which skipped the `./cmd/...` broker-wiring tests
+   and therefore left FR-090's broker-side verification path
+   unbound; R5.10 rebound the item to a Makefile-sourced
+   target so the `./cmd/secret-broker/...` surface is covered
+   by the same gate, and R5.11 now promotes that target from
+   `make test-unit` to the constitution-named `make test`.)
 4. `make test-system` passes locally (the pre-closure
    `test-system` recipe at `Makefile:127–128` has
    `kustomize-check` as a prerequisite, so the overlay render +
