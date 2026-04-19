@@ -6406,3 +6406,81 @@ issue per AGENTS.md §3 — do not silently defer.
 - System tests use `ghcr.io/openbao/openbao:latest` via Testcontainers GenericContainer (FR-101 / Closure R5.1 — pre-closure references to `quay.io/openbao/openbao:latest` elsewhere in this file are superseded by the §Closure Override Block at the top)
 - Commit after each task or logical group
 - Stop at any checkpoint to validate story independently
+
+---
+
+### Phase 17 Execution Notes — AGE-359 remediation evidence
+
+This section is seeded by Phase 17a per tasks.md T279a (CISO AGE-358
+§3 criterion #4) and tasks.md T284 (CISO AGE-358 §3 criterion #5).
+Phase 17f T309 will extend this block with pre/post-rebase anchor SHAs,
+git-log blocks, and the T307 empty-diff proof per its own contract.
+
+#### T279 [C1] — configmap scheme flip (CISO AGE-358 §3 criterion #1)
+
+Only one `address: "http://openbao..."` occurrence exists in
+`deploy/kustomize/secret-broker/overlays/openbao/configmap.yaml`
+(line `:20`). The `:35` reference in tasks.md T279 / CISO AGE-358
+criterion #1 describes a non-existent second occurrence — the
+`:35`-ish region of the ConfigMap is the `tls:` block, not a second
+`address:` line. T279 closure: flipped `:20` from `http://openbao:8200`
+to `https://openbao:8200`; zero other `http://openbao` occurrences
+remain under the overlay directory. PE-authorship drift on the `:35`
+claim is logged on the coordination issue (AGE-341) as non-blocking;
+no `tasks.md` edit to the T279 wording is required (would trip the
+board re-plan lock on AGE-368).
+
+#### T279a [CISO criterion #4] — NetworkPolicy egress check result
+
+- File: `deploy/kustomize/secret-broker/overlays/openbao/networkpolicy.yaml`
+- Rule: `secret-broker-openbao-egress` — `podSelector {app: openbao}` +
+  port `8200/TCP`.
+- Scheme-agnostic by design (L4 selector, no URL / HTTP-scheme
+  reference).
+- No `http://` literal present in manifest; no edit needed after the
+  T279 scheme flip — the NetworkPolicy continues to permit
+  `app: secret-broker` → `app: openbao` egress on TCP 8200 regardless
+  of whether the broker opens a plain-HTTP or TLS connection on that
+  port.
+- Verdict: **CISO criterion #4 satisfied** by the existing rule's
+  design.
+
+#### T284 [CISO criterion #5] — sibling-sweep assertion evidence
+
+`scripts/tests/lint-overlay-http-scheme_test.sh` chains two
+assertions; both PASS on post-17a HEAD (`d2b5662`-forward). Commands
+captured verbatim:
+
+- Assertion (a) — overlay ConfigMap scheme flip:
+
+  ```bash
+  rg --fixed-strings \
+     --glob '!scripts/tests/lint-overlay-http-scheme_test.sh' \
+     --glob '!deploy/kustomize/secret-broker/overlays/openbao/overlay-rendered.golden.yaml' \
+     'address: "http://openbao' \
+     deploy/kustomize/secret-broker/overlays/openbao/configmap.yaml
+  # exit 1 (rg no-match) → assertion (a) PASS
+  ```
+
+- Assertion (b) — sibling sweep across `deploy/kustomize/`:
+
+  ```bash
+  rg --line-number \
+     --glob '!scripts/tests/lint-overlay-http-scheme_test.sh' \
+     --glob '!deploy/kustomize/secret-broker/overlays/openbao/overlay-rendered.golden.yaml' \
+     'http://[A-Za-z0-9._-]*(openbao|vault|aws-kms|azure-kv|gcp-kms)' \
+     deploy/kustomize/
+  # exit 1 (rg no-match) → assertion (b) PASS
+  ```
+
+  Deviation note: the CISO-suggested recipe
+  (`rg -n "http://" deploy/kustomize/ | rg -v "^\s*#" | rg "openbao|vault|…"`)
+  produces filename-match false positives on this tree because the
+  overlay's source files sit under `…/overlays/openbao/`, so the
+  trailing token filter matches the filename path even when the URL
+  targets a non-credential host (`http://session-manager`,
+  `http://client-admin`). The script implements the recipe's binding
+  INTENT — block any plain-`http://` URL whose HOST targets a
+  credential backend — by anchoring the credential-backend keyword to
+  the URL-host portion of the match. Verdict: **CISO criterion #5
+  satisfied**.
