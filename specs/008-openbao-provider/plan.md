@@ -409,9 +409,8 @@ source.
 
 **Decision.** `Provider.HealthWithContext` MUST map
 `*api.ResponseError.StatusCode` returned from
-`client.Sys().SealStatusWithContext(ctx)` (and fallback
-`HealthWithContext` probe) to one of the following exact lowercase strings as
-the `Reason` field on `secret.Health`:
+`client.Sys().HealthWithContext(ctx)` to one of the following exact
+lowercase strings as the `Reason` field on `secret.Health`:
 
 | OpenBao response                                                    | `Health.Reason`          |
 |---------------------------------------------------------------------|--------------------------|
@@ -427,7 +426,7 @@ removed. The `Reason` taxonomy is **stable API** for downstream operators
 and MUST match the strings above byte-for-byte.
 
 **Scope note — contract parity.** The six-row table above is the exact
-contract for the unexported helper `mapHealthReason(err, sealStatus) string`
+contract for the unexported helper `mapHealthReason(err, health) string`
 over `sys/health` signals — it is byte-for-byte identical with
 `contracts/provider-interface.md` §Health **Table A** (rows 1–6). The outer
 `Provider.HealthWithContext` method composes this sys/health mapping with
@@ -443,13 +442,15 @@ side per the SecretProvider interface's existing two-check design.
 **File-level edits.**
 
 - `pkg/openbao/provider.go` — introduce an unexported
-  `mapHealthReason(err error, sealStatus *api.SealStatusResponse) string`
+  `mapHealthReason(err error, health *api.HealthResponse) string`
   helper used by `HealthWithContext`. Use `errors.As(err, &respErr)` to
   extract `*api.ResponseError`; otherwise treat as `"server unreachable"`.
   Do **not** import new packages — stdlib `errors` + existing `api` types
-  only.
+  only. (AGE-359 L1 — signature aligned with `Sys().HealthWithContext`
+  return type; prior `*api.SealStatusResponse` text predated Phase 16e
+  implementation.)
 - `pkg/openbao/provider_test.go` — add one table-driven test covering all
-  six rows above plus two edge cases (nil error + nil `SealStatus`;
+  six rows above plus two edge cases (nil error + nil `*api.HealthResponse`;
   non-`*api.ResponseError` wrapped in `fmt.Errorf`).
 - `tests/system/us6_openbao_health_test.go` — extend the existing system
   test to add two new scenarios:
@@ -742,11 +743,21 @@ deliberate choice to apply it.
   - `Secret` → ConfigMap path mapping (e.g. `broker-jwt-signing-key` →
     `/var/run/broker/jwt/tls.key`, `broker-openbao-client` →
     `/var/run/broker/openbao/tls.crt` + `.../tls.key`).
-  - Rotation semantics (cert-manager auto-renews at 2/3 TTL; the broker
-    picks up new files on next token re-auth — no hot reload is
-    implemented under this closure).
+  - Rotation semantics (cert-manager auto-renews at 2/3 TTL; **the
+    broker reads PEM materials once at startup and does NOT hot-reload
+    them** — the JWT signing key is consumed in `jwtissuer.NewIssuer`,
+    and mTLS client credentials are materialised in
+    `provider.NewProvider` via `apiCfg.ConfigureTLS`; the reused
+    `*api.Client` in `token_lifecycle.retryReauth` never rebuilds its
+    transport; a Pod restart **within the cert `duration` window is
+    mandatory** before Day 60 (JWT) / Day 90 (mTLS). The canonical
+    mitigation is `reloader.stakater.com/auto: "true"` on the
+    secret-broker Deployment so a rollout fires automatically when
+    cert-manager rewrites the underlying `Secret`. AGE-359 H1).
 - `specs/008-openbao-provider/quickstart.md` — new *Cert-manager
-  Prerequisites (Production Overlay)* section links the overlay README.
+  Prerequisites (Production Overlay)* section links the overlay README
+  and MUST match the no-hot-reload rotation semantics above
+  byte-for-byte (AGE-359 H1 plan-side drift closure).
 
 No `pkg/openbao` code changes are required — the broker already reads PEM
 files from configured paths; cert-manager simply produces those paths via
@@ -760,7 +771,7 @@ other test files remain untouched.
 | Scope | File | Test(s) added/updated | FR | Make target |
 |-------|------|-----------------------|----|-------------|
 | Unit | `pkg/openbao/token_lifecycle_test.go` | `TestRetryReauth_RenewSelfFailure_RecordsCounter`, `TestRetryReauth_ReauthLoginFailure_RecordsCounter`, `TestRetryReauth_BackoffExhausted_RecordsCounter`, `TestRetryReauth_Success_NoErrorCounter` | FR-041 | `make test` (aggregator defined at `Makefile:93` as `test: test-unit test-system`; unit half at `Makefile:99–100` covers `./pkg/...`) |
-| Unit | `pkg/openbao/provider_test.go` | `TestMapHealthReason_*` (table; 8 rows — 6 canonical reasons + nil-error/nil-SealStatus + non-ResponseError-wrapped error) | FR-060 | `make test` |
+| Unit | `pkg/openbao/provider_test.go` | `TestMapHealthReason_*` (table; 8 rows — 6 canonical reasons + nil-error/nil-`*api.HealthResponse` + non-ResponseError-wrapped error) | FR-060 | `make test` |
 | Unit | `pkg/openbao/config_test.go` | `TestLoad_NestedSchema_HappyPath`, `TestValidate_MissingAudience_RejectsJWT`, `TestValidate_MissingRole_UsesDefault`, `TestValidate_ExplicitEmptyRole_Rejected`, `TestValidate_LegacyFlatKey_Rejected`, `TestValidate_NamespacePassThrough`, `TestValidate_TLSClient_RequiresBothCertAndKey`, `TestValidate_SkipVerifyWithoutCA_Rejected`, `TestValidate_KVPathPrefix_RejectsTraversal` | FR-090 (TLS rows additionally pin the FR-104 cert-manager surface under `Validate()`) | `make test` |
 | Unit | `cmd/secret-broker/config_test.go` | `TestLoadConfig_OpenBaoNestedDefaults` (asserts Viper defaults for the nested schema — `provider.openbao.auth.jwt.role == "broker"` and `provider.openbao.kv.version == "v2"` (string) per `contracts/broker-config.md` §Removed vs. Old Schema row `kv_version (int) → kv.version (string "v1"/"v2")` and §FR-090 `Validate()` bullet 2 `KV.Version ∈ {"v1", "v2"}`; does NOT assert `provider.openbao.timeout` or `provider.openbao.health_timeout` as public-key defaults because FR-090 removes both from the public YAML surface — the request-timeout and health-timeout values live as unexported constants in `pkg/openbao/config.go` per §FR-090 Decision), `TestLoadConfig_OpenBaoNestedEnvBindings` (asserts env vars `AGENTKEEPER_PROVIDER_OPENBAO_AUTH_JWT_{AUDIENCE,ROLE,KEY_FILE,MOUNT_PATH}`, `AGENTKEEPER_PROVIDER_OPENBAO_KV_{MOUNT,VERSION,PATH_PREFIX}`, `AGENTKEEPER_PROVIDER_OPENBAO_TLS_{CA_FILE,CLIENT_CERT_FILE,CLIENT_KEY_FILE,SKIP_VERIFY}`, and `AGENTKEEPER_PROVIDER_OPENBAO_NAMESPACE` bind to the nested struct fields via `viper.BindEnv`), `TestLoadConfig_OpenBaoLegacyFlatKey_Rejected` (asserts that a legacy flat-key YAML — `provider.openbao.kv_mount`, `provider.openbao.kv_version`, `provider.openbao.path_prefix`, `provider.openbao.timeout`, `provider.openbao.health_timeout`, `provider.openbao.auth.mount_path`, `provider.openbao.auth.jwt.signing_key_file`, `provider.openbao.auth.jwt.subject`, `provider.openbao.tls.ca_cert_file`, `provider.openbao.tls.client_cert_file`, `provider.openbao.tls.client_key_file` — produces a clear loader error rather than silently binding into an adjacent field; `timeout` and `health_timeout` are explicitly present in this deny-list because FR-090 removes them from the public YAML surface entirely) | FR-090 (broker-side wiring) | `make test` |
 | System | `tests/system/us6_openbao_health_test.go` | `TestHealth_Uninitialized_ReportsReason`, `TestHealth_Sealed_ReportsReason` (standby skipped via `t.Skipf`) | FR-060 | `make test-system` (runs `kustomize-check` as prerequisite per `Makefile:127`) |
@@ -915,6 +926,455 @@ cap but not the *creator* restriction).
 
 ---
 
+## Phase 17 Re-Plan (AGE-359) — Merged Four-Reviewer Gate Remediation
+
+**Revision-history anchor.** This section is logged in §Appendix A —
+Revision History as the `R11 (AGE-359)` row (2026-04-19). It is a
+docs-only re-plan produced on top of the Phase 16 closure artifacts at
+HEAD `f463194`; the Per-FR Decisions, Test Coverage Summary, Make-target
+contract, Post-Closure Gate, Execution Ordering, and Review Tracks above
+are NOT retracted — Phase 17 appends a remediation layer, it does not
+re-open Closure scope or Company Policy #9.
+
+**Authority.** Four-reviewer gate on Phase 16 closure (HEAD `f463194`)
+returned **4 / 4 FAIL**:
+
+| Lane | Sub-issue | Verdict | Top severity |
+| ---- | --------- | ------- | ------------ |
+| Code Reviewer | [AGE-354](/AGE/issues/AGE-354) | FAIL (NEEDS RE-PLANNING) | Low × 2 |
+| Codex Code Reviewer | [AGE-355](/AGE/issues/AGE-355) | FAIL | **Critical** |
+| Quality Reviewer | [AGE-356](/AGE/issues/AGE-356) | FAIL | **High** × 2 |
+| CISO Security Reviewer | [AGE-357](/AGE/issues/AGE-357) | FAIL (INSECURE) | **High** |
+
+Per AGENTS.md §3 *Re-Planning from Review Findings* and the four-reviewer
+gate's zero-deferral policy, all findings across the four lanes are
+merged into a single remediation plan here, de-duplicated by file +
+behavior and normalized to the highest reviewer-assigned severity.
+
+**Scope boundary (binding, narrower than Closure Addendum).** Phase 17
+MAY touch only:
+
+- `deploy/kustomize/secret-broker/overlays/openbao/**` (C1 scheme flip,
+  M2 orphan secret removal, H1 reloader annotation + README rewrite,
+  golden-diff regeneration).
+- `specs/008-openbao-provider/plan.md` and `specs/008-openbao-provider/tasks.md`
+  (this re-plan, L1 signature fix, L2 checkbox flip, H1 plan-side
+  rotation language).
+- `specs/008-openbao-provider/quickstart.md` (H1 plan-side rotation
+  language parity).
+- `pkg/openbao/auth.go` (L3 `role_id` redaction).
+- `pkg/openbao/config.go` (L5 skip_verify+ca INFO-log).
+- `pkg/openbao/provider.go` (L6 `openbao_auth_total` attribute parity,
+  L8 `mapError` 401/403 merge, L3-adjacent logging).
+- `pkg/openbao/token_lifecycle.go` (L6 attribute parity, L7 switch
+  flattening).
+- `pkg/openbao/provider_test.go`, `pkg/openbao/token_lifecycle_test.go`,
+  `pkg/openbao/auth_test.go` (H2 + M3 test additions).
+- `tests/system/us2_openbao_jwt_test.go`, `tests/system/us3_openbao_approle_test.go`
+  (H2 positive system-test assertions).
+- `cmd/secret-broker/config.go` and `cmd/secret-broker/config_test.go`
+  (M1 `UnmarshalExact` switch + regression test).
+
+Testcontainers image (`:latest` — FR-101 L4 advisory) is explicitly
+**OUT OF SCOPE** for Phase 17 remediation — see §Findings Accepted
+As-Is below.
+
+**Governance locks carried forward from Phase 16.**
+
+- **PLAN-FREEZE-ish.** Only Phase 17 entries are appended to
+  `specs/008-openbao-provider/plan.md` / `tasks.md` under AGE-359. The
+  Per-FR Decisions, Test Coverage Summary, Make-target contract,
+  Post-Closure Gate, Execution Ordering, Review Tracks, and Appendix A/B
+  of the Closure Addendum are NOT rewritten — they are the still-binding
+  baseline for six-FR closure.
+- **NO NEW SCOPE.** Phase 17 closes merged gate findings only. Any
+  apparent additional need surfaced during implementation MUST be
+  escalated via Task Owner → PE → CTO, not silently addressed.
+- **FOUR-REVIEWER GATE.** After Phase 17g Post-Gate passes, the Task
+  Owner MUST re-run the parallel Code + Codex + Quality + CISO gate on
+  the post-Phase-17 HEAD. Zero findings at any severity is required
+  before PR creation. No per-reviewer PASS is transferable across the
+  17f rebase — the rebase rewrites all SHAs between `ad3fa01..HEAD`
+  (content-identical per CISO binding constraint below, but SHA-fresh).
+
+### Phase 17 Findings — Merged, De-duped, Severity-Normalized
+
+| ID | Severity | Title | Source lanes | Decision |
+| -- | -------- | ----- | ------------ | -------- |
+| C1 | Critical | Production overlay ships plain `http://` while mounting mTLS material — FR-105 never exercised | Codex | Fix in 17a (scheme flip + overlay-lint tripwire) |
+| C2 | Critical | Commit-format violations (`tasks(...)` not in whitelist; `4e50c60` missing `#ai-powered`) | Quality | Fix in 17f via **option (primary)** — `git rebase -i reword` (message-only, zero tree diff per CISO constraint) |
+| H1 | High | Cert-rotation docs vs. implementation — multi-document drift (README + plan.md:745 + quickstart.md) | CISO + Codex + Quality | Fix in 17b via **option (b)** — docs-only rewrite + Stakater Reloader annotation on Deployment patch |
+| H2 | High | Missing FR-090 system-test coverage (derived `sub` + non-default AppRole `mount_path`) | Codex | Fix in 17c |
+| M1 | Medium | Broker loader `cmd/secret-broker/config.go:115` uses `v.Unmarshal` instead of `v.UnmarshalExact` | CISO | Fix in 17e via **option (i)** — switch to `UnmarshalExact` + regression test |
+| M2 | Medium | Orphan `secret.yaml` (+ `secret-broker-openbao-tls`) in overlay | CISO | Fix in 17a (delete + kustomization.yaml update + golden regen + README table) |
+| M3 | Medium | FR-041 positive-firing test coverage gap on 3 of 6 reason buckets | Quality | Fix in 17d |
+| L1 | Low | `plan.md:446` `mapHealthReason` signature drift (plan said `*api.SealStatusResponse`; code uses `*api.HealthResponse`) | Code | Fixed in this re-plan commit (see §File-level edits — FR-060 above) |
+| L2 | Low | `tasks.md` checkbox drift — 48 of 71 Phase 16 closure tasks still `[ ]` despite green gates | Code + Codex Verification | Fix in 17f (trailing doc-only commit after rebase) |
+| L3 | Low | AppRole `role_id` leaked into error interpolation (`pkg/openbao/auth.go:145`) | CISO | Fix in 17e |
+| L4 | Low | Testcontainers image uses mutable `:latest` (`tests/system/openbao_helpers_test.go:36`) | CISO (advisory) | **Accepted as-is per PRD §FR-101** — see §Findings Accepted As-Is |
+| L5 | Low | `tls.skip_verify=true && ca.file!=""` silently ignores CA | CISO (advisory) | Fix in 17e (startup INFO log) |
+| L6 | Low | `openbao_auth_total` attribute-set drift (`{method}` in `NewProvider` vs. `{method, reason="reauth"}` in `tryReauthLogin`) | Quality | Fix in 17e (add `reason="initial"` on NewProvider path) |
+| L7 | Low | `tryReauthLogin` empty-token switch has redundant cases | Quality (cosmetic) | Fix in 17e (flatten switch to if/else) |
+| L8 | Low | `mapError` 401/403 branches structurally identical | Quality (cosmetic) | Fix in 17e (merge into one case) |
+
+Severity rollup after de-dup: **2 Critical, 2 High, 3 Medium, 8 Low** —
+all fix-level, no deferrals (the L4 advisory is *scoped out*, not
+deferred — see the scope-vs-deferral distinction documented in Revision
+History row R5.10 and re-affirmed here).
+
+### Per-Phase Decisions (binding)
+
+#### Phase 17a — Overlay config correctness (C1 + M2)
+
+**Decision.** Flip the OpenBao address in
+`deploy/kustomize/secret-broker/overlays/openbao/configmap.yaml:20` from
+`http://openbao:8200` to `https://openbao:8200` so the already-mounted
+cert-manager-issued mTLS material is actually exercised by the provider
+(FR-105 now enforced end-to-end). Delete the orphan
+`deploy/kustomize/secret-broker/overlays/openbao/secret.yaml` (both
+`secret-broker-openbao` Opaque with empty `signing-key.pem` and
+`secret-broker-openbao-tls` `kubernetes.io/tls` with empty
+`ca.crt`/`tls.crt`/`tls.key` are unreferenced after the Phase 16f
+cert-manager cutover) and drop it from `kustomization.yaml`'s `resources:`
+list. Regenerate `overlay-rendered.golden.yaml` via
+`make kustomize-regenerate` and drop the corresponding row from the
+overlay `README.md` Contents table. Add an overlay-specific scheme lint
+so a plain-`http://` regression on `openbao.address` fails a tripwire
+(see §File-level edits below; lives at
+`scripts/tests/lint-overlay-http-scheme_test.sh` and is invoked by
+Phase 17g Gate 9). The Closure Addendum §Test Coverage Summary
+(binding) is NOT rewritten under the PLAN-FREEZE-ish lock — Phase 17
+test additions are enumerated per-phase in this section and in the
+corresponding tasks.md T279–T321 entries.
+
+**Rationale.** C1 is the worst finding in the merged set precisely
+because mTLS material is *provisioned-but-unused*: cert-manager issues
+`broker-openbao-client`, kustomize mounts it at
+`/var/run/broker/openbao/{tls.crt,tls.key}`, and `pkg/openbao/provider.go`
+enables TLS only when `cfg.Address` starts with `https://` — the current
+overlay never takes the TLS branch. The scheme flip is a one-byte config
+change; the overlay lint prevents the same drift from reappearing.
+
+**File-level edits.**
+
+- `deploy/kustomize/secret-broker/overlays/openbao/configmap.yaml` —
+  line 20: `address: "http://openbao:8200"` → `address: "https://openbao:8200"`.
+- `deploy/kustomize/secret-broker/overlays/openbao/secret.yaml` —
+  deleted (one file, two stanzas).
+- `deploy/kustomize/secret-broker/overlays/openbao/kustomization.yaml` —
+  remove the `- secret.yaml` line from `resources:` (line 6).
+- `deploy/kustomize/secret-broker/overlays/openbao/overlay-rendered.golden.yaml` —
+  regenerated via `make kustomize-regenerate` to reflect the scheme flip
+  and `secret.yaml` removal.
+- `deploy/kustomize/secret-broker/overlays/openbao/README.md` — drop the
+  `secret.yaml` row from the Contents table (if present); update any
+  address examples from `http://openbao:8200` → `https://openbao:8200`.
+- `scripts/tests/lint-overlay-http-scheme_test.sh` (new) — advisory
+  `sh` tripwire that `rg`-greps the overlay configmap for
+  `address: "http://openbao` and fails non-zero. Mirrors the pattern of
+  `scripts/tests/lint-overlay-path_test.sh` (FR-103 tripwire). Pattern
+  MUST self-exclude so it does not flag itself.
+
+#### Phase 17b — Docs-vs-code rotation drift (H1)
+
+**Decision (option b, AGE-341-scope-matching).** The broker does NOT
+hot-reload PEM materials: `jwtissuer.NewIssuer` reads `keyFile` once and
+zeros the bytes at startup; `provider.NewProvider` calls
+`apiCfg.ConfigureTLS(...)` once with file paths at startup;
+`token_lifecycle.retryReauth` reuses the cached `*api.Client` and never
+rebuilds its HTTP transport. Rewriting the docs to match this reality is
+the AGE-341 scope-matching fix; adding `fsnotify` / `SIGHUP` / in-process
+reloader hooks would be pure code scope-creep and is NOT chosen.
+
+Add `reloader.stakater.com/auto: "true"` to the secret-broker Deployment
+spec.template.metadata.annotations so Stakater Reloader (documented as a
+cluster-wide prerequisite, same tier as cert-manager ≥ v1.13) rolls the
+broker whenever cert-manager rewrites `broker-jwt-signing-key` or
+`broker-openbao-client`. The rollout consumes fresh PEM material on the
+next `NewIssuer` / `NewProvider` invocation; no in-process reload is
+promised.
+
+**Rationale.** Day 60 (JWT keypair rotation) currently produces
+`reauth_login_failed` because the broker keeps minting JWTs signed with
+the stale private key. Day 90 (mTLS `NotAfter`) produces permanent
+`degraded` because the cached `*api.Client` keeps using the expired
+client cert. Both are production outages. The docs-only fix closes the
+operator-expectation gap; the Stakater Reloader annotation gives
+operators a canonical auto-rollout path that does not require adding a
+reloader loop inside the broker.
+
+**File-level edits.**
+
+- `deploy/kustomize/secret-broker/overlays/openbao/README.md` §Rotation
+  Semantics — rewrite to: (a) state explicitly that the broker does NOT
+  hot-reload certificate materials; (b) remove the "No Pod restart is
+  required" line; (c) state that a Pod restart within the cert duration
+  window is **mandatory**; (d) recommend
+  `reloader.stakater.com/auto: "true"` on the Deployment as the
+  canonical mitigation; (e) document Stakater Reloader as a cluster-wide
+  prerequisite alongside cert-manager.
+- `deploy/kustomize/secret-broker/overlays/openbao/deployment-patch.yaml` —
+  add
+  `spec.template.metadata.annotations.reloader.stakater.com/auto: "true"`
+  so the overlay ships with the mitigation active.
+- `deploy/kustomize/secret-broker/overlays/openbao/overlay-rendered.golden.yaml` —
+  regenerated to reflect the new annotation.
+- `specs/008-openbao-provider/plan.md` — §FR-104 + FR-105 *File-level
+  edits* rotation bullet rewritten to match (already applied in this
+  re-plan commit; see the `- no in-process hot-reload` insertion above).
+- `specs/008-openbao-provider/quickstart.md` — §Cert-manager
+  Prerequisites (Production) rotation paragraph rewritten to match
+  plan / README byte-for-byte (no hot-reload, Pod restart required
+  within cert duration, Stakater Reloader recommendation).
+
+#### Phase 17c — FR-090 system-test coverage (H2)
+
+**Decision.** Add end-to-end positive assertions for the most drift-prone
+schema/auth contract so `us2` and `us3` inspect actual OpenBao login
+payloads instead of trusting unit-level fakes.
+
+**File-level edits.**
+
+- `tests/system/us2_openbao_jwt_test.go` — assert the JWT login body
+  carries the derived `sub == "<issuer>/<role>"` plus the configured
+  `aud` and `role` values (not just `role` + presence-of-`jwt`). Capture
+  the login payload via a transparent HTTP request hook on the
+  `testcontainers`-managed OpenBao client.
+- `tests/system/us3_openbao_approle_test.go` — parameterize the login
+  against a non-default `auth.approle.mount_path` (e.g.
+  `approle-custom/`) and assert the resulting login URL reflects the
+  custom path.
+- `pkg/openbao/auth_test.go` — extend `jwtAuth.Login` unit coverage so
+  the asserted login body is the full derived-`sub` shape (`issuer`,
+  `aud`, `role` all inspected), not only `role` + presence-of-`jwt`.
+
+#### Phase 17d — FR-041 reason-bucket coverage (M3)
+
+**Decision.** Add the three missing positive-firing tests so every one
+of the six buckets in the FR-041 `openbao_token_renewal_errors_total`
+taxonomy (published in `pkg/openbao/doc.go:28-46` as a stable external
+contract) has at least one end-to-end assertion.
+
+**File-level edits — `pkg/openbao/token_lifecycle_test.go`.**
+
+- `TestRetryReauth_ContextCancelled_RecordsCounter` — cancel `ctx`
+  mid-backoff; assert the `reason="context_cancelled"` counter fires
+  exactly once.
+- `TestRetryReauth_LookupSelfFailure_RecordsCounter` — `fakeAuthMethod`
+  returns a wrapped `errLookupSelfTokenMismatch`; assert the
+  `reason="lookup_self_failed"` counter fires exactly once.
+- `TestRetryReauth_EmptyClientToken_RecordsCounter` — `fakeAuthMethod`
+  returns `(&api.Secret{Auth: &api.SecretAuth{ClientToken: ""}}, nil)`;
+  assert the `reason="empty_client_token"` counter fires exactly once.
+
+#### Phase 17e — Defense-in-depth + cosmetic clean-up (M1, L3, L5, L6, L7, L8)
+
+Decisions per finding:
+
+- **M1** — change `cmd/secret-broker/config.go:115` from
+  `v.Unmarshal(&cfg)` to `v.UnmarshalExact(&cfg)` so the top-level
+  broker config enforces FR-090 allow-list semantics end-to-end (not a
+  nested-only deny-list). Add a regression test
+  `TestLoadConfig_TopLevelUnknownKey_Rejected` to
+  `cmd/secret-broker/config_test.go` that injects a bogus top-level key
+  and asserts `LoadConfig` returns an error.
+- **L3** — drop `role_id=%q` from `pkg/openbao/auth.go:145`. Align with
+  `jwtAuth.Login` (emits `role=%q`, a config identifier) and
+  `tokenAuth.Login` (never interpolates the token value). If a
+  diagnostic length signal is desired, use `role_id_len=%d` instead —
+  the re-plan prefers *no interpolation at all* because the `role_id`
+  length is not actionable in the error message and the `fakeApprole`
+  test fakes do not require it.
+- **L5** — emit one startup INFO log from
+  `pkg/openbao/config.go`'s `TLSConfig.validate()` when
+  `skip_verify=true && ca.file != ""`. Message:
+  `openbao.tls.skip_verify_with_ca: "CA bundle ignored because skip_verify=true; retained as a belt-and-braces signal only"`.
+  No validation error; INFO-level only.
+- **L6** — align the attribute set on `openbao_auth_total`. NewProvider
+  emits `{method}`; `tryReauthLogin` emits `{method, reason="reauth"}`.
+  Decision: add `attribute.String("reason", "initial")` to the
+  NewProvider emission site so the dashboard sees one time series split
+  by a canonical `reason` attribute (`initial`/`reauth`). No test
+  changes required beyond the existing `authTotal` assertions — the
+  tests should be updated to assert the `reason` attribute presence on
+  both paths.
+- **L7** — flatten `token_lifecycle.go:386-393` outer `if` + inner
+  `switch` into `if / else if / else`. No behaviour change; existing
+  counter + error assertions remain green.
+- **L8** — merge `provider.go:360-363` 401/403 branches into
+  `case respErr.StatusCode == http.StatusForbidden, respErr.StatusCode == http.StatusUnauthorized:`.
+  Existing `mapError` unit tests remain green.
+
+#### Phase 17f — Commit reword + SHA-pin refresh + checkbox flip (C2 + L2)
+
+**Sequential, LAST before Post-Phase-17 Gate.** This phase is
+executed only after Phase 17a / 17b / 17c / 17d / 17e land, because the
+rebase rewrites every SHA between `ad3fa01..HEAD`. Phase 14 T180/T181
+(§Phase 15 Execution Notes) establishes the precedent: a tree-only
+integrity check (`git diff --stat phase17-pre-rebase..HEAD` must be
+empty after the rebase) gates acceptance.
+
+**CISO SCOPE CONSTRAINT (binding — quoted verbatim from AGE-358 comment
+`d681ece4` and AGE-359 issue body):**
+
+> **Commit message-only changes. Zero diff to tree content on `e36fb87`
+> and `4e50c60`.**
+
+**CISO rationale (verbatim paraphrase, AGE-358 comment `d681ece4`).** A
+secret-management platform requires auditable commit provenance. If tree
+content shifts during the reformat, every reviewer's verdict on the old
+SHAs is rendered against a discarded history and the re-review on the
+new HEAD becomes a full-history re-scan instead of a bounded delta
+review. With the message-only guarantee the CISO's re-review scopes
+cleanly to the remediation delta only.
+
+**Decision — option (primary).** Rebase with `reword` on the two
+offending commits. The alternative (amending `tasks`, `plan`, `spec` to
+the conventional-commit-type whitelist in
+`docs/organization/agents/{quality-reviewer,code-reviewer,codex-code-reviewer,ciso}/AGENTS.md`)
+is explicitly *not* chosen because (a) the CISO issued a binding scope
+constraint designed for option (primary); (b) keeping the whitelist
+tight preserves auditable commit provenance across every future feature;
+(c) the Phase 14 T180/T181 precedent for message-only reword is already
+well-understood by the SE pipeline.
+
+**Execution sequence.**
+
+1. `git tag phase17-pre-rebase` on the current `008-openbao-provider`
+   HEAD (whatever it is after Phase 17a–17e land).
+2. Capture pre-rewrite `git log --format='%H %s' ad3fa01..HEAD` into
+   tasks.md §Phase 17 Execution Notes for the CISO's delta review.
+3. `git rebase -i ad3fa01` and flip `pick`→`reword` on exactly two
+   lines:
+   - `4e50c60` → new message:
+     `docs(008-openbao-provider): #ai-powered add Phase 16 closure tasks (T208–T278) for AGE-341 six-FR gap remediation`
+   - `e36fb87` → new message:
+     `fix(008-openbao-provider): #ai-powered fix T274 rg invocation to self-exclude FR-103 tripwire script (AGE-353)`
+   Both messages end with the mandatory `Co-Authored-By: Paperclip
+   <noreply@paperclip.ing>` trailer.
+4. Capture post-rewrite `git log --format='%H %s' ad3fa01..HEAD` into
+   tasks.md §Phase 17 Execution Notes. Subjects/order identical to
+   step 2, SHAs fresh.
+5. Run `git diff --stat phase17-pre-rebase..HEAD` — MUST be empty
+   output. Capture into Execution Notes as the CISO tree-only integrity
+   check.
+6. Flip the 48 `[ ]`→`[X]` checkboxes in
+   `specs/008-openbao-provider/tasks.md` for Phase 16 closure tasks
+   actually completed by commits Phase 16a–Phase 16g (T214-T241,
+   T250-T262, T271-T273, T275-T278; T274 already flipped post-amended-rg
+   re-run). Land as a **separate trailing `docs(...)` commit** with a
+   standard conventional-commit message and the mandatory trailer.
+   This commit is NOT part of the rebase — the CISO binding constraint
+   prohibits any tree change inside the rebased range.
+7. Push force-with-lease to `origin/008-openbao-provider` (Task Owner
+   coordinates; Software Engineer executes under the standard `git push
+   --force-with-lease` policy). The force-push is constrained to the
+   feature branch; `main` is untouched.
+
+**SHA-pin refresh.** Search `specs/008-openbao-provider/plan.md` and
+`specs/008-openbao-provider/tasks.md` for any explicit SHA references in
+`ad3fa01..HEAD` range and rewrite them to the post-rebase equivalents.
+Baseline check at plan-time (HEAD `f463194`): no existing SHA references
+in plan.md or tasks.md point at Phase 16 commits — the `ad3fa01` anchor
+(R10.2 live-anchor contract) is *upstream* of the rebase target and is
+preserved. Nevertheless, the SE MUST re-run
+`rg '\b[0-9a-f]{7,}\b' specs/008-openbao-provider/plan.md specs/008-openbao-provider/tasks.md`
+after the rebase and fix any drift, because the rebase invalidates
+Phase 17a/17b/17c/17d/17e SHAs the moment they reference each other in
+their own Execution Notes.
+
+### Phase 17g — Post-Phase-17 Gate (AGE-359) — 10-gate Pre-Re-Review Verification
+
+Before the Task Owner re-runs the parallel four-reviewer gate, all ten
+gates below MUST pass locally on HEAD after Phase 17f lands:
+
+1. `make fmt` leaves the tree clean (`gofmt -s -w .` + `goimports -w .`
+   produce zero diff).
+2. `make lint` reports zero warnings.
+3. `make test-unit` PASS — includes new M3 tests (three
+   `TestRetryReauth_*_RecordsCounter`), new M1 regression test, and
+   updated `pkg/openbao/auth_test.go` derived-`sub` coverage.
+4. `make test-system` PASS — includes updated `us2` derived-`sub`
+   assertions and `us3` non-default `mount_path` run.
+5. `make kustomize-check` PASS — golden-diff reflects C1 scheme flip,
+   M2 `secret.yaml` removal, and H1 Stakater Reloader annotation.
+6. `make vulncheck` zero High/Critical.
+7. FR-103 tripwire
+   (`rg "secret-broker/openbao" --glob '!deploy/kustomize/secret-broker/overlays/openbao/**' --glob '!specs/008-openbao-provider/**' --glob '!scripts/tests/lint-overlay-path_test.sh' .`) —
+   zero hits (Phase 16g T274 amended form, unchanged).
+8. FR-101 tripwire
+   (`rg "quay\.io/openbao" --glob '!specs/008-openbao-provider/**' .`) —
+   zero hits (Phase 16g T275, unchanged).
+9. Phase 17a C1 overlay-scheme tripwire
+   (`scripts/tests/lint-overlay-http-scheme_test.sh`) — exits 0 (zero
+   hits for `address: "http://openbao` outside the lint script itself).
+10. Phase 17f CISO tree-only integrity check
+    (`git diff --stat phase17-pre-rebase..HEAD` — captured in Execution
+    Notes) — empty output. This gate is *reviewer-facing*, not a fresh
+    command run: the SE records the stored Execution Notes line and the
+    Task Owner confirms byte-for-byte before routing to the
+    four-reviewer gate.
+
+If any gate fails, HALT. Open a Phase 17 re-plan sub-issue on the Task
+Owner coordination issue — do not silently defer (zero-deferral policy
+re-affirmed).
+
+### Findings Accepted As-Is (scoped out, not deferred)
+
+- **L4 — Testcontainers image uses mutable `:latest`** (`tests/system/openbao_helpers_test.go:36`).
+  PRD §FR-101 explicitly chose `:latest` so the system-test suite
+  tracks upstream OpenBao without a re-pin cadence. The CISO flagged
+  this for visibility only; accepting as-is here mirrors the R5-era
+  scope-vs-deferral distinction (Revision History row R5.10): *this is
+  a PRD-sourced scope decision, not a remediation deferral*. If a
+  future board directive changes the PRD on FR-101, a fresh re-plan
+  re-opens the item — Phase 17 does not self-extend.
+
+### Execution Ordering (Phase 17, binding)
+
+Phase 17 commits MUST land in this order so each commit leaves the tree
+green and the Phase 17f rebase touches the smallest plausible SHA
+window:
+
+1. **17a** — Overlay config correctness (C1 + M2). `git` tree touches
+   only `deploy/kustomize/secret-broker/overlays/openbao/**` +
+   `scripts/tests/lint-overlay-http-scheme_test.sh`. Standalone green.
+2. **17b** — Docs-vs-code rotation drift (H1). Mostly `deploy/**/README.md`
+   + `deployment-patch.yaml` + `quickstart.md`. Standalone green.
+3. **17c** — FR-090 system-test coverage (H2). `tests/system/us2_*` +
+   `tests/system/us3_*` + `pkg/openbao/auth_test.go`. Standalone green.
+4. **17d** — FR-041 reason-bucket coverage (M3). `pkg/openbao/token_lifecycle_test.go`
+   only. Standalone green.
+5. **17e** — Defense-in-depth + cosmetic (M1, L3, L5, L6, L7, L8).
+   `pkg/openbao/**` + `cmd/secret-broker/**`. Standalone green.
+6. **17f** — Commit reword + checkbox flip (C2 + L2). Rebase +
+   trailing `docs(...)` commit.
+7. **17g** — Post-Phase-17 Gate (10-gate). No commit; verification
+   only.
+
+17a / 17b / 17c / 17d / 17e MAY be parallelized across SE workers
+because their file touchpoints are disjoint. 17f MUST be sequential and
+land last. 17g is a verification checkpoint — no commit.
+
+### Review Tracks (Phase 17)
+
+After Phase 17g passes, the Task Owner re-runs the parallel
+four-reviewer gate on the post-rebase HEAD:
+
+| Lane | Assignee | Scope |
+| ---- | -------- | ----- |
+| Code Reviewer | `code-reviewer` | `/speckit-verify-run` + `/speckit-review-run` on Phase 17 delta |
+| Codex Code Reviewer | `codex-code-reviewer` | `/speckit-verify-run` + `/speckit-review-run` on Phase 17 delta |
+| Quality Reviewer | `quality-reviewer` | Manual audit — Phase 17 delta + CISO tree-only integrity check + commit-format compliance |
+| CISO | `ciso` | Security review — C1 FR-105 enforcement end-to-end, M1 FR-090 allow-list end-to-end, rotation-doc parity |
+
+Zero findings at any severity across all four lanes is required before
+the Principal Engineer runs `make fmt / lint / test-unit / test-system /
+vulncheck` for the Ship phase. PR creation on `008-openbao-provider`
+remains blocked by AGE-341 until Phase 17 closes cleanly.
+
+---
+
 ## Appendix A — Revision History (timeline)
 
 Short chronological timeline. Plan-internal detail for each cycle lives
@@ -945,6 +1405,7 @@ in the linked commit messages and in the referenced `tasks.md` phase.
 | 2026-04-19 | **Plan-Reset**            | Board directive comment [`e270f58f`](/AGE/issues/AGE-344#comment-e270f58f-5d0e-4c99-8be8-4af13e446c6c) on AGE-344 halted the R5.x re-plan ↔ audit loop after nine FAIL verdicts. This document is the atomic reset: R5.10 baseline + R5.11 substantive fixes consolidated; nine Audit Checklist Proof Matrices retired; revision-history regex tripwire retired; cross-matrix row-count assertions retired; §Make-target contract simplified to a single paragraph with Makefile line citations. No per-FR decision, no test assertion, no Makefile target binding, and no scope boundary is changed. NO-CODE lock from AGE-341 remains in force. | — (documentation-only reset)  |
 | 2026-04-19 | **Plan-Reset Remediation (R10.1)** | Post-reset Codex audit (HEAD `0deb4c1`) FAILed with three High + one Medium cross-artifact drift findings in the supporting artifacts preserved by the reset. Remediation, in place: (H1) `contracts/broker-config.md` env-var table corrected from `AK_PROVIDER_OPENBAO_*` to `AGENTKEEPER_PROVIDER_OPENBAO_*` — matches `cmd/secret-broker/config.go:95` (`v.SetEnvPrefix("AGENTKEEPER")`) and plan §FR-090 file-level edits; full binding list expanded to match plan §Test Coverage Summary row 4. (H2) Stale configurable-`subject` text brought into parity with the PO-PASSED FR-090 derived-`sub` decision across `spec.md` US-2 scenario 2, `research.md` §JWT claims, and `contracts/jwt-issuer.md` (removed `Config.Subject` field, updated `Issue()` signature note and payload example); `contracts/jwt-issuer.md` anchored in Appendix B under FR-090. (H3) `research.md` cert-manager Secret/Certificate names corrected from `openbao-jwt-signing-key` / `openbao-mtls-client` to `broker-jwt-signing-key` / `broker-openbao-client` — matches plan §FR-104 + FR-105 decision, §Post-Closure Gate items 4–5, §Test Coverage Summary rows 9–10, quickstart §Cert-manager Prerequisites, and Appendix B rows FR-104/FR-105. (M1) `contracts/broker-config.md` §Regression Tests rewritten to match the plan TCS inventory byte-for-byte — nine tests in `pkg/openbao/config_test.go` plus three tests in `cmd/secret-broker/config_test.go`, with all prior stale test names (`TestConfig_Validate_RejectsFlatKeys`, `TestConfig_Validate_RejectsIntVersion`, `TestConfig_NamespacePropagatesToClient`, `TestViperDefaults_PostFR090`, `TestConfig_NamespaceDefaultEmpty`, `TestConfig_Validate_DefaultsJWTRoleToBroker`, `TestConfig_Validate_RequiresJWTAudience`) retired. No per-FR decision, no test-coverage scope, no Makefile target binding, and no scope boundary is changed by the remediation — it closes artifact drift only. NO-CODE lock from AGE-341 remains in force. | — (supporting-artifact alignment only) |
 | 2026-04-19 | **Plan-Reset Remediation (R10.2)** | Second post-reset Codex audit ([comment `5801a1ed`](/AGE/issues/AGE-344#comment-5801a1ed-ce59-4144-b738-76630ea4075f), HEAD `4a8e375`) FAILed with two Medium artifact-traceability defects. Remediation, in place: (M1) `contracts/provider-interface.md` Table A row-numbering citation rebound from the retired `§Audit Checklist Proof Matrices → Matrix 2 (Error Mapping)` to the live `§Appendix B — Cross-Artifact Traceability row FR-060`, with the byte-for-byte mirror claim rebound to `§Per-FR Decisions — FR-060`. (M2) Closure Addendum preamble now carries a leading **Revision-history anchor** paragraph pointing back to `§Appendix A — Revision History` row `Closure Addendum` (2026-04-17), establishing bidirectional linkage; the paragraph also codifies the forward rule that any subsequent re-plan touching the addendum appends a new Revision History row (this R10.2 entry) rather than mutating the `Closure Addendum` row in place. No per-FR decision, no test-coverage scope, no Makefile target binding, and no scope boundary is changed by the remediation — it closes artifact-only traceability drift. NO-CODE lock from AGE-341 remains in force. | — (supporting-artifact alignment only) |
+| 2026-04-19 | **R11 (AGE-359)** (`f463194`)       | Merged four-reviewer gate FAIL on Phase 16 closure HEAD `f463194` ([AGE-354](/AGE/issues/AGE-354) Code FAIL / [AGE-355](/AGE/issues/AGE-355) Codex FAIL Critical / [AGE-356](/AGE/issues/AGE-356) Quality FAIL High×2 / [AGE-357](/AGE/issues/AGE-357) CISO FAIL High). Merged remediation plan produced per zero-deferral policy: 2 Critical (C1 overlay `http://`→`https://`, C2 commit-format reword) + 2 High (H1 rotation docs-vs-code drift, H2 FR-090 system-test gap) + 3 Medium (M1 broker-loader `UnmarshalExact`, M2 orphan `secret.yaml`, M3 FR-041 positive-firing tests) + 8 Low (L1 plan.md signature drift, L2 tasks.md checkbox drift, L3 `role_id` redaction, L4 `:latest` advisory accepted-as-is per PRD §FR-101, L5 `skip_verify+ca` INFO-log, L6 `openbao_auth_total` attribute parity, L7 switch flatten, L8 401/403 branch merge). Phase 17a–17g added with binding execution ordering (17c rebase last per CISO message-only scope constraint from AGE-358 comment `d681ece4`). L1 signature and FR-104/FR-105 rotation language corrected in-place in this re-plan commit. | Phase 17a–17g (T279+) |
 
 ## Appendix B — Cross-Artifact Traceability
 
