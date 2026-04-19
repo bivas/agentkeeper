@@ -110,8 +110,8 @@ test-unit-session:
 kustomize-check: $(TOOL_SENTINEL)
 	@test -x $(TOOL_BIN)/kustomize || { echo ">> ERROR: $(TOOL_BIN)/kustomize missing after 'make tools' — check $(TOOL_BIN) permissions and re-run 'make tools'"; exit 1; }
 	@echo ">> verifying OpenBao overlay against golden manifest"
-	@$(TOOL_BIN)/kustomize build deploy/kustomize/secret-broker/openbao | \
-	    diff -u deploy/kustomize/secret-broker/openbao/overlay-rendered.golden.yaml - || { \
+	@$(TOOL_BIN)/kustomize build deploy/kustomize/secret-broker/overlays/openbao | \
+	    diff -u deploy/kustomize/secret-broker/overlays/openbao/overlay-rendered.golden.yaml - || { \
 	        echo ">> ERROR: OpenBao overlay drift detected — rerun 'make kustomize-regenerate' if intentional"; \
 	        exit 1; \
 	    }
@@ -121,8 +121,8 @@ kustomize-check: $(TOOL_SENTINEL)
 # the source change so the kustomize-check gate stays green.
 kustomize-regenerate: $(TOOL_SENTINEL)
 	@test -x $(TOOL_BIN)/kustomize || { echo ">> ERROR: $(TOOL_BIN)/kustomize missing after 'make tools' — check $(TOOL_BIN) permissions and re-run 'make tools'"; exit 1; }
-	$(TOOL_BIN)/kustomize build deploy/kustomize/secret-broker/openbao > deploy/kustomize/secret-broker/openbao/overlay-rendered.golden.yaml
-	@echo ">> regenerated deploy/kustomize/secret-broker/openbao/overlay-rendered.golden.yaml"
+	$(TOOL_BIN)/kustomize build deploy/kustomize/secret-broker/overlays/openbao > deploy/kustomize/secret-broker/overlays/openbao/overlay-rendered.golden.yaml
+	@echo ">> regenerated deploy/kustomize/secret-broker/overlays/openbao/overlay-rendered.golden.yaml"
 
 test-system: kustomize-check
 	$(GO) test $(GOFLAGS) -race -count=1 -tags=system ./tests/system/... ./internal/...

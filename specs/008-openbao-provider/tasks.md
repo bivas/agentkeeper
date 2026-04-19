@@ -5352,12 +5352,12 @@ at the new path and diffs against the committed golden; repo-wide
 `rg "secret-broker/openbao" --glob '!deploy/kustomize/secret-broker/overlays/openbao/**' --glob '!specs/008-openbao-provider/**' .`
 returns zero hits.
 
-- [ ] T208 `git mv deploy/kustomize/secret-broker/openbao deploy/kustomize/secret-broker/overlays/openbao` (single atomic directory rename; preserves history per plan §FR-103 Decision)
-- [ ] T209 Update `Makefile` — every kustomize build path reference (`kustomize-check`, `kustomize-regenerate`, any related targets) to use `deploy/kustomize/secret-broker/overlays/openbao/`
-- [ ] T210 Sweep all remaining in-repo references: run `rg "secret-broker/openbao" --glob '!deploy/kustomize/secret-broker/overlays/openbao/**' --glob '!specs/008-openbao-provider/**' .`; for each hit in `scripts/**`, `.github/**`, `deploy/**`, `docs/**`, `tests/**`, or root `README.md`, rewrite to the new `overlays/openbao/` path
-- [ ] T211 [P] Create `scripts/tests/lint-overlay-path_test.sh` — advisory shell script that fails if any file outside `specs/008-openbao-provider/**` references `deploy/kustomize/secret-broker/openbao/` (pre-closure path). Non-gating — documents regression tripwire for future renames (plan §FR-103)
-- [ ] T212 Run `make kustomize-regenerate` to refresh `deploy/kustomize/secret-broker/overlays/openbao/overlay-rendered.golden.yaml` (path-only render; content unchanged by the rename). Commit the regenerated golden alongside the rename
-- [ ] T213 Verify Commit A in isolation: `make fmt` clean, `make lint` zero warnings, `make test` unit+system GREEN, `make kustomize-check` GREEN
+- [X] T208 `git mv deploy/kustomize/secret-broker/openbao deploy/kustomize/secret-broker/overlays/openbao` (single atomic directory rename; preserves history per plan §FR-103 Decision)
+- [X] T209 Update `Makefile` — every kustomize build path reference (`kustomize-check`, `kustomize-regenerate`, any related targets) to use `deploy/kustomize/secret-broker/overlays/openbao/`
+- [X] T210 Sweep all remaining in-repo references: run `rg "secret-broker/openbao" --glob '!deploy/kustomize/secret-broker/overlays/openbao/**' --glob '!specs/008-openbao-provider/**' .`; for each hit in `scripts/**`, `.github/**`, `deploy/**`, `docs/**`, `tests/**`, or root `README.md`, rewrite to the new `overlays/openbao/` path
+- [X] T211 [P] Create `scripts/tests/lint-overlay-path_test.sh` — advisory shell script that fails if any file outside `specs/008-openbao-provider/**` references `deploy/kustomize/secret-broker/openbao/` (pre-closure path). Non-gating — documents regression tripwire for future renames (plan §FR-103)
+- [X] T212 Run `make kustomize-regenerate` to refresh `deploy/kustomize/secret-broker/overlays/openbao/overlay-rendered.golden.yaml` (path-only render; content unchanged by the rename). Commit the regenerated golden alongside the rename
+- [X] T213 Verify Commit A in isolation: `make fmt` clean, `make lint` zero warnings, `make test` unit+system GREEN, `make kustomize-check` GREEN
 
 **Checkpoint.** Commit A lands a tree that still builds and
 tests. `rg "secret-broker/openbao" --glob '!deploy/kustomize/secret-broker/overlays/openbao/**' --glob '!specs/008-openbao-provider/**' .`
