@@ -38,7 +38,7 @@ A platform operator configures the broker to authenticate to OpenBao using a loc
 **Acceptance Scenarios**:
 
 1. **Given** the broker is configured with JWT auth and a valid PEM signing key, **When** the broker starts, **Then** it signs a JWT with the configured algorithm, authenticates to OpenBao's JWT auth mount, and receives a client token.
-2. **Given** the JWT issuer is configured with RS256 (default), **When** a token is issued, **Then** it contains `iss` ("agentkeeper-broker"), `sub` (configurable service name), `iat`, `exp`, and `jti` claims with the configured TTL (default 5 minutes).
+2. **Given** the JWT issuer is configured with RS256 (default), **When** a token is issued, **Then** it contains `iss` ("agentkeeper-broker"), `sub` (derived at issue time as `"<issuer>/<role>"` per the FR-090 closure decision — there is no configurable `subject` key; see `specs/008-openbao-provider/contracts/auth-method.md` §Login flow), `iat`, `exp`, and `jti` claims with the configured TTL (default 5 minutes).
 3. **Given** the JWT issuer is configured with ES256 or HS256, **When** a token is issued, **Then** it signs correctly with the specified algorithm and the key type matches.
 
 ---

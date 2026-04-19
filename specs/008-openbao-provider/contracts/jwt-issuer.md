@@ -2,6 +2,14 @@
 
 Public package `pkg/jwtissuer/` providing in-process JWT signing.
 
+> **Post-FR-090 (AGE-341 closure).** The pre-closure configurable
+> `Subject` field has been removed. `sub` is **derived** at issue time
+> as `"<Issuer>/<Role>"`, where `Role` is threaded in from the
+> OpenBao JWT auth config (`cfg.Auth.JWT.Role`, defaulted to
+> `"broker"` by Viper per R5.2, 2026-04-17). This removes a foot-gun
+> where operators could set `sub` to a value that did not match
+> OpenBao's `bound_subject` and get a confusing 400 at login time.
+
 ```go
 // pkg/jwtissuer/issuer.go
 type Issuer struct { /* unexported fields */ }
@@ -9,9 +17,11 @@ type Issuer struct { /* unexported fields */ }
 type Config struct {
     Algorithm string        // "RS256" (default), "ES256", "HS256"
     Issuer    string        // JWT `iss` claim (default "agentkeeper-broker")
-    Subject   string        // JWT `sub` claim (required)
-    Audience  string        // JWT `aud` claim (required)
+    Audience  string        // JWT `aud` claim (required — PRD edit FR-090)
     TTL       time.Duration // Token validity (default 5m)
+    // No `Subject` field — removed under FR-090. `sub` is derived at
+    // Issue() time from `Issuer` + a Role argument threaded in by the
+    // JWT auth method (see `contracts/auth-method.md` §Login flow).
 }
 
 // NewIssuer creates a JWT issuer from a PEM-encoded key file.
@@ -20,7 +30,10 @@ type Config struct {
 func NewIssuer(keyFile string, cfg Config) (*Issuer, error)
 
 // Issue signs a new JWT with current timestamps and a unique jti.
-func (i *Issuer) Issue() (string, error)
+// The `sub` claim is derived as fmt.Sprintf("%s/%s", cfg.Issuer, role)
+// where `role` is supplied by the caller (the JWT auth method passes
+// `cfg.Auth.JWT.Role`).
+func (i *Issuer) Issue(role string) (string, error)
 ```
 
 ## JWT Structure
@@ -33,11 +46,12 @@ func (i *Issuer) Issue() (string, error)
 }
 ```
 
-**Payload**:
+**Payload** (post-FR-090 — for default `Issuer: "agentkeeper-broker"` +
+`Role: "broker"`; `sub` is derived, never operator-configured):
 ```json
 {
   "iss": "agentkeeper-broker",
-  "sub": "secret-broker-prod",
+  "sub": "agentkeeper-broker/broker",
   "aud": "openbao",
   "iat": 1713264000,
   "exp": 1713264300,

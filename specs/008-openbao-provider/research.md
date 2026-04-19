@@ -61,11 +61,18 @@ pre-configured public keys.
 - Kubernetes service account tokens: Rejected — ties auth to K8s; doesn't work
   for non-K8s deployments
 
-**JWT claims**:
-- `iss`: `"agentkeeper-broker"` (configurable)
-- `sub`: configurable service identity (e.g., `"secret-broker-prod"`)
-- `aud`: matches OpenBao JWT auth role's `bound_audiences`
-- `iat`, `exp`: current time and TTL (default 5 min)
+**JWT claims** (post-FR-090 — AGE-341 closure):
+- `iss`: `"agentkeeper-broker"` (configurable via `auth.jwt.issuer`)
+- `sub`: **derived** at issue time as `"<issuer>/<role>"` (e.g.,
+  `"agentkeeper-broker/broker"` for the defaults). The pre-closure
+  configurable `subject` key was removed under FR-090 to eliminate a
+  foot-gun where operators could set `sub` to a value that did not
+  match OpenBao's `bound_subject` and get a confusing 400 at login
+  time. See `contracts/auth-method.md` §Login flow and
+  `contracts/jwt-issuer.md` §Payload for the canonical claim set.
+- `aud`: matches OpenBao JWT auth role's `bound_audiences` (sourced
+  from `auth.jwt.audience`; required under FR-090)
+- `iat`, `exp`: current time and TTL (default 5 min; `auth.jwt.ttl`)
 - `jti`: unique ID per token (`google/uuid`)
 
 **Supported algorithms**:
@@ -259,10 +266,10 @@ code changes accompany the cert-manager integration.
 **`Secret` names and ConfigMap mapping** (documented in
 `deploy/kustomize/secret-broker/overlays/openbao/README.md`):
 
-| cert-manager `Secret` | Consumer in broker ConfigMap |
+| cert-manager `Certificate` / `Secret` (same name; cert-manager projects `spec.secretName` == `metadata.name`) | Consumer in broker ConfigMap |
 |-----------------------|------------------------------|
-| `openbao-jwt-signing-key` | `provider.openbao.auth.jwt.key_file: /etc/agentkeeper/openbao/signing-key.pem` (projected via `volumeMounts`) |
-| `openbao-mtls-client` | `provider.openbao.tls.client.cert_file`, `.tls.client.key_file`, `.tls.ca.file` (projected as a three-file volume) |
+| `broker-jwt-signing-key` | `provider.openbao.auth.jwt.key_file: /etc/agentkeeper/openbao/signing-key.pem` (projected via `volumeMounts`) |
+| `broker-openbao-client` | `provider.openbao.tls.client.cert_file`, `.tls.client.key_file`, `.tls.ca.file` (projected as a three-file volume) |
 
 **Prerequisites stanza** (prepended to `quickstart.md`):
 

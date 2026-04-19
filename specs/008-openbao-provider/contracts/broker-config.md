@@ -139,48 +139,108 @@ v.SetDefault("provider.openbao.tls.skip_verify", false)
 ### Environment-Variable Bindings
 
 Viper env-binding must switch from the flat to nested dotted paths so
-operators injecting via env vars continue to work. Example:
+operators injecting via env vars continue to work. The broker uses the
+repo-wide `AGENTKEEPER` prefix (`cmd/secret-broker/config.go:95` —
+`v.SetEnvPrefix("AGENTKEEPER")`), so every env var below is
+`AGENTKEEPER_PROVIDER_OPENBAO_*`. Example:
 
 | Env var | Viper key |
 |---------|-----------|
-| `AK_PROVIDER_OPENBAO_NAMESPACE` | `provider.openbao.namespace` |
-| `AK_PROVIDER_OPENBAO_KV_MOUNT` | `provider.openbao.kv.mount` |
-| `AK_PROVIDER_OPENBAO_KV_VERSION` | `provider.openbao.kv.version` |
-| `AK_PROVIDER_OPENBAO_AUTH_JWT_KEY_FILE` | `provider.openbao.auth.jwt.key_file` |
-| `AK_PROVIDER_OPENBAO_AUTH_JWT_ROLE` | `provider.openbao.auth.jwt.role` |
-| `AK_PROVIDER_OPENBAO_AUTH_JWT_AUDIENCE` | `provider.openbao.auth.jwt.audience` |
-| `AK_PROVIDER_OPENBAO_TLS_CA_FILE` | `provider.openbao.tls.ca.file` |
-| `AK_PROVIDER_OPENBAO_TLS_CLIENT_CERT_FILE` | `provider.openbao.tls.client.cert_file` |
-| `AK_PROVIDER_OPENBAO_TLS_CLIENT_KEY_FILE` | `provider.openbao.tls.client.key_file` |
+| `AGENTKEEPER_PROVIDER_OPENBAO_NAMESPACE` | `provider.openbao.namespace` |
+| `AGENTKEEPER_PROVIDER_OPENBAO_KV_MOUNT` | `provider.openbao.kv.mount` |
+| `AGENTKEEPER_PROVIDER_OPENBAO_KV_VERSION` | `provider.openbao.kv.version` |
+| `AGENTKEEPER_PROVIDER_OPENBAO_KV_PATH_PREFIX` | `provider.openbao.kv.path_prefix` |
+| `AGENTKEEPER_PROVIDER_OPENBAO_AUTH_JWT_MOUNT_PATH` | `provider.openbao.auth.jwt.mount_path` |
+| `AGENTKEEPER_PROVIDER_OPENBAO_AUTH_JWT_KEY_FILE` | `provider.openbao.auth.jwt.key_file` |
+| `AGENTKEEPER_PROVIDER_OPENBAO_AUTH_JWT_ROLE` | `provider.openbao.auth.jwt.role` |
+| `AGENTKEEPER_PROVIDER_OPENBAO_AUTH_JWT_AUDIENCE` | `provider.openbao.auth.jwt.audience` |
+| `AGENTKEEPER_PROVIDER_OPENBAO_TLS_CA_FILE` | `provider.openbao.tls.ca.file` |
+| `AGENTKEEPER_PROVIDER_OPENBAO_TLS_CLIENT_CERT_FILE` | `provider.openbao.tls.client.cert_file` |
+| `AGENTKEEPER_PROVIDER_OPENBAO_TLS_CLIENT_KEY_FILE` | `provider.openbao.tls.client.key_file` |
+| `AGENTKEEPER_PROVIDER_OPENBAO_TLS_SKIP_VERIFY` | `provider.openbao.tls.skip_verify` |
 
 `cmd/secret-broker/config.go` must use `viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))`
-so nested dots map to underscores in env-var names (standard Viper idiom).
+so nested dots map to underscores in env-var names (standard Viper idiom),
+paired with the `AGENTKEEPER` prefix set via `SetEnvPrefix`.
 
 ## Regression Tests
 
-Tests added in `pkg/openbao/config_test.go` and
-`cmd/secret-broker/config_test.go`:
+The FR-090 regression surface is split across two files — `pkg/openbao/
+config_test.go` (nine tests exercising `OpenBaoConfig` + `Validate()`
+directly) and `cmd/secret-broker/config_test.go` (three tests exercising
+the Viper loader + env-var bindings). The inventory below matches
+`plan.md` §Test Coverage Summary row 3 + row 4 (FR-090) exactly; any
+drift between this section and the plan TCS is a reviewer-blocking
+finding per plan.md Appendix B, FR-090 row.
 
-1. **`TestConfig_Validate_RejectsFlatKeys`** — loading a YAML with any
-   pre-closure flat key (`kv_mount`, `kv_version`, `path_prefix`,
-   shared `auth.mount_path`, `signing_key_file`, `subject`,
-   `ca_cert_file`, etc.) returns an error naming both the offending key
-   and the new nested replacement path.
-2. **`TestConfig_Validate_RejectsIntVersion`** — `kv.version: 2`
-   (integer) is rejected with a message pointing at `"v1"` / `"v2"`.
-3. **`TestConfig_Validate_RequiresJWTAudience`** — when
-   `auth.method: "jwt"`, missing `auth.jwt.audience` fails validation;
-   missing `auth.jwt.role` is **not** an error because Viper defaults
-   it to `"broker"` (R5.2 PO-fidelity fix, 2026-04-17). A companion
-   test `TestConfig_Validate_DefaultsJWTRoleToBroker` asserts the
-   Viper default is applied when `role` is omitted.
-   fails with a clear message.
-4. **`TestConfig_NamespaceDefaultEmpty`** — when unset, `namespace: ""`
-   and the provider does *not* call `client.SetNamespace` (verified via
-   a mock `api.Client` in a focused unit test).
-5. **`TestConfig_NamespacePropagatesToClient`** — when set,
-   `client.SetNamespace(ns)` is invoked exactly once during
-   `NewProvider`.
-6. **`TestViperDefaults_PostFR090`** — golden snapshot of
-   `v.AllSettings()` after defaults, asserting all nested keys are
-   populated and no flat keys exist.
+### `pkg/openbao/config_test.go` (nine tests)
+
+1. **`TestLoad_NestedSchema_HappyPath`** — YAML round-trip with every
+   nested field populated (`kv.*`, `auth.jwt.*`, `tls.ca.*`,
+   `tls.client.*`, top-level `namespace`).
+2. **`TestValidate_MissingAudience_RejectsJWT`** — when
+   `auth.method: "jwt"`, missing `auth.jwt.audience` returns an error
+   naming `audience`.
+3. **`TestValidate_MissingRole_UsesDefault`** — missing
+   `auth.jwt.role` resolves to the Viper default `"broker"` and passes
+   validation; asserts `cfg.Auth.JWT.Role == "broker"` after load.
+4. **`TestValidate_ExplicitEmptyRole_Rejected`** — YAML with
+   `auth.jwt.role: ""` (explicit empty) fails validation with
+   `"openbao: auth.jwt.role must be non-empty when explicitly set"`.
+5. **`TestValidate_LegacyFlatKey_Rejected`** — table-driven test whose
+   sub-cases exercise the full canonical deny-list (`kv_mount`,
+   `kv_version` including the integer-version sub-case, `path_prefix`,
+   `timeout`, `health_timeout`, `auth.mount_path`,
+   `auth.jwt.signing_key_file`, `auth.jwt.subject`, `tls.ca_cert_file`,
+   `tls.client_cert_file`, `tls.client_key_file`). Each sub-case fails
+   strict decode or surfaces a validation error that names the new
+   nested replacement path. This row subsumes what a standalone
+   `RejectsIntVersion` check would cover.
+6. **`TestValidate_NamespacePassThrough`** — non-empty `namespace`
+   round-trips without sanitization; the field is preserved verbatim
+   into `cfg.Namespace`. Namespace propagation into the `*api.Client`
+   (via `client.SetNamespace`) is exercised at the provider layer by
+   `pkg/openbao/provider_test.go`, not here (provider-level
+   behaviour, not config-level).
+7. **`TestValidate_TLSClient_RequiresBothCertAndKey`** — asserts
+   `tls.client.cert_file` and `tls.client.key_file` are
+   both-or-neither (R5.5).
+8. **`TestValidate_SkipVerifyWithoutCA_Rejected`** — asserts
+   `tls.skip_verify: true` with no `tls.ca.file` is rejected (R5.5).
+9. **`TestValidate_KVPathPrefix_RejectsTraversal`** — asserts
+   `kv.path_prefix` values containing `..` / absolute paths are
+   rejected (R5.5).
+
+### `cmd/secret-broker/config_test.go` (three tests)
+
+1. **`TestLoadConfig_OpenBaoNestedDefaults`** — asserts Viper defaults
+   after `loadConfig()` for the nested schema:
+   `provider.openbao.auth.jwt.role == "broker"`,
+   `provider.openbao.kv.version == "v2"` (string per
+   §Removed vs. Old Schema row `kv_version (int) → kv.version
+   (string "v1"/"v2")` and §FR-090 `Validate()` rule
+   `KV.Version ∈ {"v1", "v2"}`). This test does **not** assert
+   `provider.openbao.timeout` or `provider.openbao.health_timeout` as
+   public-key defaults — FR-090 removes both from the public YAML
+   surface; the request-timeout and health-timeout values live as
+   unexported constants in `pkg/openbao/config.go`.
+2. **`TestLoadConfig_OpenBaoNestedEnvBindings`** — asserts env vars
+   `AGENTKEEPER_PROVIDER_OPENBAO_AUTH_JWT_{AUDIENCE,ROLE,KEY_FILE,MOUNT_PATH}`,
+   `AGENTKEEPER_PROVIDER_OPENBAO_KV_{MOUNT,VERSION,PATH_PREFIX}`,
+   `AGENTKEEPER_PROVIDER_OPENBAO_TLS_{CA_FILE,CLIENT_CERT_FILE,CLIENT_KEY_FILE,SKIP_VERIFY}`,
+   and `AGENTKEEPER_PROVIDER_OPENBAO_NAMESPACE` bind to the nested
+   struct fields via `viper.BindEnv` (prefix set via
+   `SetEnvPrefix("AGENTKEEPER")` at `cmd/secret-broker/config.go:95`).
+3. **`TestLoadConfig_OpenBaoLegacyFlatKey_Rejected`** — asserts that a
+   legacy flat-key YAML (`provider.openbao.kv_mount`,
+   `provider.openbao.kv_version`, `provider.openbao.path_prefix`,
+   `provider.openbao.timeout`, `provider.openbao.health_timeout`,
+   `provider.openbao.auth.mount_path`,
+   `provider.openbao.auth.jwt.signing_key_file`,
+   `provider.openbao.auth.jwt.subject`,
+   `provider.openbao.tls.ca_cert_file`,
+   `provider.openbao.tls.client_cert_file`,
+   `provider.openbao.tls.client_key_file`) produces a clear loader
+   error rather than silently binding into an adjacent field.
+   `timeout` and `health_timeout` are explicitly in the deny-list
+   because FR-090 removes them from the public YAML surface entirely.
