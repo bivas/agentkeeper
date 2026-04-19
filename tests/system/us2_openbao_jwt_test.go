@@ -4,9 +4,11 @@ package system
 
 import (
 	"context"
+	"net/http"
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -210,4 +212,118 @@ func TestUS2_OpenBao_JWTAuth_MultipleSecrets(t *testing.T) {
 	require.NoError(t, err)
 	data2 := parseSecretData(t, sv2.Data)
 	assert.Equal(t, "second-secret", data2["value"])
+}
+
+// TestUS2_OpenBao_JWTAuth_DerivedSubjectClaim (Phase 17c / T290 / FR-090)
+// pins the end-to-end JWT login-body contract at the provider layer:
+// against a real Testcontainers-hosted OpenBao, the auth layer MUST
+// emit a login request whose outbound body carries a signed JWT with
+//
+//   - sub == "<auth.jwt.issuer>/<auth.jwt.role>" (FR-090 derived form;
+//     no configurable subject),
+//   - aud == the configured auth.jwt.audience,
+//   - iss == the configured auth.jwt.issuer,
+//
+// AND a top-level body `role` parameter that matches auth.jwt.role
+// verbatim. The coverage is scoped to the provider-only user journey
+// (no broker HTTP stack in the loop) so a claim-derivation regression
+// fails here before the broker-boundary test at
+// TestUS2_OpenBaoBroker_JWTAuth_Claims_E2E flags it downstream.
+//
+// A recording RoundTripper captures the outbound /auth/<mount>/login
+// body; parsing the JWT without signature verification is sufficient
+// because the assertion set is scoped to the broker-issued claims —
+// OpenBao's own signature check already gates login acceptance end to
+// end (NewProvider returns error if the server rejects).
+func TestUS2_OpenBao_JWTAuth_DerivedSubjectClaim(t *testing.T) {
+	env := newOpenBaoTestEnv(t)
+
+	const (
+		jwtMount = "jwt"
+		issuer   = "agentkeeper-broker"
+		role     = "us2-derived-sub"
+		audience = "openbao"
+	)
+	expectedSubject := issuer + "/" + role
+
+	kp := generateRSAKeyPair(t)
+	keyFile := writeKeyFile(t, kp.PrivatePEM, "rsa-private.pem")
+
+	env.enableJWTAuth(t, jwtAuthOpts{
+		MountPath:    jwtMount,
+		PublicKeyPEM: string(kp.PublicPEM),
+		RoleName:     role,
+		BoundAud:     audience,
+	})
+
+	recorder := &jwtLoginRecorder{mountPath: jwtMount, next: http.DefaultTransport}
+	httpClient := &http.Client{Transport: recorder, Timeout: 10 * time.Second}
+
+	cfg := openbao.Config{
+		Address: env.address,
+		KV: openbao.KVConfig{
+			Mount:   "secret",
+			Version: "v2",
+		},
+		Auth: openbao.AuthConfig{
+			Method: "jwt",
+			JWT: openbao.JWTAuthConfig{
+				MountPath: jwtMount,
+				KeyFile:   keyFile,
+				Algorithm: "RS256",
+				Issuer:    issuer,
+				Audience:  audience,
+				TTL:       5 * time.Minute,
+				Role:      role,
+			},
+		},
+	}
+
+	provider, err := openbao.NewProvider(cfg,
+		openbao.WithLogger(env.logger),
+		openbao.WithHTTPClient(httpClient),
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = provider.Close() })
+
+	jwts := recorder.capturedJWTs()
+	require.NotEmpty(t, jwts,
+		"recorder must capture at least one jwt login body; seen=%v", recorder.seenRequests())
+	loginRoles := recorder.capturedLoginRoles()
+	require.Len(t, loginRoles, len(jwts),
+		"every captured login MUST also carry a `role` body parameter")
+
+	for i, raw := range jwts {
+		assert.Equal(t, role, loginRoles[i],
+			"login body %d: `role` parameter must equal configured AuthConfig.JWT.Role", i)
+
+		parsed, _, perr := jwt.NewParser(jwt.WithoutClaimsValidation()).ParseUnverified(
+			raw, jwt.MapClaims{},
+		)
+		require.NoError(t, perr, "jwt %d must be parseable", i)
+		claims, ok := parsed.Claims.(jwt.MapClaims)
+		require.True(t, ok, "jwt %d must carry MapClaims", i)
+
+		assert.Equal(t, issuer, claims["iss"],
+			"jwt %d: iss MUST equal configured auth.jwt.issuer", i)
+		assert.Equal(t, expectedSubject, claims["sub"],
+			"jwt %d: FR-090 sub MUST be derived as \"<issuer>/<role>\" byte-for-byte", i)
+
+		switch aud := claims["aud"].(type) {
+		case string:
+			assert.Equal(t, audience, aud,
+				"jwt %d: aud (string form) must equal configured auth.jwt.audience", i)
+		case []interface{}:
+			found := false
+			for _, v := range aud {
+				if s, _ := v.(string); s == audience {
+					found = true
+				}
+			}
+			assert.True(t, found,
+				"jwt %d: aud array must contain configured auth.jwt.audience (%q)", i, audience)
+		default:
+			t.Fatalf("jwt %d: unexpected aud claim type %T", i, claims["aud"])
+		}
+	}
 }

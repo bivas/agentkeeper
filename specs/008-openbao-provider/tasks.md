@@ -5819,7 +5819,7 @@ rotation language consistent across README + plan + quickstart.
 shape and a non-default AppRole `mount_path`, closing the
 most-drift-prone schema/auth contract's end-to-end regression gap.
 
-- [ ] T290 [P] [H2] **us2 derived-`sub` assertion.** In
+- [X] T290 [P] [H2] **us2 derived-`sub` assertion.** In
       `tests/system/us2_openbao_jwt_test.go`, extend the JWT login
       scenario to inspect the actual OpenBao login request body and
       assert `sub == "<issuer>/<role>"` (matching the nested-schema
@@ -5828,21 +5828,21 @@ most-drift-prone schema/auth contract's end-to-end regression gap.
       configured `auth.jwt.role`. Use a transparent HTTP hook on the
       testcontainers-managed OpenBao or capture the audit log (whichever
       is more stable in the existing helpers).
-- [ ] T291 [P] [H2] **us3 non-default AppRole mount_path.** In
+- [X] T291 [P] [H2] **us3 non-default AppRole mount_path.** In
       `tests/system/us3_openbao_approle_test.go`, parameterize the
       login against `auth.approle.mount_path = "approle-custom/"` (not
       the default `approle/`) and assert the resulting login request
       URL reflects the custom mount path segment. Verify the AppRole
       login still succeeds against the `auth/approle-custom/login`
       endpoint.
-- [ ] T292 [P] [H2] **pkg/openbao/auth_test.go derived-`sub` shape.**
+- [X] T292 [P] [H2] **pkg/openbao/auth_test.go derived-`sub` shape.**
       Extend the existing `jwtAuth.Login` login-body assertion in
       `pkg/openbao/auth_test.go` (around line 365, the `role` +
       presence-of-`jwt` coverage) to assert the FULL derived-`sub`
       shape: `sub = "<issuer>/<role>"` byte-for-byte, plus `aud` and
       `role` exact-match. This keeps the unit-level coverage in parity
       with the system-level T290 assertion.
-- [ ] T292a [P] [CISO-C1-#3] **Wire-level mTLS handshake system test
+- [X] T292a [P] [CISO-C1-#3] **Wire-level mTLS handshake system test
       (new file `tests/system/us0_openbao_mtls_test.go`).** Closes CISO
       binding C1 acceptance criterion #3 from AGE-358 comment
       `88a13fc4` §3. Start an OpenBao Testcontainer fronted by a TLS

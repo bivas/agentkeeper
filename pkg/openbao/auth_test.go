@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/bivas/agentkeeper/pkg/jwtissuer/jwtissuertest"
+	"github.com/golang-jwt/jwt/v5"
 	api "github.com/openbao/openbao/api/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -369,6 +370,50 @@ func TestJWTAuth_Login_HappyPath(t *testing.T) {
 	assert.Equal(t, "t", secret.Auth.ClientToken)
 	assert.Contains(t, string(gotBody), `"role":"broker"`)
 	assert.Contains(t, string(gotBody), `"jwt":`)
+
+	// Phase 17c / T292: pin the FR-090 derived-subject contract at the
+	// unit layer — the outbound /auth/<mount>/login body MUST carry a
+	// signed JWT whose `sub` == "<issuer>/<role>" byte-for-byte, with
+	// `aud` and `iss` matching the configured AuthConfig. This locks the
+	// claim shape independently of any integration-level coverage in
+	// tests/system/us2_openbao_jwt_test.go so a refactor that changes
+	// claim derivation fails at the cheapest test tier first.
+	var loginBody struct {
+		JWT  string `json:"jwt"`
+		Role string `json:"role"`
+	}
+	require.NoError(t, json.Unmarshal(gotBody, &loginBody))
+	require.NotEmpty(t, loginBody.JWT, "login body must carry a signed jwt")
+	assert.Equal(t, "broker", loginBody.Role,
+		"login body `role` must match configured AuthConfig.JWT.Role verbatim")
+
+	parsed, _, err := jwt.NewParser(jwt.WithoutClaimsValidation()).ParseUnverified(
+		loginBody.JWT, jwt.MapClaims{},
+	)
+	require.NoError(t, err, "captured jwt must be parseable")
+	claims, ok := parsed.Claims.(jwt.MapClaims)
+	require.True(t, ok, "captured jwt must carry MapClaims")
+
+	assert.Equal(t, "agentkeeper-broker/broker", claims["sub"],
+		"FR-090: sub MUST be derived as \"<issuer>/<role>\" byte-for-byte")
+	assert.Equal(t, "agentkeeper-broker", claims["iss"],
+		"iss must equal configured AuthConfig.JWT.Issuer")
+	switch aud := claims["aud"].(type) {
+	case string:
+		assert.Equal(t, "openbao", aud,
+			"aud (string form) must equal configured AuthConfig.JWT.Audience")
+	case []interface{}:
+		found := false
+		for _, v := range aud {
+			if s, _ := v.(string); s == "openbao" {
+				found = true
+			}
+		}
+		assert.True(t, found,
+			"aud array must contain configured AuthConfig.JWT.Audience (%q)", "openbao")
+	default:
+		t.Fatalf("unexpected aud claim type %T", claims["aud"])
+	}
 }
 
 func TestAppRoleAuth_Login_HappyPath_TrimsCreds(t *testing.T) {
