@@ -452,6 +452,16 @@ func (p *Provider) Health() secret.HealthStatus {
 // already cancelled on entry short-circuits to an unhealthy status with no
 // outbound call, preserving the broker's aggregate health-check budget
 // (H2/H3/M1).
+//
+// FR-060: the sys/health outcome is mapped to one of the canonical
+// Reason strings via mapHealthReason ("server uninitialized" / "server
+// standby" / "server sealed" / "server unreachable" / ""). When the
+// sys/health half is healthy, HealthWithContext composes it with the
+// Table B auth/token/lookup-self outcome: a failing lookup-self
+// downgrades the result to Healthy=false + Reason="auth token invalid".
+// An unhealthy Table A reason wins over a failing lookup-self so
+// operators see the root cause (plan §FR-060 / contracts
+// /provider-interface.md §Health Table B).
 func (p *Provider) HealthWithContext(ctx context.Context) secret.HealthStatus {
 	if err := ctx.Err(); err != nil {
 		p.otel.healthCheck.Add(ctx, 1, metric.WithAttributes(resultAttr("unhealthy")))
@@ -470,21 +480,13 @@ func (p *Provider) HealthWithContext(ctx context.Context) secret.HealthStatus {
 	defer cancel()
 
 	resp, err := p.client.Sys().HealthWithContext(subCtx)
-	if err != nil {
+	if reason := mapHealthReason(err, resp); reason != "" {
 		p.otel.healthCheck.Add(subCtx, 1, metric.WithAttributes(resultAttr("unhealthy")))
-		p.logger.Warn("openbao.health.server_check_failed", zap.Error(err))
-
-		var respErr *api.ResponseError
-		if errors.As(err, &respErr) && respErr.StatusCode == http.StatusServiceUnavailable {
-			return secret.HealthStatus{Healthy: false, Reason: "server sealed"}
-		}
-		return secret.HealthStatus{Healthy: false, Reason: fmt.Sprintf("server unreachable: %v", err)}
-	}
-
-	if resp != nil && resp.Sealed {
-		p.otel.healthCheck.Add(subCtx, 1, metric.WithAttributes(resultAttr("unhealthy")))
-		p.logger.Warn("openbao.health.server_sealed")
-		return secret.HealthStatus{Healthy: false, Reason: "server sealed"}
+		p.logger.Warn("openbao.health.sys_health_unhealthy",
+			zap.String("reason", reason),
+			zap.Error(err),
+		)
+		return secret.HealthStatus{Healthy: false, Reason: reason}
 	}
 
 	if hs, ok := p.checkKVMount(subCtx); !ok {
@@ -500,6 +502,78 @@ func (p *Provider) HealthWithContext(ctx context.Context) secret.HealthStatus {
 
 	p.otel.healthCheck.Add(subCtx, 1, metric.WithAttributes(resultAttr("healthy")))
 	return secret.HealthStatus{Healthy: true}
+}
+
+// mapHealthReason maps an OpenBao sys/health probe outcome to the
+// canonical FR-060 Reason taxonomy (plan §FR-060 Table A,
+// contracts/provider-interface.md §Health Table A). It is deliberately
+// decoupled from the subsequent auth/token/lookup-self composition
+// (Table B), which is handled by HealthWithContext itself.
+//
+// Inputs:
+//   - err is the error surface returned by client.Sys().HealthWithContext
+//     (or nil when the probe succeeded).
+//   - resp is the parsed *api.HealthResponse returned by the SDK on the
+//     success path; it may be nil when err != nil or when the SDK fails
+//     to decode the response body.
+//
+// Output: the bare Reason token per the six-row FR-060 table, or "" for
+// a fully-healthy sys/health response. A "" return signals to callers
+// that they should proceed with the Table B composition.
+//
+// Mapping (binding; see the exact row numbering in
+// contracts/provider-interface.md §Health Table A):
+//
+//	err with *api.ResponseError.StatusCode == 501         → "server uninitialized"
+//	err with *api.ResponseError.StatusCode ∈ {429, 473}   → "server standby"
+//	err with *api.ResponseError.StatusCode == 503         → "server sealed"
+//	err other (network/DNS/context/wrapped non-ResponseError) → "server unreachable"
+//	err unmapped *api.ResponseError.StatusCode            → "server unreachable"
+//	nil err + nil resp                                    → "server unreachable"
+//	nil err + !resp.Initialized                           → "server uninitialized"
+//	nil err + resp.Sealed                                 → "server sealed"
+//	nil err + resp.Standby                                → "server standby"
+//	nil err + healthy body                                → ""
+//
+// Note: the body-inspection branch checks !Initialized BEFORE Sealed so
+// that an uninitialized OpenBao — which the SDK reports via the default
+// ?uninitcode=200 override as HTTP 200 with both Initialized=false AND
+// Sealed=true — surfaces the more specific root-cause reason ("server
+// uninitialized") rather than the ambiguous downstream symptom
+// ("server sealed"). This keeps the body-flag precedence aligned with the
+// error-path row numbering (501 wins over 503 in Table A rows 1 & 3).
+//
+// Dependencies are intentionally capped to stdlib `errors` plus the
+// existing `github.com/openbao/openbao/api/v2` types so the closure
+// scope introduces no new transitive dependencies (AGE-341 / AGE-350).
+func mapHealthReason(err error, resp *api.HealthResponse) string {
+	if err != nil {
+		var respErr *api.ResponseError
+		if errors.As(err, &respErr) {
+			switch respErr.StatusCode {
+			case http.StatusNotImplemented:
+				return "server uninitialized"
+			case http.StatusTooManyRequests, 473:
+				return "server standby"
+			case http.StatusServiceUnavailable:
+				return "server sealed"
+			}
+		}
+		return "server unreachable"
+	}
+	if resp == nil {
+		return "server unreachable"
+	}
+	if !resp.Initialized {
+		return "server uninitialized"
+	}
+	if resp.Sealed {
+		return "server sealed"
+	}
+	if resp.Standby {
+		return "server standby"
+	}
+	return ""
 }
 
 // effectiveHealthBudget returns the smaller of the caller's remaining

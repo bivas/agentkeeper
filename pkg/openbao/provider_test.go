@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -1058,4 +1060,122 @@ func TestNewProvider_RejectsEmptyClientToken(t *testing.T) {
 		"exactly one login attempt must have fired")
 	assert.Equal(t, int32(0), atomic.LoadInt32(&otherCalls),
 		"no downstream OpenBao call may fire after the empty-token guard trips")
+}
+
+// --- T250–T256 / FR-060: mapHealthReason canonical reason taxonomy ---
+//
+// These unit tests pin the 6-row Table A contract from
+// specs/008-openbao-provider/plan.md §FR-060 and
+// contracts/provider-interface.md §Health Table A: an OpenBao sys/health
+// probe outcome maps to exactly one of the canonical reason strings —
+// "server uninitialized" (HTTP 501), "server standby" (HTTP 429 / 473),
+// "server sealed" (HTTP 503 with Sealed=true), "server unreachable"
+// (network / DNS / context / any other non-200), or "" (HTTP 200 with
+// Sealed=false + Initialized=true + Standby=false). Edge-case rows
+// (nil/nil and non-ResponseError wrapped) collapse to "server
+// unreachable" so the outer HealthWithContext never surfaces an
+// operator-unreadable error string. (Phase 16e / AGE-350 / T250–T256)
+
+func TestMapHealthReason_Uninitialized(t *testing.T) {
+	respErr := &api.ResponseError{StatusCode: http.StatusNotImplemented, Errors: []string{"uninitialized"}}
+	assert.Equal(t, "server uninitialized", mapHealthReason(respErr, nil),
+		"HTTP 501 must map to the canonical \"server uninitialized\" reason")
+}
+
+func TestMapHealthReason_Standby(t *testing.T) {
+	t.Run("HTTP_429", func(t *testing.T) {
+		respErr := &api.ResponseError{StatusCode: http.StatusTooManyRequests, Errors: []string{"standby"}}
+		assert.Equal(t, "server standby", mapHealthReason(respErr, nil),
+			"HTTP 429 must map to \"server standby\" (unsealed standby)")
+	})
+	t.Run("HTTP_473", func(t *testing.T) {
+		respErr := &api.ResponseError{StatusCode: 473, Errors: []string{"performance standby"}}
+		assert.Equal(t, "server standby", mapHealthReason(respErr, nil),
+			"HTTP 473 must map to \"server standby\" (performance standby)")
+	})
+}
+
+func TestMapHealthReason_Sealed(t *testing.T) {
+	respErr := &api.ResponseError{StatusCode: http.StatusServiceUnavailable, Errors: []string{"sealed"}}
+	assert.Equal(t, "server sealed", mapHealthReason(respErr, &api.HealthResponse{Sealed: true}),
+		"HTTP 503 with Sealed=true must map to the canonical \"server sealed\" reason")
+}
+
+func TestMapHealthReason_Unreachable(t *testing.T) {
+	t.Run("NetworkError", func(t *testing.T) {
+		netErr := &net.OpError{Op: "dial", Err: errors.New("connection refused")}
+		assert.Equal(t, "server unreachable", mapHealthReason(netErr, nil),
+			"raw network errors must map to \"server unreachable\"")
+	})
+	t.Run("ContextDeadline", func(t *testing.T) {
+		assert.Equal(t, "server unreachable", mapHealthReason(context.DeadlineExceeded, nil),
+			"context deadline must map to \"server unreachable\"")
+	})
+	t.Run("ContextCanceled", func(t *testing.T) {
+		assert.Equal(t, "server unreachable", mapHealthReason(context.Canceled, nil),
+			"context cancellation must map to \"server unreachable\"")
+	})
+}
+
+func TestMapHealthReason_Healthy(t *testing.T) {
+	resp := &api.HealthResponse{Initialized: true, Sealed: false, Standby: false}
+	assert.Equal(t, "", mapHealthReason(nil, resp),
+		"HTTP 200 with Sealed=false + Initialized=true + Standby=false must map to the empty reason")
+}
+
+func TestMapHealthReason_OtherNon200(t *testing.T) {
+	statuses := []int{http.StatusInternalServerError, http.StatusBadGateway, http.StatusGatewayTimeout, 521, http.StatusUnauthorized, http.StatusForbidden, http.StatusBadRequest}
+	for _, s := range statuses {
+		s := s
+		t.Run(http.StatusText(s), func(t *testing.T) {
+			respErr := &api.ResponseError{StatusCode: s, Errors: []string{"unmapped"}}
+			assert.Equal(t, "server unreachable", mapHealthReason(respErr, nil),
+				"unmapped non-200 status %d must fall through to \"server unreachable\"", s)
+		})
+	}
+}
+
+func TestMapHealthReason_NilErrorNilSealStatus(t *testing.T) {
+	assert.Equal(t, "server unreachable", mapHealthReason(nil, nil),
+		"a nil error with nil response body must fall through to \"server unreachable\" "+
+			"so operators never see a misleading empty Reason on an indeterminate probe")
+}
+
+func TestMapHealthReason_NonResponseErrorWrapped(t *testing.T) {
+	wrapped := fmt.Errorf("openbao: sys/health probe: %w", errors.New("tls handshake timeout"))
+	assert.Equal(t, "server unreachable", mapHealthReason(wrapped, nil),
+		"a non-*api.ResponseError (even when wrapped in fmt.Errorf) must map to \"server unreachable\"")
+}
+
+func TestMapHealthReason_HealthyBodyFlags(t *testing.T) {
+	t.Run("SealedBody", func(t *testing.T) {
+		resp := &api.HealthResponse{Initialized: true, Sealed: true, Standby: false}
+		assert.Equal(t, "server sealed", mapHealthReason(nil, resp),
+			"a successful probe whose body reports Sealed=true must map to \"server sealed\" "+
+				"(covers the SDK's override path where 503 is rewritten to 299 and no error surfaces)")
+	})
+	t.Run("UninitializedBody", func(t *testing.T) {
+		resp := &api.HealthResponse{Initialized: false, Sealed: false, Standby: false}
+		assert.Equal(t, "server uninitialized", mapHealthReason(nil, resp),
+			"a successful probe whose body reports Initialized=false must map to \"server uninitialized\"")
+	})
+	t.Run("UninitializedAndSealedBody", func(t *testing.T) {
+		// OpenBao in server mode that has never been initialized answers
+		// /sys/health with Initialized=false AND Sealed=true (because
+		// sealedness is a consequence of never having unsealed). The SDK
+		// default override ?uninitcode=200 rewrites the status code to 200
+		// so mapHealthReason sees (err=nil, resp.Initialized=false,
+		// resp.Sealed=true) — the more specific uninitialized reason MUST
+		// win over the downstream sealed symptom (FR-060 Table A rows 1 & 3
+		// precedence — T257 system-test contract).
+		resp := &api.HealthResponse{Initialized: false, Sealed: true, Standby: false}
+		assert.Equal(t, "server uninitialized", mapHealthReason(nil, resp),
+			"body-flag precedence: !Initialized must win over Sealed so an uninitialized "+
+				"server surfaces \"server uninitialized\", not \"server sealed\"")
+	})
+	t.Run("StandbyBody", func(t *testing.T) {
+		resp := &api.HealthResponse{Initialized: true, Sealed: false, Standby: true}
+		assert.Equal(t, "server standby", mapHealthReason(nil, resp),
+			"a successful probe whose body reports Standby=true must map to \"server standby\"")
+	})
 }

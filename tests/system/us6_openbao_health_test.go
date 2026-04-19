@@ -5,6 +5,7 @@ package system
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -13,6 +14,9 @@ import (
 	api "github.com/openbao/openbao/api/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/wait"
+	"go.uber.org/zap"
 
 	"github.com/bivas/agentkeeper/pkg/openbao"
 	"github.com/bivas/agentkeeper/pkg/secret"
@@ -255,4 +259,145 @@ func TestUS6_Health_DegradedLifecycleSplitBrain(t *testing.T) {
 		"Reason must be the canonical \"lifecycle degraded\" string "+
 			"(verbatim contract with T202's implementation and T199's "+
 			"unit-level pin); anything else is the RED symptom of F6")
+}
+
+// startUninitializedOpenBaoContainer launches an OpenBao container in
+// server mode without running `bao operator init`. The returned address
+// points at a server that responds to /v1/sys/health with HTTP 501
+// (uninitialized) — the FR-060 Table A row 1 canary. The container is
+// registered for termination via t.Cleanup so tests never leak state.
+//
+// Unlike newOpenBaoNonDevTestEnv, this helper deliberately skips Init
+// and Unseal so the server stays in the pre-initialization state for
+// the full test lifetime. Callers get just an address string; building
+// a Provider against it must go through openbao.NewProviderForSystemTest
+// because NewProvider's Login bootstrap cannot succeed against an
+// uninitialized server. (Phase 16e / AGE-350 / T257)
+func startUninitializedOpenBaoContainer(t *testing.T) string {
+	t.Helper()
+
+	ctx := context.Background()
+
+	req := testcontainers.ContainerRequest{
+		Image:        openbaoImage,
+		ExposedPorts: []string{openbaoPort},
+		Env: map[string]string{
+			"BAO_LOCAL_CONFIG": `{"storage":{"inmem":{}},"listener":{"tcp":{"address":"0.0.0.0:8200","tls_disable":"true"}},"disable_mlock":true}`,
+		},
+		Cmd: []string{"server"},
+		WaitingFor: wait.ForAll(
+			wait.ForLog(openbaoReadyLogLine),
+			wait.ForListeningPort(openbaoPort),
+		).WithStartupTimeout(openbaoStartupTimeout),
+	}
+
+	container, err := startOpenBaoContainer(ctx, req)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = container.Terminate(context.Background())
+	})
+
+	host, mappedPort, err := openbaoMappedEndpointWithRetry(ctx, container, 0, 0)
+	require.NoError(t, err)
+
+	return fmt.Sprintf("http://%s:%s", host, mappedPort.Port())
+}
+
+// TestHealth_Uninitialized_ReportsReason (T257 / FR-060 Table A row 1)
+// pins the uninitialized-server canary at the system-test layer: a real
+// OpenBao container running in server mode with `bao operator init` NOT
+// invoked must cause Provider.HealthWithContext to return the canonical
+// "server uninitialized" Reason.
+//
+// The Provider is built via openbao.NewProviderForSystemTest (the
+// `system`-tagged test backdoor in pkg/openbao) because NewProvider's
+// Login bootstrap cannot succeed against an uninitialized server — no
+// auth method can mint a token until /sys/init has run. Since
+// /v1/sys/health is unauthenticated, a minimal Provider shell with just
+// a client, a logger, and an OTel instrumentation is sufficient to
+// exercise the Table A reason mapping end-to-end.
+//
+// Pre-closure (single-bucket "unhealthy") this assertion would have
+// failed. Post-T260 wiring of HealthWithContext through mapHealthReason,
+// it pins the binding 501 → "server uninitialized" row for operators.
+// (Phase 16e / AGE-350 / T257)
+func TestHealth_Uninitialized_ReportsReason(t *testing.T) {
+	address := startUninitializedOpenBaoContainer(t)
+
+	cfg := api.DefaultConfig()
+	cfg.Address = address
+	cfg.MaxRetries = 0
+	cfg.Timeout = 10 * time.Second
+	client, err := api.NewClient(cfg)
+	require.NoError(t, err)
+
+	logger, err := zap.NewDevelopment()
+	require.NoError(t, err)
+
+	provider := openbao.NewProviderForSystemTest(client, 2, "secret", "", logger)
+	t.Cleanup(func() { _ = provider.Close() })
+
+	hs := provider.Health()
+	assert.False(t, hs.Healthy,
+		"provider must report unhealthy against an uninitialized OpenBao")
+	assert.Equal(t, "server uninitialized", hs.Reason,
+		"FR-060 Table A row 1: HTTP 501 (uninitialized) must surface the canonical "+
+			"\"server uninitialized\" Reason, not a generic unhealthy bucket")
+}
+
+// TestHealth_Sealed_ReportsReason (T258 / FR-060 Table A row 3) pins
+// the sealed-server canary at the system-test layer in the minimum form
+// required by the FR-060 closure: start a non-dev container, initialize
+// with `bao operator init`, then seal with `bao operator seal`, and
+// assert that Provider.HealthWithContext emits the canonical
+// "server sealed" Reason.
+//
+// This is the focused complement to TestUS6_Health_SealedThenRecovered:
+// where that test additionally exercises the seal→unseal recovery
+// transition, this one pins only the sealed→Reason mapping so a
+// regression that changes the recovery path (e.g. an unseal timing
+// change) cannot mask a regression in the pre-closure reason bucket.
+// (Phase 16e / AGE-350 / T258)
+func TestHealth_Sealed_ReportsReason(t *testing.T) {
+	env := newOpenBaoNonDevTestEnv(t)
+
+	provider := newTokenAuthProvider(t, env.openbaoTestEnv, 2, "secret", "")
+
+	require.True(t, provider.Health().Healthy,
+		"provider must be healthy before seal")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	require.NoError(t, env.client.Sys().SealWithContext(ctx),
+		"seal OpenBao out-of-band to drive the Table A row 3 canary")
+
+	hs := provider.Health()
+	assert.False(t, hs.Healthy,
+		"provider must report unhealthy against a sealed OpenBao")
+	assert.Equal(t, "server sealed", hs.Reason,
+		"FR-060 Table A row 3: HTTP 503 + Sealed=true must surface the canonical "+
+			"\"server sealed\" Reason, not a generic unhealthy bucket")
+}
+
+// TestHealth_Standby_ReportsReason_SKIPPED (T261 / FR-060 Table A row 2
+// scaffold) is intentionally parked as a t.Skipf scaffold because
+// OpenBao's dev mode cannot reliably produce a standby state — doing so
+// requires an HA cluster configuration that is out of scope for the
+// AGE-341 six-FR closure. The skip keeps a live test-shaped anchor in
+// the test suite so when HA support lands (tracked under AGE-341), the
+// follow-up PR can remove the Skipf and fill in the standby drive:
+// e.g. start two OpenBao nodes with Raft HA, wait for leader election,
+// hit the follower's /sys/health via the provider's client, and assert
+// Reason == "server standby".
+//
+// Until then, T251's unit test (`TestMapHealthReason_Standby` covering
+// HTTP 429 and 473) pins the helper-layer contract so the Table A row 2
+// mapping is not left untested. See plan §FR-060 Decision last
+// paragraph. (Phase 16e / AGE-350 / T261)
+func TestHealth_Standby_ReportsReason_SKIPPED(t *testing.T) {
+	t.Skipf("AGE-341: standby reason is not exercised by system tests — " +
+		"OpenBao dev mode cannot reliably emit a standby /sys/health " +
+		"response; an HA Raft cluster is required. The helper-level " +
+		"contract is pinned by TestMapHealthReason_Standby (HTTP 429 " +
+		"and 473) in pkg/openbao/provider_test.go (FR-060 Table A row 2).")
 }
