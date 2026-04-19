@@ -63,6 +63,27 @@ Uncomment the block that matches your cluster topology, move it into a
 separate manifest (the overlay stays issuer-less by design), and apply it
 before applying the overlay.
 
+### Stakater Reloader
+
+The overlay Deployment carries the
+`reloader.stakater.com/auto: "true"` annotation so that
+[Stakater Reloader](https://github.com/stakater/Reloader) auto-rolls
+the broker on cert-manager Secret rewrites (see
+[Rotation Semantics](#rotation-semantics)). Reloader is a
+cluster-wide prerequisite — install it once per cluster (the overlay
+does not vendor it):
+
+```bash
+kubectl apply -f https://raw.githubusercontent.com/stakater/Reloader/master/deployments/kubernetes/reloader.yaml
+kubectl -n default rollout status deploy/reloader-reloader --timeout=120s
+```
+
+Without Reloader, operators MUST perform a manual
+`kubectl rollout restart deploy/secret-broker` within the cert
+`duration` window on every renewal (Day 60 JWT, Day 90 mTLS) or the
+broker will continue operating with stale in-process cert material
+until it is restarted by other means.
+
 ## Secret → ConfigMap Path Mapping
 
 Each Certificate targets a `Secret` of the same name. `deployment-patch.yaml`
@@ -82,22 +103,64 @@ materials.
 
 ## Rotation Semantics
 
-- cert-manager auto-renews each `Certificate` at 2/3 of the configured
-  `duration` (90d → renews at 60d; `renewBefore: 720h` ≈ 30d before
-  expiry). Renewal rewrites the target `Secret` in place.
-- The broker reads its PEM materials from the mounted file paths **on
-  every token re-authentication** — the JWT signing key is re-read when
-  the broker mints a new JWT for OpenBao login, and the mTLS client cert
-  is re-read on every OpenBao client rebuild. There is **no in-process
-  hot-reload** of certificate materials under this closure; stale
-  in-memory material lingers only for the lifetime of the current OpenBao
-  session token, which is bounded by the token TTL.
-- No Pod restart is required — the kubelet-managed `Secret` projection
-  onto `emptyDir` refreshes within the kubelet's standard sync period
-  (~60s). Operators who require faster pickup can roll the broker
-  Deployment manually.
-- `rotationPolicy: Always` is set on both Certificates so a re-issue also
-  rotates the private key, not just the certificate.
+cert-manager auto-renews each `Certificate` at 2/3 of the configured
+`duration` (90d → renews at 60d; `renewBefore: 720h` ≈ 30d before
+expiry). Renewal rewrites the target `Secret` in place. `rotationPolicy:
+Always` is set on both `Certificate` resources so a re-issue also
+rotates the private key, not just the certificate.
+
+The broker does **NOT** hot-reload certificate materials in-process.
+The drift is two-sided — JWT signing key and mTLS client cert each
+reach a cached in-process state via a different code path — and both
+halves require a **Pod restart within the cert `duration` window** to
+pick up rotated PEM material.
+
+##### JWT signing-key rotation
+
+- `pkg/jwtissuer/issuer.go` (`NewIssuer`) reads `auth.jwt.key_file`
+  **once at process startup**, parses the PEM, and caches the parsed
+  private key in memory for the broker's lifetime. Startup re-reads the
+  file fresh — a restart is not short-circuited by a stale parent
+  process.
+- Every subsequent `Issue()` call (used by `tryReauthLogin` on token
+  re-authentication) signs with that cached in-memory key; **the file
+  is never re-read** on re-auth.
+- A cert-manager rewrite of `broker-jwt-signing-key` produces fresh
+  PEM on disk, but the broker keeps minting JWTs signed with the stale
+  private key until the Pod restarts. **Pod restart within the cert
+  `duration` window is mandatory.**
+
+##### mTLS client-cert rotation
+
+- `pkg/openbao/provider.go` (`NewProvider`) calls
+  `apiCfg.ConfigureTLS(...)` **once at process startup** with the
+  configured file paths. That call bakes the loaded cert/key/CA into
+  the cached `*api.Client`'s HTTP transport.
+- `pkg/openbao/token_lifecycle.go` (`retryReauth`) reuses the **same**
+  `*api.Client` and never rebuilds its HTTP transport, so re-auth alone
+  will **NEVER** pick up rotated cert material.
+- A cert-manager rewrite of `broker-openbao-client` produces fresh PEM
+  on disk that the broker cannot see until `NewProvider` runs again,
+  which only happens on Pod restart. **Pod restart within the cert
+  `duration` window is mandatory.**
+
+##### Canonical mitigation — Stakater Reloader
+
+Both halves share a single canonical auto-rollout mitigation: the
+overlay Deployment carries
+`spec.template.metadata.annotations.reloader.stakater.com/auto: "true"`
+so [Stakater Reloader](https://github.com/stakater/Reloader) fires a
+rolling restart whenever cert-manager rewrites either
+`broker-jwt-signing-key` or `broker-openbao-client`. The rollout causes
+`NewIssuer` and `NewProvider` to re-execute on the fresh Pods, picking
+up the rotated PEM for **both** halves simultaneously.
+
+Stakater Reloader is a **cluster-wide prerequisite** alongside
+cert-manager ≥ v1.13. Install it once per cluster before applying this
+overlay; without Reloader (or an equivalent manual rollout on every
+renewal), Day 60 (JWT keypair rotation) and Day 90 (mTLS `NotAfter`)
+each become production outages because the broker's cached in-process
+material outlives the on-disk PEM.
 
 ## Verifying the Overlay
 

@@ -4,6 +4,9 @@ metadata:
   name: secret-broker
 spec:
   template:
+    metadata:
+      annotations:
+        reloader.stakater.com/auto: "true"
     spec:
       containers:
         - name: secret-broker

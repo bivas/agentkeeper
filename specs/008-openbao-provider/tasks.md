@@ -5752,7 +5752,7 @@ that the broker does not implement. Rewrite to match actual code;
 annotate the Deployment with Stakater Reloader for the canonical
 auto-rollout path.
 
-- [ ] T285 [P] [H1] **Rewrite overlay README §Rotation Semantics —
+- [X] T285 [P] [H1] **Rewrite overlay README §Rotation Semantics —
       both JWT + mTLS halves (Codex 19:38 Codex-M1).** In
       `deploy/kustomize/secret-broker/overlays/openbao/README.md` lines
       ≈88–100, update the `##### Rotation` paragraph to include **two
@@ -5776,14 +5776,14 @@ auto-rollout path.
       canonical mitigation; Stakater Reloader is a cluster-wide
       prerequisite alongside cert-manager ≥ v1.13. Remove any "No Pod
       restart is required" prose.
-- [ ] T286 [P] [H1] **Annotate Deployment with Stakater Reloader.** In
+- [X] T286 [P] [H1] **Annotate Deployment with Stakater Reloader.** In
       `deploy/kustomize/secret-broker/overlays/openbao/deployment-patch.yaml`,
       add
       `spec.template.metadata.annotations: {reloader.stakater.com/auto: "true"}`.
       Re-run `make kustomize-regenerate` (Phase 17a T282 already did
       one regen; re-run here to pick up the annotation) and verify
       `make kustomize-check` PASS.
-- [ ] T287 [P] [H1] **Update `quickstart.md` rotation paragraph —
+- [X] T287 [P] [H1] **Update `quickstart.md` rotation paragraph —
       both halves.** In `specs/008-openbao-provider/quickstart.md`
       around line 892 (or wherever the *Cert-manager Prerequisites
       (Production)* rotation paragraph lives post-Phase-16f), rewrite
@@ -5793,7 +5793,7 @@ auto-rollout path.
       within cert duration window, Stakater Reloader is the
       canonical auto-rollout mitigation for both. Leave the cert-manager
       auto-renewal 2/3-TTL sentence intact.
-- [ ] T288 [H1] **Verify plan.md parity.** The
+- [X] T288 [H1] **Verify plan.md parity.** The
       `plan.md` §Per-FR Decisions — FR-104 + FR-105 *File-level edits*
       rotation bullet has already been rewritten in this re-plan commit
       (§FR-104 + FR-105 file-level edits in plan.md). Re-read the
@@ -5801,7 +5801,7 @@ auto-rollout path.
       quickstart rewrite — all three MUST say the same thing
       (*byte-for-byte modulo markdown wrapping*). If drift appears, fix
       the README or quickstart to match plan — plan is canonical.
-- [ ] T289 [H1] **Unit/system tests — no new ones.** H1 is docs-only;
+- [X] T289 [H1] **Unit/system tests — no new ones.** H1 is docs-only;
       no code changes → no new tests required. The Phase 17g gate
       confirms `make test-unit` + `make test-system` remain green
       against the pre-H1 test surface.

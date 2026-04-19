@@ -98,6 +98,8 @@ spec:
       app: secret-broker
   template:
     metadata:
+      annotations:
+        reloader.stakater.com/auto: "true"
       labels:
         app: secret-broker
     spec:
