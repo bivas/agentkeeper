@@ -32,7 +32,8 @@ import (
 )
 
 const (
-	openbaoImage    = "quay.io/openbao/openbao:latest"
+	// GHCR is the canonical OpenBao image source per FR-101 (008-openbao-provider closure); quay.io is deprecated upstream.
+	openbaoImage    = "ghcr.io/openbao/openbao:latest"
 	openbaoPort     = "8200/tcp"
 	openbaoDevToken = "test-root-token"
 
@@ -44,7 +45,7 @@ const (
 	openbaoStartupTimeout = 120 * time.Second
 	// `openbaoReadyLogLine` is the exact substring OpenBao 2.x prints right
 	// before the listener starts. Verified against
-	// `docker run quay.io/openbao/openbao:latest server -dev` on 2026-04-17:
+	// `docker run ghcr.io/openbao/openbao:latest server -dev` on 2026-04-17:
 	//   "==> OpenBao server started! Log data will stream in below:"
 	openbaoReadyLogLine = "OpenBao server started"
 	// `openbaoContainerNotReadyHint` is the error substring testcontainers
