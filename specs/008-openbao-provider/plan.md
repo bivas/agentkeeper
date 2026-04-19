@@ -7,9 +7,95 @@
 
 ## Revision History
 
-### R5.8 — PO LLD Audit Re-plan #6 (AGE-344) (2026-04-19)
+### R5.9 — Codex LLD Audit Re-plan #7 (AGE-344) (2026-04-19)
 
-> **Re-plan trigger.** Product Owner LLD re-audit on sub-issue
+> **Re-plan trigger.** Codex LLD Reviewer re-audit on sub-issue
+> AGE-344 (verdict comment `408b9a61-4c9a-44b7-86e5-2ef270337b84`,
+> 2026-04-19T09:09Z, run against the post-R5.8 HEAD `fa897ce`)
+> returned **FAIL** with 1 finding: the R5.8 revision-history entry
+> (and its downstream §Matrix 9 row 9 citation) misidentified the
+> active audit track — the entry was titled "PO LLD Audit Re-plan #6",
+> the re-plan trigger was named as a "Product Owner LLD re-audit",
+> the finding-1 narrative attributed the verdict to "The PO verdict",
+> the findings-table heading read "(PO LLD re-audit #6, AGE-344)",
+> and the review-gate-impact paragraph routed the R5.8 re-trigger
+> back to Track A (Product Owner / AGE-343) with a bullet that
+> "Re-requests PO LLD review on AGE-344 (Track A)". The canonical
+> `plan.md` §Review Tracks mapping binds Track A = Product Owner
+> = AGE-343 and Track B = Codex LLD Reviewer = AGE-344; R5.8 was
+> in fact the Codex / Track B re-audit closure (consistent with
+> R5.1 / R5.4 / R5.5 / R5.6 / R5.7, all correctly labeled "Codex
+> LLD Audit Re-plan #N"). The board issued a CTO-mediated routing
+> correction at comment `af3f4d05-3fd3-43b9-b765-292bc5a594b0`
+> asking the CTO to reassign AGE-344 back to the Principal Engineer
+> and to enforce the Codex → Principal Engineer handoff pattern on
+> every audit cycle; the CTO effected the reassignment at comment
+> `a8a5d110-c53a-4bf1-9cfe-47b008fc5edc` and explicitly authorized
+> this R5.9 scoped attribution-fix re-plan.
+>
+> R5.9 corrects the track-mislabel in place at the seven sites
+> inside the R5.8 section where the drift materialized plus the one
+> §Matrix 9 row 9 citation that mirrors it, without re-opening any
+> R5.8 technical content: the three R5.8 findings (FR-090 canonical
+> flat-key set, FR-060 contract Table A/Table B byte-parity, Matrix 4
+> row 5 cert-rotation proof anchoring) remain resolved as landed —
+> only the audit-track attribution inside the R5.8 audit-trail
+> narrative is corrected.
+
+**Findings addressed (Codex LLD re-audit #7, AGE-344).**
+
+| # | Severity | Finding summary | Fix surface |
+|---|----------|------------------|-------------|
+| 1 | High     | `plan.md` §Revision History R5.8 heading (`### R5.8 — PO LLD Audit Re-plan #6`), R5.8 re-plan-trigger paragraph (`Product Owner LLD re-audit on sub-issue AGE-344`), R5.8 finding-1 narrative sentence (`The PO verdict noted`), R5.8 findings-table heading (`**Findings addressed (PO LLD re-audit #6, AGE-344).**`), R5.8 review-gate-impact paragraph (`re-triggers both the Product Owner LLD re-review (Track A / AGE-343 — because the PO raised R5.8 and owns the re-assessment) and the Codex LLD audit (Track B / AGE-344 …)`), R5.8 gate-impact bullet 1 (`Re-requests PO LLD review on AGE-344 (Track A)`), R5.8 gate-impact bullet 2 (`Re-requests Codex LLD audit on AGE-344 (Track B) after PO PASS`), and §Matrix 9 row 9 description token (`R5.8 (AGE-344 PO-audit re-plan — …)`) + expected-result clause (`R5.8 begins with '### R5.8 — PO LLD Audit Re-plan #6'`) all mislabeled the audit track as PO / Track A. The canonical `plan.md` §Review Tracks mapping binds Track A = Product Owner = AGE-343 and Track B = Codex LLD Reviewer = AGE-344; R5.8 was in fact the Codex / Track B re-audit closure, consistent with R5.1 / R5.4 / R5.5 / R5.6 / R5.7 (all correctly labeled "Codex LLD Audit Re-plan #N") and with the verdict author (`1dfc93e7-…` = Codex LLD Reviewer) on the 8c9d02ce comment that triggered R5.8. | All seven R5.8-section sites + the one §Matrix 9 row 9 citation rewritten to the canonical Codex / Track B / AGE-344 labeling: (a) R5.8 heading renamed to `### R5.8 — Codex LLD Audit Re-plan #6 (AGE-344)`; (b) R5.8 re-plan trigger paragraph reworded to `**Re-plan trigger.** Codex LLD Reviewer re-audit on sub-issue AGE-344`; (c) R5.8 finding-1 narrative sentence changed from `The PO verdict noted` to `The Codex verdict noted`; (d) R5.8 findings-table heading changed from `(PO LLD re-audit #6, AGE-344)` to `(Codex LLD re-audit #6, AGE-344)`; (e) R5.8 review-gate-impact paragraph rewritten to mirror R5.7's Codex-only-retrigger structure — "re-triggers the Codex LLD audit (Track B / AGE-344). Product Owner (Track A / AGE-343) already returned PASS on R5.2 and is **not** re-triggered by R5.8 — R5.8 touches only the FR-090 legacy-flat-key deny-list wording, the FR-060 contract-side Health table structure, one Matrix 4 proof row, and matrix/tripwire plumbing, none of which mutate the PRD-fidelity surface that PO owns"; (f) R5.8 gate-impact bullet 1 reworded to `Re-requests Codex LLD audit on AGE-344 (Track B) pointing at the R5.8 diff …` with the Matrix 2 / 4 / 8 / 9 + contract Health-table citations consolidated; (g) R5.8 gate-impact bullet 2 replaced with `Does NOT re-trigger Product Owner — no PRD-fidelity surface is touched`; (h) §Matrix 9 row 9 description rewritten so the R5.8 entry reads `R5.8 (AGE-344 Codex LLD Audit Re-plan #6 — …)` and the expected-result clause reads `R5.8 begins with '### R5.8 — Codex LLD Audit Re-plan #6'`. §Matrix 9 row 9 tripwire regex widened from `R5\.[1-8]` → `R5\.[1-9]`; expected-result count extended from eight entries to nine (R5.9 newest). |
+
+**No PRD mutation.** R5.9 is strictly a documentation-attribution
+fix. The closure FR set (FR-041, FR-060, FR-090, FR-101, FR-103,
+FR-104 / FR-105) is unchanged. The R5.8 technical remediation (the
+three findings fixed in place) is preserved verbatim — only the
+audit-track attribution inside the R5.8 audit-trail narrative and
+the one §Matrix 9 row 9 citation that mirrors it are corrected.
+
+**No scope drift.** No new matrix, no new §Test Coverage Summary
+row, no new §Post-Closure Gate item. Edits land inside (a) the
+existing §Revision History R5.8 entry at seven sites (heading,
+re-plan-trigger paragraph, finding-1 narrative sentence,
+findings-table heading, review-gate-impact paragraph + bullet 1 +
+bullet 2) and (b) §Matrix 9 row 9 (description-token list,
+expected-result clause, tripwire regex widening from `[1-8]` →
+`[1-9]`, and expected-count extension from eight to nine). No
+other file changes — `tasks.md` and `contracts/provider-interface.md`
+are untouched by R5.9.
+
+**No code change.** Consistent with the AGE-341 NO-CODE lock, R5.9
+is strictly documentation. `pkg/openbao/**`, `cmd/secret-broker/**`,
+`deploy/kustomize/**`, and `tests/system/**` are untouched. The
+§Test Coverage Summary is unchanged — R5.9 does not add, rename, or
+re-anchor any test.
+
+**Review gate impact.** Per the CTO's AGE-341 gate-procedure
+clarification, any `plan.md` modification re-triggers the Codex
+LLD audit (Track B / AGE-344). Product Owner (Track A /
+AGE-343) already returned PASS on R5.2 and is **not**
+re-triggered by R5.9 — R5.9 touches only the R5.8 revision-history
+narrative and one §Matrix 9 row 9 citation, neither of which
+mutates the PRD-fidelity surface that PO owns. This re-plan
+therefore:
+
+1. Re-requests Codex LLD audit on AGE-344 (Track B) pointing at
+   the R5.9 diff (the seven R5.8-section attribution fixes + the
+   §Matrix 9 row 9 citation fix + this R5.9 entry).
+2. Does NOT re-trigger Product Owner — no PRD-fidelity surface is
+   touched.
+3. Does NOT re-trigger Task Owner, Software Engineer, Code Reviewer,
+   Quality Reviewer, or CISO — no task file and no code has
+   changed.
+4. Does NOT require a new board LLD approval yet — the board has
+   not granted LLD approval; this is continued pre-board audit
+   remediation.
+
+### R5.8 — Codex LLD Audit Re-plan #6 (AGE-344) (2026-04-19)
+
+> **Re-plan trigger.** Codex LLD Reviewer re-audit on sub-issue
 > AGE-344 (verdict comment `8c9d02ce-6114-44c6-9bc9-dabf18279940`,
 > 2026-04-19T08:45Z, run against the post-R5.7 HEAD `70dfd3e`)
 > returned **FAIL** with 3 findings, all concerning the active
@@ -28,7 +114,7 @@
 >    migration table in `contracts/broker-config.md` §Removed vs. Old
 >    Schema uses `kv_mount` / `path_prefix` / `auth.mount_path` /
 >    `auth.jwt.signing_key_file` / `auth.jwt.subject` /
->    `tls.ca_cert_file`. The PO verdict noted this directly
+>    `tls.ca_cert_file`. The Codex verdict noted this directly
 >    contradicts the contract and reintroduces the exact "single
 >    authoritative reject set" problem R5.7 claimed to close.
 > 2. **High — FR-060 contract byte-parity gap.** `plan.md` §FR-060 /
@@ -62,7 +148,7 @@
 > the nine matrices introduced by R5.1 or the six-FR boundary
 > declared in the closure addendum.
 
-**Findings addressed (PO LLD re-audit #6, AGE-344).**
+**Findings addressed (Codex LLD re-audit #6, AGE-344).**
 
 | # | Severity | Finding summary | Fix surface |
 |---|----------|------------------|-------------|
@@ -99,18 +185,21 @@ unchanged — R5.8 does not add, rename, or re-anchor any test.
 
 **Review gate impact.** Per the CTO's AGE-341 gate-procedure
 clarification, any `plan.md`, `tasks.md`, or `contracts/**`
-modification re-triggers both the Product Owner LLD re-review
-(Track A / AGE-343 — because the PO raised R5.8 and owns the
-re-assessment) and the Codex LLD audit (Track B / AGE-344 —
-because the re-plan touches both matrices and the contract
-surface). This re-plan therefore:
+modification re-triggers the Codex LLD audit (Track B /
+AGE-344). Product Owner (Track A / AGE-343) already returned
+PASS on R5.2 and is **not** re-triggered by R5.8 — R5.8 touches
+only the FR-090 legacy-flat-key deny-list wording, the FR-060
+contract-side Health table structure, one Matrix 4 proof row,
+and matrix/tripwire plumbing, none of which mutate the
+PRD-fidelity surface that PO owns. This re-plan therefore:
 
-1. Re-requests PO LLD review on AGE-344 (Track A) pointing at
+1. Re-requests Codex LLD audit on AGE-344 (Track B) pointing at
    the R5.8 diff and the updated §FR-090 canonical-form reminders
-   + `tasks.md` Override Block + §Matrix 4 row 5 + `contracts/provider-interface.md` §Health Table A/Table B.
-2. Re-requests Codex LLD audit on AGE-344 (Track B) after PO
-   PASS, covering the same diff plus §Matrix 2 / §Matrix 8 /
-   §Matrix 9 row 6 citation updates.
+   + `tasks.md` Override Block + §Matrix 2 / §Matrix 4 row 5 /
+   §Matrix 8 / §Matrix 9 row 4 + row 6 citations +
+   `contracts/provider-interface.md` §Health Table A/Table B.
+2. Does NOT re-trigger Product Owner — no PRD-fidelity surface is
+   touched.
 3. Does NOT re-trigger Task Owner, Software Engineer, Code Reviewer,
    Quality Reviewer, or CISO — no task file (beyond the Override
    Block wording in `tasks.md`) and no code has changed.
@@ -4334,7 +4423,23 @@ Result: **PASS** — every cross-artifact claim has a concrete line/range anchor
 > restructure), and (b) widens the row 9 regex from `R5\.[1-6]` to
 > `R5\.[1-8]` and the expected-result clause from six entries to
 > eight (R5.8 newest) so the reviewer self-check keeps matching all
-> revisions.
+> revisions. R5.9 does not mutate Matrix 9 rows 1-8 — the R5.8
+> audit-track-attribution corrections described in the R5.9
+> revision-history entry sit inside §Revision History R5.8 (seven
+> sites: heading, re-plan-trigger paragraph, finding-1 narrative
+> sentence, findings-table heading, review-gate-impact paragraph +
+> bullet 1 + bullet 2) — but the row 9 regex is widened from
+> `R5\.[1-8]` to `R5\.[1-9]` so the reviewer self-check keeps
+> matching all revisions, and the row 9 expected-result clause is
+> widened from eight entries to nine (R5.9 newest). R5.9 also
+> corrects the R5.8 row-9 description text: the R5.8 entry in the
+> row-9 description list now reads `Codex LLD Audit Re-plan #6`
+> instead of `PO-audit re-plan`, and the R5.8 entry in the row-9
+> expected-result clause now reads `### R5.8 — Codex LLD Audit
+> Re-plan #6` instead of `### R5.8 — PO LLD Audit Re-plan #6`, per
+> the canonical `plan.md` §Review Tracks mapping (Track A =
+> Product Owner = AGE-343; Track B = Codex LLD Reviewer =
+> AGE-344).
 
 | # | Check                                                                                                                        | Expected result                                                                                                                | One-liner to verify                                                                                                        |
 |---|------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------|
@@ -4346,7 +4451,7 @@ Result: **PASS** — every cross-artifact claim has a concrete line/range anchor
 | 6 | FR-060 Health reason enum is bare-token and identical between `plan.md` §FR-060 and `contracts/provider-interface.md` §Health Table A (4 non-empty sys/health reasons + healthy empty string); contract Table B additionally carries the orthogonal `"auth token invalid"` token-lookup reason which is outside `plan.md` §FR-060's scope. | Both files mention exactly `"server uninitialized"`, `"server standby"`, `"server sealed"`, `"server unreachable"` (plus healthy empty string) in the sys/health → Reason mapping; the contract additionally carries `"auth token invalid"` in §Health Table B (token lookup). | `rg -n -e '"server uninitialized"' -e '"server standby"' -e '"server sealed"' -e '"server unreachable"' specs/008-openbao-provider/plan.md specs/008-openbao-provider/contracts/provider-interface.md` → **≥ 4 hits in each file** (R5.5 — was broken `rg` alternation `'"server (uninitialized\|standby\|sealed\|unreachable)"'` which `rg` interprets as a literal pipe and matches nothing; split to four `-e` patterns per `rg` regex-escaping rules); `rg -n '"auth token invalid"' specs/008-openbao-provider/contracts/provider-interface.md` → **exactly 1 hit** (Table B row 8). (R5.8 — tripwire widened to also grep the Table B row so the `"auth token invalid"` enum member is anchored; pre-R5.8 did not grep for this string because pre-R5.8 plan.md §FR-060 did not acknowledge the Table B row, and Matrix 2 overstated byte-parity against a contract that was missing the `{429, 473}` standby widening and the "any other non-200" row — both now materialized in `contracts/provider-interface.md` §Health Table A rows 2 + 6.) |
 | 7 | JWT `audience` is REQUIRED when method is `jwt`; `role` is OPTIONAL with Viper default `"broker"` (R5.2 PO-fidelity fix); post-closure user-facing schema carries **no** `subject:` key (R5.5 — prior R5.4 phrasing "shared `subject` is NOT present" / "`subject` does not appear anywhere" was too strong: the identifier legitimately survives in `contracts/auth-method.md` inside (a) the deprecation note "no longer takes a `subject`", (b) the pre-closure foot-gun audit-trail prose, and (c) the counterpart OpenBao role-binding field `bound_subject` — these are documentation of the removal and of OpenBao's role-side contract, not user-facing broker schema). | `audience` + `role` appear in the canonical FR-090 YAML with the R5.2 wording (`audience REQUIRED` / `role OPTIONAL — Viper default "broker"`); zero indented `subject:` YAML keys in `plan.md`, `contracts/auth-method.md`, or `contracts/broker-config.md`; `viper.SetDefault(".../role", "broker")` appears in `contracts/broker-config.md` §Viper defaults; the 4 legitimate `subject` hits in `contracts/auth-method.md` are ONLY at lines 6 (deprecation note), 46–47 (foot-gun audit-trail prose), and 57 (`bound_subject` role-binding counterpart). | `rg -n -e '\s+audience:' -e '\s+role:' specs/008-openbao-provider/plan.md` → **exactly 2 hits** (lines 3376 + 3377 at time of R5.5 write — canonical FR-090 YAML block in "Schema (YAML — R5.2 PO-fidelity wording)"; exact line numbers will drift with future edits, so reviewers should confirm both hits land inside that block rather than pin on numbers); `rg -n -e '^\s+subject:' specs/008-openbao-provider/plan.md specs/008-openbao-provider/contracts/auth-method.md specs/008-openbao-provider/contracts/broker-config.md` → **zero hits** (proves no active YAML `subject:` key in any canonical artifact); `rg -n 'SetDefault.*jwt\.role' specs/008-openbao-provider/contracts/broker-config.md` → **exactly 1 hit** (`viper.SetDefault("provider.openbao.auth.jwt.role", "broker")`, line 130 — the `jwt\.role` anchor disambiguates against `approle.mount_path`, which also contains the substring "role"); `rg -n 'subject' specs/008-openbao-provider/contracts/auth-method.md` → **exactly 4 hits** (lines 6, 46, 47, 57), all in deprecation / audit-trail / `bound_subject` contexts per claim above. (R5.5 — was broken `rg` alternation `'(audience\|role):'` which `rg` matches as a literal pipe; split to two `-e` patterns. Also tightened `SetDefault.*role` → `SetDefault.*jwt\.role` so the hit count matches the "exactly 1" claim rather than accidentally pulling in `approle.mount_path`.) |
 | 8 | Test Coverage Summary lists all FR-041/FR-060/FR-090 tests by name.                                                           | 10 test rows present (see §Test Coverage Summary table).                                                                       | Read `plan.md` §Test Coverage Summary; count rows.                                                                         |
-| 9 | R5.1 (AGE-344), R5.2 (AGE-343), R5.3 (AGE-344 pre-impl tightening), R5.4 (AGE-344), R5.5 (AGE-344 Matrix-4/Matrix-9 remediation), R5.6 (AGE-344 last-orphan closure — §Matrix 2 row 11 `context_cancelled` proof re-anchored on `TestRetryReauth_BackoffExhausted_RecordsCounter`), R5.7 (AGE-344 test-surface + FR-090 legacy-key drift + bidirectional addendum link), and R5.8 (AGE-344 PO-audit re-plan — FR-090 canonical-form reminder canonicalisation + FR-060 contract byte-parity restructure + Matrix 4 row 5 cert-rotation proof re-anchoring) revision history entries all exist. | All eight entries present; order is **newest-first** (R5.8 → R5.7 → R5.6 → R5.5 → R5.4 → R5.3 → R5.2 → R5.1); R5.8 begins with `### R5.8 — PO LLD Audit Re-plan #6`; R5.7 begins with `### R5.7 — Codex LLD Audit Re-plan #5`; R5.6 begins with `### R5.6 — Codex LLD Audit Re-plan #4`; R5.5 begins with `### R5.5 — Codex LLD Audit Re-plan #3`; R5.4 begins with `### R5.4 — Codex LLD Audit Re-plan #2`; R5.3 begins with `### R5.3`; R5.2 begins with `### R5.2 — PO-Fidelity Re-plan`; R5.1 begins with `### R5.1 — Codex LLD Audit Re-plan`. | `grep -n '^### R5\.[1-8] ' specs/008-openbao-provider/plan.md` → exactly eight hits, R5.8 first. (R5.8 — regex widened from `R5\.[1-6]` to `R5\.[1-8]` to cover R5.7 which was omitted at the R5.7 commit time and R5.8 itself; expected-result clause widened from six entries to eight (R5.8 newest).)                              |
+| 9 | R5.1 (AGE-344), R5.2 (AGE-343), R5.3 (AGE-344 pre-impl tightening), R5.4 (AGE-344), R5.5 (AGE-344 Matrix-4/Matrix-9 remediation), R5.6 (AGE-344 last-orphan closure — §Matrix 2 row 11 `context_cancelled` proof re-anchored on `TestRetryReauth_BackoffExhausted_RecordsCounter`), R5.7 (AGE-344 test-surface + FR-090 legacy-key drift + bidirectional addendum link), R5.8 (AGE-344 Codex LLD Audit Re-plan #6 — FR-090 canonical-form reminder canonicalisation + FR-060 contract byte-parity restructure + Matrix 4 row 5 cert-rotation proof re-anchoring), and R5.9 (AGE-344 Codex LLD Audit Re-plan #7 — R5.8 audit-track-attribution correction: seven R5.8-section sites + this Matrix 9 row 9 citation relabeled from "PO LLD Audit" to "Codex LLD Audit Re-plan #6" per `plan.md` §Review Tracks Track A = PO / AGE-343, Track B = Codex / AGE-344) revision history entries all exist. | All nine entries present; order is **newest-first** (R5.9 → R5.8 → R5.7 → R5.6 → R5.5 → R5.4 → R5.3 → R5.2 → R5.1); R5.9 begins with `### R5.9 — Codex LLD Audit Re-plan #7`; R5.8 begins with `### R5.8 — Codex LLD Audit Re-plan #6`; R5.7 begins with `### R5.7 — Codex LLD Audit Re-plan #5`; R5.6 begins with `### R5.6 — Codex LLD Audit Re-plan #4`; R5.5 begins with `### R5.5 — Codex LLD Audit Re-plan #3`; R5.4 begins with `### R5.4 — Codex LLD Audit Re-plan #2`; R5.3 begins with `### R5.3`; R5.2 begins with `### R5.2 — PO-Fidelity Re-plan`; R5.1 begins with `### R5.1 — Codex LLD Audit Re-plan`. | `grep -n '^### R5\.[1-9] ' specs/008-openbao-provider/plan.md` → exactly nine hits, R5.9 first. (R5.9 — regex widened from `R5\.[1-8]` to `R5\.[1-9]` to cover R5.9 itself; expected-result clause widened from eight entries to nine (R5.9 newest). Also R5.8's "PO-audit re-plan" token in the row-description list and the "### R5.8 — PO LLD Audit Re-plan #6" string in the expected-result list both relabeled to "Codex LLD Audit Re-plan #6" per the R5.9 attribution correction — `plan.md` §Review Tracks is canonical: Track A = Product Owner = AGE-343; Track B = Codex LLD Reviewer = AGE-344.) |
 | 10 | §Audit Checklist Proof Matrices section exists and contains exactly 9 matrices.                                              | 9 `#### Matrix N — ...` subheadings under this section.                                                                        | `grep -nE '^#### Matrix [1-9]' specs/008-openbao-provider/plan.md \| wc -l` → `9`                                            |
 | 11 | Post-Closure Gate items 6 + 7 name the two regression tripwires (overlay path + `quay.io`).                                   | Both tripwires explicitly listed.                                                                                              | Read `plan.md` §Post-Closure Gate items 6–7.                                                                                |
 
