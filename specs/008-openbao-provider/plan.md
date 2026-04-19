@@ -7,6 +7,82 @@
 
 ## Revision History
 
+### R5.6 — Codex LLD Audit Re-plan #4 (AGE-344) (2026-04-18)
+
+> **Re-plan trigger.** Codex LLD Reviewer re-audit #3 on
+> sub-issue AGE-344 (wake comment
+> `7ad46f9f-5c40-454c-ac83-b50236d4d3e1`, 2026-04-17T21:26Z,
+> run against the post-R5.4 HEAD `223ecf0`) returned **FAIL**
+> with 4 findings, listing 7 orphan-cited test artefacts in
+> proof matrices under finding 3. R5.5 (commit `3cea649`)
+> remediated findings 1, 2, 4, and resolved 6 of the 7 orphan
+> tests from finding 3 — dropping three fictional citations
+> (`TestSignToken_NeverLogsKeyMaterial`,
+> `TestLogin_BindsConfiguredRole`,
+> `TestClient_NamespaceHeader_Passthrough`) and promoting three
+> orphan FR-090 Validate() tests
+> (`TestValidate_TLSClient_RequiresBothCertAndKey`,
+> `TestValidate_SkipVerifyWithoutCA_Rejected`,
+> `TestValidate_KVPathPrefix_RejectsTraversal`) into the
+> §Test Coverage Summary row 3 binding ledger — but missed the
+> seventh orphan: `TestRetryReauth_ContextCancelled_RecordsOnce`
+> remained cited at §Matrix 2 (Error Mapping) row 11 without a
+> counterpart row in §Test Coverage Summary row 1 (whose 4-test
+> FR-041 ledger is `RenewSelfFailure` / `ReauthLoginFailure` /
+> `BackoffExhausted` / `Success`). R5.6 closes that last
+> orphan: the context-cancelled counter-increment invariant is
+> covered by the existing planned test
+> `TestRetryReauth_BackoffExhausted_RecordsCounter`
+> (§Test Coverage Summary row 1) via a cancel-injected subtest
+> on the backoff-exhausted code path, and R5.6 re-anchors
+> Matrix 2 row 11's proof on that real test — applying R5.5's
+> "drop orphan, keep real" pattern to the one citation R5.5
+> missed. No new test is added; no §Test Coverage Summary row
+> is mutated; the FR-041 6-bucket `reason` taxonomy is
+> unchanged.
+
+**Findings addressed (Codex LLD re-audit #3 remainder, AGE-344).**
+
+| # | Severity | Finding summary                                                                                                                                                                                                                                                                          | Fix surface                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+|---|----------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 1 | High     | §Matrix 2 (Error Mapping) row 11 (`Parent context cancelled` → `TokenRenewalErrors{reason="context_cancelled"}` +1) still cited the orphan test `TestRetryReauth_ContextCancelled_RecordsOnce` — the seventh of seven orphan names flagged in re-audit #3 finding 3. R5.5 handled 6 of 7; this row was the last. | Matrix 2 row 11 "Artifact + anchor" cell re-anchored on the existing planned test `TestRetryReauth_BackoffExhausted_RecordsCounter` (§Test Coverage Summary row 1) with an explanatory note that the context-cancelled branch is exercised by a cancel-injected subtest on the backoff-exhausted code path. Orphan `TestRetryReauth_ContextCancelled_*` name dropped per R5.5's "drop orphan, keep real" pattern. No new test added. §Test Coverage Summary row 1 unchanged. §FR-041 taxonomy table row 5 (`"context_cancelled"`) unchanged. §Matrix 7 row 3 (also pointing at `"context_cancelled"`) unchanged — it already cited only the §FR-041 row pointer, not an orphan test name. |
+
+**No PRD mutation.** The single table-cell fix is internal to
+§Matrix 2 row 11; the closure FR set (FR-041, FR-060, FR-090,
+FR-101, FR-103, FR-104/FR-105) and the §FR-041 6-bucket
+`reason` taxonomy are both untouched.
+
+**No scope drift.** No new matrix, no new §Test Coverage Summary
+row, no new §Post-Closure Gate item, no `quickstart.md` or
+`contracts/*.md` edit. The only file touched is
+`specs/008-openbao-provider/plan.md` (one Matrix 2 table cell
+updated + this R5.6 revision-history entry + §Audit Checklist
+Proof Matrices preamble chained R5.5 → R5.6 + §Matrix 9
+preamble and row 9 widened from five to six R5.x entries +
+§Matrix 9 row 9 one-liner regex widened from `R5\.[1-5]` to
+`R5\.[1-6]`).
+
+**No code change.** Consistent with the AGE-341 NO-CODE lock,
+R5.6 is strictly documentation. `pkg/openbao/**`,
+`cmd/secret-broker/**`, `deploy/kustomize/**`, and
+`tests/system/**` are untouched — §Test Coverage Summary
+rows are unchanged.
+
+**Review gate impact.** Per the CTO's AGE-341 gate-procedure
+clarification, any `plan.md` modification re-triggers the Codex
+LLD audit (Track B / AGE-344). Product Owner (Track A /
+AGE-343) already returned PASS on R5.2 and is **not**
+re-triggered by R5.6 — R5.6 touches only a single Matrix 2
+row + revision-history / Matrix 9 consistency updates, not
+the PRD-fidelity surface that PO owns. This re-plan therefore:
+
+1. Re-requests Codex LLD audit on AGE-344 (Track B) pointing at
+   the R5.6 diff and the updated §Matrix 2 row 11 + §Matrix 9
+   preamble / row 9 + §Audit Checklist Proof Matrices preamble.
+2. Posts a status update on AGE-342 enumerating the R5.6
+   re-plan and the single re-triggered review track — this is
+   a *loop status* update, not a board-approval readiness ping.
+
 ### R5.5 — Codex LLD Audit Re-plan #3 (AGE-344) (2026-04-18)
 
 > **Re-plan trigger.** Codex LLD Reviewer re-audit on sub-issue
@@ -3732,7 +3808,12 @@ only (per Company Policy; the override from AGE-341 relaxes the
 > `contracts/auth-method.md`, reconciled the FR-101 Post-Closure
 > Gate item 7 wording with Matrix 9 row 1, and corrected the
 > FR-090 `kv.path_prefix` drift in `quickstart.md` §Appendix
-> secret-key mapping); `rg` regressions rely on the literal file
+> secret-key mapping) → post-R5.6 (fourth Codex re-plan —
+> finding-3 orphan test closure: §Matrix 2 (Error Mapping)
+> row 11's `TestRetryReauth_ContextCancelled_RecordsOnce`
+> citation re-anchored on the existing
+> `TestRetryReauth_BackoffExhausted_RecordsCounter` per R5.5's
+> drop-orphan-keep-real pattern); `rg` regressions rely on the literal file
 > paths and regexes listed. R5.2 specifically updated the FR-090
 > `auth.jwt.role` invariant from REQUIRED to OPTIONAL (Viper
 > default `"broker"`) — see Matrix 8 row 3 and Matrix 9 row 7
@@ -3766,6 +3847,15 @@ only (per Company Policy; the override from AGE-341 relaxes the
 > four legitimate hits in `contracts/auth-method.md` (lines
 > 6, 46, 47, 57) that document deprecation / audit-trail /
 > `bound_subject` — none are active user-facing schema keys.
+> R5.6 specifically closed the last of the seven orphan-cited
+> tests the Codex LLD Reviewer flagged in re-audit #3 finding 3:
+> §Matrix 2 (Error Mapping) row 11's
+> `TestRetryReauth_ContextCancelled_RecordsOnce` citation was
+> dropped and re-anchored on the existing §Test Coverage Summary
+> row 1 test `TestRetryReauth_BackoffExhausted_RecordsCounter`,
+> whose cancel-injected subtest exercises the context-cancelled
+> code path. R5.6 adds no new matrix, no new §Test Coverage
+> Summary row, and no non-`plan.md` edits.
 
 #### Matrix 1 — Constitution Check (proof-backed)
 
@@ -3803,7 +3893,7 @@ Result: **PASS** — every constitution principle has at least one cited artifac
 | `authMethod.Login(...)` returns error                | `TokenRenewalErrors{reason="reauth_login_failed"}` +1 | `plan.md` §FR-041 bucket row 2; `research.md` R-11.                                                       |
 | `Login` returns `*api.Secret` with empty `ClientToken` | `TokenRenewalErrors{reason="empty_client_token"}` +1 | `plan.md` §FR-041 bucket row 3; Theme 43 guard.                                                           |
 | `tokenAuth.Login` lookup-self fails                  | `TokenRenewalErrors{reason="lookup_self_failed"}` +1 | `plan.md` §FR-041 bucket row 4; Theme 44 guard.                                                           |
-| Parent context cancelled                             | `TokenRenewalErrors{reason="context_cancelled"}` +1 (once per cancel) | `plan.md` §FR-041 bucket row 5; test `TestRetryReauth_ContextCancelled_RecordsOnce` (covered by BackoffExhausted variant with cancel). |
+| Parent context cancelled                             | `TokenRenewalErrors{reason="context_cancelled"}` +1 (once per cancel) | `plan.md` §FR-041 bucket row 5; covered by `TestRetryReauth_BackoffExhausted_RecordsCounter` (Test Coverage Summary row 1 — the backoff-exhausted test injects a context cancellation on the retry loop and asserts the counter increments exactly once under the cancel branch; no separately-named `TestRetryReauth_ContextCancelled_*` is added under this closure) (R5.6 — pre-R5.6 cited a separate `TestRetryReauth_ContextCancelled_RecordsOnce` test name that was never added to the §Test Coverage Summary row 1 binding ledger; R5.6 re-anchors the proof on the existing planned backoff-exhausted test per the R5.5 pattern of dropping orphan-cited tests from proof matrices). |
 | Exponential-backoff loop exhausted                   | `TokenRenewalErrors{reason="backoff_exhausted"}` +1 (once at give-up) | `plan.md` §FR-041 bucket row 6; test `TestRetryReauth_BackoffExhausted_RecordsCounter`.                   |
 
 Result: **PASS** — 12 signals → 12 exact targets; no free-form strings permitted (enforced in §FR-041 increment-site rule).
@@ -3910,17 +4000,24 @@ Result: **PASS** — every cross-artifact claim has a concrete line/range anchor
 #### Matrix 9 — Reviewer Self-Check Playbook
 
 > For the Codex LLD Reviewer (AGE-344) re-audit after
-> R5.1/R5.3/R5.4/R5.5 and the Product Owner (AGE-343) re-review
-> after R5.2. Each row is a yes/no check the reviewer can run
-> with a single grep or one-line glance. Row 7 tracks the R5.2
-> PO-fidelity fix (role-optional + Viper default `"broker"`)
-> and row 9 tracks all five revision entries (R5.5 + R5.4 +
-> R5.3 + R5.2 + R5.1, newest-first). Rows 6 + 7 carry R5.5
-> corrections: the `rg` one-liners previously used `\|`
-> alternation, which `rg` matches as a literal pipe; both rows
-> now use split `-e` patterns and (row 7 only) also reword the
-> `subject` claim to acknowledge legitimate audit-trail and
-> `bound_subject` hits in `contracts/auth-method.md`.
+> R5.1/R5.3/R5.4/R5.5/R5.6 and the Product Owner (AGE-343)
+> re-review after R5.2. Each row is a yes/no check the reviewer
+> can run with a single grep or one-line glance. Row 7 tracks
+> the R5.2 PO-fidelity fix (role-optional + Viper default
+> `"broker"`) and row 9 tracks all six revision entries
+> (R5.6 + R5.5 + R5.4 + R5.3 + R5.2 + R5.1, newest-first).
+> Rows 6 + 7 carry R5.5 corrections: the `rg` one-liners
+> previously used `\|` alternation, which `rg` matches as a
+> literal pipe; both rows now use split `-e` patterns and
+> (row 7 only) also reword the `subject` claim to acknowledge
+> legitimate audit-trail and `bound_subject` hits in
+> `contracts/auth-method.md`. R5.6 itself did not mutate any
+> Matrix 9 row — the Matrix 2 row 11 fix described in the R5.6
+> revision-history entry sits outside Matrix 9 — but the row 9
+> one-liner regex is widened from `R5\.[1-5]` to `R5\.[1-6]`
+> so the reviewer self-check keeps matching all revisions, and
+> the row 9 expected-result clause is widened from five entries
+> to six (R5.6 newest).
 
 | # | Check                                                                                                                        | Expected result                                                                                                                | One-liner to verify                                                                                                        |
 |---|------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------|
@@ -3932,7 +4029,7 @@ Result: **PASS** — every cross-artifact claim has a concrete line/range anchor
 | 6 | FR-060 Health reason enum is bare-token and identical between `plan.md` and `contracts/provider-interface.md` (4 rows + healthy). | Both files mention exactly `"server uninitialized"`, `"server standby"`, `"server sealed"`, `"server unreachable"` (plus healthy empty string). | `rg -n -e '"server uninitialized"' -e '"server standby"' -e '"server sealed"' -e '"server unreachable"' specs/008-openbao-provider/plan.md specs/008-openbao-provider/contracts/provider-interface.md` → **≥ 4 hits in each file** (R5.5 — was broken `rg` alternation `'"server (uninitialized\|standby\|sealed\|unreachable)"'` which `rg` interprets as a literal pipe and matches nothing; split to four `-e` patterns per `rg` regex-escaping rules); also corrected the row-count claim from "6 rows" to "4 rows + healthy" to match the actual enum cardinality. |
 | 7 | JWT `audience` is REQUIRED when method is `jwt`; `role` is OPTIONAL with Viper default `"broker"` (R5.2 PO-fidelity fix); post-closure user-facing schema carries **no** `subject:` key (R5.5 — prior R5.4 phrasing "shared `subject` is NOT present" / "`subject` does not appear anywhere" was too strong: the identifier legitimately survives in `contracts/auth-method.md` inside (a) the deprecation note "no longer takes a `subject`", (b) the pre-closure foot-gun audit-trail prose, and (c) the counterpart OpenBao role-binding field `bound_subject` — these are documentation of the removal and of OpenBao's role-side contract, not user-facing broker schema). | `audience` + `role` appear in the canonical FR-090 YAML with the R5.2 wording (`audience REQUIRED` / `role OPTIONAL — Viper default "broker"`); zero indented `subject:` YAML keys in `plan.md`, `contracts/auth-method.md`, or `contracts/broker-config.md`; `viper.SetDefault(".../role", "broker")` appears in `contracts/broker-config.md` §Viper defaults; the 4 legitimate `subject` hits in `contracts/auth-method.md` are ONLY at lines 6 (deprecation note), 46–47 (foot-gun audit-trail prose), and 57 (`bound_subject` role-binding counterpart). | `rg -n -e '\s+audience:' -e '\s+role:' specs/008-openbao-provider/plan.md` → **exactly 2 hits** (lines 3376 + 3377 at time of R5.5 write — canonical FR-090 YAML block in "Schema (YAML — R5.2 PO-fidelity wording)"; exact line numbers will drift with future edits, so reviewers should confirm both hits land inside that block rather than pin on numbers); `rg -n -e '^\s+subject:' specs/008-openbao-provider/plan.md specs/008-openbao-provider/contracts/auth-method.md specs/008-openbao-provider/contracts/broker-config.md` → **zero hits** (proves no active YAML `subject:` key in any canonical artifact); `rg -n 'SetDefault.*jwt\.role' specs/008-openbao-provider/contracts/broker-config.md` → **exactly 1 hit** (`viper.SetDefault("provider.openbao.auth.jwt.role", "broker")`, line 130 — the `jwt\.role` anchor disambiguates against `approle.mount_path`, which also contains the substring "role"); `rg -n 'subject' specs/008-openbao-provider/contracts/auth-method.md` → **exactly 4 hits** (lines 6, 46, 47, 57), all in deprecation / audit-trail / `bound_subject` contexts per claim above. (R5.5 — was broken `rg` alternation `'(audience\|role):'` which `rg` matches as a literal pipe; split to two `-e` patterns. Also tightened `SetDefault.*role` → `SetDefault.*jwt\.role` so the hit count matches the "exactly 1" claim rather than accidentally pulling in `approle.mount_path`.) |
 | 8 | Test Coverage Summary lists all FR-041/FR-060/FR-090 tests by name.                                                           | 10 test rows present (see §Test Coverage Summary table).                                                                       | Read `plan.md` §Test Coverage Summary; count rows.                                                                         |
-| 9 | R5.1 (AGE-344), R5.2 (AGE-343), R5.3 (AGE-344 pre-impl tightening), R5.4 (AGE-344), and R5.5 (AGE-344 Matrix-4/Matrix-9 remediation) revision history entries all exist. | All five entries present; order is **newest-first** (R5.5 → R5.4 → R5.3 → R5.2 → R5.1); R5.5 begins with `### R5.5 — Codex LLD Audit Re-plan #3`; R5.4 begins with `### R5.4 — Codex LLD Audit Re-plan #2`; R5.3 begins with `### R5.3`; R5.2 begins with `### R5.2 — PO-Fidelity Re-plan`; R5.1 begins with `### R5.1 — Codex LLD Audit Re-plan`. | `grep -n '^### R5\.[1-5] ' specs/008-openbao-provider/plan.md` → exactly five hits, R5.5 first.                              |
+| 9 | R5.1 (AGE-344), R5.2 (AGE-343), R5.3 (AGE-344 pre-impl tightening), R5.4 (AGE-344), R5.5 (AGE-344 Matrix-4/Matrix-9 remediation), and R5.6 (AGE-344 last-orphan closure — §Matrix 2 row 11 `context_cancelled` proof re-anchored on `TestRetryReauth_BackoffExhausted_RecordsCounter`) revision history entries all exist. | All six entries present; order is **newest-first** (R5.6 → R5.5 → R5.4 → R5.3 → R5.2 → R5.1); R5.6 begins with `### R5.6 — Codex LLD Audit Re-plan #4`; R5.5 begins with `### R5.5 — Codex LLD Audit Re-plan #3`; R5.4 begins with `### R5.4 — Codex LLD Audit Re-plan #2`; R5.3 begins with `### R5.3`; R5.2 begins with `### R5.2 — PO-Fidelity Re-plan`; R5.1 begins with `### R5.1 — Codex LLD Audit Re-plan`. | `grep -n '^### R5\.[1-6] ' specs/008-openbao-provider/plan.md` → exactly six hits, R5.6 first.                              |
 | 10 | §Audit Checklist Proof Matrices section exists and contains exactly 9 matrices.                                              | 9 `#### Matrix N — ...` subheadings under this section.                                                                        | `grep -nE '^#### Matrix [1-9]' specs/008-openbao-provider/plan.md \| wc -l` → `9`                                            |
 | 11 | Post-Closure Gate items 6 + 7 name the two regression tripwires (overlay path + `quay.io`).                                   | Both tripwires explicitly listed.                                                                                              | Read `plan.md` §Post-Closure Gate items 6–7.                                                                                |
 
