@@ -215,3 +215,20 @@ func TestLoadConfig_OpenBaoLegacyFlatKey_Rejected(t *testing.T) {
 		})
 	}
 }
+
+// TestLoadConfig_TopLevelUnknownKey_Rejected (T297 / M1): a bogus
+// top-level key that is not mapped to any AppConfig section MUST be
+// rejected by the UnmarshalExact allow-list. This closes the
+// "11-key deny-list != allow-list" CISO finding: prior to the
+// v.UnmarshalExact switch, unknown root-level keys were silently
+// discarded with no signal to the operator.
+func TestLoadConfig_TopLevelUnknownKey_Rejected(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.yaml")
+	require.NoError(t, os.WriteFile(cfgPath, []byte("unknown_field: \"bar\"\n"), 0o644))
+
+	_, err := loadConfig(cfgPath)
+	require.Error(t, err, "unknown top-level key must be rejected by UnmarshalExact")
+	assert.Contains(t, err.Error(), "unknown_field",
+		"decoder error must name the offending unknown key (got %q)", err.Error())
+}

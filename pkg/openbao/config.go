@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/spf13/viper"
+	"go.uber.org/zap"
 )
 
 // defaultRequestTimeout bounds a single OpenBao API call. Formerly the
@@ -322,6 +323,31 @@ func (c *TLSConfig) validate() error {
 		return errors.New("openbao: tls.skip_verify=true requires tls.ca.file to be set")
 	}
 	return nil
+}
+
+// LogStartupAdvisories emits diagnostic INFO-level notices for TLS
+// config combinations that are syntactically valid (Validate() passes)
+// but operationally ambiguous enough to warrant a one-shot signal at
+// startup. L5 case: `skip_verify=true` alongside a configured
+// `tls.ca.file` means the CA bundle will never actually be consulted
+// during the TLS handshake (skip_verify short-circuits verification
+// entirely) but the operator has still taken the trouble to wire one
+// in — almost always a belt-and-braces posture that should be made
+// visible in logs rather than silently accepted. Called from
+// NewProvider after Validate() passes so o.logger is available; kept
+// as a standalone method (not folded into validate()) to avoid
+// threading *zap.Logger through the Config.Validate() signature
+// surface consumed by the ~25 existing test call sites.
+func (c *TLSConfig) LogStartupAdvisories(logger *zap.Logger) {
+	if logger == nil {
+		return
+	}
+	if c.SkipVerify && c.CA.File != "" {
+		logger.Info("openbao.tls.skip_verify_with_ca",
+			zap.String("message", "CA bundle ignored because skip_verify=true; retained as a belt-and-braces signal only"),
+			zap.String("ca_file", c.CA.File),
+		)
+	}
 }
 
 func (c *JWTAuthConfig) validate() error {

@@ -427,7 +427,16 @@ func TestHealth_SealedServerViaResponseBody(t *testing.T) {
 	assert.Equal(t, "server sealed", hs.Reason)
 }
 
-func TestHealth_SealedServerVia503(t *testing.T) {
+// TestHealth_ProxyUnavailableVia503 (H3 post-Codex 19:38): a raw HTTP
+// 503 returning from the upstream (LB, istio-envoy, kube-proxy, or a
+// mock that does NOT honour the SDK's ?sealedcode=200 override) maps
+// to "server unreachable" — NOT "server sealed". The sole authority
+// for "server sealed" is the decoded HEALTH BODY branch on HTTP 200
+// (see TestMapHealthReason_Sealed and TestHealth_HealthyBodyFlags).
+// The test mock mirrors an upstream proxy that returns 503 with
+// no usable decoded body so the *api.ResponseError arm of
+// mapHealthReason is exercised directly.
+func TestHealth_ProxyUnavailableVia503(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if strings.HasPrefix(r.URL.Path, "/v1/sys/health") {
@@ -447,7 +456,8 @@ func TestHealth_SealedServerVia503(t *testing.T) {
 
 	hs := p.Health()
 	assert.False(t, hs.Healthy)
-	assert.Equal(t, "server sealed", hs.Reason)
+	assert.Equal(t, "server unreachable", hs.Reason,
+		"H3: raw HTTP 503 reaching the *api.ResponseError arm is upstream-unavailable, not sealed")
 }
 
 func TestHealth_UnreachableServer(t *testing.T) {
@@ -1095,10 +1105,42 @@ func TestMapHealthReason_Standby(t *testing.T) {
 	})
 }
 
+// TestMapHealthReason_Sealed (T295b / H3 rewrite): happy-path-only
+// assertion. Post-H3, a raw *api.ResponseError with StatusCode 503 is
+// classified as "server unreachable" (see
+// TestMapHealthReason_ProxyUnavailable503). The sole authoritative path
+// for "server sealed" is the happy-path body-flag branch where
+// OpenBao returns HTTP 200 with Sealed=true in the decoded
+// api.HealthResponse (e.g. via the SDK's ?uninitcode=200 rewrite).
 func TestMapHealthReason_Sealed(t *testing.T) {
-	respErr := &api.ResponseError{StatusCode: http.StatusServiceUnavailable, Errors: []string{"sealed"}}
-	assert.Equal(t, "server sealed", mapHealthReason(respErr, &api.HealthResponse{Sealed: true}),
-		"HTTP 503 with Sealed=true must map to the canonical \"server sealed\" reason")
+	resp := &api.HealthResponse{Initialized: true, Sealed: true}
+	assert.Equal(t, "server sealed", mapHealthReason(nil, resp),
+		"err=nil + resp.Sealed=true must map to the canonical \"server sealed\" reason via the body-flag branch")
+}
+
+// TestMapHealthReason_ProxyUnavailable503 (T295c / H3 regression guard):
+// a raw *api.ResponseError carrying HTTP 503 with no decoded health
+// body represents an upstream/proxy-unavailable case (LB, istio-envoy,
+// kube-proxy) and MUST map to "server unreachable" — NOT
+// "server sealed". Body-flag-based sealed detection remains the sole
+// authority for "server sealed" (covered by TestMapHealthReason_Sealed).
+// Table-driven over 503 + 502 to prove the fall-through semantics.
+func TestMapHealthReason_ProxyUnavailable503(t *testing.T) {
+	cases := []struct {
+		name       string
+		statusCode int
+	}{
+		{"HTTP_503_ProxyUnavailable", http.StatusServiceUnavailable},
+		{"HTTP_502_BadGateway", http.StatusBadGateway},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			respErr := &api.ResponseError{StatusCode: tc.statusCode}
+			assert.Equal(t, "server unreachable", mapHealthReason(respErr, nil),
+				"HTTP %d via *api.ResponseError (no decoded body) must fall through to \"server unreachable\"", tc.statusCode)
+		})
+	}
 }
 
 func TestMapHealthReason_Unreachable(t *testing.T) {

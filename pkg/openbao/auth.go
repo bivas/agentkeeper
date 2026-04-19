@@ -142,7 +142,11 @@ func (a *appRoleAuth) Login(ctx context.Context, client *api.Client) (*api.Secre
 		return nil, fmt.Errorf("openbao: approle auth: empty auth response")
 	}
 	if secret.Auth.ClientToken == "" {
-		return nil, fmt.Errorf("openbao: approle auth: %w: role_id=%q", errEmptyClientToken, roleID)
+		// L3: do not interpolate role_id — it is credential material,
+		// not a config identifier. Aligns with jwtAuth.Login (emits
+		// only role=%q, a config identifier) and tokenAuth.Login
+		// (never interpolates the token value).
+		return nil, fmt.Errorf("openbao: approle auth: %w", errEmptyClientToken)
 	}
 	return secret, nil
 }

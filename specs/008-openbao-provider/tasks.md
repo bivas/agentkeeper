@@ -5919,7 +5919,7 @@ findings (L3, L5, L6, L7, L8). All tree-content changes land in a
 single set of disjoint-file commits so 17f's rebase touches the minimum
 plausible SHA window.
 
-- [ ] T295a [P] [H3] **Fix `mapHealthReason` 503 taxonomy (Codex 19:38
+- [X] T295a [P] [H3] **Fix `mapHealthReason` 503 taxonomy (Codex 19:38
       new code finding).** In `pkg/openbao/provider.go`
       `mapHealthReason` (currently at lines 549-577 on HEAD `f463194`),
       **delete** the
@@ -5935,14 +5935,14 @@ plausible SHA window.
       (lines 567-572) remains unchanged and continues to classify
       correctly when OpenBao returns 200 + `Sealed=true`. Remaining
       taxonomy rows (501 → uninitialized; 429/473 → standby) stay.
-- [ ] T295b [P] [H3] **Rewrite `TestMapHealthReason_Sealed` to
+- [X] T295b [P] [H3] **Rewrite `TestMapHealthReason_Sealed` to
       happy-path-only.** In `pkg/openbao/provider_test.go`, update the
       existing `TestMapHealthReason_Sealed` (currently asserts HTTP 503
       + `SealStatus.Sealed=true` → `"server sealed"`) to assert the
       happy path: `err=nil, resp=&api.HealthResponse{Sealed: true}` →
       `"server sealed"`. The 503-error-path expectation in the existing
       test is pre-H3 code; remove it.
-- [ ] T295c [P] [H3] **Add `TestMapHealthReason_ProxyUnavailable503`
+- [X] T295c [P] [H3] **Add `TestMapHealthReason_ProxyUnavailable503`
       regression test.** In `pkg/openbao/provider_test.go`, add a new
       test row asserting that a raw
       `&api.ResponseError{StatusCode: 503}` (no decoded health body,
@@ -5951,20 +5951,20 @@ plausible SHA window.
       19:38 explicitly calls for. Test MUST be table-driven and cover
       both `http.StatusServiceUnavailable` (503) and a generic 502 Bad
       Gateway case to prove the fall-through semantics.
-- [ ] T296 [P] [M1] **Switch broker loader to UnmarshalExact.** In
+- [X] T296 [P] [M1] **Switch broker loader to UnmarshalExact.** In
       `cmd/secret-broker/config.go` line 115, change
       `v.Unmarshal(&cfg)` to
       `v.UnmarshalExact(&cfg)`. This extends FR-090 allow-list
       semantics from the nested openbao subtree to the full top-level
       broker config (closes the "11-key deny-list != allow-list"
       CISO finding).
-- [ ] T297 [P] [M1] **Add regression test for top-level allow-list.**
+- [X] T297 [P] [M1] **Add regression test for top-level allow-list.**
       In `cmd/secret-broker/config_test.go`, add
       `TestLoadConfig_TopLevelUnknownKey_Rejected`: inject a bogus
       top-level key (e.g. `unknown_field: "bar"` at root) into a fresh
       Viper instance; assert `LoadConfig` returns a decoder error whose
       text contains `unknown_field`.
-- [ ] T298 [P] [L3] **Drop `role_id=%q` from AppRole error.** In
+- [X] T298 [P] [L3] **Drop `role_id=%q` from AppRole error.** In
       `pkg/openbao/auth.go:145`, change
       `return nil, fmt.Errorf("openbao: approle auth: %w: role_id=%q", errEmptyClientToken, roleID)`
       to
@@ -5974,7 +5974,7 @@ plausible SHA window.
       interpolates the token value). No diagnostic substitute is added
       because `role_id` length / prefix is not actionable at the error
       site.
-- [ ] T299 [P] [L5] **Emit startup INFO log for skip_verify+ca.** In
+- [X] T299 [P] [L5] **Emit startup INFO log for skip_verify+ca.** In
       `pkg/openbao/config.go` `TLSConfig.validate()` (lines ≈314–328),
       when `c.SkipVerify == true && c.CA.File != ""`, log one startup
       INFO message via the package logger:
@@ -5983,7 +5983,7 @@ plausible SHA window.
       fatal. Update `TestTLSConfig_Validate_*` in `pkg/openbao/config_test.go`
       to assert the INFO-log fires (zap observer recommended; see existing
       observability test patterns under `pkg/audit/`).
-- [ ] T300 [P] [L6] **Align `openbao_auth_total` attribute set.** Add
+- [X] T300 [P] [L6] **Align `openbao_auth_total` attribute set.** Add
       `attribute.String("reason", "initial")` to the NewProvider
       emission site in `pkg/openbao/provider.go:114-116`, mirroring the
       `attribute.String("reason", "reauth")` emission in
@@ -5993,13 +5993,13 @@ plausible SHA window.
       `authTotal` assertion(s) in `pkg/openbao/provider_test.go` and
       `pkg/openbao/token_lifecycle_test.go` to require the `reason`
       attribute on both paths.
-- [ ] T301 [P] [L7] **Flatten tryReauthLogin empty-token switch.** In
+- [X] T301 [P] [L7] **Flatten tryReauthLogin empty-token switch.** In
       `pkg/openbao/token_lifecycle.go:386-393`, replace the outer
       `if err == nil { switch { ... } }` with equivalent
       `if / else if / else` control flow that assigns `reason` and
       `err` in each branch. No behaviour change; existing
       `TestTryReauthLogin_*` assertions remain green.
-- [ ] T302 [P] [L8] **Merge 401/403 branches in mapError.** In
+- [X] T302 [P] [L8] **Merge 401/403 branches in mapError.** In
       `pkg/openbao/provider.go:360-363`, collapse the two identical
       branches into a single
       `case respErr.StatusCode == http.StatusForbidden, respErr.StatusCode == http.StatusUnauthorized:`.

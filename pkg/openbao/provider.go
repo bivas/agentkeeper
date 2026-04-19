@@ -67,6 +67,11 @@ func NewProvider(cfg Config, opts ...Option) (*Provider, error) {
 		opt(o)
 	}
 
+	// L5: surface any diagnostic-but-valid TLS config combinations
+	// (currently: `skip_verify=true` + `tls.ca.file` set) as one-shot
+	// startup INFO logs. Validate() has already gated fatal cases.
+	cfg.TLS.LogStartupAdvisories(o.logger)
+
 	apiCfg := api.DefaultConfig()
 	apiCfg.Address = cfg.Address
 	// FR-090 removes the public `timeout` key; the request-timeout
@@ -113,6 +118,7 @@ func NewProvider(cfg Config, opts ...Option) (*Provider, error) {
 
 	otelInstr.authTotal.Add(ctx, 1, metric.WithAttributes(
 		attribute.String("method", authMethod.Name()),
+		attribute.String("reason", "initial"),
 	))
 
 	authSecret, err := authMethod.Login(ctx, client)
@@ -357,9 +363,8 @@ func (p *Provider) mapError(err error) error {
 	var respErr *api.ResponseError
 	if errors.As(err, &respErr) {
 		switch {
-		case respErr.StatusCode == http.StatusForbidden:
-			return fmt.Errorf("%w: %w", secret.ErrProviderAccessDenied, err)
-		case respErr.StatusCode == http.StatusUnauthorized:
+		case respErr.StatusCode == http.StatusForbidden,
+			respErr.StatusCode == http.StatusUnauthorized:
 			return fmt.Errorf("%w: %w", secret.ErrProviderAccessDenied, err)
 		case respErr.StatusCode == http.StatusNotFound:
 			// R2-H5: a 404 whose body contains either OpenBao's raw
@@ -555,9 +560,14 @@ func mapHealthReason(err error, resp *api.HealthResponse) string {
 				return "server uninitialized"
 			case http.StatusTooManyRequests, 473:
 				return "server standby"
-			case http.StatusServiceUnavailable:
-				return "server sealed"
 			}
+			// H3 (Codex 19:38): a raw 503 reaching the *api.ResponseError
+			// arm is the upstream/proxy-unavailable case (LB, istio-envoy,
+			// kube-proxy) and MUST fall through to "server unreachable"
+			// per FR-060 Table A "Any other non-200 → server unreachable".
+			// OpenBao normalizes real Sealed=true / Initialized=false /
+			// Standby=true into the decoded HEALTH BODY on HTTP 200, which
+			// is handled by the body-flag branches below.
 		}
 		return "server unreachable"
 	}

@@ -111,8 +111,14 @@ func loadConfig(configPath string) (*AppConfig, error) {
 		return nil, err
 	}
 
+	// FR-090 / M1: UnmarshalExact extends allow-list semantics from the
+	// nested openbao subtree (guarded by CheckLegacyFlatKeys above) to
+	// the full top-level broker config. Any unknown key — whether at the
+	// root or inside any registered section — surfaces as a decoder
+	// error instead of being silently discarded. Closes the "11-key
+	// deny-list != allow-list" CISO finding.
 	var cfg AppConfig
-	if err := v.Unmarshal(&cfg); err != nil {
+	if err := v.UnmarshalExact(&cfg); err != nil {
 		return nil, fmt.Errorf("unmarshalling config: %w", err)
 	}
 

@@ -381,19 +381,23 @@ func (m *TokenLifecycleManager) tryReauthLogin(ctx context.Context, attempt int,
 	// exactly one increment with a canonical bucket name, so the
 	// plan-drift guard (no free-form reason strings) is enforced at
 	// the type system via the renewalError* constants.
+	// L7 flatten: the original shape was an outer `if err == nil { switch { ... } }`
+	// wrapping a nested empty-token classification. A top-level switch with
+	// composite cases collapses both layers into one flat dispatch — same
+	// behaviour, no nesting, no duplicate `reason = renewalErrorEmptyClientToken`
+	// assignment. `if / else if / else` was considered but gocritic rewrites
+	// those back into a switch, so the switch form is canonical here.
 	reason := renewalErrorReauthLoginFailed
-	if err == nil {
-		switch {
-		case authSecret == nil || authSecret.Auth == nil:
-			reason = renewalErrorEmptyClientToken
-			err = errEmptyAuthResponse
-		default:
-			reason = renewalErrorEmptyClientToken
-			err = fmt.Errorf("openbao: reauth: %w: method=%q", errEmptyClientToken, m.authMethod.Name())
-		}
-	} else if errors.Is(err, errLookupSelfEmpty) ||
-		errors.Is(err, errLookupSelfTokenMismatch) ||
-		errors.Is(err, errLookupSelfMissingAccessor) {
+	switch {
+	case err == nil && (authSecret == nil || authSecret.Auth == nil):
+		reason = renewalErrorEmptyClientToken
+		err = errEmptyAuthResponse
+	case err == nil:
+		reason = renewalErrorEmptyClientToken
+		err = fmt.Errorf("openbao: reauth: %w: method=%q", errEmptyClientToken, m.authMethod.Name())
+	case errors.Is(err, errLookupSelfEmpty),
+		errors.Is(err, errLookupSelfTokenMismatch),
+		errors.Is(err, errLookupSelfMissingAccessor):
 		reason = renewalErrorLookupSelfFailed
 	}
 	m.recordRenewalError(ctx, reason)

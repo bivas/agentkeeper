@@ -7,6 +7,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // validConfig returns a minimally-valid Config (token auth) under the
@@ -650,6 +653,77 @@ func TestValidate_SkipVerifyWithCA_Accepted(t *testing.T) {
 	cfg.TLS.SkipVerify = true
 	cfg.TLS.CA.File = "/tmp/ca.pem"
 	require.NoError(t, cfg.Validate())
+}
+
+// TestTLSConfig_LogStartupAdvisories_SkipVerifyWithCA (T299 / L5):
+// the `skip_verify=true` + `tls.ca.file` set combination is valid
+// per Validate() but operationally ambiguous — the CA bundle is
+// ignored during the handshake. LogStartupAdvisories must emit one
+// INFO-level zap entry tagged `openbao.tls.skip_verify_with_ca` so
+// operators see the belt-and-braces posture in startup logs.
+func TestTLSConfig_LogStartupAdvisories_SkipVerifyWithCA(t *testing.T) {
+	core, recorded := observer.New(zapcore.InfoLevel)
+	logger := zap.New(core)
+
+	cfg := validConfig()
+	cfg.TLS.SkipVerify = true
+	cfg.TLS.CA.File = "/tmp/ca.pem"
+	cfg.TLS.LogStartupAdvisories(logger)
+
+	entries := recorded.FilterMessage("openbao.tls.skip_verify_with_ca").All()
+	require.Len(t, entries, 1,
+		"exactly one INFO entry must fire for skip_verify=true + ca.file set")
+	assert.Equal(t, zapcore.InfoLevel, entries[0].Level,
+		"advisory must be logged at INFO level — combination is diagnostic, not fatal")
+}
+
+// TestTLSConfig_LogStartupAdvisories_NoSkipVerify_Silent asserts that
+// LogStartupAdvisories is a no-op when `skip_verify=false`, even if a
+// CA file is set — a plain trust-anchor-only config is the standard
+// production shape and MUST NOT emit the belt-and-braces advisory.
+func TestTLSConfig_LogStartupAdvisories_NoSkipVerify_Silent(t *testing.T) {
+	core, recorded := observer.New(zapcore.InfoLevel)
+	logger := zap.New(core)
+
+	cfg := validConfig()
+	cfg.TLS.SkipVerify = false
+	cfg.TLS.CA.File = "/tmp/ca.pem"
+	cfg.TLS.LogStartupAdvisories(logger)
+
+	assert.Equal(t, 0, recorded.FilterMessage("openbao.tls.skip_verify_with_ca").Len(),
+		"no advisory must fire when skip_verify=false")
+}
+
+// TestTLSConfig_LogStartupAdvisories_SkipVerifyWithoutCA_Silent
+// asserts LogStartupAdvisories is a no-op for the skip_verify=true
+// + empty ca.file shape — that combination is rejected upstream by
+// Validate() so the advisory is unreachable in practice, but the
+// method MUST still short-circuit cleanly if called in isolation.
+func TestTLSConfig_LogStartupAdvisories_SkipVerifyWithoutCA_Silent(t *testing.T) {
+	core, recorded := observer.New(zapcore.InfoLevel)
+	logger := zap.New(core)
+
+	cfg := validConfig()
+	cfg.TLS.SkipVerify = true
+	cfg.TLS.CA.File = ""
+	cfg.TLS.LogStartupAdvisories(logger)
+
+	assert.Equal(t, 0, recorded.FilterMessage("openbao.tls.skip_verify_with_ca").Len(),
+		"no advisory must fire when skip_verify=true but ca.file is empty (Validate() rejects this shape)")
+}
+
+// TestTLSConfig_LogStartupAdvisories_NilLogger_Safe asserts the
+// method is a defensive no-op when called with a nil logger — the
+// openbao provider bootstrap path always sets a real logger (or a
+// zap.Nop), but library callers invoking LogStartupAdvisories
+// directly must not panic.
+func TestTLSConfig_LogStartupAdvisories_NilLogger_Safe(t *testing.T) {
+	cfg := validConfig()
+	cfg.TLS.SkipVerify = true
+	cfg.TLS.CA.File = "/tmp/ca.pem"
+	assert.NotPanics(t, func() {
+		cfg.TLS.LogStartupAdvisories(nil)
+	})
 }
 
 // TestValidate_KVPathPrefix_RejectsTraversal (T225): `kv.path_prefix`
