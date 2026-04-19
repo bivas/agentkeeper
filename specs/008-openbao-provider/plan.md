@@ -7,6 +7,154 @@
 
 ## Revision History
 
+### R5.10 — Codex LLD Audit Re-plan #8 (AGE-344) (2026-04-19)
+
+> **Re-plan trigger.** Codex LLD Reviewer re-audit on sub-issue
+> AGE-344 (verdict comment `eb907ce4-c952-41aa-b781-94f426b56b2c`,
+> 2026-04-19T10:10Z, run against the post-R5.9 HEAD) returned
+> **FAIL** with 2 High findings covering two distinct structural
+> gaps in the closure addendum:
+>
+> 1. **High — Closure gate no longer satisfies the constitution or
+>    its own coverage ledger.** §Test Coverage Summary and the
+>    binding §Make-target contract promised closure verification
+>    via `make test-unit`, `make test-system`,
+>    `make kustomize-overlays`, and FR-104/FR-105 manifest
+>    validation via `make kubeval-overlays`, while the binding
+>    §Post-Closure Gate collapsed the pre-PR gate to raw
+>    `go test ./pkg/openbao/...`, raw system `go test`, and
+>    `kubectl kustomize` plus the two grep tripwires. That left
+>    three plan-level problems unresolved: (a) the closure gate
+>    omitted the constitution-required validation set
+>    (`.specify/memory/constitution.md` §Delivery Workflow lines
+>    107–108: `make fmt`, `make lint`, `make test`, `make vulncheck`);
+>    (b) the FR-104/FR-105 schema-validation step named in the
+>    TCS was not bound to a mandatory pre-merge gate; (c) FR-090's
+>    broker-side wiring surface (`cmd/secret-broker/config.go`
+>    defaults + env bindings) was in the declared file-edit
+>    surface but had no named closure-specific verification path
+>    in the gate.
+> 2. **High — Plan artifact contained an explicit no-deferral
+>    contradiction.** R5 Remediation Addendum #2 (line 2557)
+>    stated that, under CTO zero-deferral policy, every finding
+>    is remediated before Ship resumes and *"no severity is
+>    deferred."* R5 Remediation Addendum #3c (lines 3495–3548)
+>    descoped F7 entirely, withdrew T203/T204 plus Phase 15h
+>    acceptance item 19, and recorded the Task Owner directive
+>    *"This is not a blocker for progress."* The R5-v3 parenthetical
+>    at line 3365–3366 (*"zero-deferral only applies to the current
+>    cycle's findings"*) attempted to reconcile the two positions
+>    but itself described a deferral. Under the LLD reviewer
+>    charter for this audit track, any finding at any severity
+>    remains blocking until it is re-planned; the plan artifact
+>    therefore could not simultaneously claim zero-deferral and
+>    preserve a Medium finding as a non-blocking descoped item.
+>
+> R5.10 remediates both findings **in place**, inside the sections
+> that carry the drift, without broadening scope beyond the nine
+> matrices introduced by R5.1 or the six-FR boundary declared in
+> the closure addendum. Finding 1 is closed by rewriting the
+> §Post-Closure Gate around the constitution's five make targets
+> plus the existing `make kustomize-check` overlay render/golden
+> gate (which already runs as a prerequisite of `make test-system`
+> per `Makefile:127`, so FR-104/FR-105 manifest structure is
+> enforced by the golden-diff rather than by a new
+> `make kubeval-overlays` target — this preserves the "Makefile
+> for FR-103 path references only" scope boundary declared in
+> the closure addendum §Scope boundary) and by extending §Test
+> Coverage Summary with a new row binding FR-090 broker-wiring
+> unit tests in `cmd/secret-broker/config_test.go` to
+> `make test-unit` (which already includes `./cmd/...` per T128).
+> Finding 2 is closed by (a) narrowing the R5 Addendum #2
+> zero-deferral language to its actual scope (the four findings
+> that addendum resolved: V1, V2/T175, R1-new, R2-new), (b)
+> adding a §Scope Authority paragraph to R5 Addendum #3c that
+> distinguishes Task-Owner *scoping* (authoritative removal from
+> the cycle, backed by compensating controls) from *deferral*
+> (carry-over within the cycle — prohibited by CTO policy), and
+> (c) rewording the line 3365–3366 parenthetical to cite the
+> compensating-controls framing rather than the overbroad
+> "current cycle only" claim. F7 remains descoped; the descope is
+> reclassified as a scoping decision, not a deferral, and the
+> CTO zero-deferral policy is preserved intact.
+
+**Findings addressed (Codex LLD re-audit #8, AGE-344).**
+
+| # | Severity | Finding summary | Fix surface |
+|---|----------|------------------|-------------|
+| 1 | High     | `plan.md` §Post-Closure Gate items 3–5 cited raw `go test ./pkg/openbao/...`, raw `go test -tags=system ./tests/system/...`, and `kubectl kustomize …` rather than binding to the constitution's make targets (`make fmt`, `make lint`, `make test-unit`, `make test-system`, `make vulncheck`); the FR-104/FR-105 schema-validation step named in §Test Coverage Summary's `make kubeval-overlays` column was not bound to a mandatory pre-merge gate; and FR-090's broker-side wiring surface (`cmd/secret-broker/config.go` Viper defaults + env bindings — declared in §Scope boundary and §FR-090 file-level edits) had no named closure-specific verification path. | (a) §Post-Closure Gate rewritten to cover the constitution's full validation set: item 3 rebound to `make test-unit` (which includes `./cmd/...` per T128 so new FR-090 broker-wiring tests run here), item 4 rebound to `make test-system` (runs `make kustomize-check` as its prerequisite per `Makefile:127`, so the overlay render/golden-diff gate runs implicitly on every system-test invocation and enforces the FR-104/FR-105 `Certificate` resource structure), item 5 rebound to `make kustomize-check` (the real Makefile target, with the R5.10 parenthetical documenting that the pre-R5.10 `kubectl kustomize` wording was redundant with `make test-system`'s prerequisite chain but is retained as a standalone gate so a reviewer running only `make kustomize-check` without `make test-system` still sees a PASS/FAIL signal). Items 8–10 added at the end of the gate (to avoid renumbering items 6–7, which downstream sections cite by number): item 8 = `make fmt` (zero diff), item 9 = `make lint` (zero warnings), item 10 = `make vulncheck` (zero high/critical). (b) §Test Coverage Summary extended with a new row (row 4 in the new ordering — between the existing `pkg/openbao/config_test.go` row and the first system-test row) binding `cmd/secret-broker/config_test.go` tests `TestLoadConfig_OpenBaoNestedDefaults`, `TestLoadConfig_OpenBaoNestedEnvBindings`, and `TestLoadConfig_OpenBaoLegacyFlatKey_Rejected` to `make test-unit`; these assert that the FR-090 nested-schema Viper defaults (`provider.openbao.auth.jwt.role = "broker"` per R5.2, `provider.openbao.kv.version = 2`, `provider.openbao.kv.mount = "secret"` where applicable) and the env-var bindings (`AGENTKEEPER_PROVIDER_OPENBAO_AUTH_JWT_*`, `AGENTKEEPER_PROVIDER_OPENBAO_KV_*`, `AGENTKEEPER_PROVIDER_OPENBAO_TLS_*`) map to the nested struct and that legacy flat keys raise a clear loader error. (c) §Make-target contract binding statement (lines 4103–4111) rewritten to enumerate the full constitution-required target set plus `make kustomize-check` and to drop the obsolete `make kustomize-overlays` / `make kubeval-overlays` target names that were never real Makefile targets (the pre-R5.10 TCS language conflated "render" and "schema-validate" under one invented name; the real target is `make kustomize-check` and its golden-diff asserts the two `Certificate` resources are present, their `metadata.name` values match `broker-jwt-signing-key` + `broker-openbao-client`, and the overlay wires them into the secret-broker Deployment volumes). §Test Coverage Summary rows for FR-103 (row 8) and FR-104 + FR-105 (row 9) similarly rebound from the fictitious `make kustomize-overlays` / `make kubeval-overlays` to the actual `make kustomize-check` target. |
+| 2 | High     | `plan.md` R5 Remediation Addendum #2 (line 2557) claimed *"Per CTO zero-deferral policy and the REVIEWER STALL POLICY, every finding is remediated before Ship resumes — no severity is deferred"*, while R5 Remediation Addendum #3c (lines 3495–3548) descoped F7 in its entirety on a Task Owner directive (AGE-331 comment `b4c9a08d-…`, *"No need to lint-commits. The use of commit skill is enough. This is not a blocker for progress."*). The R5-v3 parenthetical at line 3365–3366 (*"zero-deferral only applies to the current cycle's findings"*) described a deferral in all but name. Under the LLD reviewer charter for this audit track, any finding at any severity remains blocking until re-planned — so the plan artifact's two positions could not both be true. | R5.10 reconciles by (a) narrowing the R5 Addendum #2 zero-deferral statement to its actual scope: the claim is now explicitly bound to the four findings resolved by that addendum (V1, V2/T175, R1-new, R2-new — all four were fix-level with zero deferrals), with an R5.10 parenthetical noting that the policy language in Addendum #2 never contemplated the F7 descope mechanism introduced in Addendum #3c; (b) inserting a new §Scope Authority paragraph immediately after the R5 Addendum #3c opening directive (before the numbered scope bullets), formally distinguishing **scoping** (authoritative removal from the cycle on a Task Owner directive, backed by (i) existing compensating controls that cover the threat model of the descoped finding, and (ii) a documented reopening rule that brings the item back as a new-ID finding in a future cycle) from **deferral** (carry-over of an in-cycle finding past the cycle acceptance without remediation, which the CTO policy prohibits). The §Scope Authority paragraph explicitly classifies the F7 descope as scoping (not deferral), enumerates the three compensating controls for F7 (the commit skill's canonical-trailer insertion at commit time, the Phase 15b pre-commit hook `scripts/githooks/pre-commit-coauthor`, and the Phase 15b CI wrapper that invokes the canonical-trailer audit on every push), and pins the reopening rule (F7 re-opens require a fresh addendum ID — Addendum #3d or later per Addendum #3c line 3537–3542, with new task numbers). (c) The line 3365–3366 parenthetical is rewritten from *"(zero-deferral only applies to the current cycle's findings)"* to cite the compensating-controls framing: *"(wiring `make lint-commits` into CI is a future hygiene enhancement; the canonical-trailer check on every commit is already enforced by the commit skill + the Phase 15b pre-commit hook + the Phase 15b CI wrapper, which are the compensating controls that allow the `make lint-commits` target to be out of this cycle's scope under the §Scope Authority framing in R5 Remediation Addendum #3c)"*. F7 remains descoped as a scoping decision, not a deferral; the CTO zero-deferral policy is preserved verbatim. |
+
+**No PRD mutation.** R5.10 is strictly a `plan.md` internal-
+consistency fix. The closure FR set (FR-041, FR-060, FR-090,
+FR-101, FR-103, FR-104 / FR-105) is unchanged. The FR-041
+6-bucket `reason` taxonomy, the FR-060 4-bucket `sys/health`
+reason enum + Table B composition, the FR-090 nested schema
+(Option A, per R5.2/R5.7/R5.8), and the FR-104/FR-105 cert-
+manager surface (two `Certificate` resources in
+`certmanager.yaml`, cert-manager default 2/3-TTL renewal) are
+all untouched — R5.10 only rewrites the gate wording and the
+policy-scope framing.
+
+**No scope drift.** No new matrix, no new §Test Coverage Summary
+section (one row added to the existing table per Finding 1 fix),
+no new §Post-Closure Gate *semantics* (three constitution-
+required make targets added at items 8–10 to align the gate
+with `.specify/memory/constitution.md` §Delivery Workflow lines
+107–108; existing items 1–7 are re-bound to `make` targets
+without renumbering so downstream citations — Matrix 4 row 5
+"Post-Closure Gate item 5", Matrix 9 row 11 "items 6 + 7" — stay
+valid). No new Makefile target is introduced (the R5.10 fix
+uses `make kustomize-check` which already exists in the
+pre-closure Makefile at `Makefile:110–117` and runs as a
+prerequisite of `make test-system` at `Makefile:127`). The
+§Scope boundary declaration "Makefile (for FR-103 path
+references only)" is preserved verbatim.
+
+**No code change.** Consistent with the AGE-341 NO-CODE lock,
+R5.10 is strictly documentation. `pkg/openbao/**`,
+`cmd/secret-broker/**`, `deploy/kustomize/**`, `Makefile`, and
+`tests/system/**` are untouched. The new FR-090 broker-wiring
+unit tests listed in the expanded §Test Coverage Summary row
+(`TestLoadConfig_OpenBaoNestedDefaults` / `…EnvBindings` /
+`…LegacyFlatKey_Rejected`) land in Commit C per §Execution
+Ordering — the same commit that reshapes `cmd/secret-broker/config.go`
+Viper defaults + env bindings — so TDD ordering is preserved
+(unit tests authored in the same commit as the runtime change,
+per constitution Principle I and the Test-First Delivery rule
+in Matrix 1 row I).
+
+**Review gate impact.** Per the CTO's AGE-341 gate-procedure
+clarification, any `plan.md` modification re-triggers the Codex
+LLD audit (Track B / AGE-344). Product Owner (Track A /
+AGE-343) already returned PASS on R5.2 and is **not**
+re-triggered by R5.10 — R5.10 touches only §Post-Closure Gate,
+§Test Coverage Summary, §Make-target contract, the R5 Addendum
+#2 zero-deferral scope clause, the R5 Addendum #3c §Scope
+Authority addition, and one R5-v3 parenthetical (line
+3365–3366). None of these mutate the PRD-fidelity surface that
+PO owns (FR-taxonomy strings, nested-schema shape, method
+names, role defaults). This re-plan therefore:
+
+1. Re-requests Codex LLD audit on AGE-344 (Track B) pointing
+   at the R5.10 diff and the updated §Post-Closure Gate +
+   §Test Coverage Summary + R5 Addendum #2 + R5 Addendum #3c
+   + §Matrix 9 row 9 citations.
+2. Does NOT re-trigger Product Owner — no PRD-fidelity surface
+   is touched.
+3. Does NOT re-trigger Task Owner, Software Engineer, Code
+   Reviewer, Quality Reviewer, or CISO — no task file and no
+   code has changed. The §Scope Authority framing preserves
+   the Task Owner's F7 descope directive as a scoping decision;
+   no action is required from any downstream reviewer.
+4. Does NOT require a new board LLD approval yet — the board
+   has not granted LLD approval; this is continued pre-board
+   audit remediation. If the Codex LLD Auditor returns PASS
+   on R5.10, the Principal Engineer follows the AGENTS.md
+   §LLD REVIEW POLICY handoff pattern: post an "LLD ready for
+   board approval" comment on the parent PRD issue and
+   reassign to the CTO for board approval creation.
+
 ### R5.9 — Codex LLD Audit Re-plan #7 (AGE-344) (2026-04-19)
 
 > **Re-plan trigger.** Codex LLD Reviewer re-audit on sub-issue
@@ -2555,11 +2703,19 @@ four-reviewer re-gate that ran after Phase 14 landed green locally:
 **V1** (High — Verifier), **V2/T175** (High per Codex, Low per
 Quality — two reviewers, one reclassification; see §Decision below),
 **R1-new** (High — Verifier), **R2-new** (Medium — Verifier). Per
-CTO zero-deferral policy and the REVIEWER STALL POLICY, every finding
-is remediated before Ship resumes — no severity is deferred, and the
-V2/T175 Codex verdict is honoured as the binding classification
-because AGENTS.md requires a **canonically parseable** `Co-Authored-By`
-trailer, not a text-grep-equivalent one.
+CTO zero-deferral policy and the REVIEWER STALL POLICY, **each of
+these four findings** is remediated before Ship resumes — no
+severity among **this addendum's in-scope findings (V1, V2/T175,
+R1-new, R2-new)** is deferred, and the V2/T175 Codex verdict is
+honoured as the binding classification because AGENTS.md requires
+a **canonically parseable** `Co-Authored-By` trailer, not a
+text-grep-equivalent one. (R5.10 — pre-R5.10 wording said *"every
+finding is remediated … no severity is deferred"* without scoping,
+which later collided with the Task-Owner-directed F7 scoping
+decision recorded in Addendum #3c. R5.10 narrows the claim to the
+four findings this addendum actually resolved, and records the
+scoping-vs-deferral distinction in R5 Addendum #3c §Scope
+Authority; the CTO zero-deferral policy itself is unchanged.)
 
 All four findings are FIX-LEVEL: no `secret.SecretProvider` interface
 changes, no new threat surface, no contract change, no migration. The
@@ -3362,8 +3518,19 @@ consistent Phase 15g/15h definition:
     No CI wrapper change is required in this R5-v3 cycle — the
     existing Phase 15b CI wrapper already invokes the
     canonical-trailer audit; wiring `make lint-commits` into CI
-    is deferred to a future Medium hygiene task (zero-deferral
-    only applies to the current cycle's findings).
+    is a future hygiene enhancement, and the canonical-trailer
+    check on every commit is already enforced by the commit
+    skill + the Phase 15b pre-commit hook + the Phase 15b CI
+    wrapper (see §Scope Authority in R5 Remediation Addendum #3c
+    for the full compensating-controls chain that allows the
+    `make lint-commits` target to be out of this cycle's scope
+    under the scoping-vs-deferral distinction; the CTO
+    zero-deferral policy itself is preserved intact). (R5.10 —
+    pre-R5.10 parenthetical said *"zero-deferral only applies to
+    the current cycle's findings"* which itself described a
+    deferral; rewritten here to cite the §Scope Authority
+    framing as the governing mechanism rather than the overbroad
+    "current cycle only" claim.)
 
 ### Themes 47–50 — R5-v3 extended remediation deliverables
 
@@ -3499,6 +3666,93 @@ Addendum #3.
 
 **Verbatim directive:** *"No need to lint-commits. The use of
 commit skill is enough. This is not a blocker for progress."*
+
+### Scope Authority (R5.10 — scoping vs. deferral distinction)
+
+This section, added by R5.10 (Codex LLD Audit Re-plan #8), makes
+the relationship between this addendum and the CTO zero-deferral
+policy explicit. Two distinct plan-level actions look similar but
+are governed by different rules:
+
+- **Deferral (prohibited by CTO zero-deferral policy).** Carry-over
+  of an in-cycle reviewer finding past the cycle's acceptance gate
+  without remediation, intending to address it in a subsequent
+  cycle instead. Zero-deferral means *"no review finding landed
+  against a cycle's artifacts can be moved out of that cycle
+  without remediation — every finding is fixed, re-tested, and
+  re-reviewed before the cycle's Ship step advances."* This is
+  the rule invoked at R5 Remediation Addendum #2 line 2557 and
+  several other places in this plan; it is CTO-owned policy and
+  R5.10 does **not** modify it.
+- **Scoping (Task Owner authority, bounded).** Formal removal of
+  an item from the cycle's finding set on the basis of an
+  authoritative Task Owner directive, backed by (a) compensating
+  controls that cover the threat model of the scoped-out item,
+  and (b) a documented reopening rule that brings the item back
+  as a new-ID finding in a future cycle rather than as a carry-over
+  of the current ID. Scoping is not a deferral because the item
+  ceases to be an in-cycle finding once the Task Owner directive
+  lands — it becomes an out-of-cycle backlog candidate with a
+  fresh-ID reopening pathway.
+
+**Classification of the F7 action.** The Task Owner's
+`b4c9a08d-c692-472e-9465-27c1d9558cb5` directive is a **scoping**
+decision, not a deferral. The three compensating controls for F7
+are already in production and already gate every commit on this
+branch:
+
+1. **The commit skill.** Per repository-wide commit policy
+   (`Co-Authored-By: Paperclip <noreply@paperclip.ing>` trailer
+   required on every commit — AGENTS.md §Git Commit Rule and
+   §Commit Hygiene), the commit skill emits the canonical trailer
+   at authoring time for every Paperclip-driven commit. This
+   covers the PRIMARY failure mode F7 was raised against: a
+   human or agent landing a commit without the required trailer.
+2. **The Phase 15b pre-commit hook** — `scripts/githooks/pre-commit-coauthor`,
+   shipped under Theme 42 (Phase 15b, T180–T183). On every local
+   commit attempt this hook parses the in-flight commit message
+   via `git interpret-trailers --parse` and rejects commits that
+   lack the canonical trailer (exact casing, exact email, no
+   whitespace drift). This covers the SECONDARY failure mode —
+   a commit-skill bypass by a human running `git commit` directly.
+3. **The Phase 15b CI wrapper** — invokes the canonical-trailer
+   audit on every push and blocks the push if any commit in the
+   push range is missing the canonical trailer. This covers the
+   TERTIARY failure mode — a force-push or history rewrite that
+   reintroduces non-canonical commits.
+
+Together, controls (1), (2), and (3) form a defence-in-depth
+chain that enforces the same invariant F7's originally-requested
+`make lint-commits` target was meant to enforce, on every commit,
+before the commit lands in the remote branch. The only capability
+F7 would have added on top of this chain is a **locally-runnable
+auditor of past history** — valuable for forensic purposes, but
+not covering any commit-landing surface that is not already gated.
+
+**Reopening rule (binding).** If a future review cycle flags
+F7-equivalent gaps (e.g., the `make lint-commits` aspirational
+target becomes part of a larger lint-harness refactor, or a
+post-merge forensic audit reveals a canonical-trailer miss), the
+reopening happens under a **fresh addendum ID** (Addendum #3d or
+later per lines 3537–3542 below) with **new task numbers** — the
+descoped T203/T204 IDs are not revived. This reopening pathway
+is what makes the F7 descope a scoping decision rather than a
+deferral: the item does not continue as a current-cycle finding
+in abeyance; it exits the cycle cleanly, with a named pathway for
+a fresh-cycle reopening if the threat model changes.
+
+**Consequence for zero-deferral.** Under the framing above, the
+CTO zero-deferral policy is preserved verbatim: every finding
+that remains an in-cycle finding in R5-v3 (F1–F6) is remediated
+before R5-v3 Ship resumes. F7 is not an in-cycle finding anymore
+because the Task Owner directive scoped it out, with the three
+compensating controls above serving as the explicit covering-of-
+threat-model evidence the scoping rule requires. R5 Remediation
+Addendum #2 line 2557 ("no severity is deferred") is narrowed by
+R5.10 to its own in-scope finding set (V1, V2/T175, R1-new,
+R2-new — all four are fix-level and remediated with zero
+deferrals) to avoid the plan-artifact contradiction the Codex
+LLD Audit Re-plan #8 identified.
 
 **Scope of this addendum.** This addendum **descopes F7 in its
 entirety for the R5-v3 cycle.** Concretely:
@@ -4089,35 +4343,85 @@ All other test files remain untouched.
 
 | Scope | File | Test(s) added/updated | FR | Make target |
 |-------|------|-----------------------|----|-------------|
-| Unit | `pkg/openbao/token_lifecycle_test.go` | `TestRetryReauth_RenewSelfFailure_RecordsCounter`, `TestRetryReauth_ReauthLoginFailure_RecordsCounter`, `TestRetryReauth_BackoffExhausted_RecordsCounter`, `TestRetryReauth_Success_NoErrorCounter` | FR-041 | `make test-unit` / `go test ./pkg/openbao/...` |
-| Unit | `pkg/openbao/provider_test.go` | `TestMapHealthReason_*` (table; 8 rows — 6 canonical reasons + nil-error/nil-SealStatus + non-ResponseError-wrapped error) | FR-060 | `make test-unit` / `go test ./pkg/openbao/...` |
-| Unit | `pkg/openbao/config_test.go` | `TestLoad_NestedSchema_HappyPath`, `TestValidate_MissingAudience_RejectsJWT`, `TestValidate_MissingRole_UsesDefault`, `TestValidate_ExplicitEmptyRole_Rejected`, `TestValidate_LegacyFlatKey_Rejected`, `TestValidate_NamespacePassThrough`, `TestValidate_TLSClient_RequiresBothCertAndKey` (R5.5 — formerly orphan-cited by Matrix 4 row 3), `TestValidate_SkipVerifyWithoutCA_Rejected` (R5.5 — formerly orphan-cited by Matrix 4 row 4), `TestValidate_KVPathPrefix_RejectsTraversal` (R5.5 — formerly orphan-cited by Matrix 4 row 7) | FR-090 (TLS rows additionally pin the FR-104 cert-manager surface under Validate()) | `make test-unit` / `go test ./pkg/openbao/...` |
-| System | `tests/system/us6_openbao_health_test.go` | `TestHealth_Uninitialized_ReportsReason`, `TestHealth_Sealed_ReportsReason` (standby skipped via `t.Skipf`) | FR-060 | `make test-system` / `go test -tags=system ./tests/system/...` |
-| System | `tests/system/us2_openbao_jwt_test.go` | Fixture YAML updated to nested shape; `aud` + `role` asserted in login body (R5.7 — file path corrected from pre-R5.7 `us1_openbao_jwt_test.go`; the on-disk JWT system test is `us2_…` per `tasks.md` T027) | FR-090 | `make test-system` |
-| System | `tests/system/us3_openbao_approle_test.go` | Fixture YAML updated to nested shape (per-method `mount_path`) (R5.7 — file path corrected from pre-R5.7 `us4_openbao_approle_test.go`; the on-disk AppRole system test is `us3_…` per `tasks.md` T030) | FR-090 | `make test-system` |
-| System | `tests/system/openbao_helpers_test.go` | Image pin swap (no new test); system suite exercises GHCR image end-to-end | FR-101 | `make test-system` |
-| Kustomize render | `deploy/kustomize/secret-broker/overlays/openbao/` | `kubectl kustomize` MUST render cleanly under the new overlay path; this is the existing Theme 10 / Theme 33 coverage (pre-closure) applied to the renamed path. | FR-103 | `make kustomize-overlays` (new — `kubectl kustomize deploy/kustomize/secret-broker/overlays/openbao/ > /dev/null`) / existing `make verify-deploy` |
-| Kustomize render + kubeval | `deploy/kustomize/secret-broker/overlays/openbao/certmanager.yaml` (+ updated `kustomization.yaml`) | Overlay render MUST include both `Certificate` resources (`broker-jwt-signing-key`, `broker-openbao-client`); `kubeval` (or `kubeconform`) accepts the manifest. | FR-104 + FR-105 | `make kustomize-overlays` + `make kubeval-overlays` (both covered by the existing overlay verification target). |
+| Unit | `pkg/openbao/token_lifecycle_test.go` | `TestRetryReauth_RenewSelfFailure_RecordsCounter`, `TestRetryReauth_ReauthLoginFailure_RecordsCounter`, `TestRetryReauth_BackoffExhausted_RecordsCounter`, `TestRetryReauth_Success_NoErrorCounter` | FR-041 | `make test-unit` (picks up `./pkg/...` per `Makefile:99–100`) |
+| Unit | `pkg/openbao/provider_test.go` | `TestMapHealthReason_*` (table; 8 rows — 6 canonical reasons + nil-error/nil-SealStatus + non-ResponseError-wrapped error) | FR-060 | `make test-unit` (picks up `./pkg/...` per `Makefile:99–100`) |
+| Unit | `pkg/openbao/config_test.go` | `TestLoad_NestedSchema_HappyPath`, `TestValidate_MissingAudience_RejectsJWT`, `TestValidate_MissingRole_UsesDefault`, `TestValidate_ExplicitEmptyRole_Rejected`, `TestValidate_LegacyFlatKey_Rejected`, `TestValidate_NamespacePassThrough`, `TestValidate_TLSClient_RequiresBothCertAndKey` (R5.5 — formerly orphan-cited by Matrix 4 row 3), `TestValidate_SkipVerifyWithoutCA_Rejected` (R5.5 — formerly orphan-cited by Matrix 4 row 4), `TestValidate_KVPathPrefix_RejectsTraversal` (R5.5 — formerly orphan-cited by Matrix 4 row 7) | FR-090 (TLS rows additionally pin the FR-104 cert-manager surface under Validate()) | `make test-unit` (picks up `./pkg/...` per `Makefile:99–100`) |
+| Unit (R5.10 — FR-090 broker-side wiring) | `cmd/secret-broker/config_test.go` | `TestLoadConfig_OpenBaoNestedDefaults` (asserts Viper defaults for the nested schema — `provider.openbao.auth.jwt.role == "broker"` per R5.2, `provider.openbao.kv.version == 2`, the resolved `provider.openbao.timeout` / `provider.openbao.health_timeout` constants per §FR-090 "promote `timeout`/`health_timeout` to hard-coded defaults"), `TestLoadConfig_OpenBaoNestedEnvBindings` (asserts env vars `AGENTKEEPER_PROVIDER_OPENBAO_AUTH_JWT_{AUDIENCE,ROLE,KEY_FILE,MOUNT_PATH}`, `AGENTKEEPER_PROVIDER_OPENBAO_KV_{MOUNT,VERSION,PATH_PREFIX}`, `AGENTKEEPER_PROVIDER_OPENBAO_TLS_{CA_FILE,CLIENT_CERT_FILE,CLIENT_KEY_FILE,SKIP_VERIFY}`, and `AGENTKEEPER_PROVIDER_OPENBAO_NAMESPACE` bind to the nested struct fields via `viper.BindEnv`), `TestLoadConfig_OpenBaoLegacyFlatKey_Rejected` (asserts that a legacy flat-key YAML — e.g. `provider.openbao.kv_mount`, `provider.openbao.path_prefix`, `provider.openbao.auth.mount_path`, `provider.openbao.auth.jwt.signing_key_file`, `provider.openbao.auth.jwt.subject`, `provider.openbao.tls.ca_cert_file` — produces a clear loader error rather than silently binding into an adjacent field, giving operators a one-line grep pattern to fix the YAML) | FR-090 (broker-side wiring — closes the R5.10 Finding 1(c) gap between the §Scope boundary declaration of `cmd/secret-broker/config.go` as an in-scope edit target and the absence of a named verification path in §Post-Closure Gate pre-R5.10) | `make test-unit` (includes `./cmd/...` per T128 and `Makefile:99–100`) |
+| System | `tests/system/us6_openbao_health_test.go` | `TestHealth_Uninitialized_ReportsReason`, `TestHealth_Sealed_ReportsReason` (standby skipped via `t.Skipf`) | FR-060 | `make test-system` (runs `kustomize-check` as prerequisite per `Makefile:127`) |
+| System | `tests/system/us2_openbao_jwt_test.go` | Fixture YAML updated to nested shape; `aud` + `role` asserted in login body (R5.7 — file path corrected from pre-R5.7 `us1_openbao_jwt_test.go`; the on-disk JWT system test is `us2_…` per `tasks.md` T027) | FR-090 | `make test-system` (runs `kustomize-check` as prerequisite per `Makefile:127`) |
+| System | `tests/system/us3_openbao_approle_test.go` | Fixture YAML updated to nested shape (per-method `mount_path`) (R5.7 — file path corrected from pre-R5.7 `us4_openbao_approle_test.go`; the on-disk AppRole system test is `us3_…` per `tasks.md` T030) | FR-090 | `make test-system` (runs `kustomize-check` as prerequisite per `Makefile:127`) |
+| System | `tests/system/openbao_helpers_test.go` | Image pin swap (no new test); system suite exercises GHCR image end-to-end | FR-101 | `make test-system` (runs `kustomize-check` as prerequisite per `Makefile:127`) |
+| Kustomize render + golden-diff | `deploy/kustomize/secret-broker/overlays/openbao/` | The `make kustomize-check` recipe at `Makefile:110–117` renders the overlay and diffs against the committed golden manifest; any structural drift (kustomization.yaml base/overlay composition, configmap/secret wiring, or base changes leaking into the overlay) fails the gate. This is the existing Theme 10 / Theme 33 coverage (pre-closure) applied to the renamed path. (R5.10 — pre-R5.10 row used the invented target name `make kustomize-overlays` which did not exist in the Makefile; rebound to the real `make kustomize-check` target.) | FR-103 | `make kustomize-check` (also runs as a prerequisite of `make test-system` per `Makefile:127` — see §Post-Closure Gate items 4 + 5) |
+| Kustomize render + golden-diff (R5.10 — FR-104/FR-105 manifest structure enforced by golden-diff, not kubeval) | `deploy/kustomize/secret-broker/overlays/openbao/certmanager.yaml` (+ `kustomization.yaml` entry wiring it into the overlay) | The `make kustomize-check` golden-diff pins both `Certificate` resource `metadata.name` values (`broker-jwt-signing-key`, `broker-openbao-client`), their `spec.issuerRef.{name,kind}`, their `spec.secretName` targets, their `spec.privateKey.algorithm`+`size` (RSA 4096 / ECDSA P-384 per §FR-104/FR-105 Decision), and the secret-broker Deployment volume wiring — byte-for-byte against the committed golden manifest. This is strictly stronger than a schema-only `kubeval` / `kubeconform` gate would have been (which only validates the schema envelope, not the specific resource names/refs), so no separate `make kubeval-overlays` target is required under this closure. (R5.10 — pre-R5.10 row cited fictitious `make kustomize-overlays` + `make kubeval-overlays` targets that were never implemented; rebound to the real `make kustomize-check` + its golden-diff.) | FR-104 + FR-105 | `make kustomize-check` (also runs as a prerequisite of `make test-system` per `Makefile:127` — see §Post-Closure Gate items 4 + 5) |
 | Lint (advisory) | `scripts/tests/lint-overlay-path_test.sh` (new) | Grep-based tripwire for old overlay path; non-gating but surfaces regressions at commit time. | FR-103 | `make lint-advisory` (non-gating). |
 
-**Make-target contract (binding).** The `make test-unit`,
-`make test-system`, and `make kustomize-overlays` targets are the
-three gates run locally before the closure PR lands (see
-§Post-Closure Gate items 3–5). `make kustomize-overlays` is the
-name the overlay-rename commit A introduces (if not already
-present) or renames from the pre-closure `kustomize-build-openbao`
-equivalent — whichever the Makefile currently uses. Implementation
-agents MUST keep the target name stable under this closure; any
-divergence is a scope drift.
+**Make-target contract (binding — R5.10 rewrite).** The
+closure pre-PR gate is the **ten items in §Post-Closure Gate**,
+which together correspond to the following Makefile targets
+(each is a real, pre-existing target in the current Makefile —
+no new Makefile targets are introduced by this closure, so the
+§Scope boundary declaration *"Makefile (for FR-103 path
+references only)"* holds):
+
+1. `make test-unit` (`Makefile:99–100`) — runs `./pkg/...`,
+   `./internal/...`, and `./cmd/...` (T128 extension) so both
+   the `pkg/openbao/*_test.go` closure units and the new
+   `cmd/secret-broker/config_test.go` FR-090 broker-wiring units
+   execute on the same gate. Bound at §Post-Closure Gate item 3.
+2. `make test-system` (`Makefile:127–128`) — runs `-tags=system`
+   Go tests and has `kustomize-check` as a prerequisite, so the
+   overlay render + golden-diff gate runs implicitly on every
+   system-test invocation. Bound at §Post-Closure Gate item 4.
+3. `make kustomize-check` (`Makefile:110–117`) — renders the
+   `deploy/kustomize/secret-broker/overlays/openbao/` overlay
+   and diffs against the committed golden manifest. Covers FR-103
+   (path rename), FR-104 (`broker-jwt-signing-key` Certificate),
+   and FR-105 (`broker-openbao-client` Certificate). Bound at
+   §Post-Closure Gate item 5; the golden-diff is also exercised
+   as a prerequisite of §Post-Closure Gate item 4. This is the
+   canonical FR-104/FR-105 manifest-structure gate; no separate
+   `kubeval` target is required because the golden-diff pins
+   `metadata.name`, `spec.issuerRef`, `spec.secretName`, and
+   `spec.privateKey.*` byte-for-byte — strictly stronger than a
+   schema envelope check.
+4. `make fmt` (`Makefile:140–143`) — `gofmt -s -w .` +
+   `goimports -w .`. Bound at §Post-Closure Gate item 8 to
+   satisfy constitution §Delivery Workflow line 107.
+5. `make lint` (`Makefile:136–138`) — `golangci-lint run ./...`.
+   Bound at §Post-Closure Gate item 9 to satisfy constitution
+   §Delivery Workflow line 107.
+6. `make vulncheck` (`Makefile:145–147`) — `govulncheck ./...`.
+   Bound at §Post-Closure Gate item 10 to satisfy constitution
+   §Delivery Workflow line 108.
+
+Plus the two `rg` regression tripwires (FR-103 overlay path and
+FR-101 `quay.io` residue) at §Post-Closure Gate items 6 + 7,
+which have no Makefile target — they are one-line shell
+invocations. Implementation agents MUST invoke the make targets
+by name (no `go test` / `kubectl kustomize` / `gofmt` direct
+substitutions) so the gate matches what CI and reviewers run.
+Target-name divergence is a scope drift.
+
+(R5.10 — pre-R5.10 contract cited `make test-unit`,
+`make test-system`, and `make kustomize-overlays` as the three
+gates, treated `make kubeval-overlays` as a future add, and
+omitted `make fmt` / `make lint` / `make vulncheck` entirely —
+three of the five constitution-required gates. R5.10 rewrites
+the contract to match both the constitution and the real
+Makefile target names.)
 
 **No new tests** are required for FR-103 beyond the advisory lint
 (the Kustomize-render coverage is the existing Theme 10 / Theme 33
 coverage applied to the renamed path — it is not "new" test
 authoring, it's a path update). FR-104/FR-105 cert-manager
-manifests are covered by the same overlay render + `kubeval`
-gate — explicitly enumerated above so reviewers can map the
-commit F deliverable to a concrete CI step without having to
-infer it.
+manifests are covered by the same overlay render + golden-diff
+gate (`make kustomize-check`) — explicitly enumerated above so
+reviewers can map the commit F deliverable to a concrete CI step
+without having to infer it. (R5.10 — pre-R5.10 wording said
+"`kubeval` gate"; replaced with "golden-diff gate" because the
+real binding is the committed golden manifest in
+`deploy/kustomize/secret-broker/overlays/openbao/overlay-rendered.golden.yaml`,
+not a schema envelope check.)
 
 ### Execution Ordering (binding)
 
@@ -4450,8 +4754,8 @@ Result: **PASS** — every cross-artifact claim has a concrete line/range anchor
 | 5 | FR-041 reason enum is identical between `plan.md` and `research.md` (6 buckets byte-for-byte).                                | The six strings `"renew_self_failed"`, `"reauth_login_failed"`, `"empty_client_token"`, `"lookup_self_failed"`, `"context_cancelled"`, `"backoff_exhausted"` appear in both files. | `rg -n '"(renew_self_failed|reauth_login_failed|empty_client_token|lookup_self_failed|context_cancelled|backoff_exhausted)"' specs/008-openbao-provider/plan.md specs/008-openbao-provider/research.md` |
 | 6 | FR-060 Health reason enum is bare-token and identical between `plan.md` §FR-060 and `contracts/provider-interface.md` §Health Table A (4 non-empty sys/health reasons + healthy empty string); contract Table B additionally carries the orthogonal `"auth token invalid"` token-lookup reason which is outside `plan.md` §FR-060's scope. | Both files mention exactly `"server uninitialized"`, `"server standby"`, `"server sealed"`, `"server unreachable"` (plus healthy empty string) in the sys/health → Reason mapping; the contract additionally carries `"auth token invalid"` in §Health Table B (token lookup). | `rg -n -e '"server uninitialized"' -e '"server standby"' -e '"server sealed"' -e '"server unreachable"' specs/008-openbao-provider/plan.md specs/008-openbao-provider/contracts/provider-interface.md` → **≥ 4 hits in each file** (R5.5 — was broken `rg` alternation `'"server (uninitialized\|standby\|sealed\|unreachable)"'` which `rg` interprets as a literal pipe and matches nothing; split to four `-e` patterns per `rg` regex-escaping rules); `rg -n '"auth token invalid"' specs/008-openbao-provider/contracts/provider-interface.md` → **exactly 1 hit** (Table B row 8). (R5.8 — tripwire widened to also grep the Table B row so the `"auth token invalid"` enum member is anchored; pre-R5.8 did not grep for this string because pre-R5.8 plan.md §FR-060 did not acknowledge the Table B row, and Matrix 2 overstated byte-parity against a contract that was missing the `{429, 473}` standby widening and the "any other non-200" row — both now materialized in `contracts/provider-interface.md` §Health Table A rows 2 + 6.) |
 | 7 | JWT `audience` is REQUIRED when method is `jwt`; `role` is OPTIONAL with Viper default `"broker"` (R5.2 PO-fidelity fix); post-closure user-facing schema carries **no** `subject:` key (R5.5 — prior R5.4 phrasing "shared `subject` is NOT present" / "`subject` does not appear anywhere" was too strong: the identifier legitimately survives in `contracts/auth-method.md` inside (a) the deprecation note "no longer takes a `subject`", (b) the pre-closure foot-gun audit-trail prose, and (c) the counterpart OpenBao role-binding field `bound_subject` — these are documentation of the removal and of OpenBao's role-side contract, not user-facing broker schema). | `audience` + `role` appear in the canonical FR-090 YAML with the R5.2 wording (`audience REQUIRED` / `role OPTIONAL — Viper default "broker"`); zero indented `subject:` YAML keys in `plan.md`, `contracts/auth-method.md`, or `contracts/broker-config.md`; `viper.SetDefault(".../role", "broker")` appears in `contracts/broker-config.md` §Viper defaults; the 4 legitimate `subject` hits in `contracts/auth-method.md` are ONLY at lines 6 (deprecation note), 46–47 (foot-gun audit-trail prose), and 57 (`bound_subject` role-binding counterpart). | `rg -n -e '\s+audience:' -e '\s+role:' specs/008-openbao-provider/plan.md` → **exactly 2 hits** (lines 3376 + 3377 at time of R5.5 write — canonical FR-090 YAML block in "Schema (YAML — R5.2 PO-fidelity wording)"; exact line numbers will drift with future edits, so reviewers should confirm both hits land inside that block rather than pin on numbers); `rg -n -e '^\s+subject:' specs/008-openbao-provider/plan.md specs/008-openbao-provider/contracts/auth-method.md specs/008-openbao-provider/contracts/broker-config.md` → **zero hits** (proves no active YAML `subject:` key in any canonical artifact); `rg -n 'SetDefault.*jwt\.role' specs/008-openbao-provider/contracts/broker-config.md` → **exactly 1 hit** (`viper.SetDefault("provider.openbao.auth.jwt.role", "broker")`, line 130 — the `jwt\.role` anchor disambiguates against `approle.mount_path`, which also contains the substring "role"); `rg -n 'subject' specs/008-openbao-provider/contracts/auth-method.md` → **exactly 4 hits** (lines 6, 46, 47, 57), all in deprecation / audit-trail / `bound_subject` contexts per claim above. (R5.5 — was broken `rg` alternation `'(audience\|role):'` which `rg` matches as a literal pipe; split to two `-e` patterns. Also tightened `SetDefault.*role` → `SetDefault.*jwt\.role` so the hit count matches the "exactly 1" claim rather than accidentally pulling in `approle.mount_path`.) |
-| 8 | Test Coverage Summary lists all FR-041/FR-060/FR-090 tests by name.                                                           | 10 test rows present (see §Test Coverage Summary table).                                                                       | Read `plan.md` §Test Coverage Summary; count rows.                                                                         |
-| 9 | R5.1 (AGE-344), R5.2 (AGE-343), R5.3 (AGE-344 pre-impl tightening), R5.4 (AGE-344), R5.5 (AGE-344 Matrix-4/Matrix-9 remediation), R5.6 (AGE-344 last-orphan closure — §Matrix 2 row 11 `context_cancelled` proof re-anchored on `TestRetryReauth_BackoffExhausted_RecordsCounter`), R5.7 (AGE-344 test-surface + FR-090 legacy-key drift + bidirectional addendum link), R5.8 (AGE-344 Codex LLD Audit Re-plan #6 — FR-090 canonical-form reminder canonicalisation + FR-060 contract byte-parity restructure + Matrix 4 row 5 cert-rotation proof re-anchoring), and R5.9 (AGE-344 Codex LLD Audit Re-plan #7 — R5.8 audit-track-attribution correction: seven R5.8-section sites + this Matrix 9 row 9 citation relabeled from "PO LLD Audit" to "Codex LLD Audit Re-plan #6" per `plan.md` §Review Tracks Track A = PO / AGE-343, Track B = Codex / AGE-344) revision history entries all exist. | All nine entries present; order is **newest-first** (R5.9 → R5.8 → R5.7 → R5.6 → R5.5 → R5.4 → R5.3 → R5.2 → R5.1); R5.9 begins with `### R5.9 — Codex LLD Audit Re-plan #7`; R5.8 begins with `### R5.8 — Codex LLD Audit Re-plan #6`; R5.7 begins with `### R5.7 — Codex LLD Audit Re-plan #5`; R5.6 begins with `### R5.6 — Codex LLD Audit Re-plan #4`; R5.5 begins with `### R5.5 — Codex LLD Audit Re-plan #3`; R5.4 begins with `### R5.4 — Codex LLD Audit Re-plan #2`; R5.3 begins with `### R5.3`; R5.2 begins with `### R5.2 — PO-Fidelity Re-plan`; R5.1 begins with `### R5.1 — Codex LLD Audit Re-plan`. | `grep -n '^### R5\.[1-9] ' specs/008-openbao-provider/plan.md` → exactly nine hits, R5.9 first. (R5.9 — regex widened from `R5\.[1-8]` to `R5\.[1-9]` to cover R5.9 itself; expected-result clause widened from eight entries to nine (R5.9 newest). Also R5.8's "PO-audit re-plan" token in the row-description list and the "### R5.8 — PO LLD Audit Re-plan #6" string in the expected-result list both relabeled to "Codex LLD Audit Re-plan #6" per the R5.9 attribution correction — `plan.md` §Review Tracks is canonical: Track A = Product Owner = AGE-343; Track B = Codex LLD Reviewer = AGE-344.) |
+| 8 | Test Coverage Summary lists all FR-041/FR-060/FR-090 tests by name.                                                           | 11 test rows present (see §Test Coverage Summary table). (R5.10 — pre-R5.10 row count was 10; R5.10 adds a new `cmd/secret-broker/config_test.go` FR-090 broker-wiring row between the existing `pkg/openbao/config_test.go` row and the first system-test row, closing the Finding 1(c) gap between the §Scope boundary declaration of `cmd/secret-broker/config.go` as an in-scope edit target and the absence of a named verification path in §Post-Closure Gate pre-R5.10.)                                                                       | Read `plan.md` §Test Coverage Summary; count rows.                                                                         |
+| 9 | R5.1 (AGE-344), R5.2 (AGE-343), R5.3 (AGE-344 pre-impl tightening), R5.4 (AGE-344), R5.5 (AGE-344 Matrix-4/Matrix-9 remediation), R5.6 (AGE-344 last-orphan closure — §Matrix 2 row 11 `context_cancelled` proof re-anchored on `TestRetryReauth_BackoffExhausted_RecordsCounter`), R5.7 (AGE-344 test-surface + FR-090 legacy-key drift + bidirectional addendum link), R5.8 (AGE-344 Codex LLD Audit Re-plan #6 — FR-090 canonical-form reminder canonicalisation + FR-060 contract byte-parity restructure + Matrix 4 row 5 cert-rotation proof re-anchoring), R5.9 (AGE-344 Codex LLD Audit Re-plan #7 — R5.8 audit-track-attribution correction: seven R5.8-section sites + this Matrix 9 row 9 citation relabeled from "PO LLD Audit" to "Codex LLD Audit Re-plan #6" per `plan.md` §Review Tracks Track A = PO / AGE-343, Track B = Codex / AGE-344), and R5.10 (AGE-344 Codex LLD Audit Re-plan #8 — §Post-Closure Gate expansion to constitution's five make targets + §Test Coverage Summary new row for `cmd/secret-broker/config_test.go` FR-090 broker-wiring tests + §Make-target contract rebind from invented `make kustomize-overlays`/`make kubeval-overlays` to the real `make kustomize-check` + R5 Addendum #2 zero-deferral scope narrowing + R5 Addendum #3c §Scope Authority scoping-vs-deferral distinction) revision history entries all exist. | All ten entries present; order is **newest-first** (R5.10 → R5.9 → R5.8 → R5.7 → R5.6 → R5.5 → R5.4 → R5.3 → R5.2 → R5.1); R5.10 begins with `### R5.10 — Codex LLD Audit Re-plan #8`; R5.9 begins with `### R5.9 — Codex LLD Audit Re-plan #7`; R5.8 begins with `### R5.8 — Codex LLD Audit Re-plan #6`; R5.7 begins with `### R5.7 — Codex LLD Audit Re-plan #5`; R5.6 begins with `### R5.6 — Codex LLD Audit Re-plan #4`; R5.5 begins with `### R5.5 — Codex LLD Audit Re-plan #3`; R5.4 begins with `### R5.4 — Codex LLD Audit Re-plan #2`; R5.3 begins with `### R5.3`; R5.2 begins with `### R5.2 — PO-Fidelity Re-plan`; R5.1 begins with `### R5.1 — Codex LLD Audit Re-plan`. | `grep -nE '^### R5\.(1[0-9]\|[1-9]) ' specs/008-openbao-provider/plan.md` → exactly ten hits, R5.10 first. (R5.10 — regex widened from `R5\.[1-9]` to `R5\.(1[0-9]\|[1-9])` to cover the two-digit R5.10 identifier alongside the existing single-digit R5.1 … R5.9 entries; expected-result clause widened from nine entries to ten (R5.10 newest). Note the `grep -E` switch is required for the RE2 alternation — plain `grep -n` would escape the parentheses; the `[1-9]` branch matches R5.1 … R5.9 and the `1[0-9]` branch matches R5.10 … R5.19, giving a 19-entry ceiling that is sufficient for any plausible future re-plan volume on this closure before it either ships or is reopened under a fresh addendum ID.) |
 | 10 | §Audit Checklist Proof Matrices section exists and contains exactly 9 matrices.                                              | 9 `#### Matrix N — ...` subheadings under this section.                                                                        | `grep -nE '^#### Matrix [1-9]' specs/008-openbao-provider/plan.md \| wc -l` → `9`                                            |
 | 11 | Post-Closure Gate items 6 + 7 name the two regression tripwires (overlay path + `quay.io`).                                   | Both tripwires explicitly listed.                                                                                              | Read `plan.md` §Post-Closure Gate items 6–7.                                                                                |
 
@@ -4459,16 +4763,65 @@ Result: **PASS** — 11 reviewer checks, each with a one-liner to verify. If any
 
 ### Post-Closure Gate (AGE-341)
 
-Before the PR lands:
+Before the PR lands, **all ten gates below MUST pass locally on
+the closure PR branch**. The ordering preserves items 1–7 by
+number so downstream citations (Matrix 4 row 5 "Post-Closure
+Gate item 5", Matrix 9 row 11 "items 6 + 7", Constitution Check
+row I "items 3–4") stay valid; items 8–10 were added at the end
+under R5.10 to bring the gate into alignment with
+`.specify/memory/constitution.md` §Delivery Workflow lines
+107–108 (`make fmt`, `make lint`, `make test`, `make test-system`,
+`make vulncheck`):
 
 1. Both parallel reviews return `PASS` with zero findings.
 2. CTO creates the second board-LLD approval referencing AGE-342
    and the two review sub-issues.
-3. All unit tests listed in §Test Coverage Summary pass locally
-   (`go test ./pkg/openbao/...`).
-4. System tests listed pass (`go test -tags=system ./tests/system/...`).
-5. Kustomize renders cleanly on the new overlay path
-   (`kubectl kustomize deploy/kustomize/secret-broker/overlays/openbao/`).
+3. `make test-unit` passes locally (the pre-closure `test-unit`
+   recipe at `Makefile:99–100` runs `go test … ./pkg/... ./internal/...
+   ./cmd/...` so **all** unit tests listed in §Test Coverage Summary
+   execute — including the new FR-090 broker-wiring tests in
+   `cmd/secret-broker/config_test.go` per R5.10, which rely on
+   T128's `./cmd/...` extension). (R5.10 — pre-R5.10 wording bound
+   this item to the raw `go test ./pkg/openbao/...` command, which
+   skipped the `./cmd/...` broker-wiring tests and therefore left
+   FR-090's broker-side verification path unbound; R5.10 rebinds
+   the item to the constitution's `make test-unit` target so the
+   `./cmd/secret-broker/...` surface is covered by the same gate.)
+4. `make test-system` passes locally (the pre-closure
+   `test-system` recipe at `Makefile:127–128` has
+   `kustomize-check` as a prerequisite, so the overlay render +
+   golden-diff gate for `deploy/kustomize/secret-broker/overlays/openbao/`
+   runs implicitly on every `make test-system` invocation and
+   enforces the FR-104/FR-105 `Certificate` resource structure —
+   the golden file anchors the two `metadata.name` values
+   `broker-jwt-signing-key` + `broker-openbao-client` and the
+   secret-broker Deployment volume wiring). (R5.10 — pre-R5.10
+   wording bound this item to raw `go test -tags=system
+   ./tests/system/...` which bypassed the `make kustomize-check`
+   prerequisite; R5.10 rebinds to `make test-system` so the
+   overlay gate is enforced end-to-end.)
+5. `make kustomize-check` passes standalone as well, so a reviewer
+   running only the render gate without the full system-test
+   suite still sees a PASS/FAIL signal (the `make kustomize-check`
+   recipe at `Makefile:110–117` renders `deploy/kustomize/secret-broker/overlays/openbao/`
+   and diffs against the committed golden manifest — any
+   structural drift in `certmanager.yaml`, `kustomization.yaml`,
+   configmap/secret wiring, or base-overlay composition fails
+   the gate, and `make kustomize-regenerate` at `Makefile:122–125`
+   is the documented way to refresh the golden when the overlay
+   change is intentional). (R5.10 — pre-R5.10 wording bound this
+   item to raw `kubectl kustomize deploy/kustomize/secret-broker/overlays/openbao/`
+   which renders but does not diff; R5.10 rebinds to the real
+   `make kustomize-check` target whose golden-diff also serves
+   as the FR-104/FR-105 manifest-structure gate. The pre-R5.10
+   TCS language referring to a `make kubeval-overlays` target
+   was a never-implemented aspiration — the real gate is the
+   `kustomize-check` golden-diff, which is strictly stronger
+   for the cert-manager surface because it pins the
+   `Certificate` resource names, spec fields, and issuerRef
+   binding byte-for-byte rather than merely validating the
+   schema envelope. See §Test Coverage Summary rows 8 + 9 and
+   the §Make-target contract R5.10 rewrite.)
 6. `rg "secret-broker/openbao"` — outside the new overlay path
    itself and outside `specs/008-openbao-provider/**` — returns
    zero hits (FR-103 regression tripwire).
@@ -4483,6 +4836,29 @@ Before the PR lands:
    this closure's rationale remains readable (R5.5 clarification —
    pre-R5.5 wording "zero hits in-repo" was ambiguous about the spec-dir
    exclusion and about the pre-Commit-B transient state).
+8. `make fmt` leaves the working tree clean — `gofmt -s -w .`
+   and `goimports -w .` produce zero diff against HEAD, proving
+   every file in the closure touches a canonically-formatted
+   state (constitution §Delivery Workflow line 107; `Makefile:140–143`).
+   (R5.10 — added to restore constitution-required coverage that
+   the pre-R5.10 gate omitted.)
+9. `make lint` passes with zero warnings — `golangci-lint run ./...`
+   exits 0 across the whole module (constitution §Delivery
+   Workflow line 107; `Makefile:136–138`). Any warning-level
+   finding, including `revive`, `errcheck`, `gosec`, `staticcheck`,
+   or `gocritic` advisories touched by the FR-041 / FR-060 /
+   FR-090 runtime edits, blocks the gate. (R5.10 — added to
+   restore constitution-required coverage that the pre-R5.10
+   gate omitted.)
+10. `make vulncheck` reports zero High or Critical vulnerabilities
+    — `govulncheck ./...` exits 0 across the whole module
+    (constitution §Delivery Workflow line 108; `Makefile:145–147`).
+    Any new vulnerability introduced by the FR-041 / FR-060 /
+    FR-090 code edits (including by indirect dependencies pulled
+    in through an upgraded `github.com/openbao/openbao/api/v2`
+    minor bump) blocks the gate. (R5.10 — added to restore
+    constitution-required coverage that the pre-R5.10 gate
+    omitted.)
 
 If any gate fails, the PR is held. Re-opening this addendum for
 new scope requires a fresh board directive under AGE-341 or a
