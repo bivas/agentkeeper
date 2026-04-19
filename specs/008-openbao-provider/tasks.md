@@ -5883,19 +5883,19 @@ FR-041 `openbao_token_renewal_errors_total` reason buckets (published
 in `pkg/openbao/doc.go:28-46` as a stable external contract) has at
 least one end-to-end assertion.
 
-- [ ] T293 [P] [M3] **TestRetryReauth_ContextCancelled_RecordsCounter.**
+- [X] T293 [P] [M3] **TestRetryReauth_ContextCancelled_RecordsCounter.**
       In `pkg/openbao/token_lifecycle_test.go`, cancel the `ctx`
       mid-backoff (after the first failed re-auth attempt but before
       the backoff sleep completes). Assert
       `openbao_token_renewal_errors_total{reason="context_cancelled"}`
       fires exactly once and the `retryReauth` goroutine exits cleanly.
-- [ ] T294 [P] [M3] **TestRetryReauth_LookupSelfFailure_RecordsCounter.**
+- [X] T294 [P] [M3] **TestRetryReauth_LookupSelfFailure_RecordsCounter.**
       In `pkg/openbao/token_lifecycle_test.go`, configure a
       `fakeAuthMethod` that returns a wrapped `errLookupSelfTokenMismatch`
       on `Login`. Assert
       `openbao_token_renewal_errors_total{reason="lookup_self_failed"}`
       fires exactly once.
-- [ ] T295 [P] [M3] **TestRetryReauth_EmptyClientToken_RecordsCounter.**
+- [X] T295 [P] [M3] **TestRetryReauth_EmptyClientToken_RecordsCounter.**
       In `pkg/openbao/token_lifecycle_test.go`, configure a
       `fakeAuthMethod` that returns
       `(&api.Secret{Auth: &api.SecretAuth{ClientToken: ""}}, nil)` on

@@ -806,3 +806,139 @@ func TestRetryReauth_Success_NoErrorCounter(t *testing.T) {
 	assert.Empty(t, counts,
 		"zero-spam: no reason bucket may fire on the happy path (got %v)", counts)
 }
+
+// TestRetryReauth_ContextCancelled_RecordsCounter (T293 / Phase 17d
+// M3) pins the `context_cancelled` bucket on the FR-041 counter. A
+// single iteration fails RenewSelf (dial error on
+// http://127.0.0.1:0), then blocks inside the AuthMethod.Login call
+// on a gate while the parent ctx is cancelled. The Login call
+// observes ctx.Done() via its derived authCtx and returns
+// context.Canceled, which tryReauthLogin classifies as
+// `reauth_login_failed`. Control returns to retryReauth, the
+// backoff select picks ctx.Done() first (parent ctx is already
+// cancelled) and records `context_cancelled` exactly once before
+// returning nil. retryReauth MUST exit cleanly within the 2s test
+// budget and MUST NOT double-record `context_cancelled` by also
+// entering the top-of-loop ctx.Err() branch.
+func TestRetryReauth_ContextCancelled_RecordsCounter(t *testing.T) {
+	gate := make(chan struct{})
+	t.Cleanup(func() {
+		// Defensive drain: keeps fakeAuthMethod.Login from leaking if
+		// the test exits before the Login call observes ctx.Done().
+		select {
+		case <-gate:
+		default:
+			close(gate)
+		}
+	})
+	auth := &fakeAuthMethod{
+		results: []fakeAuthResult{
+			{gate: gate}, // Login blocks until ctx cancel trips its inner select
+		},
+	}
+	client := lifecycleClient(t, "http://127.0.0.1:0") // RenewSelf will network-fail
+	mgr, reader := newRetryReauthManager(t, client, auth, zap.NewNop(), 0)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan *api.Secret, 1)
+	go func() {
+		done <- mgr.retryReauth(ctx)
+	}()
+
+	// Wait until retryReauth has driven past tryRenewSelf and entered
+	// tryReauthLogin — i.e. fakeAuthMethod.Login has been called and
+	// is now parked on the gate. This is the "mid-backoff" pivot
+	// point the plan-spec requires.
+	require.Eventually(t, func() bool { return auth.callCount() == 1 },
+		2*time.Second, time.Millisecond,
+		"fakeAuthMethod.Login must be invoked once before we cancel ctx")
+
+	cancel()
+
+	var result *api.Secret
+	select {
+	case result = <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("retryReauth did not exit within 2s of ctx cancel — goroutine leak")
+	}
+	assert.Nil(t, result, "retryReauth must return nil after the parent ctx is cancelled")
+
+	counts := collectRenewalErrorsByReason(t, reader)
+	assert.Equal(t, int64(1), counts[renewalErrorContextCancelled],
+		"context_cancelled MUST fire exactly once on the backoff-select cancel path")
+	assert.Zero(t, counts[renewalErrorBackoffExhausted],
+		"ctx cancel short-circuits the attempt budget — backoff_exhausted MUST NOT fire")
+	assert.Zero(t, counts[renewalErrorEmptyClientToken],
+		"Login returned an error, not an empty-token payload — empty_client_token MUST NOT fire")
+	assert.Zero(t, counts[renewalErrorLookupSelfFailed],
+		"Login error was context.Canceled, not a lookup-self sentinel — lookup_self_failed MUST NOT fire")
+}
+
+// TestRetryReauth_LookupSelfFailure_RecordsCounter (T294 / Phase
+// 17d M3) pins the `lookup_self_failed` bucket on the FR-041
+// counter. A `fakeAuthMethod` returns a wrapped
+// `errLookupSelfTokenMismatch` from Login on the single iteration
+// before maxAttempts=1 forces retryReauth to give up. tryReauthLogin
+// walks the `errors.Is` chain at token_lifecycle.go:394-398 and
+// classifies the failure onto the lookup_self_failed bucket —
+// NOT the generic reauth_login_failed bucket.
+func TestRetryReauth_LookupSelfFailure_RecordsCounter(t *testing.T) {
+	auth := &fakeAuthMethod{
+		results: []fakeAuthResult{
+			{err: fmt.Errorf("openbao: token auth: %w", errLookupSelfTokenMismatch)},
+		},
+	}
+	client := lifecycleClient(t, "http://127.0.0.1:0") // RenewSelf will network-fail
+	mgr, reader := newRetryReauthManager(t, client, auth, zap.NewNop(), 1)
+
+	result := mgr.retryReauth(context.Background())
+	assert.Nil(t, result, "retryReauth must return nil after the lookup-self failure exhausts the 1-attempt budget")
+
+	counts := collectRenewalErrorsByReason(t, reader)
+	assert.Equal(t, int64(1), counts[renewalErrorLookupSelfFailed],
+		"lookup_self_failed MUST fire exactly once when Login returns a wrapped errLookupSelfTokenMismatch")
+	assert.Zero(t, counts[renewalErrorReauthLoginFailed],
+		"lookup-self sentinel MUST route to lookup_self_failed, not the generic reauth_login_failed bucket")
+	assert.Equal(t, int64(1), counts[renewalErrorRenewSelfFailed],
+		"RenewSelf still dials http://127.0.0.1:0 and fails — renew_self_failed records one datapoint")
+	assert.Equal(t, int64(1), counts[renewalErrorBackoffExhausted],
+		"maxAttempts=1 forces the give-up path — backoff_exhausted MUST record exactly once")
+	assert.Zero(t, counts[renewalErrorEmptyClientToken],
+		"Login returned a classified error, not an empty-token payload — empty_client_token MUST NOT fire")
+	assert.Zero(t, counts[renewalErrorContextCancelled],
+		"ctx not cancelled — context_cancelled MUST NOT fire")
+}
+
+// TestRetryReauth_EmptyClientToken_RecordsCounter (T295 / Phase
+// 17d M3) pins the `empty_client_token` bucket on the FR-041
+// counter. A `fakeAuthMethod` returns
+// `(&api.Secret{Auth: &api.SecretAuth{ClientToken: ""}}, nil)` — the
+// nil-error-but-empty-token shape that tryReauthLogin routes to
+// `renewalErrorEmptyClientToken` at token_lifecycle.go:386-393.
+// maxAttempts=1 forces a clean give-up so the test is deterministic.
+func TestRetryReauth_EmptyClientToken_RecordsCounter(t *testing.T) {
+	auth := &fakeAuthMethod{
+		results: []fakeAuthResult{
+			{secret: &api.Secret{Auth: &api.SecretAuth{ClientToken: ""}}},
+		},
+	}
+	client := lifecycleClient(t, "http://127.0.0.1:0") // RenewSelf will network-fail
+	mgr, reader := newRetryReauthManager(t, client, auth, zap.NewNop(), 1)
+
+	result := mgr.retryReauth(context.Background())
+	assert.Nil(t, result, "retryReauth must return nil after the empty-token failure exhausts the 1-attempt budget")
+
+	counts := collectRenewalErrorsByReason(t, reader)
+	assert.Equal(t, int64(1), counts[renewalErrorEmptyClientToken],
+		"empty_client_token MUST fire exactly once when Login returns a non-nil Secret with empty ClientToken")
+	assert.Zero(t, counts[renewalErrorReauthLoginFailed],
+		"nil-error-but-empty-token MUST route to empty_client_token, not the generic reauth_login_failed bucket")
+	assert.Zero(t, counts[renewalErrorLookupSelfFailed],
+		"no lookup-self sentinel in the error chain — lookup_self_failed MUST NOT fire")
+	assert.Equal(t, int64(1), counts[renewalErrorRenewSelfFailed],
+		"RenewSelf still dials http://127.0.0.1:0 and fails — renew_self_failed records one datapoint")
+	assert.Equal(t, int64(1), counts[renewalErrorBackoffExhausted],
+		"maxAttempts=1 forces the give-up path — backoff_exhausted MUST record exactly once")
+	assert.Zero(t, counts[renewalErrorContextCancelled],
+		"ctx not cancelled — context_cancelled MUST NOT fire")
+}
