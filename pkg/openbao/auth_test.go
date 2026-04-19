@@ -56,13 +56,12 @@ func TestNewAuthMethod_JWT(t *testing.T) {
 	cfg := AuthConfig{
 		Method: "jwt",
 		JWT: JWTAuthConfig{
-			SigningKeyFile: rsaKeyFileForAuth(t),
-			Algorithm:      "RS256",
-			Issuer:         "agentkeeper-broker",
-			Subject:        "secret-broker",
-			Audience:       "openbao",
-			TTL:            5 * time.Minute,
-			Role:           "broker",
+			KeyFile:   rsaKeyFileForAuth(t),
+			Algorithm: "RS256",
+			Issuer:    "agentkeeper-broker",
+			Audience:  "openbao",
+			TTL:       5 * time.Minute,
+			Role:      "broker",
 		},
 	}
 
@@ -73,16 +72,15 @@ func TestNewAuthMethod_JWT(t *testing.T) {
 
 func TestNewAuthMethod_JWT_CustomMountPath(t *testing.T) {
 	cfg := AuthConfig{
-		Method:    "jwt",
-		MountPath: "custom-jwt",
+		Method: "jwt",
 		JWT: JWTAuthConfig{
-			SigningKeyFile: rsaKeyFileForAuth(t),
-			Algorithm:      "RS256",
-			Issuer:         "agentkeeper-broker",
-			Subject:        "secret-broker",
-			Audience:       "openbao",
-			TTL:            5 * time.Minute,
-			Role:           "broker",
+			MountPath: "custom-jwt",
+			KeyFile:   rsaKeyFileForAuth(t),
+			Algorithm: "RS256",
+			Issuer:    "agentkeeper-broker",
+			Audience:  "openbao",
+			TTL:       5 * time.Minute,
+			Role:      "broker",
 		},
 	}
 
@@ -97,13 +95,12 @@ func TestNewAuthMethod_JWT_DefaultMountPath(t *testing.T) {
 	cfg := AuthConfig{
 		Method: "jwt",
 		JWT: JWTAuthConfig{
-			SigningKeyFile: rsaKeyFileForAuth(t),
-			Algorithm:      "RS256",
-			Issuer:         "agentkeeper-broker",
-			Subject:        "secret-broker",
-			Audience:       "openbao",
-			TTL:            5 * time.Minute,
-			Role:           "broker",
+			KeyFile:   rsaKeyFileForAuth(t),
+			Algorithm: "RS256",
+			Issuer:    "agentkeeper-broker",
+			Audience:  "openbao",
+			TTL:       5 * time.Minute,
+			Role:      "broker",
 		},
 	}
 
@@ -118,13 +115,12 @@ func TestNewAuthMethod_JWT_HS256(t *testing.T) {
 	cfg := AuthConfig{
 		Method: "jwt",
 		JWT: JWTAuthConfig{
-			SigningKeyFile: hmacKeyFileForAuth(t),
-			Algorithm:      "HS256",
-			Issuer:         "agentkeeper-broker",
-			Subject:        "secret-broker",
-			Audience:       "openbao",
-			TTL:            5 * time.Minute,
-			Role:           "broker",
+			KeyFile:   hmacKeyFileForAuth(t),
+			Algorithm: "HS256",
+			Issuer:    "agentkeeper-broker",
+			Audience:  "openbao",
+			TTL:       5 * time.Minute,
+			Role:      "broker",
 		},
 	}
 
@@ -137,13 +133,12 @@ func TestNewAuthMethod_JWT_InvalidKeyFile(t *testing.T) {
 	cfg := AuthConfig{
 		Method: "jwt",
 		JWT: JWTAuthConfig{
-			SigningKeyFile: "/nonexistent/key.pem",
-			Algorithm:      "RS256",
-			Issuer:         "agentkeeper-broker",
-			Subject:        "secret-broker",
-			Audience:       "openbao",
-			TTL:            5 * time.Minute,
-			Role:           "broker",
+			KeyFile:   "/nonexistent/key.pem",
+			Algorithm: "RS256",
+			Issuer:    "agentkeeper-broker",
+			Audience:  "openbao",
+			TTL:       5 * time.Minute,
+			Role:      "broker",
 		},
 	}
 
@@ -184,9 +179,9 @@ func TestNewAuthMethod_AppRole_DefaultMountPath(t *testing.T) {
 
 func TestNewAuthMethod_AppRole_CustomMountPath(t *testing.T) {
 	cfg := AuthConfig{
-		Method:    "approle",
-		MountPath: "custom-approle",
+		Method: "approle",
 		AppRole: AppRoleAuthConfig{
+			MountPath:    "custom-approle",
 			RoleIDFile:   writeFile(t, "test-role-id"),
 			SecretIDFile: writeFile(t, "test-secret-id"),
 		},
@@ -351,13 +346,12 @@ func TestJWTAuth_Login_HappyPath(t *testing.T) {
 	cfgAuth := AuthConfig{
 		Method: "jwt",
 		JWT: JWTAuthConfig{
-			SigningKeyFile: rsaKeyFileForAuth(t),
-			Algorithm:      "RS256",
-			Issuer:         "agentkeeper-broker",
-			Subject:        "secret-broker",
-			Audience:       "openbao",
-			TTL:            5 * time.Minute,
-			Role:           "broker",
+			KeyFile:   rsaKeyFileForAuth(t),
+			Algorithm: "RS256",
+			Issuer:    "agentkeeper-broker",
+			Audience:  "openbao",
+			TTL:       5 * time.Minute,
+			Role:      "broker",
 		},
 	}
 	am, err := NewAuthMethod(cfgAuth)
@@ -690,13 +684,12 @@ func TestAuthMethods_RejectEmptyClientToken(t *testing.T) {
 				return AuthConfig{
 					Method: "jwt",
 					JWT: JWTAuthConfig{
-						SigningKeyFile: rsaKeyFileForAuth(t),
-						Algorithm:      "RS256",
-						Issuer:         "agentkeeper-broker",
-						Subject:        "secret-broker",
-						Audience:       "openbao",
-						TTL:            5 * time.Minute,
-						Role:           "broker",
+						KeyFile:   rsaKeyFileForAuth(t),
+						Algorithm: "RS256",
+						Issuer:    "agentkeeper-broker",
+						Audience:  "openbao",
+						TTL:       5 * time.Minute,
+						Role:      "broker",
 					},
 				}
 			},

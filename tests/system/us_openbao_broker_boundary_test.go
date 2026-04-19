@@ -251,21 +251,21 @@ func TestUS2_OpenBaoBroker_JWTAuth_BoundaryHTTP(t *testing.T) {
 	})
 
 	cfg := openbao.Config{
-		Address:   oe.address,
-		KVMount:   "secret",
-		KVVersion: 2,
-		Timeout:   10 * time.Second,
+		Address: oe.address,
+		KV: openbao.KVConfig{
+			Mount:   "secret",
+			Version: "v2",
+		},
 		Auth: openbao.AuthConfig{
-			Method:    "jwt",
-			MountPath: "jwt",
+			Method: "jwt",
 			JWT: openbao.JWTAuthConfig{
-				Role:           "us2-role",
-				Audience:       "agentkeeper",
-				Issuer:         "agentkeeper-broker",
-				Subject:        "agentkeeper-broker",
-				Algorithm:      "RS256",
-				SigningKeyFile: signingKey,
-				TTL:            5 * time.Minute,
+				MountPath: "jwt",
+				Role:      "us2-role",
+				Audience:  "agentkeeper",
+				Issuer:    "agentkeeper-broker",
+				Algorithm: "RS256",
+				KeyFile:   signingKey,
+				TTL:       5 * time.Minute,
 			},
 		},
 	}
@@ -295,14 +295,15 @@ func TestUS3_OpenBaoBroker_AppRoleAuth_BoundaryHTTP(t *testing.T) {
 	})
 
 	cfg := openbao.Config{
-		Address:   oe.address,
-		KVMount:   "secret",
-		KVVersion: 2,
-		Timeout:   10 * time.Second,
+		Address: oe.address,
+		KV: openbao.KVConfig{
+			Mount:   "secret",
+			Version: "v2",
+		},
 		Auth: openbao.AuthConfig{
-			Method:    "approle",
-			MountPath: "approle",
+			Method: "approle",
 			AppRole: openbao.AppRoleAuthConfig{
+				MountPath:    "approle",
 				RoleIDFile:   creds.RoleIDFile,
 				SecretIDFile: creds.SecretIDFile,
 			},
@@ -459,10 +460,11 @@ func TestUS6_OpenBaoBroker_Healthz_TokenRevoked(t *testing.T) {
 	tokenFile := writeChildTokenFile(t, childToken)
 
 	cfg := openbao.Config{
-		Address:   oe.address,
-		KVMount:   "secret",
-		KVVersion: 2,
-		Timeout:   10 * time.Second,
+		Address: oe.address,
+		KV: openbao.KVConfig{
+			Mount:   "secret",
+			Version: "v2",
+		},
 		Auth: openbao.AuthConfig{
 			Method: "token",
 			Token:  openbao.TokenAuthConfig{TokenFile: tokenFile},
@@ -589,10 +591,11 @@ func TestUS1_OpenBaoBroker_BadKVMount_HealthzReports503(t *testing.T) {
 
 	const missingMount = "missing-mount"
 	cfg := openbao.Config{
-		Address:   oe.address,
-		KVMount:   missingMount,
-		KVVersion: 2,
-		Timeout:   10 * time.Second,
+		Address: oe.address,
+		KV: openbao.KVConfig{
+			Mount:   missingMount,
+			Version: "v2",
+		},
 		Auth: openbao.AuthConfig{
 			Method: "token",
 			Token:  openbao.TokenAuthConfig{TokenFile: oe.tokenFile},
@@ -638,8 +641,14 @@ type jwtLoginRecorder struct {
 	mu        sync.Mutex
 	mountPath string
 	jwts      []string
-	seen      []string
-	next      http.RoundTripper
+	// loginRoles mirrors `jwts` in index: position i holds the `role`
+	// body parameter from the same /auth/<mount>/login request that
+	// produced jwts[i]. Populated to pin FR-090's requirement that the
+	// auth layer sends the configured role to OpenBao verbatim
+	// (contracts/auth-method.md §Login flow).
+	loginRoles []string
+	seen       []string
+	next       http.RoundTripper
 }
 
 func (r *jwtLoginRecorder) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -657,11 +666,13 @@ func (r *jwtLoginRecorder) RoundTrip(req *http.Request) (*http.Response, error) 
 			_ = req.Body.Close()
 			req.Body = io.NopCloser(bytes.NewReader(body))
 			var payload struct {
-				JWT string `json:"jwt"`
+				JWT  string `json:"jwt"`
+				Role string `json:"role"`
 			}
 			if jerr := json.Unmarshal(body, &payload); jerr == nil && payload.JWT != "" {
 				r.mu.Lock()
 				r.jwts = append(r.jwts, payload.JWT)
+				r.loginRoles = append(r.loginRoles, payload.Role)
 				r.mu.Unlock()
 			}
 		}
@@ -678,6 +689,18 @@ func (r *jwtLoginRecorder) capturedJWTs() []string {
 	defer r.mu.Unlock()
 	out := make([]string, len(r.jwts))
 	copy(out, r.jwts)
+	return out
+}
+
+// capturedLoginRoles returns the `role` body parameter seen on every
+// captured /auth/<mount>/login request, in the same order as
+// capturedJWTs. FR-090: the auth layer must forward the configured
+// role verbatim.
+func (r *jwtLoginRecorder) capturedLoginRoles() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]string, len(r.loginRoles))
+	copy(out, r.loginRoles)
 	return out
 }
 
@@ -724,8 +747,11 @@ func TestUS2_OpenBaoBroker_JWTAuth_Claims_E2E(t *testing.T) {
 		role     = "us2-role-e2e"
 		audience = "agentkeeper"
 		issuer   = "agentkeeper-broker"
-		subject  = "agentkeeper-broker"
 	)
+	// FR-090: the `sub` claim is derived per-login as "<issuer>/<role>";
+	// the pre-closure configurable Subject field is retired (see
+	// contracts/auth-method.md §Login flow + plan Appendix A R10.1 H2).
+	subject := issuer + "/" + role
 	oe.enableJWTAuth(t, jwtAuthOpts{
 		MountPath:    jwtMount,
 		PublicKeyPEM: string(rsa.PublicPEM),
@@ -738,21 +764,21 @@ func TestUS2_OpenBaoBroker_JWTAuth_Claims_E2E(t *testing.T) {
 
 	testStart := time.Now()
 	cfg := openbao.Config{
-		Address:   oe.address,
-		KVMount:   "secret",
-		KVVersion: 2,
-		Timeout:   10 * time.Second,
+		Address: oe.address,
+		KV: openbao.KVConfig{
+			Mount:   "secret",
+			Version: "v2",
+		},
 		Auth: openbao.AuthConfig{
-			Method:    "jwt",
-			MountPath: jwtMount,
+			Method: "jwt",
 			JWT: openbao.JWTAuthConfig{
-				Role:           role,
-				Audience:       audience,
-				Issuer:         issuer,
-				Subject:        subject,
-				Algorithm:      "RS256",
-				SigningKeyFile: signingKey,
-				TTL:            5 * time.Minute,
+				MountPath: jwtMount,
+				Role:      role,
+				Audience:  audience,
+				Issuer:    issuer,
+				Algorithm: "RS256",
+				KeyFile:   signingKey,
+				TTL:       5 * time.Minute,
 			},
 		},
 	}
@@ -810,6 +836,20 @@ func TestUS2_OpenBaoBroker_JWTAuth_Claims_E2E(t *testing.T) {
 	require.NotEmpty(t, jwts2,
 		"second provider must also emit a jwt login body; seen=%v",
 		recorder2.seenRequests())
+
+	// FR-090 body contract: every /auth/<mount>/login request must
+	// forward the configured role verbatim in the `role` body
+	// parameter. Pin both recorders so a future refactor that drops
+	// the role from the outbound body (or sends a different role)
+	// surfaces immediately.
+	for i, r := range recorder.capturedLoginRoles() {
+		assert.Equal(t, role, r,
+			"recorder #1 jwt-login body %d must send role=%q (FR-090)", i, role)
+	}
+	for i, r := range recorder2.capturedLoginRoles() {
+		assert.Equal(t, role, r,
+			"recorder #2 jwt-login body %d must send role=%q (FR-090)", i, role)
+	}
 
 	jtis := make(map[string]struct{})
 	for i, raw := range append(append([]string{}, jwts1...), jwts2...) {
@@ -911,10 +951,11 @@ func TestUS7_OpenBaoBroker_TokenRevokedThenRecovered(t *testing.T) {
 	tokenFile := writeChildTokenFile(t, c1Token)
 
 	cfg := openbao.Config{
-		Address:   oe.address,
-		KVMount:   "secret",
-		KVVersion: 2,
-		Timeout:   10 * time.Second,
+		Address: oe.address,
+		KV: openbao.KVConfig{
+			Mount:   "secret",
+			Version: "v2",
+		},
 		Auth: openbao.AuthConfig{
 			Method: "token",
 			Token:  openbao.TokenAuthConfig{TokenFile: tokenFile},

@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -19,10 +18,11 @@ import (
 func newTokenFileAuthProvider(t *testing.T, env *openbaoTestEnv, tokenFile string) *openbao.Provider {
 	t.Helper()
 	cfg := openbao.Config{
-		Address:   env.address,
-		KVMount:   "secret",
-		KVVersion: 2,
-		Timeout:   10 * time.Second,
+		Address: env.address,
+		KV: openbao.KVConfig{
+			Mount:   "secret",
+			Version: "v2",
+		},
 		Auth: openbao.AuthConfig{
 			Method: "token",
 			Token: openbao.TokenAuthConfig{
@@ -99,10 +99,11 @@ func TestUS4_OpenBao_TokenAuth_MissingTokenFile(t *testing.T) {
 	missingFile := filepath.Join(t.TempDir(), "nonexistent-token")
 
 	cfg := openbao.Config{
-		Address:   env.address,
-		KVMount:   "secret",
-		KVVersion: 2,
-		Timeout:   10 * time.Second,
+		Address: env.address,
+		KV: openbao.KVConfig{
+			Mount:   "secret",
+			Version: "v2",
+		},
 		Auth: openbao.AuthConfig{
 			Method: "token",
 			Token: openbao.TokenAuthConfig{

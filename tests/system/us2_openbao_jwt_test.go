@@ -16,20 +16,20 @@ import (
 func newJWTAuthProvider(t *testing.T, env *openbaoTestEnv, keyFile, algorithm, role, audience string) *openbao.Provider {
 	t.Helper()
 	cfg := openbao.Config{
-		Address:   env.address,
-		KVMount:   "secret",
-		KVVersion: 2,
-		Timeout:   10 * time.Second,
+		Address: env.address,
+		KV: openbao.KVConfig{
+			Mount:   "secret",
+			Version: "v2",
+		},
 		Auth: openbao.AuthConfig{
 			Method: "jwt",
 			JWT: openbao.JWTAuthConfig{
-				SigningKeyFile: keyFile,
-				Algorithm:      algorithm,
-				Issuer:         "agentkeeper-broker",
-				Subject:        "secret-broker-test",
-				Audience:       audience,
-				TTL:            5 * time.Minute,
-				Role:           role,
+				KeyFile:   keyFile,
+				Algorithm: algorithm,
+				Issuer:    "agentkeeper-broker",
+				Audience:  audience,
+				TTL:       5 * time.Minute,
+				Role:      role,
 			},
 		},
 	}
@@ -123,20 +123,20 @@ func TestUS2_OpenBao_JWTAuth_WrongKey_Rejected(t *testing.T) {
 	})
 
 	cfg := openbao.Config{
-		Address:   env.address,
-		KVMount:   "secret",
-		KVVersion: 2,
-		Timeout:   10 * time.Second,
+		Address: env.address,
+		KV: openbao.KVConfig{
+			Mount:   "secret",
+			Version: "v2",
+		},
 		Auth: openbao.AuthConfig{
 			Method: "jwt",
 			JWT: openbao.JWTAuthConfig{
-				SigningKeyFile: wrongKeyFile,
-				Algorithm:      "RS256",
-				Issuer:         "agentkeeper-broker",
-				Subject:        "secret-broker-test",
-				Audience:       "openbao",
-				TTL:            5 * time.Minute,
-				Role:           "wrong-key-role",
+				KeyFile:   wrongKeyFile,
+				Algorithm: "RS256",
+				Issuer:    "agentkeeper-broker",
+				Audience:  "openbao",
+				TTL:       5 * time.Minute,
+				Role:      "wrong-key-role",
 			},
 		},
 	}
@@ -158,20 +158,20 @@ func TestUS2_OpenBao_JWTAuth_WrongAudience_Rejected(t *testing.T) {
 	})
 
 	cfg := openbao.Config{
-		Address:   env.address,
-		KVMount:   "secret",
-		KVVersion: 2,
-		Timeout:   10 * time.Second,
+		Address: env.address,
+		KV: openbao.KVConfig{
+			Mount:   "secret",
+			Version: "v2",
+		},
 		Auth: openbao.AuthConfig{
 			Method: "jwt",
 			JWT: openbao.JWTAuthConfig{
-				SigningKeyFile: keyFile,
-				Algorithm:      "RS256",
-				Issuer:         "agentkeeper-broker",
-				Subject:        "secret-broker-test",
-				Audience:       "wrong-audience",
-				TTL:            5 * time.Minute,
-				Role:           "aud-role",
+				KeyFile:   keyFile,
+				Algorithm: "RS256",
+				Issuer:    "agentkeeper-broker",
+				Audience:  "wrong-audience",
+				TTL:       5 * time.Minute,
+				Role:      "aud-role",
 			},
 		},
 	}

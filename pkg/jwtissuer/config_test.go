@@ -12,7 +12,6 @@ func validIssuerConfig() Config {
 	return Config{
 		Algorithm: "RS256",
 		Issuer:    "agentkeeper-broker",
-		Subject:   "secret-broker",
 		Audience:  "openbao",
 		TTL:       5 * time.Minute,
 	}
@@ -49,13 +48,11 @@ func TestConfig_Validate_UnsupportedAlgorithm(t *testing.T) {
 	assert.Contains(t, err.Error(), "unsupported algorithm")
 }
 
-func TestConfig_Validate_MissingSubject(t *testing.T) {
-	cfg := validIssuerConfig()
-	cfg.Subject = ""
-	err := cfg.Validate()
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "subject is required")
-}
+// FR-090 retired Config.Subject — the `sub` claim is derived per-call
+// in Issue(subject) by the auth layer. The former
+// TestConfig_Validate_MissingSubject is intentionally removed; the
+// equivalent guarantee now lives in pkg/openbao/auth_test.go where
+// the auth layer's subject derivation is tested end-to-end.
 
 func TestConfig_Validate_MissingAudience(t *testing.T) {
 	cfg := validIssuerConfig()

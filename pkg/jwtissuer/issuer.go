@@ -21,12 +21,17 @@ import (
 const minHMACKeyBytes = 32
 
 // Issuer signs JWTs using a pre-loaded private key.
+//
+// Under FR-090 the Issuer no longer stores a fixed `sub` claim; the
+// subject is supplied per-call to Issue by the auth layer (derived as
+// "<issuer>/<role>"). Keeping the field off the struct eliminates the
+// pre-closure footgun where operators could configure a Subject that
+// did not match the OpenBao role's bound_subject.
 type Issuer struct {
 	signer    crypto.Signer
 	hmacKey   []byte
 	algorithm string
 	issuer    string
-	subject   string
 	audience  string
 	ttl       time.Duration
 }
@@ -49,7 +54,6 @@ func NewIssuer(keyFile string, cfg Config) (*Issuer, error) {
 	iss := &Issuer{
 		algorithm: cfg.Algorithm,
 		issuer:    cfg.Issuer,
-		subject:   cfg.Subject,
 		audience:  cfg.Audience,
 		ttl:       cfg.TTL,
 	}
@@ -89,12 +93,23 @@ func NewIssuer(keyFile string, cfg Config) (*Issuer, error) {
 	return iss, nil
 }
 
-// Issue signs a new JWT with current timestamps and a unique jti.
-func (i *Issuer) Issue() (string, error) {
+// IssuerName returns the configured `iss` claim. Exposed so the auth
+// layer can derive the per-login `sub` claim as "<issuer>/<role>"
+// without reaching into private state (FR-090 §Per-FR Decisions
+// Appendix B row `Plan-Reset Remediation (R10.1)` H2).
+func (i *Issuer) IssuerName() string { return i.issuer }
+
+// Issue signs a new JWT with current timestamps and a unique jti. The
+// `subject` argument populates the `sub` claim; callers are responsible
+// for supplying a non-empty value — under FR-090 the auth layer derives
+// it as "<issuer>/<role>". An empty subject is passed through verbatim
+// (no defaulting) so a misconfigured caller fails validation at the
+// OpenBao login endpoint rather than silently signing an ambiguous token.
+func (i *Issuer) Issue(subject string) (string, error) {
 	now := time.Now()
 	claims := jwt.MapClaims{
 		"iss": i.issuer,
-		"sub": i.subject,
+		"sub": subject,
 		"aud": i.audience,
 		"iat": now.Unix(),
 		"exp": now.Add(i.ttl).Unix(),

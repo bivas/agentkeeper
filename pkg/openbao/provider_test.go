@@ -43,13 +43,12 @@ func newTestClient(t *testing.T, handler http.Handler) *api.Client {
 func newTestProvider(t *testing.T, client *api.Client, kvVersion int, pathPrefix string) *Provider {
 	t.Helper()
 	return &Provider{
-		client:        client,
-		kvVersion:     kvVersion,
-		mountPath:     "secret",
-		pathPrefix:    pathPrefix,
-		logger:        zap.NewNop(),
-		otel:          newOTelInstrumentation(nil, nil),
-		healthTimeout: defaultHealthCheckTimeout,
+		client:     client,
+		kvVersion:  kvVersion,
+		mountPath:  "secret",
+		pathPrefix: pathPrefix,
+		logger:     zap.NewNop(),
+		otel:       newOTelInstrumentation(nil, nil),
 	}
 }
 
@@ -720,13 +719,12 @@ func TestGet_DegradedLifecycle_RecordsSpanErrorAndDegradedMetric(t *testing.T) {
 	}))
 
 	p := &Provider{
-		client:        client,
-		kvVersion:     2,
-		mountPath:     "secret",
-		logger:        zap.NewNop(),
-		otel:          newOTelInstrumentation(mp, tp),
-		healthTimeout: defaultHealthCheckTimeout,
-		lifecycle:     &fakeLifecycle{degraded: true},
+		client:    client,
+		kvVersion: 2,
+		mountPath: "secret",
+		logger:    zap.NewNop(),
+		otel:      newOTelInstrumentation(mp, tp),
+		lifecycle: &fakeLifecycle{degraded: true},
 	}
 
 	_, err := p.Get(context.Background(), "anything")
@@ -894,20 +892,22 @@ func TestHealthWithContext_DegradedLifecycle_ReportsUnhealthy(t *testing.T) {
 }
 
 // TestHealthWithContext_CallerDeadlineOverridesHealthTimeout verifies that
-// when the caller's remaining deadline is tighter than p.healthTimeout, the
-// sub-context times out before the configured health timeout would fire.
+// when the caller's remaining deadline is tighter than the package-private
+// defaultHealthTimeout, the sub-context times out before the health budget
+// would fire. FR-090 removed the public `health_timeout` key, so the
+// configured budget is the unexported constant (2s); a 100ms caller
+// deadline is still strictly tighter.
 func TestHealthWithContext_CallerDeadlineOverridesHealthTimeout(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
-		case <-time.After(2 * time.Second):
+		case <-time.After(5 * time.Second):
 			w.WriteHeader(http.StatusOK)
 		}
 	})
 	client := newTestClient(t, handler)
 	p := newTestProvider(t, client, 2, "")
-	p.healthTimeout = 10 * time.Second
 
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
@@ -921,25 +921,27 @@ func TestHealthWithContext_CallerDeadlineOverridesHealthTimeout(t *testing.T) {
 		t,
 		elapsed,
 		1*time.Second,
-		"caller's 100ms deadline must bound the probe, not p.healthTimeout (10s)",
+		"caller's 100ms deadline must bound the probe, not defaultHealthTimeout (2s)",
 	)
 }
 
 // TestHealthWithContext_NoCallerDeadlineUsesConfiguredTimeout verifies that
-// when the caller passes context.Background(), the configured
-// p.healthTimeout governs the probe budget.
+// when the caller passes context.Background(), the package-private
+// defaultHealthTimeout (2s, FR-090) governs the probe budget. The handler
+// sleeps 5s so the probe must return well before that bound; elapsed is
+// asserted against a 3s ceiling to leave margin for CI scheduler jitter
+// while still proving the 2s default actually bounded the outbound call.
 func TestHealthWithContext_NoCallerDeadlineUsesConfiguredTimeout(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
-		case <-time.After(2 * time.Second):
+		case <-time.After(5 * time.Second):
 			w.WriteHeader(http.StatusOK)
 		}
 	})
 	client := newTestClient(t, handler)
 	p := newTestProvider(t, client, 2, "")
-	p.healthTimeout = 100 * time.Millisecond
 
 	start := time.Now()
 	hs := p.HealthWithContext(context.Background())
@@ -949,8 +951,8 @@ func TestHealthWithContext_NoCallerDeadlineUsesConfiguredTimeout(t *testing.T) {
 	assert.Less(
 		t,
 		elapsed,
-		1*time.Second,
-		"configured healthTimeout (100ms) must bound the probe when caller has no deadline",
+		3*time.Second,
+		"defaultHealthTimeout (2s) must bound the probe when caller has no deadline",
 	)
 }
 
@@ -1028,20 +1030,20 @@ func TestNewProvider_RejectsEmptyClientToken(t *testing.T) {
 	defer ts.Close()
 
 	cfg := Config{
-		Address:   ts.URL,
-		KVMount:   "secret",
-		KVVersion: 2,
-		Timeout:   5 * time.Second,
+		Address: ts.URL,
+		KV: KVConfig{
+			Mount:   "secret",
+			Version: "v2",
+		},
 		Auth: AuthConfig{
 			Method: "jwt",
 			JWT: JWTAuthConfig{
-				SigningKeyFile: rsaKeyFileForAuth(t),
-				Algorithm:      "RS256",
-				Issuer:         "agentkeeper-broker",
-				Subject:        "secret-broker",
-				Audience:       "openbao",
-				TTL:            5 * time.Minute,
-				Role:           "broker",
+				KeyFile:   rsaKeyFileForAuth(t),
+				Algorithm: "RS256",
+				Issuer:    "agentkeeper-broker",
+				Audience:  "openbao",
+				TTL:       5 * time.Minute,
+				Role:      "broker",
 			},
 		},
 	}

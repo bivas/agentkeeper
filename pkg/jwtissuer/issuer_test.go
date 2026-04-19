@@ -47,11 +47,16 @@ func hmacKeyFile(t *testing.T, size int) string {
 	return writeKeyFile(t, key)
 }
 
+// testSubject is the placeholder `sub` value used by every test below
+// that exercises Issue(). FR-090 moved subject-derivation out of the
+// issuer; tests now pass an explicit value to Issue() instead of
+// reading it from Config.
+const testSubject = "secret-broker"
+
 func baseCfg(alg string) Config {
 	return Config{
 		Algorithm: alg,
 		Issuer:    "agentkeeper-broker",
-		Subject:   "secret-broker",
 		Audience:  "openbao",
 		TTL:       5 * time.Minute,
 	}
@@ -132,12 +137,17 @@ func TestNewIssuer_InvalidPEM(t *testing.T) {
 	assert.Contains(t, err.Error(), "no PEM block found")
 }
 
+// FR-090 removed Config.Subject, so the former
+// TestNewIssuer_InvalidConfig (which pinned "subject is required") is
+// replaced by this audience-required check, which exercises the same
+// error path (NewIssuer → Config.Validate → error) on the remaining
+// required field.
 func TestNewIssuer_InvalidConfig(t *testing.T) {
 	cfg := baseCfg("RS256")
-	cfg.Subject = ""
+	cfg.Audience = ""
 	_, err := NewIssuer(rsaKeyFile(t), cfg)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "subject is required")
+	assert.Contains(t, err.Error(), "audience is required")
 }
 
 func TestNewIssuer_PKCS8_RSA(t *testing.T) {
@@ -190,7 +200,7 @@ func TestIssue_RS256_ValidToken(t *testing.T) {
 	iss, err := NewIssuer(rsaKeyFile(t), baseCfg("RS256"))
 	require.NoError(t, err)
 
-	tokenStr, err := iss.Issue()
+	tokenStr, err := iss.Issue(testSubject)
 	require.NoError(t, err)
 	require.NotEmpty(t, tokenStr)
 
@@ -205,7 +215,7 @@ func TestIssue_ES256_ValidToken(t *testing.T) {
 	iss, err := NewIssuer(ecdsaKeyFile(t), baseCfg("ES256"))
 	require.NoError(t, err)
 
-	tokenStr, err := iss.Issue()
+	tokenStr, err := iss.Issue(testSubject)
 	require.NoError(t, err)
 	require.NotEmpty(t, tokenStr)
 
@@ -220,7 +230,7 @@ func TestIssue_HS256_ValidToken(t *testing.T) {
 	iss, err := NewIssuer(hmacKeyFile(t, 32), baseCfg("HS256"))
 	require.NoError(t, err)
 
-	tokenStr, err := iss.Issue()
+	tokenStr, err := iss.Issue(testSubject)
 	require.NoError(t, err)
 	require.NotEmpty(t, tokenStr)
 
@@ -234,7 +244,6 @@ func TestIssue_HS256_ValidToken(t *testing.T) {
 func TestIssue_Claims(t *testing.T) {
 	cfg := baseCfg("RS256")
 	cfg.Issuer = "test-issuer"
-	cfg.Subject = "test-subject"
 	cfg.Audience = "test-audience"
 	cfg.TTL = 10 * time.Minute
 
@@ -242,7 +251,7 @@ func TestIssue_Claims(t *testing.T) {
 	require.NoError(t, err)
 
 	before := time.Now().Unix()
-	tokenStr, err := iss.Issue()
+	tokenStr, err := iss.Issue("test-subject")
 	require.NoError(t, err)
 	after := time.Now().Unix()
 
@@ -278,7 +287,7 @@ func TestIssue_JTI_Uniqueness(t *testing.T) {
 	parser := jwt.NewParser(jwt.WithoutClaimsValidation())
 
 	for i := 0; i < 100; i++ {
-		tokenStr, err := iss.Issue()
+		tokenStr, err := iss.Issue(testSubject)
 		require.NoError(t, err)
 
 		token, err := parser.Parse(tokenStr, func(_ *jwt.Token) (interface{}, error) {
@@ -310,7 +319,7 @@ func TestIssue_AlgorithmInHeader(t *testing.T) {
 			iss, err := NewIssuer(tt.key(t), baseCfg(tt.alg))
 			require.NoError(t, err)
 
-			tokenStr, err := iss.Issue()
+			tokenStr, err := iss.Issue(testSubject)
 			require.NoError(t, err)
 
 			parser := jwt.NewParser(jwt.WithoutClaimsValidation())
@@ -338,7 +347,7 @@ func TestIssue_TTLReflectedInExp(t *testing.T) {
 	require.NoError(t, err)
 
 	before := time.Now()
-	tokenStr, err := iss.Issue()
+	tokenStr, err := iss.Issue(testSubject)
 	require.NoError(t, err)
 
 	parser := jwt.NewParser(jwt.WithoutClaimsValidation())
@@ -353,4 +362,36 @@ func TestIssue_TTLReflectedInExp(t *testing.T) {
 
 	assert.Equal(t, int64(30), exp-iat)
 	assert.InDelta(t, before.Add(30*time.Second).Unix(), exp, 2)
+}
+
+// TestIssue_SubjectPassedThrough pins the FR-090 invariant that the
+// `sub` claim comes from the Issue() argument, not from Config —
+// callers that want a custom subject supply it per-call, and the
+// issuer passes it through verbatim.
+func TestIssue_SubjectPassedThrough(t *testing.T) {
+	iss, err := NewIssuer(rsaKeyFile(t), baseCfg("RS256"))
+	require.NoError(t, err)
+
+	tokenStr, err := iss.Issue("custom-subject/my-role")
+	require.NoError(t, err)
+
+	parser := jwt.NewParser(jwt.WithoutClaimsValidation())
+	token, err := parser.Parse(tokenStr, func(_ *jwt.Token) (interface{}, error) {
+		return iss.signer.(*rsa.PrivateKey).Public(), nil
+	})
+	require.NoError(t, err)
+
+	claims := token.Claims.(jwt.MapClaims)
+	assert.Equal(t, "custom-subject/my-role", claims["sub"])
+}
+
+// TestIssuerName_ExposedForSubjectDerivation pins that the auth layer
+// can read the configured issuer name without reaching into private
+// state — the derivation "<issuer>/<role>" lives in pkg/openbao/auth.go.
+func TestIssuerName_ExposedForSubjectDerivation(t *testing.T) {
+	cfg := baseCfg("RS256")
+	cfg.Issuer = "custom-issuer-name"
+	iss, err := NewIssuer(rsaKeyFile(t), cfg)
+	require.NoError(t, err)
+	assert.Equal(t, "custom-issuer-name", iss.IssuerName())
 }

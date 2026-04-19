@@ -18,23 +18,23 @@ data:
       type: "openbao"
       openbao:
         address: "http://openbao:8200"
-        kv_mount: "secret"
-        kv_version: 2
-        path_prefix: "agentkeeper"
-        timeout: "10s"
+        kv:
+          mount: "secret"
+          version: "v2"
+          path_prefix: "agentkeeper"
         auth:
           method: "jwt"
-          mount_path: "jwt"
           jwt:
-            signing_key_file: "/etc/agentkeeper/openbao/signing-key.pem"
+            mount_path: "jwt"
+            key_file: "/etc/agentkeeper/openbao/signing-key.pem"
             algorithm: "RS256"
             issuer: "agentkeeper-broker"
-            subject: "secret-broker"
             audience: "openbao"
             ttl: "5m"
             role: "broker"
         tls:
-          ca_cert_file: "/etc/agentkeeper/openbao-tls/ca.crt"
+          ca:
+            file: "/etc/agentkeeper/openbao-tls/ca.crt"
           skip_verify: false
 
     audit:

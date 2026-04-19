@@ -5,7 +5,6 @@ package system
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -17,11 +16,12 @@ import (
 func newTokenAuthProvider(t *testing.T, env *openbaoTestEnv, kvVersion int, mount, pathPrefix string) *openbao.Provider {
 	t.Helper()
 	cfg := openbao.Config{
-		Address:    env.address,
-		KVMount:    mount,
-		KVVersion:  kvVersion,
-		PathPrefix: pathPrefix,
-		Timeout:    10 * time.Second,
+		Address: env.address,
+		KV: openbao.KVConfig{
+			Mount:      mount,
+			Version:    kvVersionString(t, kvVersion),
+			PathPrefix: pathPrefix,
+		},
 		Auth: openbao.AuthConfig{
 			Method: "token",
 			Token: openbao.TokenAuthConfig{

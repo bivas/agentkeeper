@@ -29,12 +29,6 @@ const (
 	// providerName is the canonical identifier surfaced via Name() and
 	// provider metadata so every callsite reads from a single constant.
 	providerName = "openbao"
-
-	// defaultHealthCheckTimeout is the aggregate budget the broker's
-	// /health handler grants this provider when no overriding
-	// HealthTimeout is configured. Scoped down from the 5s used in R1 so
-	// we fit inside the broker's 2s aggregate health-check budget (H3/M1).
-	defaultHealthCheckTimeout = 2 * time.Second
 )
 
 // lifecycleHandle exposes the minimal surface Provider needs from a token
@@ -48,15 +42,14 @@ type lifecycleHandle interface {
 
 // Provider implements secret.SecretProvider backed by an OpenBao KV engine.
 type Provider struct {
-	client        *api.Client
-	authMethod    AuthMethod
-	lifecycle     lifecycleHandle
-	kvVersion     int
-	mountPath     string
-	pathPrefix    string
-	logger        *zap.Logger
-	otel          *otelInstrumentation
-	healthTimeout time.Duration
+	client     *api.Client
+	authMethod AuthMethod
+	lifecycle  lifecycleHandle
+	kvVersion  int
+	mountPath  string
+	pathPrefix string
+	logger     *zap.Logger
+	otel       *otelInstrumentation
 }
 
 // NewProvider creates an Provider from the given configuration.
@@ -76,12 +69,16 @@ func NewProvider(cfg Config, opts ...Option) (*Provider, error) {
 
 	apiCfg := api.DefaultConfig()
 	apiCfg.Address = cfg.Address
-	apiCfg.Timeout = cfg.Timeout
+	// FR-090 removes the public `timeout` key; the request-timeout
+	// budget is now the unexported defaultRequestTimeout package
+	// constant so operators cannot inadvertently mask latency
+	// regressions at the transport layer.
+	apiCfg.Timeout = defaultRequestTimeout
 
 	if err := apiCfg.ConfigureTLS(&api.TLSConfig{
-		CACert:     cfg.TLS.CACertFile,
-		ClientCert: cfg.TLS.ClientCertFile,
-		ClientKey:  cfg.TLS.ClientKeyFile,
+		CACert:     cfg.TLS.CA.File,
+		ClientCert: cfg.TLS.Client.CertFile,
+		ClientKey:  cfg.TLS.Client.KeyFile,
 		Insecure:   cfg.TLS.SkipVerify,
 	}); err != nil {
 		return nil, fmt.Errorf("openbao: configuring TLS: %w", err)
@@ -96,6 +93,14 @@ func NewProvider(cfg Config, opts ...Option) (*Provider, error) {
 		return nil, fmt.Errorf("openbao: creating client: %w", err)
 	}
 
+	// FR-090 namespace pass-through: when the operator opts into a
+	// multi-tenant OpenBao namespace via the top-level `namespace` key,
+	// propagate it to every subsequent API call before auth bootstrap
+	// so the initial login lands in the right namespace.
+	if cfg.Namespace != "" {
+		client.SetNamespace(cfg.Namespace)
+	}
+
 	authMethod, err := NewAuthMethod(cfg.Auth)
 	if err != nil {
 		return nil, fmt.Errorf("openbao: creating auth method: %w", err)
@@ -103,7 +108,7 @@ func NewProvider(cfg Config, opts ...Option) (*Provider, error) {
 
 	otelInstr := newOTelInstrumentationWithLogger(o.meterProvider, o.tracerProvider, o.logger)
 
-	ctx, cancel := context.WithTimeout(context.Background(), cfg.Timeout)
+	ctx, cancel := context.WithTimeout(context.Background(), defaultRequestTimeout)
 	defer cancel()
 
 	otelInstr.authTotal.Add(ctx, 1, metric.WithAttributes(
@@ -135,29 +140,41 @@ func NewProvider(cfg Config, opts ...Option) (*Provider, error) {
 		lifecycle.maxBackoff = o.reauthMaxBackoff
 	}
 
+	kvVersion := kvVersionInt(cfg.KV.Version)
 	o.logger.Info("openbao.provider.init",
 		zap.String("address", cfg.Address),
-		zap.Int("kv_version", cfg.KVVersion),
-		zap.String("mount", cfg.KVMount),
+		zap.String("namespace", cfg.Namespace),
+		zap.Int("kv_version", kvVersion),
+		zap.String("mount", cfg.KV.Mount),
 		zap.String("auth_method", authMethod.Name()),
 	)
 
-	healthTimeout := cfg.HealthTimeout
-	if healthTimeout <= 0 {
-		healthTimeout = defaultHealthCheckTimeout
-	}
-
 	return &Provider{
-		client:        client,
-		authMethod:    authMethod,
-		lifecycle:     lifecycle,
-		kvVersion:     cfg.KVVersion,
-		mountPath:     cfg.KVMount,
-		pathPrefix:    cfg.PathPrefix,
-		logger:        o.logger,
-		otel:          otelInstr,
-		healthTimeout: healthTimeout,
+		client:     client,
+		authMethod: authMethod,
+		lifecycle:  lifecycle,
+		kvVersion:  kvVersion,
+		mountPath:  cfg.KV.Mount,
+		pathPrefix: cfg.KV.PathPrefix,
+		logger:     o.logger,
+		otel:       otelInstr,
 	}, nil
+}
+
+// kvVersionInt converts the nested-schema string form ("v1"/"v2") to
+// the int form used throughout the KV-facing call-sites. Config.Validate
+// guarantees only those two values ever reach here; any other input
+// signals a programming error and falls back to v2 so misuse fails
+// closed with a missing-mount response rather than a panic.
+func kvVersionInt(version string) int {
+	switch version {
+	case "v1":
+		return 1
+	case "v2":
+		return 2
+	default:
+		return 2
+	}
 }
 
 // isOperational reports whether the provider is in a serviceable state or
@@ -430,10 +447,11 @@ func (p *Provider) Health() secret.HealthStatus {
 
 // HealthWithContext reports the provider's operational status, respecting
 // the caller's deadline. The effective probe budget is the smaller of the
-// caller's remaining deadline and the configured HealthTimeout (defaulting
-// to defaultHealthCheckTimeout). A ctx that is already cancelled on entry
-// short-circuits to an unhealthy status with no outbound call, preserving
-// the broker's aggregate health-check budget (H2/H3/M1).
+// caller's remaining deadline and the package-private defaultHealthTimeout
+// constant (FR-090 removes the public `health_timeout` key). A ctx that is
+// already cancelled on entry short-circuits to an unhealthy status with no
+// outbound call, preserving the broker's aggregate health-check budget
+// (H2/H3/M1).
 func (p *Provider) HealthWithContext(ctx context.Context) secret.HealthStatus {
 	if err := ctx.Err(); err != nil {
 		p.otel.healthCheck.Add(ctx, 1, metric.WithAttributes(resultAttr("unhealthy")))
@@ -447,7 +465,7 @@ func (p *Provider) HealthWithContext(ctx context.Context) secret.HealthStatus {
 		return secret.HealthStatus{Healthy: false, Reason: reason}
 	}
 
-	effective := effectiveHealthBudget(ctx, p.healthTimeout)
+	effective := effectiveHealthBudget(ctx, defaultHealthTimeout)
 	subCtx, cancel := context.WithTimeout(ctx, effective)
 	defer cancel()
 

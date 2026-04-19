@@ -95,11 +95,20 @@ func loadConfig(configPath string) (*AppConfig, error) {
 	v.SetEnvPrefix("AGENTKEEPER")
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	v.AutomaticEnv()
+	bindOpenBaoEnv(v)
 
 	if err := v.ReadInConfig(); err != nil {
 		if _, ok := err.(viper.ConfigFileNotFoundError); !ok {
 			return nil, fmt.Errorf("reading config: %w", err)
 		}
+	}
+
+	// FR-090: reject the 11-entry legacy flat-key deny-list on the
+	// `provider.openbao.*` subtree before unmarshal. The deny-list is
+	// sourced from pkg/openbao.LegacyFlatKeys so we never drift from
+	// the canonical contract (broker-config.md §Removed vs. Old Schema).
+	if err := openbao.CheckLegacyFlatKeys(v.AllKeys(), "provider.openbao"); err != nil {
+		return nil, err
 	}
 
 	var cfg AppConfig
@@ -108,6 +117,39 @@ func loadConfig(configPath string) (*AppConfig, error) {
 	}
 
 	return &cfg, nil
+}
+
+// bindOpenBaoEnv registers explicit env-var bindings for every nested
+// `provider.openbao.*` key documented in
+// specs/008-openbao-provider/contracts/broker-config.md §Env Var
+// Bindings. AutomaticEnv alone covers keys that have a SetDefault (the
+// default registers the key with Viper so `_`-normalised env lookups
+// succeed), but several FR-090 keys — notably the TLS file paths and
+// the top-level `namespace` — either have no meaningful default or are
+// deliberately unset so the operator opts in. Explicit BindEnv ensures
+// those keys are still resolved from the environment.
+func bindOpenBaoEnv(v *viper.Viper) {
+	keys := []string{
+		"provider.openbao.namespace",
+		"provider.openbao.kv.mount",
+		"provider.openbao.kv.version",
+		"provider.openbao.kv.path_prefix",
+		"provider.openbao.auth.jwt.mount_path",
+		"provider.openbao.auth.jwt.key_file",
+		"provider.openbao.auth.jwt.role",
+		"provider.openbao.auth.jwt.audience",
+		"provider.openbao.tls.ca.file",
+		"provider.openbao.tls.client.cert_file",
+		"provider.openbao.tls.client.key_file",
+		"provider.openbao.tls.skip_verify",
+	}
+	for _, k := range keys {
+		// BindEnv with a single argument lets Viper compute the env-var
+		// name via the configured prefix + key replacer, producing the
+		// AGENTKEEPER_PROVIDER_OPENBAO_* surface documented in
+		// contracts/broker-config.md.
+		_ = v.BindEnv(k)
+	}
 }
 
 func setDefaults(v *viper.Viper) {
@@ -121,19 +163,33 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("provider.base_dir", "/var/lib/agentkeeper/secrets")
 	v.SetDefault("provider.encryption_key_file", "")
 
+	// FR-090 nested schema (contracts/broker-config.md §Viper Defaults).
+	// The pre-closure flat keys (kv_mount, kv_version, path_prefix,
+	// timeout, health_timeout, auth.mount_path, auth.jwt.signing_key_file,
+	// auth.jwt.subject, tls.ca_cert_file, tls.client_cert_file,
+	// tls.client_key_file) are retired and rejected at load time via
+	// openbao.CheckLegacyFlatKeys.
 	v.SetDefault("provider.openbao.address", "http://127.0.0.1:8200")
-	v.SetDefault("provider.openbao.kv_mount", "secret")
-	v.SetDefault("provider.openbao.kv_version", 2)
-	v.SetDefault("provider.openbao.path_prefix", "")
-	v.SetDefault("provider.openbao.timeout", "10s")
+	v.SetDefault("provider.openbao.namespace", "")
+
+	v.SetDefault("provider.openbao.kv.mount", "secret")
+	v.SetDefault("provider.openbao.kv.version", "v2")
+	v.SetDefault("provider.openbao.kv.path_prefix", "")
+
 	v.SetDefault("provider.openbao.auth.method", "")
-	v.SetDefault("provider.openbao.auth.mount_path", "")
+
+	v.SetDefault("provider.openbao.auth.jwt.mount_path", "jwt")
+	v.SetDefault("provider.openbao.auth.approle.mount_path", "approle")
+
 	v.SetDefault("provider.openbao.auth.jwt.algorithm", "RS256")
 	v.SetDefault("provider.openbao.auth.jwt.issuer", "agentkeeper-broker")
-	v.SetDefault("provider.openbao.auth.jwt.subject", "secret-broker")
 	v.SetDefault("provider.openbao.auth.jwt.audience", "openbao")
 	v.SetDefault("provider.openbao.auth.jwt.ttl", "5m")
+	// R5.2 PO-fidelity fix (AGE-343, 2026-04-17): `role` is OPTIONAL,
+	// defaulted here to "broker". Validate() rejects only an explicit
+	// empty override.
 	v.SetDefault("provider.openbao.auth.jwt.role", "broker")
+
 	v.SetDefault("provider.openbao.tls.skip_verify", false)
 
 	v.SetDefault("audit.output_dir", "/var/lib/agentkeeper/audit")

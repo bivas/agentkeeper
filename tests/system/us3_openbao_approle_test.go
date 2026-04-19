@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -18,10 +17,11 @@ import (
 func newAppRoleAuthProvider(t *testing.T, env *openbaoTestEnv, roleIDFile, secretIDFile string) *openbao.Provider {
 	t.Helper()
 	cfg := openbao.Config{
-		Address:   env.address,
-		KVMount:   "secret",
-		KVVersion: 2,
-		Timeout:   10 * time.Second,
+		Address: env.address,
+		KV: openbao.KVConfig{
+			Mount:   "secret",
+			Version: "v2",
+		},
 		Auth: openbao.AuthConfig{
 			Method: "approle",
 			AppRole: openbao.AppRoleAuthConfig{
@@ -106,10 +106,11 @@ func TestUS3_OpenBao_AppRoleAuth_MissingSecretIDFile(t *testing.T) {
 	missingFile := filepath.Join(t.TempDir(), "nonexistent-secret-id")
 
 	cfg := openbao.Config{
-		Address:   env.address,
-		KVMount:   "secret",
-		KVVersion: 2,
-		Timeout:   10 * time.Second,
+		Address: env.address,
+		KV: openbao.KVConfig{
+			Mount:   "secret",
+			Version: "v2",
+		},
 		Auth: openbao.AuthConfig{
 			Method: "approle",
 			AppRole: openbao.AppRoleAuthConfig{
@@ -134,10 +135,11 @@ func TestUS3_OpenBao_AppRoleAuth_MissingRoleIDFile(t *testing.T) {
 	missingFile := filepath.Join(t.TempDir(), "nonexistent-role-id")
 
 	cfg := openbao.Config{
-		Address:   env.address,
-		KVMount:   "secret",
-		KVVersion: 2,
-		Timeout:   10 * time.Second,
+		Address: env.address,
+		KV: openbao.KVConfig{
+			Mount:   "secret",
+			Version: "v2",
+		},
 		Auth: openbao.AuthConfig{
 			Method: "approle",
 			AppRole: openbao.AppRoleAuthConfig{

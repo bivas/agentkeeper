@@ -37,10 +37,11 @@ func TestUS5_OpenBaoBroker_MCPAuditHeaders_BoundaryE2E(t *testing.T) {
 	})
 
 	cfg := openbao.Config{
-		Address:   oe.address,
-		KVMount:   "secret",
-		KVVersion: 2,
-		Timeout:   10 * time.Second,
+		Address: oe.address,
+		KV: openbao.KVConfig{
+			Mount:   "secret",
+			Version: "v2",
+		},
 		Auth: openbao.AuthConfig{
 			Method: "token",
 			Token:  openbao.TokenAuthConfig{TokenFile: oe.tokenFile},

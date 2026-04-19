@@ -81,11 +81,11 @@ func TestUS5_SessionContext_HeadersInAuditLog(t *testing.T) {
 	proxy := newHeaderCapturingProxy(t, env.address)
 
 	cfg := openbao.Config{
-		Address:    proxy.url(),
-		KVMount:    "secret",
-		KVVersion:  2,
-		PathPrefix: "",
-		Timeout:    10 * time.Second,
+		Address: proxy.url(),
+		KV: openbao.KVConfig{
+			Mount:   "secret",
+			Version: "v2",
+		},
 		Auth: openbao.AuthConfig{
 			Method: "token",
 			Token:  openbao.TokenAuthConfig{TokenFile: env.tokenFile},
@@ -126,11 +126,11 @@ func TestUS5_NoSessionContext_NoHeaders(t *testing.T) {
 	proxy := newHeaderCapturingProxy(t, env.address)
 
 	cfg := openbao.Config{
-		Address:    proxy.url(),
-		KVMount:    "secret",
-		KVVersion:  2,
-		PathPrefix: "",
-		Timeout:    10 * time.Second,
+		Address: proxy.url(),
+		KV: openbao.KVConfig{
+			Mount:   "secret",
+			Version: "v2",
+		},
 		Auth: openbao.AuthConfig{
 			Method: "token",
 			Token:  openbao.TokenAuthConfig{TokenFile: env.tokenFile},
@@ -209,11 +209,11 @@ func TestUS5_SessionContext_HeadersInOpenBaoAuditLog(t *testing.T) {
 	})
 
 	cfg := openbao.Config{
-		Address:    env.address,
-		KVMount:    "secret",
-		KVVersion:  2,
-		PathPrefix: "",
-		Timeout:    10 * time.Second,
+		Address: env.address,
+		KV: openbao.KVConfig{
+			Mount:   "secret",
+			Version: "v2",
+		},
 		Auth: openbao.AuthConfig{
 			Method: "token",
 			Token:  openbao.TokenAuthConfig{TokenFile: env.tokenFile},
@@ -265,11 +265,11 @@ func TestUS5_NoSessionContext_NoHeadersInOpenBaoAuditLog(t *testing.T) {
 	})
 
 	cfg := openbao.Config{
-		Address:    env.address,
-		KVMount:    "secret",
-		KVVersion:  2,
-		PathPrefix: "",
-		Timeout:    10 * time.Second,
+		Address: env.address,
+		KV: openbao.KVConfig{
+			Mount:   "secret",
+			Version: "v2",
+		},
 		Auth: openbao.AuthConfig{
 			Method: "token",
 			Token:  openbao.TokenAuthConfig{TokenFile: env.tokenFile},

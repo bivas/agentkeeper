@@ -34,11 +34,12 @@ func writeChildTokenFile(t *testing.T, token string) string {
 func newTokenAuthProviderWithTokenFile(t *testing.T, env *openbaoTestEnv, kvVersion int, mount, pathPrefix, tokenFile string) *openbao.Provider {
 	t.Helper()
 	cfg := openbao.Config{
-		Address:    env.address,
-		KVMount:    mount,
-		KVVersion:  kvVersion,
-		PathPrefix: pathPrefix,
-		Timeout:    10 * time.Second,
+		Address: env.address,
+		KV: openbao.KVConfig{
+			Mount:      mount,
+			Version:    kvVersionString(t, kvVersion),
+			PathPrefix: pathPrefix,
+		},
 		Auth: openbao.AuthConfig{
 			Method: "token",
 			Token:  openbao.TokenAuthConfig{TokenFile: tokenFile},
@@ -208,10 +209,11 @@ func TestUS6_Health_DegradedLifecycleSplitBrain(t *testing.T) {
 	tokenFile := writeChildTokenFile(t, childToken)
 
 	cfg := openbao.Config{
-		Address:   env.address,
-		KVMount:   "secret",
-		KVVersion: 2,
-		Timeout:   10 * time.Second,
+		Address: env.address,
+		KV: openbao.KVConfig{
+			Mount:   "secret",
+			Version: "v2",
+		},
 		Auth: openbao.AuthConfig{
 			Method: "token",
 			Token:  openbao.TokenAuthConfig{TokenFile: tokenFile},

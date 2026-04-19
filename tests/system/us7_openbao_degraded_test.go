@@ -130,10 +130,11 @@ func newTokenAuthProviderFromFile(t *testing.T, env *openbaoTestEnv, tokenFile s
 	t.Helper()
 
 	cfg := openbao.Config{
-		Address:   env.address,
-		KVMount:   "secret",
-		KVVersion: 2,
-		Timeout:   10 * time.Second,
+		Address: env.address,
+		KV: openbao.KVConfig{
+			Mount:   "secret",
+			Version: "v2",
+		},
 		Auth: openbao.AuthConfig{
 			Method: "token",
 			Token:  openbao.TokenAuthConfig{TokenFile: tokenFile},

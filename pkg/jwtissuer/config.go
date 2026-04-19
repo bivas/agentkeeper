@@ -11,10 +11,16 @@ import (
 )
 
 // Config holds the JWT issuer configuration.
+//
+// FR-090 removes the Subject field: the `sub` claim is no longer
+// configured at issuer-construction time because the auth layer
+// derives it per-login as "<issuer>/<role>" (see
+// contracts/jwt-issuer.md §Payload and contracts/auth-method.md
+// §Login flow). Callers that want to set a custom subject must do
+// so via Issue's explicit `subject` argument.
 type Config struct {
 	Algorithm string        // "RS256" (default), "ES256", "HS256"
 	Issuer    string        // JWT `iss` claim (default "agentkeeper-broker")
-	Subject   string        // JWT `sub` claim (required)
 	Audience  string        // JWT `aud` claim (required)
 	TTL       time.Duration // Token validity (default 5m)
 }
@@ -43,9 +49,6 @@ func (c *Config) Validate() error {
 	}
 	if c.Issuer == "" {
 		c.Issuer = DefaultIssuer
-	}
-	if c.Subject == "" {
-		return errors.New("jwtissuer: subject is required")
 	}
 	if c.Audience == "" {
 		return errors.New("jwtissuer: audience is required")

@@ -62,6 +62,12 @@ type AuthMethod interface {
 }
 
 // jwtAuth authenticates to OpenBao using a locally-signed JWT.
+//
+// Under FR-090 the `sub` claim is derived per-login as
+// "<issuer>/<role>"; the issuer is held by-reference so we can read its
+// configured issuer name via IssuerName() without duplicating state.
+// `role` is forwarded verbatim to OpenBao's /auth/<mount>/login endpoint
+// and also interpolated into the derived subject.
 type jwtAuth struct {
 	issuer    *jwtissuer.Issuer
 	mountPath string
@@ -69,7 +75,12 @@ type jwtAuth struct {
 }
 
 func (a *jwtAuth) Login(ctx context.Context, client *api.Client) (*api.Secret, error) {
-	token, err := a.issuer.Issue()
+	// FR-090 derived subject: "<issuer>/<role>". The issuer exposes its
+	// configured name via IssuerName so the derivation lives entirely
+	// in the auth layer (plan §Per-FR Decisions — FR-090, R10.1 H2).
+	subject := fmt.Sprintf("%s/%s", a.issuer.IssuerName(), a.role)
+
+	token, err := a.issuer.Issue(subject)
 	if err != nil {
 		return nil, fmt.Errorf("openbao: jwt auth: issuing token: %w", err)
 	}
@@ -220,30 +231,34 @@ func (a *tokenAuth) Name() string { return "token" }
 // NewAuthMethod creates an AuthMethod based on the auth configuration.
 // The accepted method names are kept in sync with supportedAuthMethods via
 // the AuthConfig.validate path so additions can never diverge (ME10).
+//
+// FR-090: the shared `auth.mount_path` key is retired; each method
+// owns its own MountPath under the nested schema, with per-method
+// defaults ("jwt" / "approle") applied when the field is empty.
 func NewAuthMethod(cfg AuthConfig) (AuthMethod, error) {
 	if !isSupportedAuthMethod(cfg.Method) {
 		return nil, fmt.Errorf("openbao: unsupported auth method %q", cfg.Method)
 	}
-	mountPath := cfg.MountPath
 	switch cfg.Method {
 	case "jwt":
+		mountPath := cfg.JWT.MountPath
 		if mountPath == "" {
 			mountPath = "jwt"
 		}
 		issuerCfg := jwtissuer.Config{
 			Algorithm: cfg.JWT.Algorithm,
 			Issuer:    cfg.JWT.Issuer,
-			Subject:   cfg.JWT.Subject,
 			Audience:  cfg.JWT.Audience,
 			TTL:       cfg.JWT.TTL,
 		}
-		iss, err := jwtissuer.NewIssuer(cfg.JWT.SigningKeyFile, issuerCfg)
+		iss, err := jwtissuer.NewIssuer(cfg.JWT.KeyFile, issuerCfg)
 		if err != nil {
 			return nil, fmt.Errorf("openbao: creating jwt issuer: %w", err)
 		}
 		return &jwtAuth{issuer: iss, mountPath: mountPath, role: cfg.JWT.Role}, nil
 
 	case "approle":
+		mountPath := cfg.AppRole.MountPath
 		if mountPath == "" {
 			mountPath = "approle"
 		}

@@ -458,6 +458,23 @@ func parseSecretData(t *testing.T, data []byte) map[string]interface{} {
 	return result
 }
 
+// kvVersionString maps the pre-FR-090 integer KV version used by legacy
+// test helpers onto the nested string schema ("v1" / "v2") introduced
+// in contracts/broker-config.md §kv.version. Any other value aborts the
+// test: we never want to silently mis-version a fixture.
+func kvVersionString(t *testing.T, v int) string {
+	t.Helper()
+	switch v {
+	case 1:
+		return "v1"
+	case 2:
+		return "v2"
+	default:
+		t.Fatalf("unsupported KV version %d (valid: 1, 2)", v)
+		return ""
+	}
+}
+
 // rsaKeyPair holds a generated RSA key pair in PEM format.
 type rsaKeyPair struct {
 	PrivatePEM []byte
