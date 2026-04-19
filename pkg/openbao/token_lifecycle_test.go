@@ -21,6 +21,8 @@ import (
 	api "github.com/openbao/openbao/api/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -115,6 +117,14 @@ func lifecycleClient(t *testing.T, addr string) *api.Client {
 	t.Helper()
 	cfg := api.DefaultConfig()
 	cfg.Address = addr
+	// Disable the SDK's built-in 3-retry / 1-1.5s-wait policy so
+	// retryReauth's RenewSelfWithContext returns promptly on dial
+	// failures. Without this, the Vault/OpenBao SDK would burn ~3-5s
+	// per RenewSelf call against the unreachable http://127.0.0.1:0
+	// sentinel address and every time-bounded Eventually() assertion
+	// below would fail with a false positive. (FR-041 Phase 16d test
+	// seam — production clients retain the SDK default.)
+	cfg.MaxRetries = 0
 	c, err := api.NewClient(cfg)
 	require.NoError(t, err)
 	c.SetToken("test-token")
@@ -581,4 +591,218 @@ func TestRetryReauth_RejectsEmptyClientToken(t *testing.T) {
 
 	assert.GreaterOrEqual(t, auth.callCount(), 2,
 		"retryReauth must have called Login at least twice (empty-token rejection, then recovery)")
+}
+
+// --- FR-041: openbao_token_renewal_errors_total counter tests ---
+//
+// T242–T245 enforce the 6-bucket reason taxonomy and the zero-spam
+// guarantee from plan.md §Per-FR Decisions — FR-041. The counter MUST
+// be incremented ONLY from `retryReauth` (and its helpers) with one of
+// the six canonical bucket names; any other reason string is
+// plan-drift.
+
+// newOTelWithReader builds a real SDK MeterProvider wired to a manual
+// metric reader so tests can snapshot datapoints on the new
+// openbao_token_renewal_errors_total counter. Each call returns a
+// fresh reader so parallel tests do not leak counter state.
+func newOTelWithReader(t *testing.T) (*otelInstrumentation, *sdkmetric.ManualReader) {
+	t.Helper()
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	t.Cleanup(func() { _ = mp.Shutdown(context.Background()) })
+	return newOTelInstrumentation(mp, nil), reader
+}
+
+// collectRenewalErrorsByReason snapshots the metric reader and
+// returns a map of reason-attribute value to the sum of int64
+// datapoints for `openbao_token_renewal_errors_total`. Reasons that
+// never fired are absent from the map (treated as zero by callers).
+func collectRenewalErrorsByReason(t *testing.T, reader *sdkmetric.ManualReader) map[string]int64 {
+	t.Helper()
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(context.Background(), &rm))
+
+	counts := map[string]int64{}
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			if m.Name != "openbao_token_renewal_errors_total" {
+				continue
+			}
+			sum, ok := m.Data.(metricdata.Sum[int64])
+			require.Truef(t, ok,
+				"openbao_token_renewal_errors_total must be a Sum[int64], got %T", m.Data)
+			for _, dp := range sum.DataPoints {
+				reason, _ := dp.Attributes.Value("reason")
+				counts[reason.AsString()] += dp.Value
+			}
+		}
+	}
+	return counts
+}
+
+// newRetryReauthManager builds a stand-alone TokenLifecycleManager
+// suitable for directly exercising retryReauth in unit tests: the
+// background goroutine is started against a non-renewable seed secret
+// so Close() resolves immediately, backoff is collapsed to a
+// millisecond, and the caller controls the auth method + client +
+// maxAttempts. Returns the manager plus a manual reader snapshotted
+// by the FR-041 tests.
+func newRetryReauthManager(
+	t *testing.T,
+	client *api.Client,
+	auth AuthMethod,
+	logger *zap.Logger,
+	maxAttempts int,
+) (*TokenLifecycleManager, *sdkmetric.ManualReader) {
+	t.Helper()
+	inst, reader := newOTelWithReader(t)
+	mgr := newLifecycleManager(client, auth, logger, inst)
+	mgr.initialBackoff = time.Millisecond
+	mgr.maxBackoff = time.Millisecond
+	mgr.maxAttempts = maxAttempts
+	// Seed the goroutine lifecycle so Close() does not block: a
+	// non-renewable secret causes start() to close m.done immediately
+	// without spawning a watcher.
+	mgr.start(nonRenewableAuthSecret())
+	t.Cleanup(func() { _ = mgr.Close() })
+	return mgr, reader
+}
+
+// renewSelfServer spins up an httptest server whose
+// /v1/auth/token/renew-self endpoint responds with a fresh renewable
+// SecretAuth envelope. Used to exercise the happy path in T245 where
+// retryReauth's first RenewSelf call succeeds and the error counter
+// stays at zero.
+func newRenewSelfOKServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/auth/token/renew-self", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"auth": map[string]interface{}{
+				"client_token":   "renewed-token",
+				"policies":       []string{"default"},
+				"renewable":      true,
+				"lease_duration": 300,
+			},
+		})
+	})
+	ts := httptest.NewServer(mux)
+	t.Cleanup(ts.Close)
+	return ts
+}
+
+// TestRetryReauth_RenewSelfFailure_RecordsCounter (T242) asserts that
+// when RenewSelfWithContext fails (simulated via an HTTP:0 client
+// that cannot dial), retryReauth records exactly one datapoint on
+// `openbao_token_renewal_errors_total` with reason="renew_self_failed"
+// for the single iteration where Login then succeeds. The other five
+// buckets MUST NOT fire on this path.
+func TestRetryReauth_RenewSelfFailure_RecordsCounter(t *testing.T) {
+	auth := &fakeAuthMethod{
+		results: []fakeAuthResult{
+			{secret: renewableAuthSecret(300)}, // Login succeeds on first call
+		},
+	}
+	client := lifecycleClient(t, "http://127.0.0.1:0") // RenewSelf will network-fail
+	mgr, reader := newRetryReauthManager(t, client, auth, zap.NewNop(), 0)
+
+	result := mgr.retryReauth(context.Background())
+	require.NotNil(t, result, "retryReauth must succeed via the Login fallback after RenewSelf fails")
+	require.NotNil(t, result.Auth)
+	assert.Equal(t, "test-token", result.Auth.ClientToken)
+
+	counts := collectRenewalErrorsByReason(t, reader)
+	assert.Equal(t, int64(1), counts[renewalErrorRenewSelfFailed],
+		"exactly one renew_self_failed increment on the single iteration")
+	assert.Zero(t, counts[renewalErrorReauthLoginFailed],
+		"Login succeeded — reauth_login_failed MUST NOT fire")
+	assert.Zero(t, counts[renewalErrorEmptyClientToken],
+		"no empty-token path — empty_client_token MUST NOT fire")
+	assert.Zero(t, counts[renewalErrorLookupSelfFailed],
+		"no lookup-self sentinel — lookup_self_failed MUST NOT fire")
+	assert.Zero(t, counts[renewalErrorContextCancelled],
+		"ctx not cancelled — context_cancelled MUST NOT fire")
+	assert.Zero(t, counts[renewalErrorBackoffExhausted],
+		"unbounded maxAttempts — backoff_exhausted MUST NOT fire")
+}
+
+// TestRetryReauth_ReauthLoginFailure_RecordsCounter (T243) covers the
+// "two increments per retry" rule: one iteration that fails both
+// RenewSelf and Login emits one renew_self_failed AND one
+// reauth_login_failed — never a single generic bucket. maxAttempts=1
+// forces the loop to give up after this single iteration so the test
+// is deterministic.
+func TestRetryReauth_ReauthLoginFailure_RecordsCounter(t *testing.T) {
+	auth := &fakeAuthMethod{
+		results: []fakeAuthResult{
+			{err: fmt.Errorf("upstream unavailable")},
+		},
+	}
+	client := lifecycleClient(t, "http://127.0.0.1:0")
+	mgr, reader := newRetryReauthManager(t, client, auth, zap.NewNop(), 1)
+
+	result := mgr.retryReauth(context.Background())
+	assert.Nil(t, result, "retryReauth must return nil after exhausting one failing attempt")
+
+	counts := collectRenewalErrorsByReason(t, reader)
+	assert.Equal(t, int64(1), counts[renewalErrorRenewSelfFailed],
+		"one renew_self_failed increment for the single iteration's RenewSelf step")
+	assert.Equal(t, int64(1), counts[renewalErrorReauthLoginFailed],
+		"one reauth_login_failed increment for the same iteration's Login fallback")
+	assert.Zero(t, counts[renewalErrorEmptyClientToken],
+		"Login error was a transport failure — empty_client_token MUST NOT fire")
+	assert.Zero(t, counts[renewalErrorLookupSelfFailed],
+		"Login error was not a lookup-self sentinel — lookup_self_failed MUST NOT fire")
+	assert.Zero(t, counts[renewalErrorContextCancelled],
+		"ctx not cancelled — context_cancelled MUST NOT fire")
+}
+
+// TestRetryReauth_BackoffExhausted_RecordsCounter (T244) pins the
+// backoff_exhausted bucket to exactly one datapoint at give-up, no
+// matter how many attempts preceded it. Three attempts are configured
+// here so the loop records renew_self_failed + reauth_login_failed
+// three times, then records backoff_exhausted once at the final
+// give-up.
+func TestRetryReauth_BackoffExhausted_RecordsCounter(t *testing.T) {
+	auth := &fakeAuthMethod{
+		results: repeatFailResults(10, fmt.Errorf("upstream unavailable")),
+	}
+	client := lifecycleClient(t, "http://127.0.0.1:0")
+	mgr, reader := newRetryReauthManager(t, client, auth, zap.NewNop(), 3)
+
+	result := mgr.retryReauth(context.Background())
+	assert.Nil(t, result, "retryReauth must return nil after exhausting the configured attempt budget")
+
+	counts := collectRenewalErrorsByReason(t, reader)
+	assert.Equal(t, int64(1), counts[renewalErrorBackoffExhausted],
+		"backoff_exhausted MUST be recorded exactly once at the final give-up point")
+	assert.Equal(t, int64(3), counts[renewalErrorRenewSelfFailed],
+		"one renew_self_failed per attempted iteration")
+	assert.Equal(t, int64(3), counts[renewalErrorReauthLoginFailed],
+		"one reauth_login_failed per attempted iteration")
+}
+
+// TestRetryReauth_Success_NoErrorCounter (T245) is the load-bearing
+// zero-spam guarantee: on the happy path — RenewSelf succeeds on the
+// first call — the counter MUST remain at zero across every bucket.
+// Regressions here (e.g. a stray Add(ctx, 1) inside the success
+// branch) are the exact class of bug the plan is guarding against.
+func TestRetryReauth_Success_NoErrorCounter(t *testing.T) {
+	ts := newRenewSelfOKServer(t)
+	client := lifecycleClient(t, ts.URL)
+	auth := &fakeAuthMethod{} // must NOT be called on the success path
+	mgr, reader := newRetryReauthManager(t, client, auth, zap.NewNop(), 0)
+
+	result := mgr.retryReauth(context.Background())
+	require.NotNil(t, result, "retryReauth must succeed via RenewSelf on the happy path")
+	require.NotNil(t, result.Auth)
+	assert.Equal(t, "renewed-token", result.Auth.ClientToken,
+		"RenewSelf success must return the freshly-renewed token")
+	assert.Zero(t, auth.callCount(),
+		"Login MUST NOT be invoked when RenewSelf succeeds — zero-spam starts with no fallback call")
+
+	counts := collectRenewalErrorsByReason(t, reader)
+	assert.Empty(t, counts,
+		"zero-spam: no reason bucket may fire on the happy path (got %v)", counts)
 }

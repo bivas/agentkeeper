@@ -2,6 +2,7 @@ package openbao
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"sync"
@@ -12,6 +13,42 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 	"go.uber.org/zap"
+)
+
+// 6-bucket FR-041 reason taxonomy for the
+// `openbao_token_renewal_errors_total` counter. These strings are a
+// stable contract — any free-form string here is plan-drift and will
+// fail review. The counter is incremented exclusively from
+// `retryReauth`; see `pkg/openbao/otel.go` tokenRenewalErrors field.
+const (
+	// renewalErrorRenewSelfFailed: client.Auth().Token().RenewSelf(...)
+	// returned an error before falling through to re-auth.
+	renewalErrorRenewSelfFailed = "renew_self_failed"
+
+	// renewalErrorReauthLoginFailed: fallback authMethod.Login(...)
+	// returned an error (network, denied, file not readable, JWT sign
+	// failure, etc.).
+	renewalErrorReauthLoginFailed = "reauth_login_failed"
+
+	// renewalErrorEmptyClientToken: Login returned a *api.Secret with
+	// an empty ClientToken (or a nil Auth envelope that yields no
+	// usable token).
+	renewalErrorEmptyClientToken = "empty_client_token"
+
+	// renewalErrorLookupSelfFailed: tokenAuth.Login lookup-self
+	// validation failed (errLookupSelfEmpty / errLookupSelfTokenMismatch
+	// / errLookupSelfMissingAccessor in the error chain).
+	renewalErrorLookupSelfFailed = "lookup_self_failed"
+
+	// renewalErrorContextCancelled: parent context cancelled while the
+	// retry loop was in flight. Recorded at most ONCE per cancel, not
+	// per retry attempt.
+	renewalErrorContextCancelled = "context_cancelled"
+
+	// renewalErrorBackoffExhausted: exponential-backoff loop exhausted
+	// all configured attempts without a successful renewal/re-auth.
+	// Recorded ONCE at the final give-up point.
+	renewalErrorBackoffExhausted = "backoff_exhausted"
 )
 
 const (
@@ -73,6 +110,14 @@ type TokenLifecycleManager struct {
 	// when zero the package default is used. maxBackoff analogously.
 	initialBackoff time.Duration
 	maxBackoff     time.Duration
+
+	// maxAttempts caps the retryReauth inner loop so the FR-041
+	// `backoff_exhausted` reason is emitted at give-up. Zero (the
+	// production default) means unbounded, preserving the pre-closure
+	// behaviour where retryReauth only returns on context cancel or
+	// re-auth success. Tests set this to a small positive value to
+	// exercise the give-up branch deterministically.
+	maxAttempts int
 }
 
 // NewTokenLifecycleManager creates a lifecycle manager and starts a
@@ -214,71 +259,48 @@ func (m *TokenLifecycleManager) watchLoop(ctx context.Context, watcher lifetimeW
 // retryReauth attempts re-authentication in a loop with exponential
 // backoff + full jitter (2s → 4s → 8s → ... capped at 60s) until it
 // succeeds or the context is cancelled (returns nil).
+//
+// Each iteration first attempts `client.Auth().Token().RenewSelf(...)`
+// as a best-effort renewal; on failure it falls through to
+// `authMethod.Login(...)` for a full re-auth. Every distinct failure
+// point records one increment on the
+// `openbao_token_renewal_errors_total` counter with a `reason`
+// attribute drawn from the binding 6-bucket FR-041 taxonomy (plan.md
+// §Per-FR Decisions — FR-041). A single retry attempt that fails
+// RenewSelf *and* Login emits two increments (one per failure point),
+// never a single generic one. Successful paths MUST NOT touch the
+// counter — the T245 zero-spam guarantee enforces this.
 func (m *TokenLifecycleManager) retryReauth(ctx context.Context) *api.Secret {
 	attempt := 0
 	backoff, maxBackoff := effectiveReauthBounds(m.initialBackoff, m.maxBackoff)
 	for {
+		if err := ctx.Err(); err != nil {
+			m.recordRenewalError(ctx, renewalErrorContextCancelled)
+			return nil
+		}
 		attempt++
-		authCtx, cancel := context.WithTimeout(ctx, defaultReauthTimeout)
-		authSecret, err := m.authMethod.Login(authCtx, m.client)
-		cancel()
-
-		if err == nil && authSecret != nil && authSecret.Auth != nil && authSecret.Auth.ClientToken != "" {
-			m.client.SetToken(authSecret.Auth.ClientToken)
-			m.otel.authTotal.Add(ctx, 1, metric.WithAttributes(
-				attribute.String("method", m.authMethod.Name()),
-				attribute.String("reason", "reauth"),
-			))
-			m.logger.Info("openbao.lifecycle.reauth_success",
+		if m.maxAttempts > 0 && attempt > m.maxAttempts {
+			m.recordRenewalError(ctx, renewalErrorBackoffExhausted)
+			m.logger.Error("openbao.lifecycle.reauth_backoff_exhausted",
+				zap.Int("attempts", attempt-1),
 				zap.String("method", m.authMethod.Name()),
-				zap.Int("attempt", attempt),
 			)
+			return nil
+		}
 
-			if m.degraded.CompareAndSwap(true, false) {
-				m.otel.degradedTotal.Add(ctx, 1, metric.WithAttributes(resultAttr("recovered")))
-				m.logger.Info("openbao.lifecycle.recovered")
-			}
+		if renewed := m.tryRenewSelf(ctx, attempt); renewed != nil {
+			return renewed
+		}
+
+		if authSecret := m.tryReauthLogin(ctx, attempt, backoff); authSecret != nil {
 			return authSecret
-		}
-
-		// Capture the reason we will retry so operators can distinguish a
-		// transport error from a structurally-empty auth response vs. an
-		// empty ClientToken (R1-new / Phase 15 / plan.md Theme 43 point 4).
-		// An empty ClientToken is NOT transient — the upstream auth method
-		// answered but refused to issue a usable token — but the lifecycle
-		// manager still routes it through the same backoff ladder so the
-		// degraded-state + audit surface stays uniform; operators see the
-		// typed sentinel in the log and reason="empty_client_token" on
-		// metrics.
-		reason := "login_error"
-		if err == nil {
-			switch {
-			case authSecret == nil || authSecret.Auth == nil:
-				reason = "empty_auth_response"
-				err = errEmptyAuthResponse
-			default:
-				reason = "empty_client_token"
-				err = fmt.Errorf("openbao: reauth: %w: method=%q", errEmptyClientToken, m.authMethod.Name())
-			}
-		}
-
-		m.logger.Error("openbao.lifecycle.reauth_failed",
-			zap.Int("attempt", attempt),
-			zap.String("reason", reason),
-			zap.Duration("next_backoff", backoff),
-			zap.String("method", m.authMethod.Name()),
-			zap.Error(err),
-		)
-		if !m.degraded.Load() {
-			m.degraded.Store(true)
-			m.otel.degradedTotal.Add(ctx, 1, metric.WithAttributes(resultAttr("degraded")))
-			m.logger.Error("openbao.lifecycle.degraded")
 		}
 
 		wait := m.nextBackoff(backoff)
 
 		select {
 		case <-ctx.Done():
+			m.recordRenewalError(ctx, renewalErrorContextCancelled)
 			return nil
 		case <-time.After(wait):
 		}
@@ -288,6 +310,118 @@ func (m *TokenLifecycleManager) retryReauth(ctx context.Context) *api.Secret {
 			backoff = maxBackoff
 		}
 	}
+}
+
+// tryRenewSelf issues a single best-effort `RenewSelfWithContext` call
+// as the first step of each retryReauth iteration. On success it sets
+// the new token on the shared client, clears degraded state, and
+// returns the renewed secret so the outer run loop can start a fresh
+// LifetimeWatcher. On failure it records a
+// `reason="renew_self_failed"` increment on
+// `openbao_token_renewal_errors_total` and returns nil so the caller
+// falls through to the full re-auth path.
+func (m *TokenLifecycleManager) tryRenewSelf(ctx context.Context, attempt int) *api.Secret {
+	renewCtx, cancel := context.WithTimeout(ctx, defaultReauthTimeout)
+	defer cancel()
+	renewed, err := m.client.Auth().Token().RenewSelfWithContext(renewCtx, 0)
+	if err == nil && renewed != nil && renewed.Auth != nil && renewed.Auth.ClientToken != "" {
+		m.client.SetToken(renewed.Auth.ClientToken)
+		m.otel.renewalTotal.Add(ctx, 1, metric.WithAttributes(resultAttr("success")))
+		m.logger.Info("openbao.lifecycle.renew_self_success",
+			zap.Int("attempt", attempt),
+			zap.Int("ttl", renewed.Auth.LeaseDuration),
+		)
+		if m.degraded.CompareAndSwap(true, false) {
+			m.otel.degradedTotal.Add(ctx, 1, metric.WithAttributes(resultAttr("recovered")))
+			m.logger.Info("openbao.lifecycle.recovered")
+		}
+		return renewed
+	}
+
+	m.recordRenewalError(ctx, renewalErrorRenewSelfFailed)
+	m.logger.Warn("openbao.lifecycle.renew_self_failed",
+		zap.Int("attempt", attempt),
+		zap.Error(err),
+	)
+	return nil
+}
+
+// tryReauthLogin performs the full re-authentication step via the
+// configured AuthMethod and classifies any failure onto the FR-041
+// 6-bucket taxonomy. On success it sets the new token and returns the
+// auth secret. On failure it records exactly one counter increment
+// with one of `reauth_login_failed`, `empty_client_token`, or
+// `lookup_self_failed` per the error shape, logs the failure, and
+// returns nil so retryReauth continues into backoff.
+func (m *TokenLifecycleManager) tryReauthLogin(ctx context.Context, attempt int, backoff time.Duration) *api.Secret {
+	authCtx, cancel := context.WithTimeout(ctx, defaultReauthTimeout)
+	authSecret, err := m.authMethod.Login(authCtx, m.client)
+	cancel()
+
+	if err == nil && authSecret != nil && authSecret.Auth != nil && authSecret.Auth.ClientToken != "" {
+		m.client.SetToken(authSecret.Auth.ClientToken)
+		m.otel.authTotal.Add(ctx, 1, metric.WithAttributes(
+			attribute.String("method", m.authMethod.Name()),
+			attribute.String("reason", "reauth"),
+		))
+		m.logger.Info("openbao.lifecycle.reauth_success",
+			zap.String("method", m.authMethod.Name()),
+			zap.Int("attempt", attempt),
+		)
+
+		if m.degraded.CompareAndSwap(true, false) {
+			m.otel.degradedTotal.Add(ctx, 1, metric.WithAttributes(resultAttr("recovered")))
+			m.logger.Info("openbao.lifecycle.recovered")
+		}
+		return authSecret
+	}
+
+	// Classify the failure onto exactly one FR-041 bucket. The counter
+	// emission site is load-bearing: every branch below records
+	// exactly one increment with a canonical bucket name, so the
+	// plan-drift guard (no free-form reason strings) is enforced at
+	// the type system via the renewalError* constants.
+	reason := renewalErrorReauthLoginFailed
+	if err == nil {
+		switch {
+		case authSecret == nil || authSecret.Auth == nil:
+			reason = renewalErrorEmptyClientToken
+			err = errEmptyAuthResponse
+		default:
+			reason = renewalErrorEmptyClientToken
+			err = fmt.Errorf("openbao: reauth: %w: method=%q", errEmptyClientToken, m.authMethod.Name())
+		}
+	} else if errors.Is(err, errLookupSelfEmpty) ||
+		errors.Is(err, errLookupSelfTokenMismatch) ||
+		errors.Is(err, errLookupSelfMissingAccessor) {
+		reason = renewalErrorLookupSelfFailed
+	}
+	m.recordRenewalError(ctx, reason)
+
+	m.logger.Error("openbao.lifecycle.reauth_failed",
+		zap.Int("attempt", attempt),
+		zap.String("reason", reason),
+		zap.Duration("next_backoff", backoff),
+		zap.String("method", m.authMethod.Name()),
+		zap.Error(err),
+	)
+	if !m.degraded.Load() {
+		m.degraded.Store(true)
+		m.otel.degradedTotal.Add(ctx, 1, metric.WithAttributes(resultAttr("degraded")))
+		m.logger.Error("openbao.lifecycle.degraded")
+	}
+	return nil
+}
+
+// recordRenewalError emits one datapoint on the
+// `openbao_token_renewal_errors_total` counter with the supplied
+// reason. Centralised so every increment site shares the same
+// attribute shape and we can grep the single call site to audit the
+// taxonomy. Call this only from retryReauth (and its helpers) — per
+// plan §FR-041 Increment sites, Login, Renew, and HealthWithContext
+// MUST NOT invoke it.
+func (m *TokenLifecycleManager) recordRenewalError(ctx context.Context, reason string) {
+	m.otel.tokenRenewalErrors.Add(ctx, 1, metric.WithAttributes(attribute.String("reason", reason)))
 }
 
 // nextBackoff returns the caller's backoff value with full jitter applied —

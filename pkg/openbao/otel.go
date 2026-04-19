@@ -22,6 +22,16 @@ type otelInstrumentation struct {
 	healthCheck   metric.Int64Counter
 	renewalTotal  metric.Int64Counter
 	degradedTotal metric.Int64Counter
+
+	// tokenRenewalErrors counts OpenBao token renewal/re-auth errors,
+	// partitioned by the `reason` attribute drawn from the 6-bucket
+	// FR-041 taxonomy (renew_self_failed, reauth_login_failed,
+	// empty_client_token, lookup_self_failed, context_cancelled,
+	// backoff_exhausted). Incremented exclusively from
+	// token_lifecycle.go `retryReauth` — NOT from Login, Renew, or
+	// HealthWithContext. Successful renewal/re-auth paths MUST NOT
+	// touch this counter (zero-spam guarantee).
+	tokenRenewalErrors metric.Int64Counter
 }
 
 func newOTelInstrumentation(mp metric.MeterProvider, tp trace.TracerProvider) *otelInstrumentation {
@@ -64,15 +74,20 @@ func newOTelInstrumentationWithLogger(mp metric.MeterProvider, tp trace.TracerPr
 	degradedTotal, err := meter.Int64Counter("openbao_degraded_transitions_total",
 		metric.WithDescription("Total degraded-state transitions"))
 	logMeterError(logger, "openbao_degraded_transitions_total", err)
+	tokenRenewalErrors, err := meter.Int64Counter("openbao_token_renewal_errors_total",
+		metric.WithDescription("Count of OpenBao token renewal/re-auth errors, partitioned by reason."),
+		metric.WithUnit("{error}"))
+	logMeterError(logger, "openbao_token_renewal_errors_total", err)
 
 	return &otelInstrumentation{
-		tracer:        tracer,
-		getTotal:      getTotal,
-		getDuration:   getDuration,
-		authTotal:     authTotal,
-		healthCheck:   healthCheck,
-		renewalTotal:  renewalTotal,
-		degradedTotal: degradedTotal,
+		tracer:             tracer,
+		getTotal:           getTotal,
+		getDuration:        getDuration,
+		authTotal:          authTotal,
+		healthCheck:        healthCheck,
+		renewalTotal:       renewalTotal,
+		degradedTotal:      degradedTotal,
+		tokenRenewalErrors: tokenRenewalErrors,
 	}
 }
 
