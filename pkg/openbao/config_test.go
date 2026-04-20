@@ -776,3 +776,83 @@ func TestLegacyFlatKeys_Deterministic(t *testing.T) {
 	}
 	assert.Equal(t, want, LegacyFlatKeys())
 }
+
+// --- Phase 18a (AGE-275 Option A / AGE-370 / T322–T324): scheme-predicate
+// Config.Validate() coverage. CISO binding criterion #2 — when any TLS
+// material is configured the address MUST use the https:// scheme. The
+// error-text assertions require BOTH "https://" AND "TLS material"
+// substrings so the pre-Phase-18 absence of the predicate fails the
+// tests cleanly (not vacuously on unrelated TLS/pair errors). The
+// T324 regression guards defend against predicate over-firing on
+// https:// or on http:// without TLS material.
+
+// TestValidate_HTTP_With_CAFile_Rejected asserts Config.Validate()
+// rejects an http:// address when only TLS.CA.File is configured.
+func TestValidate_HTTP_With_CAFile_Rejected(t *testing.T) {
+	cfg := validConfig()
+	cfg.Address = "http://openbao:8200"
+	cfg.TLS.CA.File = "/etc/ca.pem"
+	err := cfg.Validate()
+	require.Error(t, err)
+	msg := err.Error()
+	assert.Contains(t, msg, "https://",
+		"scheme-predicate error text must mention the required https:// scheme")
+	assert.Contains(t, msg, "TLS material",
+		"scheme-predicate error text must mention the TLS material trigger")
+}
+
+// TestValidate_HTTP_With_ClientCertFile_Rejected asserts
+// Config.Validate() rejects an http:// address when only
+// TLS.Client.CertFile is configured.
+func TestValidate_HTTP_With_ClientCertFile_Rejected(t *testing.T) {
+	cfg := validConfig()
+	cfg.Address = "http://openbao:8200"
+	cfg.TLS.Client.CertFile = "/etc/client.crt"
+	err := cfg.Validate()
+	require.Error(t, err)
+	msg := err.Error()
+	assert.Contains(t, msg, "https://",
+		"scheme-predicate error text must mention the required https:// scheme")
+	assert.Contains(t, msg, "TLS material",
+		"scheme-predicate error text must mention the TLS material trigger")
+}
+
+// TestValidate_HTTP_With_ClientKeyFile_Rejected asserts
+// Config.Validate() rejects an http:// address when only
+// TLS.Client.KeyFile is configured.
+func TestValidate_HTTP_With_ClientKeyFile_Rejected(t *testing.T) {
+	cfg := validConfig()
+	cfg.Address = "http://openbao:8200"
+	cfg.TLS.Client.KeyFile = "/etc/client.key"
+	err := cfg.Validate()
+	require.Error(t, err)
+	msg := err.Error()
+	assert.Contains(t, msg, "https://",
+		"scheme-predicate error text must mention the required https:// scheme")
+	assert.Contains(t, msg, "TLS material",
+		"scheme-predicate error text must mention the TLS material trigger")
+}
+
+// TestValidate_HTTPS_With_TLSMaterial_Accepted is a regression anchor
+// against predicate over-firing: an https:// address with full TLS
+// material (CA + mTLS client pair) must continue to validate. Expected
+// to PASS on pre-Phase-18 HEAD and after T325.
+func TestValidate_HTTPS_With_TLSMaterial_Accepted(t *testing.T) {
+	cfg := validConfig()
+	cfg.Address = "https://openbao:8200"
+	cfg.TLS.CA.File = "/etc/ca.pem"
+	cfg.TLS.Client.CertFile = "/etc/client.crt"
+	cfg.TLS.Client.KeyFile = "/etc/client.key"
+	require.NoError(t, cfg.Validate())
+}
+
+// TestValidate_HTTP_Without_TLSMaterial_Accepted is a regression
+// anchor for the explicit-plaintext mode: an http:// address without
+// any TLS material must continue to validate (the predicate only
+// fires when TLS material is configured). Expected to PASS on
+// pre-Phase-18 HEAD and after T325.
+func TestValidate_HTTP_Without_TLSMaterial_Accepted(t *testing.T) {
+	cfg := validConfig()
+	cfg.Address = "http://openbao:8200"
+	require.NoError(t, cfg.Validate())
+}

@@ -1221,3 +1221,61 @@ func TestMapHealthReason_HealthyBodyFlags(t *testing.T) {
 			"a successful probe whose body reports Standby=true must map to \"server standby\"")
 	})
 }
+
+// TestNewProvider_HTTP_With_TLSMaterial_Rejected is the Phase 18a T323
+// belt-and-suspenders integration test for the scheme predicate
+// (AGE-275 Option A / AGE-370). It asserts that NewProvider refuses
+// to construct a provider whose Config has an http:// address paired
+// with any TLS material, and that the returned error carries the
+// scheme-predicate signature (both "https://" and "TLS material"
+// substrings). The error-text assertion is REQUIRED: without it, the
+// pre-Phase-18 ConfigureTLS file-read failure ("openbao: configuring
+// TLS: open /etc/ca.pem: no such file or directory") would satisfy a
+// bare non-nil-error assertion vacuously and the test would PASS on
+// pre-Phase-18 HEAD, failing to detect the drift Phase 18 exists to
+// close.
+//
+// NewProvider signature is NewProvider(cfg Config, opts ...Option)
+// (*Provider, error) — no context.Context argument (see
+// pkg/openbao/provider.go:58). The TLS.CA.File path need not exist;
+// the scheme predicate MUST fire inside Config.Validate() (called at
+// provider.go:59) before any filesystem read reaches ConfigureTLS.
+//
+// Mirror-isolation caveat (binding): this test covers the end-to-end
+// NewProvider → scheme-rejection path but cannot isolate T326's
+// defensive mirror in provider.go from T325's primary predicate in
+// Config.Validate() — Validate() is called unconditionally before
+// ConfigureTLS. T326's independent coverage comes from Phase 17g
+// Gate 11 static scan, not this test.
+func TestNewProvider_HTTP_With_TLSMaterial_Rejected(t *testing.T) {
+	cfg := Config{
+		Address: "http://openbao:8200",
+		KV: KVConfig{
+			Mount:   "secret",
+			Version: "v2",
+		},
+		Auth: AuthConfig{
+			Method: "token",
+			Token: TokenAuthConfig{
+				TokenFile: "/tmp/token",
+			},
+		},
+		TLS: TLSConfig{
+			CA: TLSCA{File: "/etc/ca.pem"},
+		},
+	}
+
+	provider, err := NewProvider(cfg)
+	assert.Nil(t, provider,
+		"NewProvider must return a nil provider when the scheme predicate fires")
+	require.Error(t, err,
+		"NewProvider must reject http:// + TLS material before any TLS filesystem read")
+
+	t.Log(err)
+
+	msg := err.Error()
+	assert.Contains(t, msg, "https://",
+		"scheme-predicate error text must mention the required https:// scheme")
+	assert.Contains(t, msg, "TLS material",
+		"scheme-predicate error text must mention the TLS material trigger")
+}
