@@ -6339,18 +6339,53 @@ doc commit lands the `plan.md` + `tasks.md` edits that describe Phase
       in plan.md §Phase 18 File-Level Edits). MUST fail before T325
       lands; PASS immediately after.
 - [ ] T323 [P] [Phase 18a] **Failing unit test — `NewProvider`
-      defensive scheme check.** File: `pkg/openbao/provider_test.go`.
-      Add `TestNewProvider_HTTP_With_TLSMaterial_Rejected`. Constructs
-      a `Config` literal directly (bypasses `LoadConfig`) with
-      `Address: "http://openbao:8200"` and a non-empty
-      `TLS.CA.File` path string (the file need not exist — the
-      defensive check fires on address scheme, not on file readability).
-      Calls `NewProvider(context.Background(), cfg)` and asserts the
-      call returns `(nil, err)` where `err != nil`. The test MUST NOT
-      call `cfg.Validate()` first — the whole point of the defensive
-      mirror is to catch callers who skip Validate(). Use `t.Log(err)`
-      to capture the error for reviewer inspection. MUST fail before
-      T326 lands; PASS immediately after.
+      rejects `http://` + TLS material end-to-end
+      (belt-and-suspenders integration).** File:
+      `pkg/openbao/provider_test.go`. Add
+      `TestNewProvider_HTTP_With_TLSMaterial_Rejected`. Constructs a
+      `Config` literal directly (bypasses `LoadConfig`) with
+      `Address: "http://openbao:8200"` and a non-empty `TLS.CA.File`
+      path string (the file need not exist — the scheme predicate
+      MUST fire **before** any filesystem read reaches
+      `ConfigureTLS`). Calls `NewProvider(cfg)` — signature:
+      `NewProvider(cfg Config, opts ...Option) (*Provider, error)`
+      at `pkg/openbao/provider.go:58`, **no `context.Context`
+      argument** (the earlier draft's `NewProvider(context.Background(),
+      cfg)` form is incorrect and would compile-fail). Asserts:
+      (a) the call returns `(nil, err)` where `err != nil`;
+      (b) `err.Error()` contains **both** `"https://"` AND
+      `"TLS material"` substrings — the scheme-predicate signature.
+      The error-text assertion matches the T322 pattern and is
+      **REQUIRED**: without it, the pre-Phase-18 `ConfigureTLS`
+      file-read failure (`"openbao: configuring TLS: open
+      /etc/ca.pem: no such file or directory"`) would satisfy a
+      bare `(nil, err != nil)` assertion vacuously and T323 would
+      PASS on pre-Phase-18 HEAD, failing to detect the drift Phase
+      18 exists to close. Use `t.Log(err)` to capture the observed
+      error for reviewer inspection. MUST fail on pre-Phase-18 HEAD
+      (error text is the file-read failure, not the scheme-predicate
+      signature); MUST PASS after T325 lands (primary predicate
+      fires inside `Config.Validate()`, which `NewProvider` calls at
+      line 59 before any TLS file read).
+
+      **Mirror-isolation caveat (binding).** `NewProvider` calls
+      `cfg.Validate()` unconditionally at
+      `pkg/openbao/provider.go:59`, so the primary predicate (T325)
+      always fires first. T323 is therefore a belt-and-suspenders
+      integration test — it covers the end-to-end `NewProvider` →
+      scheme-rejection path but **cannot** isolate T326 (defensive
+      mirror in `provider.go`) from T325 (primary predicate in
+      `Config.Validate()`). The board scope lock explicitly
+      prohibits refactoring `NewProvider` or adding an unexported
+      `newProviderFromValidatedConfig` helper that would synthesise
+      a Validate-bypassing entry path. Consequently, T326's
+      **independent** coverage comes from **T321a (Phase 17g Gate
+      11)** static scan — dual-hit `rg` assertion across
+      `pkg/openbao/config.go` and `pkg/openbao/provider.go` plus a
+      lint-silencer sibling scan — not from a T326-specific unit
+      test. See plan.md §Phase 18 File-Level Edits `provider_test.go`
+      bullet and §Phase 18 Decision §Point 2 for the binding
+      rationale.
 - [ ] T324 [P] [Phase 18a] **Regression-guard unit tests (two tests).**
       File: `pkg/openbao/config_test.go`. Add two regression anchors:
       (a) `TestValidate_HTTPS_With_TLSMaterial_Accepted` — `Address:
@@ -6366,10 +6401,23 @@ doc commit lands the `plan.md` + `tasks.md` edits that describe Phase
 
 **Phase 18a checkpoint.** `go test ./pkg/openbao/... -run
 '^TestValidate_HTTP_With_|^TestValidate_HTTPS_With|^TestValidate_HTTP_Without|^TestNewProvider_HTTP_With'`
-compiles; three tests fail on pre-Phase-18 HEAD (T322: CAFile,
-ClientCertFile, ClientKeyFile), one test fails (T323: NewProvider),
-two tests pass (T324a, T324b). All six test function bodies land in a
-single `test(008-openbao-provider): #ai-powered phase 18 add
+compiles; **four** tests fail on pre-Phase-18 HEAD (T322: CAFile,
+ClientCertFile, ClientKeyFile — `Validate()` returns nil today so the
+error-text assertion fails; plus T323: `NewProvider` integration —
+pre-T325 the returned error text is
+`"openbao: configuring TLS: open /etc/ca.pem: no such file or
+directory"` which contains **neither** `"https://"` nor
+`"TLS material"` substrings, so T323's error-text assertion fails);
+two tests pass (T324a, T324b regression guards — `Validate()` already
+accepts both shapes today and must keep doing so after T325 lands).
+After T325 lands, T323 flips to PASS because the primary predicate
+fires inside `Config.Validate()` at `NewProvider:59`, **before**
+`ConfigureTLS` is reached, emitting the scheme-predicate error text
+with both required substrings. T326 (defensive mirror) does not alter
+T323's observable behaviour because `Validate()` fires first —
+T326's independence is proven by T321a (Phase 17g Gate 11 dual-hit
+static scan), not by this test. All six test function bodies land in
+a single `test(008-openbao-provider): #ai-powered phase 18 add
 scheme-predicate failing tests (AGE-275 Option A)` commit.
 
 ### Phase 18b: Implementation ⚠️ BLOCKING
@@ -6391,18 +6439,32 @@ scheme-predicate failing tests (AGE-275 Option A)` commit.
       `pkg/openbao/provider.go`. Insert the defensive guard block from
       plan.md §Phase 18 File-Level Edits immediately above the
       existing `apiCfg.ConfigureTLS(&api.TLSConfig{...})` invocation
-      (current source line 83). Add `strings` to the import block
-      (`provider.go` does not currently import `strings`). After this
-      task lands, run
-      `go test ./pkg/openbao/... -run '^TestNewProvider_HTTP_With'`
-      and assert T323 now PASSes. Full `go test ./pkg/openbao/...`
-      remains green (no other test regresses).
+      (current source line 83). `provider.go` **already imports
+      `strings`** (added in Phase 17e commit `23e7cbd` as part of the
+      H3 `mapHealthReason` remediation; import block at
+      `pkg/openbao/provider.go:11`) — **no import edit is required**
+      for this task; attempting to add a duplicate import will
+      compile-fail on first pass. After this task lands, run
+      `go test ./pkg/openbao/...` and assert the full suite stays
+      green (no regression). T323 continues to PASS via the primary
+      predicate (T325) firing first at `NewProvider:59`; T326's
+      **independent** coverage arrives via T321a (Phase 17g Gate 11
+      static scan), not via a T326-specific unit test — see T323
+      mirror-isolation caveat and plan.md §Phase 18 Decision §Point 2.
 
 **Phase 18b checkpoint.** All four previously-failing tests (T322
-three + T323 one) now PASS. Full `make test` green. `make lint` clean.
-T325 + T326 land in a **single** `feat(008-openbao-provider):
-#ai-powered phase 18 add scheme-predicate tripwire in Config.Validate
-+ provider defensive mirror (AGE-275 Option A)` commit.
+three + T323 one) now PASS. T323 PASSes because the primary
+predicate (T325) inside `Config.Validate()` fires first at
+`NewProvider:59`, **before** `ConfigureTLS` is reached, and emits the
+scheme-predicate error text with both `"https://"` and `"TLS material"`
+substrings. T326 (defensive mirror in `provider.go`) is present but
+**not independently exercised** by T323 — the mirror's coverage comes
+from T321a (Phase 17g Gate 11 dual-hit `rg` static scan across
+`config.go` + `provider.go` plus the lint-silencer sibling scan).
+Full `make test` green. `make lint` clean. T325 + T326 land in a
+**single** `feat(008-openbao-provider): #ai-powered phase 18 add
+scheme-predicate tripwire in Config.Validate + provider defensive
+mirror (AGE-275 Option A)` commit.
 
 ### Phase 18c: Tripwire Make Target ⚠️ BLOCKING
 
