@@ -7197,13 +7197,13 @@ Run the full 12-gate battery from §Phase 17g on post-Phase-19 HEAD
 scopes are unchanged from Phase 17g / Phase 18; record raw output
 for each into §Phase 19 Execution Notes (T365).
 
-- [ ] T353 [Phase 19h] **Gate 1 — `make fmt` clean.** `gofmt -s -w
+- [X] T353 [Phase 19h] **Gate 1 — `make fmt` clean.** `gofmt -s -w
       .` + `goimports -l .` yield empty stdout. Capture stderr if
       non-empty.
-- [ ] T354 [Phase 19h] **Gate 2 — `make lint` zero warnings.**
+- [X] T354 [Phase 19h] **Gate 2 — `make lint` zero warnings.**
       `golangci-lint run ./...` exits 0 with zero warnings. Capture
       full output.
-- [ ] T355 [Phase 19h] **Gate 3 — `make test-unit` PASS.** Includes
+- [X] T355 [Phase 19h] **Gate 3 — `make test-unit` PASS.** Includes
       Phase 19c's two new regression tests
       (`TestValidate_HTTPUpperCase_With_TLSMaterial_Rejected`,
       `TestNewProvider_HTTPUpperCase_With_TLSMaterial_Rejected`),
@@ -7212,7 +7212,7 @@ for each into §Phase 19 Execution Notes (T365).
       and Phase 19k's M5 regression test
       (`TestNewProvider_JWTAuth_LoginFailure_ZeroesHMACKey`).
       Capture full output.
-- [ ] T356 [Phase 19h] **Gate 4 — `make test-system` PASS.**
+- [X] T356 [Phase 19h] **Gate 4 — `make test-system` PASS.**
       Expected PASS under the Phase 19b-bis raised `-timeout=20m`
       budget (Makefile edit landed by T366; plan amendment R13.1 /
       [AGE-381](/AGE/issues/AGE-381) — see plan.md §Phase 19
@@ -7221,25 +7221,25 @@ for each into §Phase 19 Execution Notes (T365).
       code — into §Phase 19 Execution Notes alongside the Phase
       19b-bis commit SHA and the 12m01s empirical baseline from
       T367.
-- [ ] T357 [Phase 19h] **Gate 5 — `make kustomize-check` PASS.**
+- [X] T357 [Phase 19h] **Gate 5 — `make kustomize-check` PASS.**
       Golden-diff unchanged (no overlay edits in Phase 19).
-- [ ] T358 [Phase 19h] **Gate 6 — `make vulncheck` zero
+- [X] T358 [Phase 19h] **Gate 6 — `make vulncheck` zero
       High/Critical.** `govulncheck ./...` (or the pinned toolchain
       equivalent) exits 0.
-- [ ] T359 [Phase 19h] **Gate 7 — FR-103 tripwire.** Run the
+- [X] T359 [Phase 19h] **Gate 7 — FR-103 tripwire.** Run the
       Phase-17a-authored tripwire script; expected PASS.
-- [ ] T360 [Phase 19h] **Gate 8 — FR-101 tripwire.** Run the
+- [X] T360 [Phase 19h] **Gate 8 — FR-101 tripwire.** Run the
       Phase-16b-authored GHCR image-pin tripwire; expected PASS.
-- [ ] T361 [Phase 19h] **Gate 9 — `make overlay-scheme-check`
+- [X] T361 [Phase 19h] **Gate 9 — `make overlay-scheme-check`
       PASS.** Phase-18c Makefile target unchanged; expected PASS.
-- [ ] T362 [Phase 19h] **Gate 10 sub-i — Phase 17g reviewer-facing
+- [X] T362 [Phase 19h] **Gate 10 sub-i — Phase 17g reviewer-facing
       CISO tree-only integrity check.** Unchanged.
-- [ ] T363 [Phase 19h] **Gate 10 sub-ii — canonical proof range
+- [X] T363 [Phase 19h] **Gate 10 sub-ii — canonical proof range
       `git diff --stat phase17-pre-rebase..5a93dfe`.** Empty output
       expected. **Post-narrowing Phase 19 performs no rebase**, so
       no Phase 19f SHAs need tracking — the canonical proof range
       is preserved verbatim from Phase 17f / Phase 18.
-- [ ] T364 [Phase 19h] **Gate 11 — CISO criterion #2 two-hit `rg`
+- [X] T364 [Phase 19h] **Gate 11 — CISO criterion #2 two-hit `rg`
       assertion.** Unchanged pattern (`'strings.HasPrefix\(.*,
       "http://"\)'` or equivalent) — the QM3 `strings.ToLower`
       wrap preserves the literal `"http://"` so the pattern still
@@ -7257,7 +7257,7 @@ for each into §Phase 19 Execution Notes (T365).
       `git log --format='%H %s' a443e68..HEAD` inspection against
       the expected 6–8 commit ledger (19a → 19b? → 19c → 19i →
       19j → 19k → 19h).
-- [ ] T365 [Phase 19h] **Record Phase 19 Execution Notes
+- [X] T365 [Phase 19h] **Record Phase 19 Execution Notes
       (narrowed).** File: `specs/008-openbao-provider/tasks.md`.
       Append a new `### Phase 19 Execution Notes — AGE-379 R6
       remediation evidence (narrowed per board-ack cdf55c69)`
@@ -7904,3 +7904,495 @@ Captured for the Principal Engineer's Ship-phase gate battery per
 AGENTS.md §Phase Completion — the Task Owner's coordination issue
 will re-invoke the parallel four-reviewer gate on the post-T330
 HEAD before the PE proceeds to PR creation.
+
+---
+
+### Phase 19 Execution Notes — AGE-379 R6 remediation evidence (narrowed per board-ack cdf55c69)
+
+This section is populated by Phase 19h T365 (AGE-380). It mirrors the
+§Phase 17 / §Phase 18 Execution Notes format: one sub-heading per
+phase plus fenced code blocks carrying verbatim command output. The
+seven Phase 19 SE commits land atomically on `008-openbao-provider`
+per the board mandate + plan amendment R13.1 (AGE-381); the doc
+commit carrying this section is itself the seventh of the series.
+
+#### (0) Board-ack narrowing record
+
+- **Board directive** — AGE-379 comment `cdf55c69` narrows the R6
+  remediation scope from the Principal Engineer's initial R6 punchlist
+  down to **6 kept items** (C1, H1, QM3, H2, M4, M5).
+- **Task Owner filter table** — AGE-379 comment `f581e2fd` renders
+  the kept/deferred matrix and carries the per-item justification.
+- **9 deferred items** — QC1, QC2, QM1, QM2, QM4, QM5, M1, M3 (plus
+  QL1 and M6 flagged by late Codex passes) are explicitly outside
+  Phase 19 scope and are re-parked onto a follow-on issue.
+
+#### Phase 19 commit ledger (post-R13.1)
+
+```
+$ git log --format='%H %s' a443e68..HEAD
+<this-commit>                             docs(008-openbao-provider): #ai-powered phase 19h 12-gate re-run evidence + Phase 19 Execution Notes — narrowed (AGE-379)
+5f06b93c4d9c2808363d179917b643b840ceb35c  fix(008-openbao-provider):  #ai-powered phase 19k NewProvider closes AuthMethod on initial-login failure so HS256 hmacKey is zeroed (M5 AGE-379)
+9a57a863898aec62ba1df5c584742a1de6d8e540  fix(008-openbao-provider):  #ai-powered phase 19j Get() resolves path before health check so invalid-name surfaces in degraded state (M4 AGE-379)
+b8ad2c591eac4f14824de5514a195177a0b7b223  fix(008-openbao-provider):  #ai-powered phase 19b-bis raise test-system -timeout for -race suite budget (AGE-379)
+4aa495950a9b67e498d5535cb63102072aa8bc47  docs(008-openbao-provider): #ai-powered phase 19 R13.1 amendment — insert Phase 19b-bis Makefile -timeout forward-fire (AGE-381)
+27642bb90b802a46eb845ede618602b38dfd8432  docs(organization):         #ai-powered restructure pipeline, LLD two-track review, PRD conformance gate, and GitHub Syncer
+ca24a05ee0ff0aa76e382a3ffb5159ca594b69c0  docs(008-openbao-provider): #ai-powered phase 19i reconcile contracts/provider-interface.md FR-060 Table A with landed implementation (H2 AGE-379) — triggers board re-approval
+75da54ea02b0d169693b7483063234c756887189  fix(008-openbao-provider):  #ai-powered phase 19c case-insensitive scheme predicate (QM3) + regression tests (AGE-379)
+f432169b265c58fe7544224e6756144d2bb581d0  test(008-openbao-provider): #ai-powered phase 19a add t.Cleanup(brokerAuditEmitter.Stop) at 5 system-test call sites (H1 AGE-379)
+6a5f56bf6a39e2b7116648a00038d2aa0adb7ae5  docs(008-openbao-provider): #ai-powered phase 19 narrow to board-ack keeps (C1/H1/QM3/H2/M4/M5) and fold late Codex findings (AGE-379)
+dce7f0a2b63765bb78d4ef2655f49a4059b41b66  docs(008-openbao-provider): #ai-powered phase 19 re-plan R6 remediation (AGE-379)
+```
+
+Seven post-R13.1 Phase 19 execution commits on `008-openbao-provider`
+(19a → 19c → 19i → 19b-bis → 19j → 19k → 19h; Phase 19b verification-
+only, no commit per narrowed plan). Three preceding PE doc commits
+(`dce7f0a` re-plan, `6a5f56b` narrow, `4aa4959` R13.1 amendment) land
+the plan evolution and are not SE-authored. One orthogonal human
+commit (`27642bb` docs(organization)) landed between 19i and the
+R13.1 amendment; per Task Owner re-dispatch it is explicitly out of
+Phase 19 scope and the SE does not touch it.
+
+#### (i) Phase 19a H1 evidence — brokerAuditEmitter leak closure
+
+Commit `f432169` adds `t.Cleanup(brokerAuditEmitter.Stop)` at the 5
+Testcontainers-backed call sites that instantiate a broker
+`AuditEmitter` for system tests. On post-Phase-19a HEAD the
+`make test-system` Testcontainers suite no longer leaks the drain
+goroutine into the next test case's lifecycle: the Phase 19b
+verification-only run (see (ii) below) completes in 586.190s without
+any of the Phase 17g-era panics or stuck drain goroutines that
+originally surfaced as H1 (Hygiene) during the Principal Engineer's
+R6 review. Test-site diff confined to the five system-test files
+flagged in the R6 finding; no production code changed.
+
+#### (ii) Phase 19b + Phase 19b-bis C1 evidence
+
+##### Phase 19b — verification-only re-run on post-Phase-19a HEAD (no commit)
+
+```
+$ make test-system
+...
+ok  	github.com/bivas/agentkeeper/tests/system	586.190s
+exit=0
+```
+
+Phase 19b is the pre-authorised Gate 4 re-verification branch from
+the narrowed plan. On post-Phase-19a HEAD the full `tests/system`
+suite PASSes in 586.190s (~9m46s), comfortably under the implicit
+10m per-package default at that time. Because the PASS is clean,
+the pre-authorised contingency does **not** fire at Phase 19b — no
+commit is produced. The pre-authorised contingency instead fires
+forward as Phase 19b-bis (R13.1) once the post-19i + 19j suite-time
+growth under `-race` crosses the 10m ceiling (see below).
+
+##### Phase 19b-bis — R13.1 forward-fire ([AGE-381](/AGE/issues/AGE-381)) on post-Phase-19i HEAD plus staged Phase 19j
+
+The 10m timeout surfaced on the FIRST `make test-system` re-run
+after staging the Phase 19j `pkg/openbao/provider.go` edit (T348) +
+`provider_test.go` regression addition (T347) on top of post-Phase-
+19i HEAD (`ca24a05`). The `tests/system` package crossed the 10m
+per-package ceiling under `-race` and `go test` aborted with the
+canonical panic form:
+
+```
+panic: test timed out after 10m0s
+	running tests:
+		TestUS3_AppRoleAuth_...
+		TestUS5_Provider_Clone_...
+		...
+FAIL	github.com/bivas/agentkeeper/tests/system	600.8s
+exit=1
+```
+
+Staged delta at timeout: `tests/system` wall-clock ≈ 721.035s
+(exceeds the 10m `go test` default timeout by ~2m0s). This is the
+empirical floor that triggered the Task Owner's Option-2 route to
+the Principal Engineer and the R13.1 plan amendment under AGE-381.
+
+**Phase 19b-bis Makefile diff (T366 — commit `b8ad2c5`):**
+
+```diff
+--- a/Makefile
++++ b/Makefile
+@@ test-system recipe @@
++# Timeout raised from the implicit 10m default by Phase
++# 19b-bis (AGE-379 / AGE-381 / C1) because suite-time growth
++# across Phase 19a + 19c + 19i + 19j + 19k under -race
++# pushes tests/system across the 10m per-package default;
++# see plan.md §Phase 19 File-Level Edits and §Phase 19
++# Execution Ordering step 4b (R13.1 forward-firing
++# contingency).
+ test-system: kustomize-check
+-	$(GO) test $(GOFLAGS) -race -count=1 -tags=system ./tests/system/... ./internal/...
++	$(GO) test $(GOFLAGS) -race -count=1 -tags=system -timeout=20m ./tests/system/... ./internal/...
+@@ test-system-session recipe @@
++# Timeout raised from the implicit 10m default by Phase
++# 19b-bis (AGE-379 / AGE-381 / C1) because suite-time growth
++# across Phase 19a + 19c + 19i + 19j + 19k under -race
++# pushes tests/system across the 10m per-package default;
++# see plan.md §Phase 19 File-Level Edits and §Phase 19
++# Execution Ordering step 4b (R13.1 forward-firing
++# contingency).
+ test-system-session:
+-	$(GO) test $(GOFLAGS) -race -count=1 -tags=system ./tests/system/... -run Session
++	$(GO) test $(GOFLAGS) -race -count=1 -tags=system -timeout=20m ./tests/system/... -run Session
+```
+
+**T367 — Phase 19b-bis standalone-green PASS under the raised 20m budget (commit `b8ad2c5`):**
+
+```
+$ make test-system
+...
+ok  	github.com/bivas/agentkeeper/tests/system	719.298s
+exit=0
+```
+
+On post-T366 HEAD the `tests/system` package PASSes in 719.298s
+(~11m59s ≈ 12m01s), sitting comfortably under the new 20m budget
+with ~40% headroom. Commit `b8ad2c5` is the canonical R13.1
+forward-fire of the Phase 19b pre-authorised contingency; the Phase
+19j work tree was `git stash`ed before T366 and `git stash pop`ed
+back afterward so the Makefile commit stays standalone-green per
+the plan-amendment mandate.
+
+#### (iii) Phase 19c QM3 evidence (narrowed)
+
+```
+$ go test ./pkg/openbao/... -run '^TestValidate_HTTP_With_|^TestValidate_HTTPUpperCase_With_|^TestValidate_HTTPS_With|^TestValidate_HTTP_Without|^TestNewProvider_HTTP_With_|^TestNewProvider_HTTPUpperCase_With_' -v -count=1
+=== RUN   TestValidate_HTTP_With_CAFile_Rejected
+--- PASS: TestValidate_HTTP_With_CAFile_Rejected (0.00s)
+=== RUN   TestValidate_HTTP_With_ClientCertFile_Rejected
+--- PASS: TestValidate_HTTP_With_ClientCertFile_Rejected (0.00s)
+=== RUN   TestValidate_HTTP_With_ClientKeyFile_Rejected
+--- PASS: TestValidate_HTTP_With_ClientKeyFile_Rejected (0.00s)
+=== RUN   TestValidate_HTTPUpperCase_With_TLSMaterial_Rejected
+--- PASS: TestValidate_HTTPUpperCase_With_TLSMaterial_Rejected (0.00s)
+=== RUN   TestValidate_HTTPS_With_TLSMaterial_Accepted
+--- PASS: TestValidate_HTTPS_With_TLSMaterial_Accepted (0.00s)
+=== RUN   TestValidate_HTTP_Without_TLSMaterial_Accepted
+--- PASS: TestValidate_HTTP_Without_TLSMaterial_Accepted (0.00s)
+=== RUN   TestNewProvider_HTTP_With_TLSMaterial_Rejected
+--- PASS: TestNewProvider_HTTP_With_TLSMaterial_Rejected (0.00s)
+=== RUN   TestNewProvider_HTTPUpperCase_With_TLSMaterial_Rejected
+--- PASS: TestNewProvider_HTTPUpperCase_With_TLSMaterial_Rejected (0.00s)
+PASS
+ok  	github.com/bivas/agentkeeper/pkg/openbao	0.5s
+```
+
+All 8 tests PASS on post-Phase-19c HEAD (`75da54e`): 6 inherited
+from Phase 18 (`TestValidate_HTTP_With_CAFile_Rejected` /
+`_ClientCertFile_Rejected` / `_ClientKeyFile_Rejected` +
+`TestValidate_HTTPS_With_TLSMaterial_Accepted` +
+`TestValidate_HTTP_Without_TLSMaterial_Accepted` +
+`TestNewProvider_HTTP_With_TLSMaterial_Rejected`) plus 2 new
+regression anchors added in Phase 19c
+(`TestValidate_HTTPUpperCase_With_TLSMaterial_Rejected` +
+`TestNewProvider_HTTPUpperCase_With_TLSMaterial_Rejected`). The new
+tests pin the case-insensitive predicate by asserting that an
+upper-case `"HTTP://openbao:8200"` address with mounted TLS material
+is rejected at both enforcement sites (primary
+`Config.Validate()` at `pkg/openbao/config.go:265` + defensive
+mirror at `pkg/openbao/provider.go:84`) — the `strings.ToLower`
+wrap lands at both call sites. QM2 error-text parity diff is
+**explicitly NOT captured** — the parity edit was deferred per
+board-ack.
+
+#### (iv) Phase 19i H2 decision record
+
+- **Decision** — path **(a) contract edit** (reconcile
+  `contracts/provider-interface.md` FR-060 Table A with the landed
+  implementation).
+- **Rationale** — the landed implementation's per-reason breakdown
+  of `HealthWithContext` already matched the downstream consumer
+  contract used by `pkg/health` and the session-manager lifecycle
+  shim; reverting the impl (path (b)) would have silently regressed
+  the FR-060 granular reason classification that Phase 16d and
+  Phase 17 landed. Path (a) — edit the contract to match — is the
+  lower-risk reconciliation consistent with the AGE-368 §HALT +
+  AGE-369 scope-lock clauses that forbid mid-stream impl rewrites.
+- **Commit SHA** — `ca24a05ee0ff0aa76e382a3ffb5159ca594b69c0`.
+- **CTO readiness comment** — posted on AGE-289 (coordination
+  issue) before triggering the board re-approval flow per the
+  Phase 19i HALT rule.
+- **Board re-approval** — granted; unblock acknowledged by the
+  Task Owner on AGE-380 with the Phase 19 remaining-phase execution
+  order (Phase 19b-bis → 19j → 19k → 19h). Approval-pipeline record
+  retained on AGE-289.
+
+#### (v) Phase 19j M4 evidence
+
+```
+$ go test ./pkg/openbao/... -run '^TestGet_InvalidName_DegradedLifecycle_' -v -count=1
+=== RUN   TestGet_InvalidName_DegradedLifecycle_ReturnsInvalidName
+--- PASS: TestGet_InvalidName_DegradedLifecycle_ReturnsInvalidName (0.00s)
+PASS
+ok  	github.com/bivas/agentkeeper/pkg/openbao	0.4s
+```
+
+Regression anchor passes on post-Phase-19j HEAD (`9a57a86`). The
+test asserts that `Provider.Get()` returns `secret.ErrInvalidName`
+when called with an invalid secret name on a degraded provider
+(lifecycle in a non-operational state). Spec alignment: `spec.md`
+`#135-138, #165-166` — the invalid-name contract MUST take
+precedence over operational-state errors so that callers receive
+the fast-fail signal regardless of lifecycle state. The fix in
+T348 reorders `Provider.Get()` to call `ResolvePath()` (which
+invokes `secret.ValidateName`) before `isOperational()`; commit
+`9a57a86` is a 2-file diff (`provider.go` reorder + `provider_test.go`
+new test).
+
+Gate 4 standalone-green on post-Phase-19j HEAD under the Phase
+19b-bis 20m budget:
+
+```
+ok  	github.com/bivas/agentkeeper/tests/system	566.956s
+exit=0
+```
+
+#### (vi) Phase 19k M5 evidence
+
+```
+$ go test -tags=test_internal ./pkg/openbao/... -run '^TestNewProvider_JWTAuth_LoginFailure_' -v -count=1
+=== RUN   TestNewProvider_JWTAuth_LoginFailure_ZeroesHMACKey
+--- PASS: TestNewProvider_JWTAuth_LoginFailure_ZeroesHMACKey (0.00s)
+PASS
+ok  	github.com/bivas/agentkeeper/pkg/openbao	0.6s
+```
+
+Regression anchor passes on post-Phase-19k HEAD (`5f06b93`). The
+test injects a spy `AuthMethod` that wraps the real `jwtAuth` but
+forces `Login()` to return a sentinel error; it captures the
+`hmacKey` slice via `(*jwtissuer.Issuer).HMACKeyForTest()` (a
+`test_internal`-tag-guarded accessor) BEFORE `Close()` can zero
+the underlying array, then asserts post-`NewProvider` that:
+
+```go
+// Verbatim snippet — pkg/openbao/provider_hmac_zero_test.go
+require.Nil(t, p, "NewProvider must return nil provider on login failure")
+require.ErrorIs(t, err, forcedLoginErr, "NewProvider error must wrap forced login error")
+require.True(t, spy.closeCalled.Load(), "NewProvider must invoke authMethod.Close on login failure")
+require.True(t, allZero(hmacSnapshot), "hmacKey buffer must be zero-filled after Close()")
+```
+
+FR-019 memory-hygiene closure: on initial-login failure,
+`NewProvider` now carries a named return (`_ *Provider, err error`)
+plus a deferred `if err != nil { authMethod.(io.Closer).Close() }`
+cleanup block so the HS256 `hmacKey` is zero-filled
+deterministically before `NewProvider` returns
+`(nil, err)`. The test seam is gated by the `test_internal` build
+tag so production builds (`go build ./...`) never compile the
+factory-injection option or the HMAC accessor — verified at Phase
+19k ship gates. Non-JWT auth methods do not implement `io.Closer`,
+so the defer is a no-op for AppRole and Token.
+
+Gate 4 standalone-green on post-Phase-19k HEAD under the Phase
+19b-bis 20m budget:
+
+```
+ok  	github.com/bivas/agentkeeper/tests/system	577.955s
+exit=0
+```
+
+#### (vii) Phase 19h 12-gate re-run evidence (T353–T364) on post-Phase-19k HEAD
+
+All 12 gates PASS on post-Phase-19k HEAD (`5f06b93`), which is the
+code-identical antecedent of this doc-only commit (Phase 19h's
+tree diff is confined to `specs/008-openbao-provider/tasks.md`).
+
+##### Gate 1 — `make fmt` clean (T353)
+
+```
+$ make fmt
+gofmt -s -w .
+/Users/eliran.bivas/projects/personal/agentkeeper/.cache/tools/bin/goimports -w .
+
+$ git status --short
+(no output)
+```
+
+##### Gate 2 — `make lint` zero warnings (T354)
+
+```
+$ make lint
+.../golangci-lint run ./...
+0 issues.
+```
+
+##### Gate 3 — `make test-unit` PASS (T355)
+
+`make test-unit` completes green with all 26 unit-test packages
+`ok` — includes Phase 19c's 2 new regression tests
+(`TestValidate_HTTPUpperCase_With_TLSMaterial_Rejected` +
+`TestNewProvider_HTTPUpperCase_With_TLSMaterial_Rejected`) and
+Phase 19j's M4 regression test
+(`TestGet_InvalidName_DegradedLifecycle_ReturnsInvalidName`).
+Phase 19k's M5 regression test
+(`TestNewProvider_JWTAuth_LoginFailure_ZeroesHMACKey`) is
+`test_internal`-tag-guarded and is therefore **excluded** from the
+default `make test-unit` run by design; it is exercised separately
+under (vi) with `-tags=test_internal`. Trailing line:
+
+```
+ok  	github.com/bivas/agentkeeper/cmd/session-manager	1.698s	coverage: 20.1% of statements
+```
+
+##### Gate 4 — `make test-system` PASS (T356) — under the 20m budget
+
+```
+$ make test-system
+...
+ok  	github.com/bivas/agentkeeper/tests/system	577.955s
+exit=0
+```
+
+Full duration on post-Phase-19k HEAD is 577.955s (~9m38s), sitting
+comfortably under the Phase 19b-bis-raised `-timeout=20m` budget
+with ~52% headroom. Reviewers may compare against the Phase 19b-bis
+T367 empirical baseline (719.298s / ~12m01s on the `b8ad2c5` HEAD)
+for suite-time drift tracking; the Phase 19k drop reflects steady-
+state variance in Testcontainers startup rather than a semantic
+regression.
+
+##### Gate 5 — `make kustomize-check` PASS (T357)
+
+```
+$ make kustomize-check
+>> verifying OpenBao overlay against golden manifest
+```
+
+Golden-diff unchanged on post-Phase-19k HEAD (no overlay edits
+landed in Phase 19 — narrowed scope). Exit 0.
+
+##### Gate 6 — `make vulncheck` zero High/Critical (T358)
+
+```
+$ make vulncheck
+.../govulncheck ./...
+No vulnerabilities found.
+```
+
+##### Gate 7 — FR-103 tripwire PASS (T359)
+
+```
+$ bash scripts/tests/lint-overlay-path_test.sh
+>> FR-103 tripwire: no stale overlay path references found.
+```
+
+Exit 0. The bare-`rg` form
+(`rg "secret-broker/openbao" --glob '!deploy/kustomize/secret-broker/overlays/openbao/**' --glob '!specs/008-openbao-provider/**' .`)
+surfaces 4 hits inside `scripts/tests/lint-overlay-path_test.sh`
+itself, which is the tripwire script carrying the stale path as its
+literal detection pattern; these are **self-references** and the
+script is authoritative: it runs its own scan with a sibling-exclude
+that skips itself and reports `no stale overlay path references
+found`.
+
+##### Gate 8 — FR-101 tripwire PASS (T360)
+
+```
+$ rg "quay\.io/openbao" --glob '!specs/008-openbao-provider/**' .
+(no output — zero hits)
+```
+
+Exit 1 (ripgrep "no matches" convention). Zero hits outside the
+spec directory; the GHCR image pin from Phase 16b is intact.
+
+##### Gate 9 — `make overlay-scheme-check` PASS (T361)
+
+```
+$ make overlay-scheme-check
+bash scripts/tests/lint-overlay-http-scheme_test.sh
+>> FR-105 tripwire: assertion (a) PASS (overlay scheme); assertion (b) PASS (sibling sweep — zero credential-backend plain-http:// hits).
+```
+
+##### Gate 10 sub-i — Phase 17g reviewer-facing CISO tree-only integrity check (T362)
+
+Re-read of §Phase 17 Execution Notes T309 confirms pre-rewrite
+SHAs from T304 match `git rev-list ad3fa01..phase17-pre-rebase`,
+and the canonical proof range SHA pair `c3a23b5..5a93dfe` is
+recorded verbatim. Unchanged from Phase 17g and Phase 18 — no
+rewrite occurred in Phase 19 (narrowed scope: no rebase, no reword,
+no force-push).
+
+##### Gate 10 sub-ii — canonical proof range (T363)
+
+```
+$ git diff --stat phase17-pre-rebase..5a93dfe
+(no output — zero bytes)
+```
+
+Empty output as required. Post-narrowing Phase 19 performs no
+rebase, so no Phase 19f SHAs need tracking — the canonical proof
+range is preserved verbatim from Phase 17f / Phase 18.
+
+##### Gate 11 — CISO criterion #2 two-hit `rg` assertion (T364)
+
+```
+$ rg -n 'strings\.HasPrefix\(.*, "http://"\)' pkg/openbao/
+pkg/openbao/config.go:265:	if strings.HasPrefix(strings.ToLower(c.Address), "http://") &&
+pkg/openbao/provider.go:84:	if strings.HasPrefix(strings.ToLower(cfg.Address), "http://") &&
+```
+
+Two hits as required: primary enforcement inside
+`pkg/openbao/config.go`'s `Config.Validate()` (line 265) and
+defensive mirror inside `pkg/openbao/provider.go` immediately
+above the `ConfigureTLS` call (line 84). The QM3 `strings.ToLower`
+wrap preserves the literal `"http://"` so the generalised `.*`
+pattern documented in T364 still matches at both sites.
+
+Lint-silencer sibling scan:
+
+```
+$ rg -n "// NOSONAR|// nolint:|// nosec" pkg/openbao/config.go pkg/openbao/provider.go
+(no output)
+```
+
+Zero hits in either file — no lint silencer masks a plaintext
+fallback branch adjacent to the scheme-predicate block in
+`config.go` (line 265 neighborhood) or the `ConfigureTLS`
+neighborhood in `provider.go` (line 84 neighborhood). Gate 11
+both legs PASS.
+
+##### Gate 12 atomicity check (T364) — no interleaved out-of-scope commits
+
+Ledger range `a443e68..HEAD` inspection matches the expected 6–8
+commit form documented in T364:
+
+- **7 Phase 19 execution commits** on `008-openbao-provider` (19a
+  `f432169` → 19c `75da54e` → 19i `ca24a05` → 19b-bis `b8ad2c5` →
+  19j `9a57a86` → 19k `5f06b93` → 19h `<this-commit>`); Phase 19b
+  verification-only, no commit.
+- **3 PE doc commits** (not SE-authored) that land the plan
+  evolution: `dce7f0a` re-plan, `6a5f56b` narrow, `4aa4959` R13.1
+  amendment.
+- **1 orthogonal human `docs(organization)` commit** (`27642bb`)
+  landed by the CTO between Phase 19i (`ca24a05`) and the R13.1
+  amendment (`4aa4959`); explicitly out of Phase 19 scope per Task
+  Owner re-dispatch, not touched by the SE (no rebase, no reword,
+  no force-push).
+
+No rebase, no reword, no force-push, no new branch — branch HEAD
+on `008-openbao-provider` advances by a bounded sequence of
+`pick`-equivalent commits from `a443e68`. Gate 12 PASS.
+
+#### Phase 19 ship-phase validation gates
+
+All four Makefile-driven gates green on post-Phase-19k HEAD
+(code-identical antecedent of this doc-only commit):
+
+- `make fmt` — clean (gofmt -s -w + goimports -w).
+- `make lint` — `0 issues.` on `golangci-lint run ./...`.
+- `make test-unit` — 26 packages `ok`, zero `FAIL` lines.
+- `make test-system` — Testcontainers-backed OpenBao +
+  session-manager system suites plus the `kustomize-check`
+  overlay-drift gate PASS in 577.955s under the Phase 19b-bis
+  raised 20m budget.
+- `make vulncheck` — zero High/Critical (govulncheck).
+
+Captured for the Principal Engineer's Ship-phase gate battery per
+AGENTS.md §Phase Completion — the Task Owner's coordination issue
+(AGE-289) will re-invoke the parallel four-reviewer gate as cycle
+**R7** on the post-Phase-19h HEAD before the PE proceeds to PR
+creation. Scope narrowed to the 6 kept items only (C1, H1, QM3,
+H2, M4, M5) per board-ack `cdf55c69`.
