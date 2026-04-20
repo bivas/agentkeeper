@@ -1279,3 +1279,50 @@ func TestNewProvider_HTTP_With_TLSMaterial_Rejected(t *testing.T) {
 	assert.Contains(t, msg, "TLS material",
 		"scheme-predicate error text must mention the TLS material trigger")
 }
+
+// TestNewProvider_HTTPUpperCase_With_TLSMaterial_Rejected is the Phase
+// 19c (QM3 AGE-379) belt-and-suspenders regression anchor for the
+// case-insensitive scheme predicate. A byte-case-sensitive predicate
+// previously allowed `HTTP://` to bypass the https-required check and
+// reach ConfigureTLS with TLS material still attached. After the
+// strings.ToLower wrap in Config.Validate() + the provider.go
+// defensive mirror, both predicate sites reject any upper-case HTTP
+// scheme paired with TLS material before any TLS filesystem read.
+//
+// Same mirror-isolation caveat as TestNewProvider_HTTP_With_TLSMaterial
+// _Rejected — Validate() is called unconditionally before the mirror
+// site, so this test cannot isolate the mirror from the primary. The
+// mirror's independent coverage remains the Gate 11 two-hit rg
+// assertion against the literal `"http://"` predicate.
+func TestNewProvider_HTTPUpperCase_With_TLSMaterial_Rejected(t *testing.T) {
+	cfg := Config{
+		Address: "HTTP://openbao:8200",
+		KV: KVConfig{
+			Mount:   "secret",
+			Version: "v2",
+		},
+		Auth: AuthConfig{
+			Method: "token",
+			Token: TokenAuthConfig{
+				TokenFile: "/tmp/token",
+			},
+		},
+		TLS: TLSConfig{
+			CA: TLSCA{File: "/etc/ca.pem"},
+		},
+	}
+
+	provider, err := NewProvider(cfg)
+	assert.Nil(t, provider,
+		"NewProvider must return a nil provider when the scheme predicate fires on an upper-case scheme")
+	require.Error(t, err,
+		"NewProvider must reject HTTP:// + TLS material before any TLS filesystem read")
+
+	t.Log(err)
+
+	msg := err.Error()
+	assert.Contains(t, msg, "https://",
+		"scheme-predicate error text must mention the required https:// scheme")
+	assert.Contains(t, msg, "TLS material",
+		"scheme-predicate error text must mention the TLS material trigger")
+}

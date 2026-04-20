@@ -858,3 +858,23 @@ func TestValidate_HTTP_Without_TLSMaterial_Accepted(t *testing.T) {
 	cfg.Address = "http://openbao:8200"
 	require.NoError(t, cfg.Validate())
 }
+
+// TestValidate_HTTPUpperCase_With_TLSMaterial_Rejected is a Phase 19c
+// (QM3 AGE-379) regression anchor asserting that the scheme predicate
+// treats `HTTP://` identically to `http://`. A byte-case-sensitive
+// predicate previously allowed an upper-case scheme to bypass the
+// https-required check and reach ConfigureTLS with TLS material still
+// attached — a CISO criterion #2 bypass. The Phase 19c strings.ToLower
+// wrap normalizes the scheme before prefix-matching.
+func TestValidate_HTTPUpperCase_With_TLSMaterial_Rejected(t *testing.T) {
+	cfg := validConfig()
+	cfg.Address = "HTTP://openbao:8200"
+	cfg.TLS.CA.File = "/etc/ca.pem"
+	err := cfg.Validate()
+	require.Error(t, err)
+	msg := err.Error()
+	assert.Contains(t, msg, "https://",
+		"scheme-predicate error text must mention the required https:// scheme")
+	assert.Contains(t, msg, "TLS material",
+		"scheme-predicate error text must mention the TLS material trigger")
+}
