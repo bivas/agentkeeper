@@ -64,14 +64,17 @@ part of the contract and is cited by `plan.md` §Appendix B —
 Cross-Artifact Traceability row FR-060 (the reviewer anchor set
 that replaces the retired Audit Checklist Proof Matrices))**:
 
-| Row | OpenBao `sys/health` response                                                                                   | `Healthy` | `Reason` (bare token — no `{error}` suffix) |
-|-----|-----------------------------------------------------------------------------------------------------------------|-----------|---------------------------------------------|
-| 1   | HTTP 501 (uninitialised — `*api.ResponseError.StatusCode == 501`)                                               | `false`   | `"server uninitialized"`                    |
-| 2   | HTTP 429 / 473 (standby — `*api.ResponseError.StatusCode ∈ {429, 473}`)                                         | `false`   | `"server standby"`                          |
-| 3   | HTTP 503 (sealed — `*api.ResponseError.StatusCode == 503`) AND `SealStatus.Sealed == true`                       | `false`   | `"server sealed"`                           |
-| 4   | Network error / non-`ResponseError` / connection refused / DNS failure / context deadline (no HTTP response)    | `false`   | `"server unreachable"`                      |
-| 5   | HTTP 200 with `SealStatus.Sealed == false`, `Initialized == true`, `Standby == false`                            | `true`    | `""` (empty string — no reason on success)  |
-| 6   | Any other non-200 from OpenBao (status codes outside the rows 1–5 set)                                           | `false`   | `"server unreachable"`                      |
+| Row | OpenBao `sys/health` response                                                                                          | `Healthy` | `Reason` (bare token — no `{error}` suffix) |
+|-----|------------------------------------------------------------------------------------------------------------------------|-----------|---------------------------------------------|
+| 1   | HTTP 501 (uninitialised — `*api.ResponseError.StatusCode == 501`)                                                      | `false`   | `"server uninitialized"`                    |
+| 2   | HTTP 429 / 473 (standby — `*api.ResponseError.StatusCode ∈ {429, 473}`)                                                | `false`   | `"server standby"`                          |
+| 3   | HTTP 503 (`*api.ResponseError.StatusCode == 503`)                                                                      | `false`   | `"server unreachable"`                      |
+| 4   | Network error / non-`ResponseError` / connection refused / DNS failure / context deadline (no HTTP response)           | `false`   | `"server unreachable"`                      |
+| 5a  | HTTP 200 with decoded `HealthResponse.Initialized == false` (OpenBao `?uninitcode=200` override)                        | `false`   | `"server uninitialized"`                    |
+| 5b  | HTTP 200 with decoded `HealthResponse.Sealed == true` (after Row 5a body-flag precedence)                               | `false`   | `"server sealed"`                           |
+| 5c  | HTTP 200 with decoded `HealthResponse.Standby == true` (after Row 5a/5b body-flag precedence)                           | `false`   | `"server standby"`                          |
+| 5   | HTTP 200 with `HealthResponse.Initialized == true`, `Sealed == false`, `Standby == false`                                | `true`    | `""` (empty string — no reason on success)  |
+| 6   | Any other non-200 from OpenBao (status codes outside the rows 1–4 set)                                                 | `false`   | `"server unreachable"`                      |
 
 **Table B — `auth/token/lookup-self` outcome (applied only when
 Table A yields `Healthy=true`; overrides to `Healthy=false` with
@@ -96,15 +99,27 @@ Table A yields `Healthy=true`; overrides to `Healthy=false` with
    path that would produce a different string is a bug and must be
    reclassified into one of these buckets before merge.
 3. `*api.ResponseError.StatusCode` is the **authoritative signal**
-   for distinguishing sealed / standby / uninitialised — the
-   provider MUST NOT parse the OpenBao response body for these
-   signals (fragile across versions).
+   on the **error path** (Rows 1–4, 6): the provider MUST NOT parse
+   the error-response body for sealed / standby / uninitialised
+   signals (fragile across versions). On the **healthy HTTP 200
+   path** (Rows 5a / 5b / 5c / 5), OpenBao normalises these
+   conditions into a decoded `*api.HealthResponse` whose
+   `Initialized` / `Sealed` / `Standby` flags are the authoritative
+   source (this mirrors OpenBao's default `?uninitcode=200` override
+   which returns HTTP 200 with body flags set for the
+   sealed-but-reachable / uninitialised-but-reachable /
+   standby-but-reachable conditions). The provider reads these
+   typed SDK-decoded flags — not the raw body bytes — so the
+   version-fragility concern the rule exists to prevent does not
+   apply. Row 5a (`!Initialized`) wins over Row 5b (`Sealed`) which
+   wins over Row 5c (`Standby`) on the body-flag path so the more
+   specific root-cause reason surfaces.
 4. Connection-layer failures (DNS, TCP refused, TLS handshake) and
-   any non-200 HTTP response that does not match Table A rows 1–3
+   any non-200 HTTP response that does not match Table A rows 1–2
    collapse to `"server unreachable"` regardless of the underlying
-   Go error type (Table A row 4 for connection-layer, Table A row 6
-   for unmatched non-200). The underlying error is logged but not
-   leaked to `Reason`.
+   Go error type (Table A row 4 for connection-layer, Table A rows
+   3 and 6 for non-200 responses outside the 501 / 429 / 473 set).
+   The underlying error is logged but not leaked to `Reason`.
 
 ## io.Closer Contract (Concrete Type Only)
 
