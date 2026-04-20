@@ -5379,10 +5379,10 @@ against the new image.
 GHCR; `rg "quay\.io/openbao" --glob '!specs/008-openbao-provider/**' .`
 returns zero hits.
 
-- [ ] T214 In `tests/system/openbao_helpers_test.go`, change `openbaoImage = "quay.io/openbao/openbao:latest"` to `openbaoImage = "ghcr.io/openbao/openbao:latest"`; add an inline comment: `// GHCR is the canonical OpenBao image source per FR-101 (008-openbao-provider closure); quay.io is deprecated upstream.`
-- [ ] T215 Update the pre-existing narrative comment in `tests/system/openbao_helpers_test.go` (currently referencing `docker run quay.io/openbao/openbao:latest server -dev` around line 47) to reference `ghcr.io/openbao/openbao:latest` consistently
-- [ ] T216 Run `rg "quay\.io/openbao" --glob '!specs/008-openbao-provider/**' .` and confirm zero hits at Commit B HEAD (FR-101 regression tripwire — plan §Post-Closure Gate item 7)
-- [ ] T217 Run `make test-system` — all seven `us{1..7}_openbao_*_test.go` tests PASS against the GHCR image; capture log evidence in the commit message (container pulled from `ghcr.io/openbao/openbao:latest`, SHA recorded from `docker inspect`)
+- [X] T214 In `tests/system/openbao_helpers_test.go`, change `openbaoImage = "quay.io/openbao/openbao:latest"` to `openbaoImage = "ghcr.io/openbao/openbao:latest"`; add an inline comment: `// GHCR is the canonical OpenBao image source per FR-101 (008-openbao-provider closure); quay.io is deprecated upstream.`
+- [X] T215 Update the pre-existing narrative comment in `tests/system/openbao_helpers_test.go` (currently referencing `docker run quay.io/openbao/openbao:latest server -dev` around line 47) to reference `ghcr.io/openbao/openbao:latest` consistently
+- [X] T216 Run `rg "quay\.io/openbao" --glob '!specs/008-openbao-provider/**' .` and confirm zero hits at Commit B HEAD (FR-101 regression tripwire — plan §Post-Closure Gate item 7)
+- [X] T217 Run `make test-system` — all seven `us{1..7}_openbao_*_test.go` tests PASS against the GHCR image; capture log evidence in the commit message (container pulled from `ghcr.io/openbao/openbao:latest`, SHA recorded from `docker inspect`)
 
 **Checkpoint.** Commit B lands with the GHCR image pin and a
 passing system suite.
@@ -5415,33 +5415,33 @@ body.
 
 #### Tests (write RED first; Constitution Principle I)
 
-- [ ] T218 [P] Add failing `TestLoad_NestedSchema_HappyPath` in `pkg/openbao/config_test.go` — YAML round-trip with every nested field populated per plan §FR-090 Final schema block
-- [ ] T219 [P] Add failing `TestValidate_MissingAudience_RejectsJWT` in `pkg/openbao/config_test.go` — `auth.method: jwt` without `auth.jwt.audience` returns error mentioning `audience`
-- [ ] T220 [P] Add failing `TestValidate_MissingRole_UsesDefault` (+ companion `TestValidate_ExplicitEmptyRole_Rejected`) in `pkg/openbao/config_test.go` — missing `auth.jwt.role` resolves to Viper default `"broker"` and passes; explicit `role: ""` in YAML fails with `"openbao: auth.jwt.role must be non-empty when explicitly set"` (plan §FR-090 Validate() + CTO addendum)
-- [ ] T221 [P] Add failing `TestValidate_LegacyFlatKey_Rejected` (table-driven) in `pkg/openbao/config_test.go` — exercises the full 11-entry canonical deny-list (`kv_mount`, `kv_version`, `path_prefix`, `timeout`, `health_timeout`, `auth.mount_path`, `auth.jwt.signing_key_file`, `auth.jwt.subject`, `tls.ca_cert_file`, `tls.client_cert_file`, `tls.client_key_file`) byte-for-byte from `contracts/broker-config.md` §Removed vs. Old Schema; each sub-case either fails strict decode or surfaces a validation error naming the nested replacement
-- [ ] T222 [P] Add failing `TestValidate_NamespacePassThrough` in `pkg/openbao/config_test.go` — non-empty top-level `namespace` round-trips without sanitization
-- [ ] T223 [P] Add failing `TestValidate_TLSClient_RequiresBothCertAndKey` in `pkg/openbao/config_test.go` — `tls.client.cert_file` and `tls.client.key_file` must both be present or both empty (plan §Test Coverage Summary row 3)
-- [ ] T224 [P] Add failing `TestValidate_SkipVerifyWithoutCA_Rejected` in `pkg/openbao/config_test.go` — `tls.skip_verify: true` without `tls.ca.file` is rejected at Validate() time (plan §Test Coverage Summary row 3)
-- [ ] T225 [P] Add failing `TestValidate_KVPathPrefix_RejectsTraversal` in `pkg/openbao/config_test.go` — `kv.path_prefix` values violating `validatePathPrefix()` rules (leading `/`, trailing `/`, `//`, `..`) are rejected
-- [ ] T226 [P] Add failing `TestLoadConfig_OpenBaoNestedDefaults` in `cmd/secret-broker/config_test.go` — asserts `provider.openbao.auth.jwt.role == "broker"` and `provider.openbao.kv.version == "v2"` (string) via Viper defaults; does NOT assert `timeout`/`health_timeout` since FR-090 removes them from public surface (plan §Test Coverage Summary row 4)
-- [ ] T227 [P] Add failing `TestLoadConfig_OpenBaoNestedEnvBindings` in `cmd/secret-broker/config_test.go` — asserts `AGENTKEEPER_PROVIDER_OPENBAO_AUTH_JWT_{AUDIENCE,ROLE,KEY_FILE,MOUNT_PATH}`, `AGENTKEEPER_PROVIDER_OPENBAO_KV_{MOUNT,VERSION,PATH_PREFIX}`, `AGENTKEEPER_PROVIDER_OPENBAO_TLS_{CA_FILE,CLIENT_CERT_FILE,CLIENT_KEY_FILE,SKIP_VERIFY}`, and `AGENTKEEPER_PROVIDER_OPENBAO_NAMESPACE` bind to the nested struct fields via `viper.BindEnv`
-- [ ] T228 [P] Add failing `TestLoadConfig_OpenBaoLegacyFlatKey_Rejected` in `cmd/secret-broker/config_test.go` — table-driven over the same 11-entry canonical deny-list as T221 but scoped to the broker-side loader (plan §Test Coverage Summary row 4)
+- [X] T218 [P] Add failing `TestLoad_NestedSchema_HappyPath` in `pkg/openbao/config_test.go` — YAML round-trip with every nested field populated per plan §FR-090 Final schema block
+- [X] T219 [P] Add failing `TestValidate_MissingAudience_RejectsJWT` in `pkg/openbao/config_test.go` — `auth.method: jwt` without `auth.jwt.audience` returns error mentioning `audience`
+- [X] T220 [P] Add failing `TestValidate_MissingRole_UsesDefault` (+ companion `TestValidate_ExplicitEmptyRole_Rejected`) in `pkg/openbao/config_test.go` — missing `auth.jwt.role` resolves to Viper default `"broker"` and passes; explicit `role: ""` in YAML fails with `"openbao: auth.jwt.role must be non-empty when explicitly set"` (plan §FR-090 Validate() + CTO addendum)
+- [X] T221 [P] Add failing `TestValidate_LegacyFlatKey_Rejected` (table-driven) in `pkg/openbao/config_test.go` — exercises the full 11-entry canonical deny-list (`kv_mount`, `kv_version`, `path_prefix`, `timeout`, `health_timeout`, `auth.mount_path`, `auth.jwt.signing_key_file`, `auth.jwt.subject`, `tls.ca_cert_file`, `tls.client_cert_file`, `tls.client_key_file`) byte-for-byte from `contracts/broker-config.md` §Removed vs. Old Schema; each sub-case either fails strict decode or surfaces a validation error naming the nested replacement
+- [X] T222 [P] Add failing `TestValidate_NamespacePassThrough` in `pkg/openbao/config_test.go` — non-empty top-level `namespace` round-trips without sanitization
+- [X] T223 [P] Add failing `TestValidate_TLSClient_RequiresBothCertAndKey` in `pkg/openbao/config_test.go` — `tls.client.cert_file` and `tls.client.key_file` must both be present or both empty (plan §Test Coverage Summary row 3)
+- [X] T224 [P] Add failing `TestValidate_SkipVerifyWithoutCA_Rejected` in `pkg/openbao/config_test.go` — `tls.skip_verify: true` without `tls.ca.file` is rejected at Validate() time (plan §Test Coverage Summary row 3)
+- [X] T225 [P] Add failing `TestValidate_KVPathPrefix_RejectsTraversal` in `pkg/openbao/config_test.go` — `kv.path_prefix` values violating `validatePathPrefix()` rules (leading `/`, trailing `/`, `//`, `..`) are rejected
+- [X] T226 [P] Add failing `TestLoadConfig_OpenBaoNestedDefaults` in `cmd/secret-broker/config_test.go` — asserts `provider.openbao.auth.jwt.role == "broker"` and `provider.openbao.kv.version == "v2"` (string) via Viper defaults; does NOT assert `timeout`/`health_timeout` since FR-090 removes them from public surface (plan §Test Coverage Summary row 4)
+- [X] T227 [P] Add failing `TestLoadConfig_OpenBaoNestedEnvBindings` in `cmd/secret-broker/config_test.go` — asserts `AGENTKEEPER_PROVIDER_OPENBAO_AUTH_JWT_{AUDIENCE,ROLE,KEY_FILE,MOUNT_PATH}`, `AGENTKEEPER_PROVIDER_OPENBAO_KV_{MOUNT,VERSION,PATH_PREFIX}`, `AGENTKEEPER_PROVIDER_OPENBAO_TLS_{CA_FILE,CLIENT_CERT_FILE,CLIENT_KEY_FILE,SKIP_VERIFY}`, and `AGENTKEEPER_PROVIDER_OPENBAO_NAMESPACE` bind to the nested struct fields via `viper.BindEnv`
+- [X] T228 [P] Add failing `TestLoadConfig_OpenBaoLegacyFlatKey_Rejected` in `cmd/secret-broker/config_test.go` — table-driven over the same 11-entry canonical deny-list as T221 but scoped to the broker-side loader (plan §Test Coverage Summary row 4)
 
 #### Implementation (make tests GREEN)
 
-- [ ] T229 Reshape structs in `pkg/openbao/config.go`: introduce `KVConfig{Mount, Version, PathPrefix}`, `AuthConfig{Method, JWT JWTAuthConfig, AppRole AppRoleAuthConfig, Token TokenAuthConfig}` with per-method `MountPath`, `TLSConfig{CA struct{File string}, Client struct{CertFile, KeyFile string}, SkipVerify bool}`; add top-level `Namespace string`; rename `SigningKeyFile`→`KeyFile` on JWT block; add `Audience` (required) + `Role` (optional) on JWT block; drop `Timeout`/`HealthTimeout` entirely; add package-private `defaultRequestTimeout = 10*time.Second` and `defaultHealthTimeout = 2*time.Second` constants with explanatory doc comments
-- [ ] T230 Rewrite `Validate()` in `pkg/openbao/config.go` per plan §FR-090 Validate() bullets: require non-empty `Address`, `KV.Mount`, `KV.Version ∈ {"v1","v2"}`; run shared `validatePathPrefix()` against `KV.PathPrefix` (no leading `/`, no trailing `/`, no `//`, no `..`); method-specific requirements (jwt: `KeyFile`+`Audience`; approle: `RoleIDFile`+`SecretIDFile`; token: `TokenFile`); TLS: `Client.CertFile`↔`Client.KeyFile` both-or-neither; reject `SkipVerify=true` without `CA.File`; enforce `Role` non-empty only on *explicit* empty override; implement the 11-entry legacy-flat-key deny-list with `fmt.Errorf("openbao: legacy flat key %q is not supported after FR-090 reshape; see specs/008-openbao-provider/contracts/broker-config.md", key)`
-- [ ] T231 Switch the loader in `pkg/openbao/config.go` (or its Viper decoder wiring) to `viper.UnmarshalExact` (or equivalent strict-decode) so unknown top-level keys produce decode errors — pins `TestValidate_LegacyFlatKey_Rejected` and `TestLoadConfig_OpenBaoLegacyFlatKey_Rejected`
-- [ ] T232 Rewrite Viper defaults + env-var bindings in `cmd/secret-broker/config.go`: set `provider.openbao.kv.version = "v2"` default; set `provider.openbao.auth.jwt.role = "broker"` default; call `viper.BindEnv(...)` for every nested key enumerated in T227; remove every flat-key default or env binding listed in the canonical deny-list
-- [ ] T233 Update `pkg/openbao/auth.go`: drop the shared `auth.mount_path` read; each auth method pulls its own `MountPath` from its nested config block; `jwtAuth` additionally reads `Audience`+`Role` at login time, sets `aud` / `role` body params on the OpenBao login request, and derives `sub` as `"<issuer>/<role>"` at issue time (matches `contracts/auth-method.md` §Login flow + `contracts/jwt-issuer.md` §Payload)
-- [ ] T234 Update `pkg/openbao/provider.go` `New()` / `Open()` paths: when `cfg.Namespace != ""`, call `client.SetNamespace(cfg.Namespace)` on the `*api.Client` before any OpenBao API call (top-level namespace propagation per plan §FR-090 file-level edits)
-- [ ] T235 Update `pkg/jwtissuer/issuer.go` — remove `Config.Subject` field entirely (derived `sub` lives in the auth layer per T233); update `Issue()` signature + payload example so no `sub` is set by the issuer (R10.1 artifact-alignment carried into code per plan Appendix A row `Plan-Reset Remediation (R10.1)`)
-- [ ] T236 Update `pkg/openbao/auth_test.go`, `pkg/openbao/provider_test.go`, `pkg/openbao/token_lifecycle_test.go`, `pkg/jwtissuer/issuer_test.go` so existing tests compile and still pass under the new nested `OpenBaoConfig` / `JWTIssuerConfig` shape (structural follow-up — no new assertions beyond the tests in T218–T228 and the counter/health tests in Phase 16d/16e)
-- [ ] T237 Rewrite `deploy/kustomize/secret-broker/overlays/openbao/configmap.yaml` to the nested schema — exact YAML shape from plan §FR-090 Final schema block (address / namespace / kv / auth{method,jwt,approle,token} / tls{ca,client,skip_verify})
-- [ ] T238 Update `tests/system/us2_openbao_jwt_test.go`: fixture YAML rewritten to nested shape; add assertions on the OpenBao login body that `aud` matches the configured `audience`, `role` matches the configured `role` (or the `"broker"` default), and `sub` is the derived `"<issuer>/<role>"` value (plan §Test Coverage Summary row 7 — `tests/system/us2_openbao_jwt_test.go` asserts derived `sub` + `aud` + `role` in login body)
-- [ ] T239 Update `tests/system/us3_openbao_approle_test.go`: fixture YAML rewritten to nested shape with per-method `auth.approle.mount_path` (no assertion changes — structural rename only per plan §Test Coverage Summary row 8)
-- [ ] T240 Run `make kustomize-regenerate` if the configmap rewrite alters the golden render (it may — configmap content is embedded in the rendered overlay); commit the regenerated `overlay-rendered.golden.yaml` alongside T237
-- [ ] T241 Run `make test` — all 12 new FR-090 tests (9 in `pkg/openbao/config_test.go`, 3 in `cmd/secret-broker/config_test.go`) PASS; existing test suites compile and pass; run `make test-system` — `us2` + `us3` PASS with nested fixtures; confirm Commit C boundary is a single atomic commit whose tree still builds and tests
+- [X] T229 Reshape structs in `pkg/openbao/config.go`: introduce `KVConfig{Mount, Version, PathPrefix}`, `AuthConfig{Method, JWT JWTAuthConfig, AppRole AppRoleAuthConfig, Token TokenAuthConfig}` with per-method `MountPath`, `TLSConfig{CA struct{File string}, Client struct{CertFile, KeyFile string}, SkipVerify bool}`; add top-level `Namespace string`; rename `SigningKeyFile`→`KeyFile` on JWT block; add `Audience` (required) + `Role` (optional) on JWT block; drop `Timeout`/`HealthTimeout` entirely; add package-private `defaultRequestTimeout = 10*time.Second` and `defaultHealthTimeout = 2*time.Second` constants with explanatory doc comments
+- [X] T230 Rewrite `Validate()` in `pkg/openbao/config.go` per plan §FR-090 Validate() bullets: require non-empty `Address`, `KV.Mount`, `KV.Version ∈ {"v1","v2"}`; run shared `validatePathPrefix()` against `KV.PathPrefix` (no leading `/`, no trailing `/`, no `//`, no `..`); method-specific requirements (jwt: `KeyFile`+`Audience`; approle: `RoleIDFile`+`SecretIDFile`; token: `TokenFile`); TLS: `Client.CertFile`↔`Client.KeyFile` both-or-neither; reject `SkipVerify=true` without `CA.File`; enforce `Role` non-empty only on *explicit* empty override; implement the 11-entry legacy-flat-key deny-list with `fmt.Errorf("openbao: legacy flat key %q is not supported after FR-090 reshape; see specs/008-openbao-provider/contracts/broker-config.md", key)`
+- [X] T231 Switch the loader in `pkg/openbao/config.go` (or its Viper decoder wiring) to `viper.UnmarshalExact` (or equivalent strict-decode) so unknown top-level keys produce decode errors — pins `TestValidate_LegacyFlatKey_Rejected` and `TestLoadConfig_OpenBaoLegacyFlatKey_Rejected`
+- [X] T232 Rewrite Viper defaults + env-var bindings in `cmd/secret-broker/config.go`: set `provider.openbao.kv.version = "v2"` default; set `provider.openbao.auth.jwt.role = "broker"` default; call `viper.BindEnv(...)` for every nested key enumerated in T227; remove every flat-key default or env binding listed in the canonical deny-list
+- [X] T233 Update `pkg/openbao/auth.go`: drop the shared `auth.mount_path` read; each auth method pulls its own `MountPath` from its nested config block; `jwtAuth` additionally reads `Audience`+`Role` at login time, sets `aud` / `role` body params on the OpenBao login request, and derives `sub` as `"<issuer>/<role>"` at issue time (matches `contracts/auth-method.md` §Login flow + `contracts/jwt-issuer.md` §Payload)
+- [X] T234 Update `pkg/openbao/provider.go` `New()` / `Open()` paths: when `cfg.Namespace != ""`, call `client.SetNamespace(cfg.Namespace)` on the `*api.Client` before any OpenBao API call (top-level namespace propagation per plan §FR-090 file-level edits)
+- [X] T235 Update `pkg/jwtissuer/issuer.go` — remove `Config.Subject` field entirely (derived `sub` lives in the auth layer per T233); update `Issue()` signature + payload example so no `sub` is set by the issuer (R10.1 artifact-alignment carried into code per plan Appendix A row `Plan-Reset Remediation (R10.1)`)
+- [X] T236 Update `pkg/openbao/auth_test.go`, `pkg/openbao/provider_test.go`, `pkg/openbao/token_lifecycle_test.go`, `pkg/jwtissuer/issuer_test.go` so existing tests compile and still pass under the new nested `OpenBaoConfig` / `JWTIssuerConfig` shape (structural follow-up — no new assertions beyond the tests in T218–T228 and the counter/health tests in Phase 16d/16e)
+- [X] T237 Rewrite `deploy/kustomize/secret-broker/overlays/openbao/configmap.yaml` to the nested schema — exact YAML shape from plan §FR-090 Final schema block (address / namespace / kv / auth{method,jwt,approle,token} / tls{ca,client,skip_verify})
+- [X] T238 Update `tests/system/us2_openbao_jwt_test.go`: fixture YAML rewritten to nested shape; add assertions on the OpenBao login body that `aud` matches the configured `audience`, `role` matches the configured `role` (or the `"broker"` default), and `sub` is the derived `"<issuer>/<role>"` value (plan §Test Coverage Summary row 7 — `tests/system/us2_openbao_jwt_test.go` asserts derived `sub` + `aud` + `role` in login body)
+- [X] T239 Update `tests/system/us3_openbao_approle_test.go`: fixture YAML rewritten to nested shape with per-method `auth.approle.mount_path` (no assertion changes — structural rename only per plan §Test Coverage Summary row 8)
+- [X] T240 Run `make kustomize-regenerate` if the configmap rewrite alters the golden render (it may — configmap content is embedded in the rendered overlay); commit the regenerated `overlay-rendered.golden.yaml` alongside T237
+- [X] T241 Run `make test` — all 12 new FR-090 tests (9 in `pkg/openbao/config_test.go`, 3 in `cmd/secret-broker/config_test.go`) PASS; existing test suites compile and pass; run `make test-system` — `us2` + `us3` PASS with nested fixtures; confirm Commit C boundary is a single atomic commit whose tree still builds and tests
 
 **Checkpoint.** Commit C lands the full nested schema with the
 11-entry legacy deny-list enforced, Viper defaults wired, env
@@ -5509,22 +5509,22 @@ specific states.
 
 #### Tests (write RED first)
 
-- [ ] T250 [P] Add failing `TestMapHealthReason_Uninitialized` in `pkg/openbao/provider_test.go` — mock transport returns HTTP 501; assert `mapHealthReason(...)` returns `"server uninitialized"`
-- [ ] T251 [P] Add failing `TestMapHealthReason_Standby` in `pkg/openbao/provider_test.go` — HTTP 429 and HTTP 473 both return `"server standby"` (two sub-cases)
-- [ ] T252 [P] Add failing `TestMapHealthReason_Sealed` in `pkg/openbao/provider_test.go` — HTTP 503 with `SealStatus.Sealed=true` returns `"server sealed"`
-- [ ] T253 [P] Add failing `TestMapHealthReason_Unreachable` in `pkg/openbao/provider_test.go` — network error / context deadline / DNS failure (no HTTP response) returns `"server unreachable"`
-- [ ] T254 [P] Add failing `TestMapHealthReason_Healthy` in `pkg/openbao/provider_test.go` — HTTP 200 with `Sealed=false` + `Initialized=true` + `Standby=false` returns `""`
-- [ ] T255 [P] Add failing `TestMapHealthReason_OtherNon200` in `pkg/openbao/provider_test.go` — any other non-200 falls through to `"server unreachable"`
-- [ ] T256 [P] Add failing edge-case rows in `pkg/openbao/provider_test.go`: `TestMapHealthReason_NilErrorNilSealStatus` and `TestMapHealthReason_NonResponseErrorWrapped` (non-`*api.ResponseError` wrapped in `fmt.Errorf`) — both return `"server unreachable"` (plan §FR-060 file-level edits test requirements)
-- [ ] T257 [P] Add failing `TestHealth_Uninitialized_ReportsReason` in `tests/system/us6_openbao_health_test.go` — start OpenBao container, do NOT run `bao operator init`, call broker `/health`, assert `Reason == "server uninitialized"`
-- [ ] T258 [P] Add failing `TestHealth_Sealed_ReportsReason` in `tests/system/us6_openbao_health_test.go` — start OpenBao container, initialize with `bao operator init`, seal with `bao operator seal`, call broker `/health`, assert `Reason == "server sealed"`
+- [X] T250 [P] Add failing `TestMapHealthReason_Uninitialized` in `pkg/openbao/provider_test.go` — mock transport returns HTTP 501; assert `mapHealthReason(...)` returns `"server uninitialized"`
+- [X] T251 [P] Add failing `TestMapHealthReason_Standby` in `pkg/openbao/provider_test.go` — HTTP 429 and HTTP 473 both return `"server standby"` (two sub-cases)
+- [X] T252 [P] Add failing `TestMapHealthReason_Sealed` in `pkg/openbao/provider_test.go` — HTTP 503 with `SealStatus.Sealed=true` returns `"server sealed"`
+- [X] T253 [P] Add failing `TestMapHealthReason_Unreachable` in `pkg/openbao/provider_test.go` — network error / context deadline / DNS failure (no HTTP response) returns `"server unreachable"`
+- [X] T254 [P] Add failing `TestMapHealthReason_Healthy` in `pkg/openbao/provider_test.go` — HTTP 200 with `Sealed=false` + `Initialized=true` + `Standby=false` returns `""`
+- [X] T255 [P] Add failing `TestMapHealthReason_OtherNon200` in `pkg/openbao/provider_test.go` — any other non-200 falls through to `"server unreachable"`
+- [X] T256 [P] Add failing edge-case rows in `pkg/openbao/provider_test.go`: `TestMapHealthReason_NilErrorNilSealStatus` and `TestMapHealthReason_NonResponseErrorWrapped` (non-`*api.ResponseError` wrapped in `fmt.Errorf`) — both return `"server unreachable"` (plan §FR-060 file-level edits test requirements)
+- [X] T257 [P] Add failing `TestHealth_Uninitialized_ReportsReason` in `tests/system/us6_openbao_health_test.go` — start OpenBao container, do NOT run `bao operator init`, call broker `/health`, assert `Reason == "server uninitialized"`
+- [X] T258 [P] Add failing `TestHealth_Sealed_ReportsReason` in `tests/system/us6_openbao_health_test.go` — start OpenBao container, initialize with `bao operator init`, seal with `bao operator seal`, call broker `/health`, assert `Reason == "server sealed"`
 
 #### Implementation (make tests GREEN)
 
-- [ ] T259 Add unexported `mapHealthReason(err error, sealStatus *api.SealStatusResponse) string` helper in `pkg/openbao/provider.go` — use `errors.As(err, &respErr)` to extract `*api.ResponseError`; branch on `respErr.StatusCode` per plan §FR-060 table; default fallback `"server unreachable"` for non-`*api.ResponseError` errors and for any unmapped status code; MUST NOT import packages beyond stdlib `errors` + the existing `github.com/openbao/openbao/api/v2` types
-- [ ] T260 Route `Provider.HealthWithContext` in `pkg/openbao/provider.go` through `mapHealthReason` — after the `client.Sys().SealStatusWithContext(ctx)` / `Sys().HealthWithContext` call, feed the error and `*SealStatusResponse` into the helper; remove the pre-closure single-bucket `"unhealthy"` path; preserve the subsequent `auth/token/lookup-self` composition — when `mapHealthReason` returns `""` (healthy sys), run lookup-self and on failure downgrade to `Healthy=false` + `Reason="auth token invalid"` (Table B row 8 semantics)
-- [ ] T261 Add `t.Skipf` standby-variant scaffold in `tests/system/us6_openbao_health_test.go` with a TODO anchor to AGE-341 — standby reason is non-blocker because OpenBao dev mode cannot reliably emit standby; HA cluster config needed (plan §FR-060 Decision last paragraph)
-- [ ] T262 Run `make test` + `make test-system` — all 8 unit rows + 2 new system scenarios PASS; no regression in the pre-existing US-6 passing cases
+- [X] T259 Add unexported `mapHealthReason(err error, sealStatus *api.SealStatusResponse) string` helper in `pkg/openbao/provider.go` — use `errors.As(err, &respErr)` to extract `*api.ResponseError`; branch on `respErr.StatusCode` per plan §FR-060 table; default fallback `"server unreachable"` for non-`*api.ResponseError` errors and for any unmapped status code; MUST NOT import packages beyond stdlib `errors` + the existing `github.com/openbao/openbao/api/v2` types
+- [X] T260 Route `Provider.HealthWithContext` in `pkg/openbao/provider.go` through `mapHealthReason` — after the `client.Sys().SealStatusWithContext(ctx)` / `Sys().HealthWithContext` call, feed the error and `*SealStatusResponse` into the helper; remove the pre-closure single-bucket `"unhealthy"` path; preserve the subsequent `auth/token/lookup-self` composition — when `mapHealthReason` returns `""` (healthy sys), run lookup-self and on failure downgrade to `Healthy=false` + `Reason="auth token invalid"` (Table B row 8 semantics)
+- [X] T261 Add `t.Skipf` standby-variant scaffold in `tests/system/us6_openbao_health_test.go` with a TODO anchor to AGE-341 — standby reason is non-blocker because OpenBao dev mode cannot reliably emit standby; HA cluster config needed (plan §FR-060 Decision last paragraph)
+- [X] T262 Run `make test` + `make test-system` — all 8 unit rows + 2 new system scenarios PASS; no regression in the pre-existing US-6 passing cases
 
 **Checkpoint.** Commit E lands the 6-row reason taxonomy and the
 compose-with-lookup-self behavior, fully table-tested at the unit
@@ -5573,14 +5573,14 @@ pipeline); gates 3–10 are runnable locally.
 
 - [X] T269 **Gate 1 — Parallel LLD reviews PASS with zero findings.** Already satisfied: Track A — Product Owner [AGE-343](/AGE/issues/AGE-343) PASS (comment `99285e4f` @ 2026-04-17T21:17:38Z, HEAD `223ecf0`); Track B — Codex LLD Reviewer [AGE-344](/AGE/issues/AGE-344) PASS (comment `cf86336f` @ 2026-04-19T12:01:23Z, HEAD `ad3fa01`)
 - [X] T270 **Gate 2 — Board LLD closure approval created by CTO.** Already satisfied: approval [`2aea110b`](/AGE/approvals/2aea110b-ec5c-4c05-9f3d-240c595302eb) (`type: approve_ceo_strategy`, linked to [AGE-341](/AGE/issues/AGE-341) + PRD [AGE-275](/AGE/issues/AGE-275)) granted 2026-04-19T12:14:55Z by `local-board`; Company Policy #9 override exercised exactly once for this closure cycle
-- [ ] T271 **Gate 3 — `make test` PASS.** Constitution-named aggregator at `Makefile:93` — runs unit (`./pkg/...` + `./internal/...` + `./cmd/...`) + system (`-tags=system` with `kustomize-check` prereq). All FR-041 + FR-060 + FR-090 tests from Phases 16c/16d/16e PASS
-- [ ] T272 **Gate 4 — `make test-system` PASS standalone.** `Makefile:127–128`; `kustomize-check` prerequisite enforces FR-104/FR-105 cert-manager golden-diff on every invocation; all seven `us{1..7}_openbao_*_test.go` PASS against the new GHCR image from Commit B
-- [ ] T273 **Gate 5 — `make kustomize-check` PASS standalone.** `Makefile:110–117`; golden-diff against `deploy/kustomize/secret-broker/overlays/openbao/overlay-rendered.golden.yaml` pins `certmanager.yaml`, `kustomization.yaml`, configmap/secret wiring, and base-overlay composition byte-for-byte — FR-104/FR-105 structural gate
+- [X] T271 **Gate 3 — `make test` PASS.** Constitution-named aggregator at `Makefile:93` — runs unit (`./pkg/...` + `./internal/...` + `./cmd/...`) + system (`-tags=system` with `kustomize-check` prereq). All FR-041 + FR-060 + FR-090 tests from Phases 16c/16d/16e PASS
+- [X] T272 **Gate 4 — `make test-system` PASS standalone.** `Makefile:127–128`; `kustomize-check` prerequisite enforces FR-104/FR-105 cert-manager golden-diff on every invocation; all seven `us{1..7}_openbao_*_test.go` PASS against the new GHCR image from Commit B
+- [X] T273 **Gate 5 — `make kustomize-check` PASS standalone.** `Makefile:110–117`; golden-diff against `deploy/kustomize/secret-broker/overlays/openbao/overlay-rendered.golden.yaml` pins `certmanager.yaml`, `kustomization.yaml`, configmap/secret wiring, and base-overlay composition byte-for-byte — FR-104/FR-105 structural gate
 - [X] T274 **Gate 6 — FR-103 regression tripwire.** Run `rg "secret-broker/openbao" --glob '!deploy/kustomize/secret-broker/overlays/openbao/**' --glob '!specs/008-openbao-provider/**' --glob '!scripts/tests/lint-overlay-path_test.sh' .`; zero hits required — any remaining reference to the pre-rename overlay path (outside the overlay itself, outside the spec directory, and outside the FR-103 tripwire script `scripts/tests/lint-overlay-path_test.sh` which intentionally embeds the pre-closure path literal as its detection target — mirrors the tripwire's own `--glob '!scripts/tests/lint-overlay-path_test.sh'` self-exclusion from Phase 16a T211) fails the gate
-- [ ] T275 **Gate 7 — FR-101 regression tripwire.** Run `rg "quay\.io/openbao" --glob '!specs/008-openbao-provider/**' .`; zero hits required at PR-land time (audit-trail mentions inside `specs/008-openbao-provider/**` are excluded by design per plan §Post-Closure Gate item 7)
-- [ ] T276 **Gate 8 — `make fmt` leaves tree clean.** `gofmt -s -w .` + `goimports -w .` produce zero diff against HEAD; every file touched by Phases 16a–16f is canonically formatted (constitution §Delivery Workflow line 107; `Makefile:140–143`)
-- [ ] T277 **Gate 9 — `make lint` PASS with zero warnings.** `golangci-lint run ./...` exits 0 across the whole module; any `revive` / `errcheck` / `gosec` / `staticcheck` / `gocritic` advisory introduced by FR-041 / FR-060 / FR-090 runtime edits blocks the gate (constitution §Delivery Workflow line 107; `Makefile:136–138`)
-- [ ] T278 **Gate 10 — `make vulncheck` zero High/Critical.** `govulncheck ./...` exits 0 across the whole module; any new vulnerability introduced by FR-041 / FR-060 / FR-090 code edits (including via indirect `github.com/openbao/openbao/api/v2` minor bumps) blocks the gate (constitution §Delivery Workflow line 108; `Makefile:145–147`)
+- [X] T275 **Gate 7 — FR-101 regression tripwire.** Run `rg "quay\.io/openbao" --glob '!specs/008-openbao-provider/**' .`; zero hits required at PR-land time (audit-trail mentions inside `specs/008-openbao-provider/**` are excluded by design per plan §Post-Closure Gate item 7)
+- [X] T276 **Gate 8 — `make fmt` leaves tree clean.** `gofmt -s -w .` + `goimports -w .` produce zero diff against HEAD; every file touched by Phases 16a–16f is canonically formatted (constitution §Delivery Workflow line 107; `Makefile:140–143`)
+- [X] T277 **Gate 9 — `make lint` PASS with zero warnings.** `golangci-lint run ./...` exits 0 across the whole module; any `revive` / `errcheck` / `gosec` / `staticcheck` / `gocritic` advisory introduced by FR-041 / FR-060 / FR-090 runtime edits blocks the gate (constitution §Delivery Workflow line 107; `Makefile:136–138`)
+- [X] T278 **Gate 10 — `make vulncheck` zero High/Critical.** `govulncheck ./...` exits 0 across the whole module; any new vulnerability introduced by FR-041 / FR-060 / FR-090 code edits (including via indirect `github.com/openbao/openbao/api/v2` minor bumps) blocks the gate (constitution §Delivery Workflow line 108; `Makefile:145–147`)
 
 **Checkpoint.** All ten gates PASS on the closure branch.
 Task Owner runs the four-reviewer parallel gate next (Code
@@ -6484,3 +6484,102 @@ captured verbatim:
   credential backend — by anchoring the credential-backend keyword to
   the URL-host portion of the match. Verdict: **CISO criterion #5
   satisfied**.
+
+#### T303 [C2] — `phase17-pre-rebase` anchor SHA
+
+- Pre-rebase anchor: `c3a23b5952d4ab8871c8ecb90acbd8a1ecb1893b`
+  (last Phase 17a commit on `008-openbao-provider` before the rebase).
+- Annotated tag `phase17-pre-rebase` created locally pointing at the
+  anchor; NOT pushed to remote (per plan §Phase 17f Decision).
+- Tag message: `Phase 17 pre-rebase anchor for AGE-366 T303 (CISO C2
+  rollback anchor — local-only, do not push)`.
+
+#### T304 [C2] — pre-rewrite `git log --format='%H %s' ad3fa01..HEAD`
+
+```
+c3a23b5952d4ab8871c8ecb90acbd8a1ecb1893b fix(008-openbao-provider): #ai-powered phase 17a close CISO C1 criterion #4 + #5 gaps (AGE-361)
+230b7f2f0b514b7eeef61825884dbc611d8554a1 feat(008-openbao-provider): #ai-powered implement phase 17e - defense-in-depth + cosmetic clean-up (H3 + M1, L3, L5, L6, L7, L8) (AGE-365)
+1308d42572dbdbadc20899b6f97ecd6785dd5422 feat(008-openbao-provider): #ai-powered implement phase 17d - FR-041 reason-bucket coverage (M3) (AGE-364)
+bd233c01027c54b9fdca70d3ad2f625f0d19058d feat(008-openbao-provider): implement phase 17c - FR-090 system-test coverage (H2) + CISO C1 wire-level mTLS evidence (AGE-363)
+bcd6d926bd5f63c86847441a2c9ae49091894447 feat(008-openbao-provider): implement phase 17b - docs-vs-code rotation drift (H1) (AGE-362)
+d2b566227721ccd93d20b111666cf8b04be9c174 feat(008-openbao-provider): #ai-powered implement phase 17a - overlay config correctness (C1 + M2) (AGE-361)
+9002088d83c746c158fc1a2d3185ceacfe5a4592 docs(008-openbao-provider): #ai-powered reconcile Codex 19:38:51Z re-review delta + CISO binding C1 criteria into Phase 17 re-plan (AGE-359)
+e78ab37e96141c2f07b03b98f3e22a09a8960f7a docs(008-openbao-provider): #ai-powered re-plan Phase 17 closure for merged four-reviewer gate remediation (AGE-359)
+f4631941f0394ba8b7a2232a09e52c5b1a9113b7 feat(008-openbao-provider): #ai-powered complete phase 16g - T274 re-run PASS on amended rg (AGE-352)
+e36fb878b338cc31d658bff7f3f58f0e97a84ae5 tasks(008-openbao-provider): #ai-powered fix T274 rg invocation to self-exclude FR-103 tripwire script (AGE-353)
+c48e2754073729cb31a7be448eb50b71897e3054 feat(008-openbao-provider): #ai-powered implement phase 16f - FR-104 + FR-105 cert-manager manifests + docs (Commit F)
+83da955bc7288c8eaef654f65441583dd312b14f feat(008-openbao-provider): #ai-powered implement phase 16e - FR-060 granular HealthWithContext reasons
+847b9641fd997b5c0da1f5c7be19408c06e80e6a feat(008-openbao-provider): #ai-powered implement phase 16d - FR-041 OTel token_renewal_errors_total (Commit D)
+1bccb4d2e0f040692e67ecebb168e65dc9f0c01b feat(008-openbao-provider): #ai-powered implement phase 16c - FR-090 nested config schema (Commit C)
+c7f18359afd241c57c400521af5944aa6a851f74 feat(008-openbao-provider): #ai-powered implement phase 16b - FR-101 Testcontainers GHCR image pin (Commit B)
+40833897543508ae5960df7e828bd6d7707a4329 feat(008-openbao-provider): #ai-powered implement phase 16a - FR-103 Kustomize overlay path rename (Commit A)
+4e50c607a8a0d2ab94b185ac4637a0bc727c2ba1 tasks(008-openbao-provider): add Phase 16 closure tasks (T208–T278) for AGE-341 six-FR gap remediation
+```
+
+#### T305 [C2] — reword scope
+
+Per tasks.md T305 the canonical reword scope covers two commits
+(`4e50c60` and `e36fb87`). The Task Owner's unblock directive on
+[AGE-366](/AGE/issues/AGE-366) (comment `40d49176`, echoing the
+deferred-scope intake in `af7b8aa4`) extended the reword list with
+two cosmetic `#ai-powered` tag insertions on `bcd6d92` and `bd233c0`
+— same C2 reword scope, no new tree content, no `tasks.md`/`plan.md`
+body edits. Four `reword` entries total; every other line in the
+`ad3fa01..HEAD` range stays `pick`:
+
+| Pre-rebase SHA | Old subject | New subject |
+|---|---|---|
+| `4e50c60` | `tasks(008-openbao-provider): add Phase 16 closure tasks (T208–T278) for AGE-341 six-FR gap remediation` | `docs(008-openbao-provider): #ai-powered add Phase 16 closure tasks (T208–T278) for AGE-341 six-FR gap remediation` |
+| `e36fb87` | `tasks(008-openbao-provider): #ai-powered fix T274 rg invocation to self-exclude FR-103 tripwire script (AGE-353)` | `fix(008-openbao-provider): #ai-powered fix T274 rg invocation to self-exclude FR-103 tripwire script (AGE-353)` |
+| `bcd6d92` | `feat(008-openbao-provider): implement phase 17b - docs-vs-code rotation drift (H1) (AGE-362)` | `feat(008-openbao-provider): #ai-powered implement phase 17b - docs-vs-code rotation drift (H1) (AGE-362)` |
+| `bd233c0` | `feat(008-openbao-provider): implement phase 17c - FR-090 system-test coverage (H2) + CISO C1 wire-level mTLS evidence (AGE-363)` | `feat(008-openbao-provider): #ai-powered implement phase 17c - FR-090 system-test coverage (H2) + CISO C1 wire-level mTLS evidence (AGE-363)` |
+
+Commit bodies + `Co-Authored-By: Paperclip <noreply@paperclip.ing>` +
+`Made-with: Cursor` trailers are preserved verbatim on all four
+commits.
+
+#### T306 [C2] — post-rewrite `git log --format='%H %s' ad3fa01..HEAD`
+
+```
+5a93dfe5aa75b71c8090f5e27df9bab080bbecb6 fix(008-openbao-provider): #ai-powered phase 17a close CISO C1 criterion #4 + #5 gaps (AGE-361)
+23e7cbd3370c732d72da855bd720b7392c17a317 feat(008-openbao-provider): #ai-powered implement phase 17e - defense-in-depth + cosmetic clean-up (H3 + M1, L3, L5, L6, L7, L8) (AGE-365)
+2a105069d262d9d79c5d7a1289f0b26544d71bc7 feat(008-openbao-provider): #ai-powered implement phase 17d - FR-041 reason-bucket coverage (M3) (AGE-364)
+2cf966c9b34e18838d2958a89ff8564f1f1226a6 feat(008-openbao-provider): #ai-powered implement phase 17c - FR-090 system-test coverage (H2) + CISO C1 wire-level mTLS evidence (AGE-363)
+7e264c2a02a4bcaea4837a4a3a1fde41ee22b60c feat(008-openbao-provider): #ai-powered implement phase 17b - docs-vs-code rotation drift (H1) (AGE-362)
+4d6354c0e77ec031fa14514ade630d27a0c3871c feat(008-openbao-provider): #ai-powered implement phase 17a - overlay config correctness (C1 + M2) (AGE-361)
+20c83be7b4ce65d080a5f494f589415a19c44043 docs(008-openbao-provider): #ai-powered reconcile Codex 19:38:51Z re-review delta + CISO binding C1 criteria into Phase 17 re-plan (AGE-359)
+2fa2062aea4bcc08c0419e49ad0582c36e5b974a docs(008-openbao-provider): #ai-powered re-plan Phase 17 closure for merged four-reviewer gate remediation (AGE-359)
+9bada8dd4a0ae211d989fad59531175dc2c31225 feat(008-openbao-provider): #ai-powered complete phase 16g - T274 re-run PASS on amended rg (AGE-352)
+4364432492fd398137c8b7fd09563c38fd33f925 fix(008-openbao-provider): #ai-powered fix T274 rg invocation to self-exclude FR-103 tripwire script (AGE-353)
+862e19fda4e723281256af76fcf91cd26ca4dad8 feat(008-openbao-provider): #ai-powered implement phase 16f - FR-104 + FR-105 cert-manager manifests + docs (Commit F)
+d44fb174e0aa999446bf728bce9b01e25c16f5db feat(008-openbao-provider): #ai-powered implement phase 16e - FR-060 granular HealthWithContext reasons
+a4bf5905002e1f5d1b1e7014619d31fa4757e342 feat(008-openbao-provider): #ai-powered implement phase 16d - FR-041 OTel token_renewal_errors_total (Commit D)
+bbf35fecfe20412b52a59ea84fbfea40d1b0f8e4 feat(008-openbao-provider): #ai-powered implement phase 16c - FR-090 nested config schema (Commit C)
+bf8a1fd22d6b60a4de8267a077d5475f2d10ab5f feat(008-openbao-provider): #ai-powered implement phase 16b - FR-101 Testcontainers GHCR image pin (Commit B)
+e474454b3f9296f971af7c8a585798643eeeac38 feat(008-openbao-provider): #ai-powered implement phase 16a - FR-103 Kustomize overlay path rename (Commit A)
+14fbb6a3ee912453f43a18272fb1141d393da437 docs(008-openbao-provider): #ai-powered add Phase 16 closure tasks (T208–T278) for AGE-341 six-FR gap remediation
+```
+
+Subject + order parity with T304: every subject on every row matches
+its T304 counterpart modulo the four reword lines (4e50c60→14fbb6a,
+e36fb87→4364432, bcd6d92→7e264c2, bd233c0→2cf966c); every SHA is
+fresh (17 total rewrites because every post-reword commit gets a new
+SHA via parent-hash propagation — expected rebase semantics).
+
+#### T307 [C2] — CISO tree-only integrity proof
+
+```
+$ git diff --stat phase17-pre-rebase..HEAD
+```
+
+Output: empty (zero bytes). CISO scope constraint satisfied — every
+commit in `ad3fa01..HEAD` on the post-rebase branch produces the same
+tree content byte-for-byte as its pre-rebase counterpart. The
+four-reviewer re-review scopes cleanly to the commit-message delta
+only.
+
+This proof is captured against the pre-rebase anchor tag
+`phase17-pre-rebase` → `c3a23b5`. Post-17f the `docs(...)` trailing
+commits (T308 checkbox flip, T308a FR-060 refresh) are deliberately
+outside the proof range (they land AFTER `phase17-pre-rebase..HEAD`
+advances past the rebase tip).
