@@ -1072,10 +1072,27 @@ These are acceptance gates, not optional:
    lines `:20` **and** `:35` both use `https://openbao:8200`. (Scope note:
    both lines must change; my 19:43 pre-reconciliation commit only called out
    `:20`.)
-2. **TLS-enable gate still scheme-predicated** — `pkg/openbao/provider.go`
-   (around the `NewProvider` TLS init block near line 70) retains the
-   `strings.HasPrefix(cfg.Address, "https://")` gate and has **no silent
-   plaintext fallback path**. The gate is exercised by the new configmap.
+2. **TLS-enable gate scheme-predicated at config + provider layers (closed
+   by Phase 18).** The pre-Phase-18 code did **not** enforce this predicate
+   — `Config.Validate()` only checked `Address == ""`, and
+   `pkg/openbao/provider.go:83` called `apiCfg.ConfigureTLS(...)`
+   unconditionally. Independent code verification by CTO / Task Owner /
+   SE on HEAD `bffe83a` confirmed the plan-vs-code drift documented on
+   [AGE-368](/AGE/issues/AGE-368). Board approval
+   [f723ad23](/AGE/approvals/f723ad23-284c-471b-9986-ad91f16993ca)
+   granted Option A — the bounded Phase 18 re-plan lands (a) a scheme
+   predicate in `pkg/openbao/config.go`'s `Config.Validate()` that
+   rejects any `cfg.Address` without an `https://` prefix when any TLS
+   material (`TLS.CA.File`, `TLS.Client.CertFile`, `TLS.Client.KeyFile`)
+   is configured, and (b) a defensive mirror of the same predicate
+   directly above the `ConfigureTLS` call in `pkg/openbao/provider.go`
+   (defense-in-depth — if a future refactor moves config loading off
+   the public surface, the provider-local guard still holds). After
+   Phase 18 lands, **no silent plaintext fallback path** exists on
+   either the config-load or provider-bootstrap surface, and the gate is
+   exercised end-to-end by the new configmap. See §Phase 18 Re-Plan and
+   tasks.md §Phase 18 for the binding scope and T326 / T327 file-level
+   edits.
 3. **mTLS client cert presented on the wire** — integration/system-test
    evidence that the first `/sys/health` probe against a TLS-terminating
    Testcontainers OpenBao **succeeds with the mounted client cert and fails
@@ -1179,14 +1196,26 @@ change; the overlay lint prevents the same drift from reappearing.
   `http://openbao:8200` → `https://openbao:8200` (CISO acceptance
   criterion #1). The SE MUST `rg '"http://openbao:8200"' deploy/kustomize/secret-broker/overlays/openbao/configmap.yaml`
   before committing and assert the scan returns zero hits.
-- `pkg/openbao/provider.go` — **no code edit**; the existing TLS-enable
-  gate (`strings.HasPrefix(cfg.Address, "https://")` around line 70)
-  remains and is now exercised end-to-end by the new configmap. CISO
-  acceptance criterion #2 is satisfied by virtue of the gate not having
-  a plaintext fallback path — the Phase 17g gates include a `rg`-based
-  assertion that no branch in `NewProvider` accepts `cfg.Address` without
-  the `https://` prefix when a cert path is configured (see Phase 17g
-  Gate 11).
+- `pkg/openbao/provider.go` — **no code edit in Phase 17a**. Independent
+  verification by CTO / Task Owner / SE on HEAD `bffe83a` (see
+  [AGE-368](/AGE/issues/AGE-368)) confirmed that the pre-Phase-18
+  `NewProvider` path at line 83 calls `apiCfg.ConfigureTLS(...)`
+  unconditionally — no scheme predicate above the call, and
+  `Config.Validate()` does not enforce one either. CISO acceptance
+  criterion #2 is therefore formally **not yet satisfied** at Phase 17a
+  HEAD. The tripwire is deferred to **Phase 18** (board approval
+  [f723ad23](/AGE/approvals/f723ad23-284c-471b-9986-ad91f16993ca)
+  granted Option A on 2026-04-20): Phase 18 adds a scheme predicate to
+  `Config.Validate()` (primary enforcement) and a defensive mirror
+  above `ConfigureTLS` (defense-in-depth) that together refuse
+  plain-`http://` addresses whenever any TLS material
+  (`TLS.CA.File` / `TLS.Client.CertFile` / `TLS.Client.KeyFile`) is
+  configured. Phase 17a remains scoped to the overlay configmap flip
+  (FR-105 value correctness) only — the code-level tripwire lives in
+  Phase 18 per the AGE-368 re-plan lock carve-out. Phase 17g Gate 11
+  wording is rewritten by Phase 18 to assert the new predicate is
+  present in both `pkg/openbao/config.go` and `pkg/openbao/provider.go`
+  (see §Phase 17g Gate 11 below and tasks.md T321a / T330).
 - `deploy/kustomize/secret-broker/overlays/openbao/secret.yaml` —
   deleted (one file, two stanzas).
 - `deploy/kustomize/secret-broker/overlays/openbao/kustomization.yaml` —
@@ -1584,27 +1613,55 @@ reconciliation commit — gate count grew from 10 to 12:
 8. FR-101 tripwire
    (`rg "quay\.io/openbao" --glob '!specs/008-openbao-provider/**' .`) —
    zero hits (Phase 16g T275, unchanged).
-9. Phase 17a C1 overlay-scheme tripwire + sibling sweep
-   (`scripts/tests/lint-overlay-http-scheme_test.sh`) — exits 0 (zero
-   hits for `address: "http://openbao` in the overlay configmap **and**
-   zero hits for `http://` lines targeting credential-backend hostnames
-   across `deploy/kustomize/` excluding the lint script itself — CISO
-   acceptance criterion #5).
-10. Phase 17f CISO tree-only integrity check
-    (`git diff --stat phase17-pre-rebase..HEAD` — captured in
-    Execution Notes) — empty output. This gate is *reviewer-facing*,
-    not a fresh command run: the SE records the stored Execution Notes
-    line and the Task Owner confirms byte-for-byte before routing to
-    the four-reviewer gate.
-11. **Phase 17a CISO C1 criterion #2 — TLS-enable gate integrity.** Run
-    `rg -n "strings.HasPrefix\(cfg.Address, \"https://\"\)" pkg/openbao/`
-    and assert exactly one hit in `pkg/openbao/provider.go` at the
-    `NewProvider` TLS-init block (no plaintext fallback path exists).
-    Additionally run `rg -n "// NOSONAR|// nolint:|// nosec" pkg/openbao/provider.go`
-    and assert the TLS-init block carries no lint-silencer that might
-    mask a plaintext-fallback branch added in a future patch. This gate
-    is a static-scan check, not a test run — output captured into
-    `tasks.md` §Phase 17 Execution Notes verbatim.
+9. Phase 17a C1 overlay-scheme tripwire + sibling sweep — invoked via
+   the Phase 18 `make overlay-scheme-check` target (thin forwarder to
+   the pre-existing `scripts/tests/lint-overlay-http-scheme_test.sh`
+   authored by Phase 17a T284). Exits 0 (zero hits for `address:
+   "http://openbao` in the overlay configmap **and** zero hits for
+   `http://` lines targeting credential-backend hostnames across
+   `deploy/kustomize/` excluding the lint script itself — CISO
+   acceptance criterion #5). Script body is unchanged; Phase 18 only
+   bundles it into a named `make` target so CI can depend on it (see
+   tasks.md T327).
+10. Phase 17f CISO tree-only integrity check. **Sub-i (pre-rewrite
+    SHA record):** unchanged — reviewer confirms §Phase 17 Execution
+    Notes T304 captured the pre-rebase `ad3fa01..phase17-pre-rebase`
+    SHA list verbatim. **Sub-ii (tree-only integrity proof):** the
+    canonical proof range is
+    `git diff --stat phase17-pre-rebase..5a93dfe` (the post-rebase tip
+    recorded by T306) — output MUST be empty (zero bytes). Do **not**
+    use `..HEAD` as the upper bound today: `HEAD` has advanced past the
+    rebase tip, so `phase17-pre-rebase..HEAD` is expected to be
+    non-empty because the trailing `docs(...)` commits created by T308
+    (Phase 16 checkbox flip), T308a (L1 artifact refresh), and any
+    Phase 18 doc commits land **outside** the proof range per the T307
+    carve-out (message-only reword produces byte-for-byte tree parity
+    over the rebase tip only). If the `phase17-pre-rebase` annotated
+    tag no longer resolves locally (e.g., on a fresh clone), the gate
+    uses the Execution-Notes-recorded SHA pair (`c3a23b5..5a93dfe`)
+    directly. This gate is *reviewer-facing*, not a fresh command run
+    — the SE records the stored Execution Notes line and the Task
+    Owner confirms byte-for-byte before routing to the four-reviewer
+    gate. See tasks.md T321 for the binding assertion form.
+11. **Phase 18 CISO C1 criterion #2 — TLS-enable gate integrity
+    (post-Phase-18).** Run
+    `rg -n 'strings.HasPrefix\(cfg\.Address, "http://"\)' pkg/openbao/`
+    (or equivalent predicate pattern — implementation MAY use
+    `!strings.HasPrefix(cfg.Address, "https://")` depending on SE
+    style) and assert **at least two hits**: one in
+    `pkg/openbao/config.go` inside `Config.Validate()` (primary
+    enforcement — rejects plain-`http://` whenever any TLS material is
+    configured) and one in `pkg/openbao/provider.go` above the
+    `ConfigureTLS` call at line 83 (defensive mirror). Additionally run
+    `rg -n "// NOSONAR|// nolint:|// nosec" pkg/openbao/config.go pkg/openbao/provider.go`
+    and assert the scheme-predicate and `ConfigureTLS` neighborhoods
+    carry no lint-silencer that might mask a plaintext-fallback branch
+    added in a future patch. This gate is a static-scan check, not a
+    test run — output captured into `tasks.md` §Phase 18 Execution
+    Notes verbatim (T330). **Pre-Phase-18 failure mode:** if
+    the above `rg` returns zero hits in `pkg/openbao/config.go`, Phase
+    18 has not landed yet and the gate MUST FAIL — escalate to §HALT
+    per AGE-368, do not attempt to close the gate by editing wording.
 12. **CISO C2 atomicity contract verification.** Run `git log --oneline
     ad3fa01..HEAD | head -20` and assert the Phase 17f commit sequence
     is exactly the tight series defined in §Phase 17f (rebased reword
@@ -1682,6 +1739,342 @@ remains blocked by AGE-341 until Phase 17 closes cleanly.
 
 ---
 
+## Phase 18 Re-Plan (AGE-275 Option A) — CISO Criterion #2 Scheme-Predicate Tripwire + Gate 10(ii) Wording Fix
+
+### Phase 18 Driver & Mandate
+
+**Board mandate.** Approval
+[f723ad23](/AGE/approvals/f723ad23-284c-471b-9986-ad91f16993ca) granted
+**Option A** on 2026-04-20T07:52:57Z, authorising a **bounded** re-plan
+against [AGE-275](/AGE/issues/AGE-275). The
+[AGE-368](/AGE/issues/AGE-368) re-plan lock is lifted **only** for the
+scope enumerated in the board comment of the same date — any re-plan
+touching code, spec, or task surface outside this scope remains
+PROHIBITED and MUST re-invoke the §HALT protocol from AGE-368. This
+document records the plan-side surface of that bounded scope; the
+tasks-side surface lives in `tasks.md` §Phase 18. The spec is NOT
+modified — no new FRs, no new user stories, no new acceptance
+criteria.
+
+**Root cause.** Phase 17g Gate 11 (CISO binding criterion #2)
+hard-failed on HEAD `bffe83a`. Independent verification by CTO (see
+[AGE-275](/AGE/issues/AGE-275) comment 2026-04-20T00:44:35Z), Task
+Owner ([AGE-368](/AGE/issues/AGE-368) §HALT escalation), and SE
+([AGE-367](/AGE/issues/AGE-367) 12-gate verification) all agree on the
+code facts at HEAD:
+
+- `pkg/openbao/provider.go:83` calls `apiCfg.ConfigureTLS(...)`
+  unconditionally. There is no scheme predicate above the call.
+- `Config.Validate()` in `pkg/openbao/config.go:250` only checks
+  `c.Address == ""`. There is no `https://` / `http://` branch.
+- `plan.md:1075-1078` and `plan.md:1182-1189` asserted (pre-this-commit)
+  that a `strings.HasPrefix(cfg.Address, "https://")` gate exists as
+  pre-existing code near the `NewProvider` TLS-init block. It does
+  not. This is a plan-vs-code drift, not a test flake — no amount of
+  re-running gates will turn Gate 11 green on HEAD `bffe83a`.
+
+The overlay configmap at
+`deploy/kustomize/secret-broker/overlays/openbao/configmap.yaml:20`
+already ships `address: "https://openbao:8200"` (CISO criterion #1
+landed in Phase 17a / `5a93dfe`), so there is **no active plaintext
+leak today**. Criterion #2 is a **tripwire** requirement defending
+against a **future** configmap drift back to `http://openbao`. It
+cannot be satisfied by deployment hygiene alone — the code must refuse
+plain-`http://` in combination with mounted TLS material, regardless
+of what the overlay happens to ship on any given day.
+
+### Phase 18 Decision
+
+Close the gap at the **code layer**, not at the spec layer. Two
+coordinated guards:
+
+1. **Primary enforcement — `Config.Validate()` scheme predicate.** Extend
+   `Config.Validate()` in `pkg/openbao/config.go` so it refuses any
+   `cfg.Address` without an `https://` prefix when **any** TLS material
+   is configured (`TLS.CA.File != ""` OR `TLS.Client.CertFile != ""` OR
+   `TLS.Client.KeyFile != ""`). This fires at config-load time for every
+   caller that parses the YAML — `cmd/secret-broker` production loader,
+   unit tests, system tests.
+2. **Defense-in-depth — `provider.go` mirror.** Add a mirror check
+   immediately above the `ConfigureTLS` call in
+   `pkg/openbao/provider.go`. If a future refactor moves config loading
+   off the public surface (e.g., tests that skip `LoadConfig` and hand
+   a `Config` literal to `NewProvider` directly), the provider-local
+   guard still holds. The CISO's `rg`-based Gate 11 static scan lands
+   the assertion at the exact call site it defends.
+
+Ship a repeatable CI-callable tripwire in the same phase:
+
+3. **`make overlay-scheme-check` target.** Bundle the existing
+   `scripts/tests/lint-overlay-http-scheme_test.sh` (authored by Phase
+   17a T284) into a named `make` target so CI — not just the Phase
+   17g reviewer — surfaces future overlay drift. The script body is
+   unchanged; only the make-target surface is new.
+
+**Why conditional-on-TLS-material, not unconditional `https://`?** The
+board approval text explicitly permits either. This plan records the
+conditional choice because plaintext HTTP remains a legitimate
+**explicit-plaintext** mode — Testcontainers runs without mounted TLS,
+and any operator who has deliberately opted out of TLS for a
+lab/dev overlay needs the mode to keep working. The failure mode Gate
+11 exists to defend against is specifically *provisioned-but-unused*
+mTLS material due to scheme drift. Rejecting `http://` only when TLS
+material is configured targets that exact failure without breaking
+supported non-TLS deployments. Operators who want unconditional
+`https://` enforcement can set their CI to the stricter pattern
+themselves — at the platform level, we keep both modes valid and
+refuse only the silent-fallback combination.
+
+**Why both `Config.Validate()` and `provider.go`?** Two distinct entry
+points. Validate() is the primary load-time gate — every production
+`cmd/secret-broker` boot flows through `LoadConfig → Validate →
+NewProvider`. The provider-local guard covers the test path and any
+future refactor that constructs a `Config` literal without running it
+through `Validate()`. No existing code is removed. The two predicates
+are **textually identical** so they drift together or not at all — a
+future reviewer who updates one MUST update the other (Phase 17g Gate
+11 asserts both hits exist).
+
+**Why no system/integration test (board Item 4 was "optional")?** The
+scheme gap is a pure config-layer concern that two unit tests fully
+cover. The overlay-scheme tripwire is a static-scan gate that already
+runs end-to-end against the source-of-truth
+`deploy/kustomize/**/*.yaml` tree, and `make kustomize-check` already
+pins the rendered overlay byte-for-byte via its golden-diff. Adding a
+Testcontainers system test for "broker refuses to boot on http:// +
+TLS material" would exercise the same `Validate()` path the unit test
+already exercises, without any additional wire-level assertion. The
+plan explicitly scopes Phase 18 to unit-test coverage + static-scan
+gates; the optional Item 4 system test is **not** added to keep the
+scope minimal and the board delta bounded.
+
+### Phase 18 File-Level Edits (Binding — Scope-Locked)
+
+Any file not listed here is **out of bounds** for Phase 18. The SE
+MUST NOT touch out-of-bounds files even for cosmetic reasons — that
+would re-trigger the AGE-368 §HALT protocol.
+
+- `pkg/openbao/config.go` — extend `Config.Validate()` with a scheme
+  predicate. Insert immediately after the existing
+  `if err := c.TLS.validate(); err != nil { return err }` block and
+  before the final `return c.Auth.validate()` line (around the existing
+  lines 265–268):
+  ```go
+  if strings.HasPrefix(c.Address, "http://") &&
+      (c.TLS.CA.File != "" || c.TLS.Client.CertFile != "" || c.TLS.Client.KeyFile != "") {
+      return fmt.Errorf(
+          "openbao: address %q must use \"https://\" scheme when any TLS material is configured (ca.file / client.cert_file / client.key_file)",
+          c.Address,
+      )
+  }
+  ```
+  `config.go` already imports `strings` (see `validateMountPath` at
+  line 298) so no import edit is required. No error-type change — the
+  predicate returns `fmt.Errorf` like the surrounding checks.
+- `pkg/openbao/provider.go` — insert a defensive mirror immediately
+  above the `ConfigureTLS` call at the existing line 83:
+  ```go
+  if strings.HasPrefix(cfg.Address, "http://") &&
+      (cfg.TLS.CA.File != "" || cfg.TLS.Client.CertFile != "" || cfg.TLS.Client.KeyFile != "") {
+      return nil, fmt.Errorf(
+          "openbao: address %q must use \"https://\" scheme when any TLS material is configured",
+          cfg.Address,
+      )
+  }
+  ```
+  `provider.go` does not currently import `strings` — add it to the
+  existing import block. The existing `ConfigureTLS` invocation is
+  **unchanged** (no removal of existing code per the board scope
+  boundary). Auth / lifecycle / OTel code paths are **unchanged**.
+- `pkg/openbao/config_test.go` — five `Config.Validate()` tests
+  covering the predicate surface:
+  - `TestValidate_HTTP_With_CAFile_Rejected` — `Address:
+    "http://openbao:8200"` + `TLS.CA.File: "/etc/ca.pem"`. Asserts
+    `Validate()` returns non-nil error whose `Error()` contains
+    `"https://"` and `"TLS material"` substrings.
+  - `TestValidate_HTTP_With_ClientCertFile_Rejected` — same shape but
+    with `TLS.Client.CertFile` populated instead.
+  - `TestValidate_HTTP_With_ClientKeyFile_Rejected` — same shape with
+    `TLS.Client.KeyFile`.
+  - `TestValidate_HTTPS_With_TLSMaterial_Accepted` — regression
+    guard: `Address: "https://openbao:8200"` + full TLS material →
+    `Validate()` returns nil. Should already pass on pre-Phase-18
+    HEAD; kept as regression anchor against future over-firing of
+    the predicate.
+  - `TestValidate_HTTP_Without_TLSMaterial_Accepted` — regression
+    guard for the **explicit-plaintext** mode: `Address:
+    "http://openbao:8200"` + no `TLS.*` fields set → `Validate()`
+    returns nil. Should already pass on pre-Phase-18 HEAD.
+- `pkg/openbao/provider_test.go` — one defensive-check test:
+  - `TestNewProvider_HTTP_With_TLSMaterial_Rejected` — builds a
+    `Config` literal (bypasses `LoadConfig`) with `Address:
+    "http://openbao:8200"` + any TLS material, calls
+    `NewProvider(ctx, cfg)`, asserts the call returns `(nil,
+    non-nil err)` and that the error fires **before**
+    `api.DefaultConfig().ConfigureTLS` is reached. The test MUST
+    construct `cfg` without calling `Validate()` first (the
+    defensive mirror is specifically the path that catches callers
+    who skip Validate()); use `t.Log` to record the error for
+    review.
+- `Makefile` — add a new target alongside existing lint/test targets:
+  ```make
+  .PHONY: overlay-scheme-check
+  overlay-scheme-check:
+  	bash scripts/tests/lint-overlay-http-scheme_test.sh
+  ```
+  Insert after `kustomize-check` and before `vulncheck` to group
+  overlay-hygiene gates together. Register in the `.PHONY` group if
+  the Makefile uses a consolidated `.PHONY:` declaration. **No edit
+  to `scripts/tests/lint-overlay-http-scheme_test.sh`** — the script
+  was authored by Phase 17a T284 and already satisfies the
+  two-assertion contract (overlay-configmap scheme sweep + sibling
+  sweep across `deploy/kustomize/` with self-exclusion). Phase 18
+  only bundles it into a named `make` target so CI can depend on it
+  without knowing the script path.
+- `specs/008-openbao-provider/tasks.md` — T321 Gate 10 sub-ii and
+  T321a Gate 11 wording fixes, plus the new §Phase 18 task entries
+  (T322–T330) and a new `#### Phase 18 Execution Notes` sub-section
+  (T330). See tasks.md §Phase 18 for the binding task list.
+- `specs/008-openbao-provider/plan.md` — this commit. §Phase 17a
+  `pkg/openbao/provider.go` bullet (lines ~1182), §CISO Binding C1
+  Acceptance Criteria #2 (lines ~1075), §Phase 17g Gates 9 / 10 / 11
+  rewritten to match Phase 18 code reality. Appendix A revision
+  history row R11.2 added. No other plan content is mutated.
+
+**Total code delta estimate (pre-review):** ~30 LOC production code in
+`pkg/openbao/config.go` + `pkg/openbao/provider.go`; ~60 LOC test code
+across `config_test.go` + `provider_test.go` (six new test
+functions); ~4 LOC `Makefile`; spec/plan/tasks doc edits. Well under
+the board's "~30 LOC + ~3 tests" estimate from the approval payload;
+the extra three test functions are regression guards the plan makes
+explicit to defend against predicate drift in future refactors — no
+new scope, only codified expectations.
+
+### Phase 18 Out-of-Scope (Lock Still In Force)
+
+Per the binding approval text:
+
+- **No** refactor of `NewProvider` auth, lifecycle, or OTel code paths.
+- **No** change to the `ConfigureTLS` invocation site beyond the
+  inserted scheme predicate above it.
+- **No** new spec-level requirements — no new FRs, no new user
+  stories, no new PRD acceptance criteria, no new edge cases in
+  `spec.md`.
+- **No** change to CISO acceptance criteria #1, #3, #4, #5 — this
+  re-plan closes only criterion #2.
+- **No** change to the 12-gate battery on
+  [AGE-367](/AGE/issues/AGE-367) beyond rewording Gates 9, 10(ii), and
+  11. **No Gate 13 is introduced** — the `make overlay-scheme-check`
+  target is invoked inside the existing Gate 9 (rewording above) rather
+  than as a standalone gate, keeping the battery count at **12**. The
+  board scope explicitly permitted a Gate 13 "if PE proposes one"; this
+  plan records the decision to fold the new `make` target into Gate 9
+  instead, so the gate count is stable and the command surface is
+  narrower for reviewers.
+- **No** extension of Phase 18 across multiple phases — all edits land
+  in a single sequential SE work unit (four commits, see §Phase 18
+  Execution Ordering).
+
+Any finding, refactor, or spec edit outside this list MUST re-invoke
+the AGE-368 §HALT protocol. The PE, PO, Task Owner, and SE are each
+individually responsible for rejecting scope creep at their handoff
+points. A reviewer who observes drift during the four-reviewer re-gate
+MUST file a sub-issue on the Task Owner coordination issue and escalate
+to the CTO before any code edit lands.
+
+### Phase 17g Gate Reconciliation (updated wording, summary)
+
+The Phase 17g gate list is **not** re-ordered and the gate count stays
+at **12**. Three gate descriptions are rewritten in this commit to
+match the post-Phase-18 code reality and close the Gate 10 sub-ii
+wording defect identified in the board scope:
+
+- **Gate 9 (C1 overlay-scheme tripwire + sibling sweep).** Invocation
+  surface updated from a direct shell call
+  (`scripts/tests/lint-overlay-http-scheme_test.sh`) to the new
+  `make overlay-scheme-check` target (T327). Script body, assertions,
+  and gate semantics are unchanged.
+- **Gate 10 sub-ii (CISO tree-only integrity check).** Canonical proof
+  range pinned to `git diff --stat phase17-pre-rebase..5a93dfe` (the
+  post-rebase tip recorded by T306) with an explicit clarifier that
+  trailing `docs(...)` commits (T308, T308a, and any Phase 18 doc
+  commit) land **outside** the proof range per the T307 carve-out.
+  Reviewers MUST NOT use `..HEAD` as the upper bound — HEAD has
+  advanced past the rebase tip and the `HEAD`-based command is expected
+  to be non-empty. See tasks.md T321 (renumbered sub-ii clause) and
+  §Phase 17g Gate 10 above for the binding assertion form.
+- **Gate 11 (CISO criterion #2 TLS-enable gate integrity).**
+  Rewritten from "exactly one hit in `pkg/openbao/provider.go`" to
+  "at least two hits — one in `pkg/openbao/config.go` inside
+  `Config.Validate()` and one in `pkg/openbao/provider.go` above
+  the `ConfigureTLS` call". Lint-silencer sibling scan extended to
+  include `pkg/openbao/config.go` alongside
+  `pkg/openbao/provider.go`. Static-scan framing preserved. Exact
+  commands captured in tasks.md T321a (reworded by T329) and §Phase
+  18 Execution Notes (T330).
+
+### Phase 18 Execution Ordering
+
+Phase 18 is **sequential**, not parallel. All edits land in a single
+SE work unit as a **four-commit atomic series**, mirroring the Phase
+17f atomicity contract the CISO endorsed for tamper-detection (see
+§Phase 17f CISO C2 Atomicity Contract). Each commit is standalone
+green (compiles, full `make test` passes) and includes the mandatory
+`Co-Authored-By: Paperclip <noreply@paperclip.ing>` trailer plus the
+`#ai-powered` subject tag:
+
+1. **Failing-tests commit** — `test(008-openbao-provider): #ai-powered
+   phase 18 add scheme-predicate failing tests (AGE-275 Option A)`.
+   Lands T322 (3 `Config.Validate()` reject tests), T323 (1
+   `NewProvider` defensive test), T324 (2 regression-guard tests).
+   Post-commit state: six tests compile, four fail (T322 + T323) with
+   the expected error-message contains clauses, two pass as regression
+   anchors.
+2. **Implementation commit** — `feat(008-openbao-provider): #ai-powered
+   phase 18 add scheme-predicate tripwire in Config.Validate + provider
+   defensive mirror (AGE-275 Option A)`. Lands T325 (config.go) + T326
+   (provider.go). Post-commit state: all six tests pass; full
+   `make test` green; no regressions.
+3. **Build-target commit** — `build(008-openbao-provider): #ai-powered
+   phase 18 add make overlay-scheme-check target (AGE-275 Option A)`.
+   Lands T327 (Makefile). Post-commit state: `make overlay-scheme-check`
+   exits 0.
+4. **Docs commit** — `docs(008-openbao-provider): #ai-powered phase 18
+   record execution notes (AGE-275 Option A)`. Lands T330 (new
+   `### Phase 18 Execution Notes` sub-section in tasks.md). T328 and
+   T329 are verification-only companion tasks that re-confirm the
+   Gate 10 sub-ii + Gate 11 wording landed by the preceding PE doc
+   commit (this current commit) — no tree side-effect, so T328 and
+   T329 do **not** produce commits on their own. Tree diff of the
+   docs commit is confined to `specs/008-openbao-provider/tasks.md`
+   only.
+
+No other agent activity may land on the branch between these four
+commits; any interleaved commit triggers the AGE-368 §HALT protocol.
+The `plan.md` edits that document Phase 18 (this section + §Phase 17a
+bullet + §CISO Binding criterion #2 + §Phase 17g gate wording +
+§Appendix A R11.2) land in a separate PE doc commit **before** the
+SE starts Phase 18 (see `tasks.md` §Phase 18 sequencing notes).
+
+### Phase 18 Review Tracks
+
+After Phase 17g re-runs green on post-Phase-18 HEAD, the Task Owner
+re-invokes the four-reviewer parallel gate. Review scope per lane:
+
+| Lane | Assignee | Scope |
+| ---- | -------- | ----- |
+| Code Reviewer | `code-reviewer` | `/speckit-verify-run` + `/speckit-review-run` on the Phase 18 delta — scheme-predicate correctness, Config.Validate() / provider.go parity, error-message quality, test-case coverage, no regression in Phase 17 tests. |
+| Codex Code Reviewer | `codex-code-reviewer` | `/speckit-verify-run` + `/speckit-review-run` on the Phase 18 delta — same scope plus drift detection between the two predicate sites (`config.go` ↔ `provider.go`) and lint-silencer sibling scan of both files. |
+| Quality Reviewer | `quality-reviewer` | Manual audit — plan ↔ code parity on §Phase 18 File-Level Edits, four-commit atomicity, commit-format compliance (Co-Authored-By + `#ai-powered` + conventional-commit subject), tasks.md ↔ plan.md ↔ code cross-artifact alignment, Gate 9 / 10(ii) / 11 wording parity. |
+| CISO | `ciso` | Security review — CISO criterion #2 end-to-end closure; no new attack surface introduced by the predicate (check error message does not leak secrets); defensive mirror does not silently mask config errors; `make overlay-scheme-check` runs deterministically; regression-guard tests correctly codify explicit-plaintext mode. |
+
+Zero findings at any severity across all four lanes is required before
+PE runs Ship-phase validation gates. PR creation on
+`008-openbao-provider` remains blocked by AGE-341 / AGE-368 until
+Phase 18 closes cleanly and the four-reviewer re-gate PASSes.
+
+---
+
 ## Appendix A — Revision History (timeline)
 
 Short chronological timeline. Plan-internal detail for each cycle lives
@@ -1714,6 +2107,7 @@ in the linked commit messages and in the referenced `tasks.md` phase.
 | 2026-04-19 | **Plan-Reset Remediation (R10.2)** | Second post-reset Codex audit ([comment `5801a1ed`](/AGE/issues/AGE-344#comment-5801a1ed-ce59-4144-b738-76630ea4075f), HEAD `4a8e375`) FAILed with two Medium artifact-traceability defects. Remediation, in place: (M1) `contracts/provider-interface.md` Table A row-numbering citation rebound from the retired `§Audit Checklist Proof Matrices → Matrix 2 (Error Mapping)` to the live `§Appendix B — Cross-Artifact Traceability row FR-060`, with the byte-for-byte mirror claim rebound to `§Per-FR Decisions — FR-060`. (M2) Closure Addendum preamble now carries a leading **Revision-history anchor** paragraph pointing back to `§Appendix A — Revision History` row `Closure Addendum` (2026-04-17), establishing bidirectional linkage; the paragraph also codifies the forward rule that any subsequent re-plan touching the addendum appends a new Revision History row (this R10.2 entry) rather than mutating the `Closure Addendum` row in place. No per-FR decision, no test-coverage scope, no Makefile target binding, and no scope boundary is changed by the remediation — it closes artifact-only traceability drift. NO-CODE lock from AGE-341 remains in force. | — (supporting-artifact alignment only) |
 | 2026-04-19 | **R11 (AGE-359)** (`f463194`)       | Merged four-reviewer gate FAIL on Phase 16 closure HEAD `f463194` ([AGE-354](/AGE/issues/AGE-354) Code FAIL / [AGE-355](/AGE/issues/AGE-355) Codex FAIL Critical / [AGE-356](/AGE/issues/AGE-356) Quality FAIL High×2 / [AGE-357](/AGE/issues/AGE-357) CISO FAIL High). Merged remediation plan produced per zero-deferral policy: 2 Critical (C1 overlay `http://`→`https://`, C2 commit-format reword) + 2 High (H1 rotation docs-vs-code drift, H2 FR-090 system-test gap) + 3 Medium (M1 broker-loader `UnmarshalExact`, M2 orphan `secret.yaml`, M3 FR-041 positive-firing tests) + 8 Low (L1 plan.md signature drift, L2 tasks.md checkbox drift, L3 `role_id` redaction, L4 `:latest` advisory accepted-as-is per PRD §FR-101, L5 `skip_verify+ca` INFO-log, L6 `openbao_auth_total` attribute parity, L7 switch flatten, L8 401/403 branch merge). Phase 17a–17g added with binding execution ordering (17c rebase last per CISO message-only scope constraint from AGE-358 comment `d681ece4`). L1 signature and FR-104/FR-105 rotation language corrected in-place in this re-plan commit. | Phase 17a–17g (T279+) |
 | 2026-04-19 | **R11.1 (AGE-359 reconciliation)** (`<this-commit>`) | Reconciliation of the Codex Code Reviewer 19:38:51Z re-review verdict ([AGE-355](/AGE/issues/AGE-355) supersedes 19:20:19Z) and the CISO 19:36:37Z binding C1 acceptance criteria ([AGE-358](/AGE/issues/AGE-358) comment `88a13fc4`), per Task Owner addendum on [AGE-359](/AGE/issues/AGE-359) at 19:44:01Z. Changes: (a) new **H3** code finding — `mapHealthReason` 503 → "server unreachable" taxonomy fix + regression test, folded into Phase 17e; (b) **L1 scope extended** to cover plan.md:410-427 §Per-FR Decisions FR-060 + tasks.md:5514 T252 + tasks.md:5524 T259 artifact-vs-code drift (Codex 19:38 Verification drift), addressed via Phase 17f Step 6.5 L1 artifact-refresh commit; (c) **H1 decision split** into JWT signing-key half (re-read on startup) and mTLS client cert half (NOT re-read on re-auth, Codex 19:38 Codex-M1 refinement); (d) **Phase 17a** extended to cover configmap lines `:20` AND `:35`, sibling sweep, NetworkPolicy conditional check, TLS-enable gate integrity (CISO criteria #1, #2, #4, #5); (e) **Phase 17c** extended with new `us0_openbao_mtls_test.go` wire-level mTLS handshake assertion (CISO criterion #3); (f) **Phase 17f** Step sequence refactored into atomic 3-commit series (rebase + optional SHA-pin refresh + L2 checkbox + L1 artifact refresh) per CISO C2 atomicity contract (AGE-358 comment `88a13fc4` §4); (g) **Phase 17g** expanded from 10 gates to 12 (added Gate 11 TLS-enable gate integrity per CISO #2, Gate 12 CISO C2 atomicity verification). Severity rollup: **2 Critical, 3 High (was 2), 3 Medium, 8 Low** = 16 fix-level items. **Zero deferrals** — 19:20 Codex items (C1/H1/H2) carried forward for re-verification per Task Owner addendum even though they dropped from the 19:38 re-review. | Phase 17a–17g (T279+ with additions) |
+| 2026-04-20 | **R11.2 (AGE-275 Option A)** (`<this-commit>`) | Board approval [f723ad23](/AGE/approvals/f723ad23-284c-471b-9986-ad91f16993ca) granted Option A on 2026-04-20T07:52:57Z, authorising a bounded re-plan against [AGE-275](/AGE/issues/AGE-275) to close Phase 17g Gate 11 (CISO binding criterion #2) plan-vs-code drift on HEAD `bffe83a`. Independent verification by CTO / Task Owner / SE confirmed that `pkg/openbao/provider.go:83` calls `apiCfg.ConfigureTLS(...)` unconditionally and `Config.Validate()` does not enforce any `https://` predicate — the plan previously (R11.1) claimed this predicate existed as pre-existing code. Changes (all landed in this commit): (a) §CISO Binding C1 Acceptance Criteria **#2** rewritten — predicate is landed by Phase 18 at both `pkg/openbao/config.go` (`Config.Validate()` primary enforcement) and `pkg/openbao/provider.go` (defensive mirror above `ConfigureTLS`), conditional on any TLS material being configured; no silent plaintext fallback path after Phase 18; (b) §Phase 17a §File-level edits `pkg/openbao/provider.go` bullet rewritten — pre-Phase-18 code does NOT enforce the scheme predicate; enforcement deferred to Phase 18; Phase 17a retains its overlay-configmap-flip-only scope; (c) §Phase 17g **Gate 9** invocation updated from a direct shell call to the new `make overlay-scheme-check` target (thin forwarder — script body unchanged); (d) §Phase 17g **Gate 10** sub-ii canonical proof range pinned to `phase17-pre-rebase..5a93dfe` (T306 post-rebase tip); `..HEAD` expected to be non-empty because trailing `docs(...)` commits (T308, T308a, any Phase 18 doc commit) land outside the proof range per the T307 carve-out; (e) §Phase 17g **Gate 11** rewritten to assert ≥2 hits across `pkg/openbao/config.go` (primary) + `pkg/openbao/provider.go` (defensive mirror); lint-silencer sibling scan extended to both files; pre-Phase-18 failure-mode HALT instruction documented; (f) **new §Phase 18 Re-Plan** section added between §Phase 17 Review Tracks and §Appendix A — covers mandate, root cause, decision, file-level edits, out-of-scope boundaries, gate reconciliation, four-commit atomic execution ordering, and four-reviewer re-gate scope. Rollup: **0 new FRs, 0 new user stories, 1 new plan phase** (Phase 18), **~30 LOC production code + ~60 LOC test code + 1 Makefile target + doc edits**. AGE-368 re-plan lock lifted ONLY for the enumerated scope; all boundaries remain enforced; any scope creep re-invokes §HALT. Board scope boundary: no refactor of `NewProvider` auth/lifecycle/OTel paths, no change to `ConfigureTLS` invocation beyond the added predicate, no new spec-level requirements, no change to CISO criteria #1/#3/#4/#5, no Gate 13 (folded into Gate 9). | Phase 18 (T322–T330) |
 
 ## Appendix B — Cross-Artifact Traceability
 
