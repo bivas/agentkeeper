@@ -131,11 +131,25 @@ kustomize-regenerate: $(TOOL_SENTINEL)
 overlay-scheme-check:
 	bash scripts/tests/lint-overlay-http-scheme_test.sh
 
+# Timeout raised from the implicit 10m default by Phase
+# 19b-bis (AGE-379 / AGE-381 / C1) because suite-time growth
+# across Phase 19a + 19c + 19i + 19j + 19k under -race
+# pushes tests/system across the 10m per-package default;
+# see plan.md §Phase 19 File-Level Edits and §Phase 19
+# Execution Ordering step 4b (R13.1 forward-firing
+# contingency).
 test-system: kustomize-check
-	$(GO) test $(GOFLAGS) -race -count=1 -tags=system ./tests/system/... ./internal/...
+	$(GO) test $(GOFLAGS) -race -count=1 -tags=system -timeout=20m ./tests/system/... ./internal/...
 
+# Timeout raised from the implicit 10m default by Phase
+# 19b-bis (AGE-379 / AGE-381 / C1) because suite-time growth
+# across Phase 19a + 19c + 19i + 19j + 19k under -race
+# pushes tests/system across the 10m per-package default;
+# see plan.md §Phase 19 File-Level Edits and §Phase 19
+# Execution Ordering step 4b (R13.1 forward-firing
+# contingency).
 test-system-session:
-	$(GO) test $(GOFLAGS) -race -count=1 -tags=system ./tests/system/... -run Session
+	$(GO) test $(GOFLAGS) -race -count=1 -tags=system -timeout=20m ./tests/system/... -run Session
 
 # T127: fmt / lint / vulncheck recipes invoke pinned tools via explicit
 # $(TOOL_BIN)/<tool> paths (no PATH propagation) and declare
