@@ -407,23 +407,47 @@ source.
 
 #### FR-060 — Granular `HealthWithContext` reasons
 
-**Decision.** `Provider.HealthWithContext` MUST map
-`*api.ResponseError.StatusCode` returned from
-`client.Sys().HealthWithContext(ctx)` to one of the following exact
-lowercase strings as the `Reason` field on `secret.Health`:
+**Decision.** `Provider.HealthWithContext` MUST classify the outcome of
+`client.Sys().HealthWithContext(ctx)` along two orthogonal axes and map
+each axis to one of the following exact lowercase strings as the
+`Reason` field on `secret.Health`:
+
+1. **Error-path taxonomy (HTTP-level failures).** Inspect
+   `*api.ResponseError.StatusCode` extracted via `errors.As`:
+   - HTTP 501 → `"server uninitialized"`
+   - HTTP 429 / 473 → `"server standby"`
+   - Any other non-200 status (including HTTP 503) → `"server unreachable"`
+   - Network error / context deadline / DNS failure / non-
+     `*api.ResponseError` wrapped error → `"server unreachable"`
+2. **Happy-path classification (HTTP 200 body flags).** When
+   `client.Sys().HealthWithContext(ctx)` returns a `*api.HealthResponse`
+   without error, inspect the body flags on that response:
+   - `resp.Sealed=true` → `"server sealed"`
+   - `resp.Initialized=false` → `"server uninitialized"`
+   - `resp.Standby=true` → `"server standby"`
+   - All three flags clear (`Sealed=false`, `Initialized=true`,
+     `Standby=false`) → healthy (`Reason=""`)
 
 | OpenBao response                                                    | `Health.Reason`          |
 |---------------------------------------------------------------------|--------------------------|
-| HTTP 501 (`uninitialized`)                                          | `"server uninitialized"` |
-| HTTP 429 / 473 (`standby`)                                          | `"server standby"`       |
-| HTTP 503 + `Sealed=true`                                            | `"server sealed"`        |
-| Network error (no HTTP response) / context deadline / DNS failure   | `"server unreachable"`   |
-| HTTP 200 with `Sealed=false` + `Initialized=true` + `Standby=false` | (healthy; `Reason=""`)   |
-| Any other non-200 from OpenBao                                      | `"server unreachable"`   |
+| HTTP 501 (error path)                                               | `"server uninitialized"` |
+| HTTP 429 / 473 (error path)                                         | `"server standby"`       |
+| Network error / context deadline / DNS failure (no HTTP response)   | `"server unreachable"`   |
+| Any other non-200 from OpenBao (error path, including HTTP 503)     | `"server unreachable"`   |
+| HTTP 200 body with `resp.Sealed=true`                               | `"server sealed"`        |
+| HTTP 200 body with `resp.Initialized=false`                         | `"server uninitialized"` |
+| HTTP 200 body with `resp.Standby=true`                              | `"server standby"`       |
+| HTTP 200 body with `Sealed=false` + `Initialized=true` + `Standby=false` | (healthy; `Reason=""`)   |
 
 The pre-closure behavior — a single generic `"unhealthy"` bucket — is
 removed. The `Reason` taxonomy is **stable API** for downstream operators
-and MUST match the strings above byte-for-byte.
+and MUST match the strings above byte-for-byte. The error-path (HTTP
+status code) and happy-path (200-body flags) halves MUST compose
+cleanly: a 200 with `Sealed=true` classifies as operational state
+`"server sealed"` (no HTTP 503 required); a non-200 with status 503
+falls through the catch-all to `"server unreachable"` (the H3 Phase 17e
+code change distinguishes `sys/health`-returned-503 from proxy/ingress-
+injected 503).
 
 **Scope note — contract parity.** The six-row table above is the exact
 contract for the unexported helper `mapHealthReason(err, health) string`

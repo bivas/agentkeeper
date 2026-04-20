@@ -5511,7 +5511,7 @@ specific states.
 
 - [X] T250 [P] Add failing `TestMapHealthReason_Uninitialized` in `pkg/openbao/provider_test.go` — mock transport returns HTTP 501; assert `mapHealthReason(...)` returns `"server uninitialized"`
 - [X] T251 [P] Add failing `TestMapHealthReason_Standby` in `pkg/openbao/provider_test.go` — HTTP 429 and HTTP 473 both return `"server standby"` (two sub-cases)
-- [X] T252 [P] Add failing `TestMapHealthReason_Sealed` in `pkg/openbao/provider_test.go` — HTTP 503 with `SealStatus.Sealed=true` returns `"server sealed"`
+- [X] T252 [P] Add failing `TestMapHealthReason_Sealed` in `pkg/openbao/provider_test.go` — HTTP 200 with `resp.Sealed=true` returns `"server sealed"`
 - [X] T253 [P] Add failing `TestMapHealthReason_Unreachable` in `pkg/openbao/provider_test.go` — network error / context deadline / DNS failure (no HTTP response) returns `"server unreachable"`
 - [X] T254 [P] Add failing `TestMapHealthReason_Healthy` in `pkg/openbao/provider_test.go` — HTTP 200 with `Sealed=false` + `Initialized=true` + `Standby=false` returns `""`
 - [X] T255 [P] Add failing `TestMapHealthReason_OtherNon200` in `pkg/openbao/provider_test.go` — any other non-200 falls through to `"server unreachable"`
@@ -5521,7 +5521,7 @@ specific states.
 
 #### Implementation (make tests GREEN)
 
-- [X] T259 Add unexported `mapHealthReason(err error, sealStatus *api.SealStatusResponse) string` helper in `pkg/openbao/provider.go` — use `errors.As(err, &respErr)` to extract `*api.ResponseError`; branch on `respErr.StatusCode` per plan §FR-060 table; default fallback `"server unreachable"` for non-`*api.ResponseError` errors and for any unmapped status code; MUST NOT import packages beyond stdlib `errors` + the existing `github.com/openbao/openbao/api/v2` types
+- [X] T259 Add unexported `mapHealthReason(err error, resp *api.HealthResponse) string` helper in `pkg/openbao/provider.go` — use `errors.As(err, &respErr)` to extract `*api.ResponseError`; branch on `respErr.StatusCode` per plan §FR-060 table; default fallback `"server unreachable"` for non-`*api.ResponseError` errors and for any unmapped status code; MUST NOT import packages beyond stdlib `errors` + the existing `github.com/openbao/openbao/api/v2` types
 - [X] T260 Route `Provider.HealthWithContext` in `pkg/openbao/provider.go` through `mapHealthReason` — after the `client.Sys().SealStatusWithContext(ctx)` / `Sys().HealthWithContext` call, feed the error and `*SealStatusResponse` into the helper; remove the pre-closure single-bucket `"unhealthy"` path; preserve the subsequent `auth/token/lookup-self` composition — when `mapHealthReason` returns `""` (healthy sys), run lookup-self and on failure downgrade to `Healthy=false` + `Reason="auth token invalid"` (Table B row 8 semantics)
 - [X] T261 Add `t.Skipf` standby-variant scaffold in `tests/system/us6_openbao_health_test.go` with a TODO anchor to AGE-341 — standby reason is non-blocker because OpenBao dev mode cannot reliably emit standby; HA cluster config needed (plan §FR-060 Decision last paragraph)
 - [X] T262 Run `make test` + `make test-system` — all 8 unit rows + 2 new system scenarios PASS; no regression in the pre-existing US-6 passing cases
