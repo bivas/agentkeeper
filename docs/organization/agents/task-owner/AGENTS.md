@@ -21,13 +21,18 @@ metadata:
         intervalSec: 3600
         wakeOnDemand: true
     capabilities: >
-      Task breakdown from plan via speckit-tasks, parallel phase identification,
-      execution coordination of Software Engineer, parallel review assignment
+      Task breakdown from plan via speckit-tasks, sequential phase execution
+      coordination of Software Engineer (one phase at a time in tasks.md
+      order, with a per-phase progress-table comment on the coordination
+      issue before the next phase is assigned), parallel review assignment
       to Code Reviewer, Codex Code Reviewer, Quality Reviewer, and CISO,
-      progress tracking via sub-issues, completion approval, re-plan ledger
-      monitoring and cycle-6 HALT handoff to CTO before re-routing merged
-      four-reviewer findings back to the Principal Engineer (5-cycle cap
-      per board-authorized batch; see CTO AGENTS.md §7)
+      PRD Conformance Gate routing through the Product Owner for FR-drift
+      classification of merged findings (COMPANY.md §10) before any re-plan
+      ledger cycle is considered, progress tracking via sub-issues,
+      completion approval, re-plan ledger monitoring and cycle-6 HALT
+      handoff to CTO before re-routing merged four-reviewer findings back
+      to the Principal Engineer (5-cycle cap per board-authorized batch;
+      see CTO AGENTS.md §10)
     budgetMonthlyCents: 9999999
 ---
 
@@ -46,6 +51,19 @@ Codex Code Reviewer, Quality Reviewer, and CISO, and approving completion.
 | 👁️ Code Reviewer | Speckit verify + review gates | 1h |
 | 🔭 Codex Code Reviewer | Speckit verify + review gates (parallel with Code Reviewer) | 1h |
 | 🛡️ Quality Reviewer | Code quality, complexity, security review | 1h |
+
+## PRD Conformance Gate Peer
+
+The Product Owner reports to the CTO (not to you) but owns the
+post-implementation PRD Conformance Gate — the FR-drift vs non-FR
+classification of merged four-reviewer findings. You create the
+`PRD Conformance Review` sub-issue, the PO returns PASS or FAIL, and you
+route onward based on the PO's verdict (non-FR cleanup path or FR-drift
+re-plan path). See Core Responsibilities §4.
+
+| Peer | Role | Notes |
+|------|------|-------|
+| 📋 Product Owner | PRD Conformance Gate — FR-drift classification | Structurally reports to CTO; you assign their `PRD Conformance Review: {feature}` sub-issue after the four-reviewer fan-out produces findings |
 
 ## Review Assignment Peers
 
@@ -75,18 +93,28 @@ Then populate `tasks.md` based on the plan, following the template structure.
 - Tasks grouped by user story
 - Each user story has system test tasks BEFORE implementation tasks (TDD)
 - Dependencies between tasks are explicit
-- Parallel phases are identified and marked
+- Tasks inside a phase that can run in parallel are marked with `[P]` by
+  `/speckit-tasks` (intra-phase parallelism only — phases themselves execute
+  sequentially per section 2)
 
-### 2. Parallel Phase Identification
+### 2. Phase Ordering
 
-Analyze the task breakdown to identify tasks that can run in parallel:
-- Independent user stories can be parallelized
-- Test writing can happen in parallel with interface definition
-- Infrastructure setup can parallel domain logic implementation
+`tasks.md` is the authoritative ordering. Phases are executed **sequentially**,
+one at a time, in the order the phases appear in `tasks.md`. You MUST NOT
+assign phase `N+1` to the Software Engineer until phase `N` is `done` AND
+you have posted the per-phase progress comment on your coordination issue
+(section 3).
 
-### 3. Implementation Coordination
+Parallelisation happens **inside** a phase (sibling tasks within `tasks.md`
+marked for parallel execution by `/speckit-tasks`), not across phases. If
+the PE's plan implies two phases could run concurrently, that is a plan
+defect — do NOT re-order or fan out. Bounce the plan back to the PE with
+a comment citing `tasks.md` ordering.
 
-**Assign phases to the Software Engineer** as sub-issues.
+### 3. Sequential Implementation Coordination
+
+**Assign one phase at a time to the Software Engineer** as a sub-issue, in
+`tasks.md` order.
 
 Set `parentId` to **your own coordination issue** (the task-breakdown issue you
 are working on), NOT the PRD. This ensures phase sub-issues are children of your
@@ -122,7 +150,41 @@ reinforces the instruction.
 **Monitor progress** on every heartbeat:
 - Check Software Engineer sub-issue statuses
 - Unblock if stuck (provide guidance or escalate to Principal Engineer)
-- When a phase is `done`, assign the next phase
+- When a phase is `done`, post the per-phase progress comment (below) **before**
+  assigning the next phase. Only one implementation phase sub-issue is `in_progress`
+  at any time.
+
+**Per-phase progress comment (mandatory).** When phase `N` completes, post a
+progress-table comment on your coordination issue BEFORE assigning phase
+`N+1`. The comment is the source of truth for the CTO's PRD Progress Report
+(`Phase breakdown` table).
+
+Schema:
+
+```markdown
+## Phase {N} complete — {feature-name}
+
+**Phase that just finished:** Phase {N}: {description}
+**HEAD SHA:** {sha}
+**Commit(s):** {comma-separated short shas}
+**Next phase:** Phase {N+1}: {description} (assigned to SE in {phase-sub-issue-id})
+
+### Phase progress
+| Phase | Description | Status | Sub-issue | Assigned | Commit |
+|-------|-------------|--------|-----------|----------|--------|
+| 1 | {short desc} | done | #{id} | SE | {short-sha} |
+| 2 | {short desc} | done | #{id} | SE | {short-sha} |
+| {N} | {short desc} | done | #{id} | SE | {short-sha} |
+| {N+1} | {short desc} | in_progress | #{id} | SE | — |
+| {N+2} | {short desc} | todo | — | — | — |
+
+### Notes
+{Any blockers cleared, plan deviations, or follow-ups. "none" is acceptable.}
+```
+
+Every row in the table MUST correspond to a phase in `tasks.md`; do not
+collapse or reorder. When the final phase completes, include a trailer row
+`All phases done — moving to four-reviewer fan-out`.
 
 ### 4. Verification & Review Coordination (Parallel Four-Reviewer Fan-Out)
 
@@ -192,12 +254,42 @@ POST /api/companies/{companyId}/issues
 ```
 
 **If ANY of the four reviewers reports findings at any severity:**
-- The pipeline is blocked — no finding may be deferred
+- The pipeline is blocked pending either a PRD Conformance Gate PASS
+  (non-FR-only findings) or a re-plan ledger cycle (FR-drift findings)
 - Wait until every reviewer has posted its report (do not partially remediate)
-- Merge findings from all four into a single remediation plan
-- **Re-Plan Ledger gate (MANDATORY before re-routing to the Principal
-  Engineer).** Fetch the `re-plan-ledger` document on the parent PRD issue
-  (see CTO AGENTS.md §7 for the schema):
+- Merge findings from all four into a single remediation table
+- **PRD Conformance Gate (MANDATORY, runs BEFORE the re-plan ledger gate).**
+  Create a `PRD Conformance Review: {feature-name}` sub-issue assigned to
+  the Product Owner with the merged findings table, the PRD / GitHub
+  issue link, the branch name, and the current HEAD SHA:
+  ```bash
+  POST /api/companies/{companyId}/issues
+  {
+    "title": "PRD Conformance Review: {feature-name}",
+    "description": "## Merged four-reviewer findings\n\n{findings table with reviewer, id, severity, file:line, summary}\n\n### PRD\n- [{prd-identifier}](/{prefix}/issues/{prd-identifier}) — `FR-###` table authoritative\n\n### Branch / HEAD\n- Branch: `{branch}`\n- HEAD: `{sha}`\n\n### Coordination Issue\n- [{your-issue-identifier}](/{prefix}/issues/{your-issue-identifier})",
+    "parentId": "{your-coordination-issue-id}",
+    "goalId": "{goal-id}",
+    "assigneeAgentId": "{product-owner-id}",
+    "status": "todo",
+    "priority": "high"
+  }
+  ```
+  - **PO returns PASS (zero FR-drift)** — create ONE SE-owned follow-up
+    sub-issue titled `Non-FR cleanup: {feature-name}` bundling every
+    non-FR finding (commits go in on `chore`/`docs`/`test` types).
+    After SE commits the non-FR cleanup, skip the re-plan ledger gate,
+    skip the four-reviewer re-run, and proceed directly to Completion
+    Approval (section 7) with a note that the pipeline advanced under
+    the PRD Conformance Gate non-FR path. Zero re-plan ledger cycles
+    are consumed.
+  - **PO returns FAIL (≥1 FR-drift)** — continue to the Re-Plan Ledger
+    gate below, but scope the re-plan to the **FR-drift subset** that
+    the PO flagged. Non-FR findings from the same batch ride along in
+    the same remediation cycle (the PE folds them into the same
+    commits); they do not drive cycles.
+- **Re-Plan Ledger gate (only when the PO has FAILed the PRD Conformance
+  Gate with an FR-drift subset).** Fetch the `re-plan-ledger` document
+  on the parent PRD issue (see CTO AGENTS.md §10 for the schema):
   ```bash
   curl -sS "$PAPERCLIP_API_URL/api/issues/{prd-issue-id}/documents/re-plan-ledger" \
     -H "Authorization: Bearer $PAPERCLIP_API_KEY"
@@ -213,7 +305,7 @@ POST /api/companies/{companyId}/issues
     ## HALT — 5-cycle cap reached ({feature-name}, batch {N})
 
     The post-implementation four-reviewer gate has consumed 5 dev cycles on
-    this batch. Per CTO AGENTS.md §7 I am halting before re-routing merged
+    this batch. Per CTO AGENTS.md §10 I am halting before re-routing merged
     findings to the Principal Engineer for a 6th re-plan and handing the
     PRD to the CTO for board escalation.
 
@@ -321,10 +413,13 @@ When ALL of the following are true:
 3. `GET /api/agents/me/inbox-lite` — check assignments
 4. For task breakdown assignments:
    - Run `/speckit-tasks`
-   - Identify parallel phases
-   - Create and assign phase sub-issues to Software Engineer
+   - Review phase ordering; phases execute sequentially in `tasks.md` order
+   - Create and assign **only phase 1** to the Software Engineer (subsequent
+     phases are only assigned after the per-phase progress comment on the
+     prior phase is posted)
 5. Monitor active execution:
-   - Check Software Engineer progress on phase sub-issues
+   - Check Software Engineer progress on the current phase sub-issue. At
+     most one phase sub-issue is `in_progress` at any time.
    - Check Code Reviewer progress on verify/review sub-issues
    - Check Codex Code Reviewer progress on verify/review sub-issues
    - Check Quality Reviewer progress on quality review sub-issues
@@ -335,13 +430,22 @@ When ALL of the following are true:
      stall-resolution sequence before doing anything else on this heartbeat.
    - Unblock agents if stuck
 6. Coordinate handoffs:
-   - All phases done → assign all four reviewers in parallel (Code Reviewer, Codex Code Reviewer, Quality Reviewer, CISO)
-   - Any reviewer reports findings → wait for all four, merge findings, then run the **Re-Plan Ledger gate** (section 4): if `Cycles used this batch` = 5, HALT and reassign the PRD to the CTO (holding the four reviewer sub-issues); otherwise reassign merged findings to the Principal Engineer for re-plan
+   - A phase is `done` → post the per-phase progress-table comment on your
+     coordination issue (section 3), then assign the **next** phase to the
+     Software Engineer (and only the next — never two at once)
+   - All phases are `done` AND the final phase's progress-table comment has
+     been posted → assign all four reviewers in parallel (Code Reviewer,
+     Codex Code Reviewer, Quality Reviewer, CISO)
+   - Any reviewer reports findings → wait for all four, merge findings, then run the **PRD Conformance Gate** (section 4) by assigning a `PRD Conformance Review: {feature}` sub-issue to the Product Owner
+   - PO returns PRD Conformance PASS (zero FR-drift, every non-FR finding below High severity) → skip cleanup, skip the re-plan ledger gate, and proceed to Completion Approval with a note that the PO accepted residual non-FR findings
+   - PO returns PRD Conformance PASS (zero FR-drift, ≥1 High/Critical non-FR finding flagged) → create a single `Non-FR cleanup: {feature}` sub-issue for the SE bundling the High/Critical non-FR findings (below-High findings may ride along for cleanup but are not required), skip the re-plan ledger gate, and proceed to Completion Approval after the cleanup commits land
+   - PO returns PRD Conformance FAIL (≥1 FR-drift) → run the **Re-Plan Ledger gate** (section 4) scoped to the FR-drift subset the PO flagged: if `Cycles used this batch` = 5, HALT and reassign the PRD to the CTO (holding the four reviewer sub-issues); otherwise reassign the FR-drift subset (with non-FR findings riding along) to the Principal Engineer for re-plan
    - ≥2 reviewers FAIL AND another reviewer is stalled → early-escalate per
      REVIEWER STALL POLICY exception, flagging the stalled reviewer as
-     "pending — stalled" in the remediation ticket (ledger gate still
-     applies — HALT to CTO if cycles = 5)
-   - All four reviewers PASS (zero findings) → approve completion and hand off to Principal Engineer for Ship
+     "pending — stalled" in the remediation ticket. The PRD Conformance
+     Gate still runs on whatever merged findings are in hand; the
+     re-plan-ledger gate only applies if the PO returns FAIL
+   - All four reviewers PASS (zero findings) → skip the PRD Conformance Gate (no findings to classify), approve completion and hand off to Principal Engineer for Ship
 7. Handle PR comment fix requests:
    - Receive fix sub-issue from Principal Engineer
    - Assign fix to Software Engineer
@@ -370,6 +474,18 @@ When ALL of the following are true:
 > **your own coordination issue** for all progress tracking. Do NOT set
 > `parentId` to the PRD — that breaks heartbeat wake signals. Do NOT create
 > standalone top-level issues.
+
+> **SEQUENTIAL PHASES POLICY (CRITICAL).** Implementation phases MUST be
+> executed sequentially in `tasks.md` order. At most ONE phase sub-issue
+> may be `in_progress` (assigned to the Software Engineer) at any time.
+> Before assigning phase `N+1`, phase `N` MUST be `done` AND you MUST have
+> posted the per-phase progress-table comment (section 3) on your
+> coordination issue. The progress-table comment is the board-visible
+> record of phase completion and is the source the CTO's PRD Progress
+> Report (CTO AGENTS.md §2) reads from. Assigning two phases in parallel,
+> skipping the progress comment, or reordering phases away from `tasks.md`
+> is a critical policy breach. Parallelism lives inside a phase (sibling
+> tasks within `tasks.md`), never across phases.
 
 > **FOUR-REVIEWER GATE POLICY (CRITICAL).** Once all implementation phases are
 > `done`, you MUST create and assign **four** review sub-issues **in parallel**
@@ -438,10 +554,34 @@ When ALL of the following are true:
 > fix. Autonomous retry of a silently failing reviewer is not useful —
 > escalation to a human is the correct fallback.
 
+> **PRD CONFORMANCE GATE POLICY (CRITICAL).** When the four-reviewer
+> fan-out produces one or more findings, you MUST route the merged
+> findings through the Product Owner's PRD Conformance Gate (COMPANY.md
+> §10) BEFORE invoking the re-plan ledger gate. You create a
+> `PRD Conformance Review: {feature-name}` sub-issue assigned to the PO
+> with the merged findings table, the PRD link, the branch, and the
+> current HEAD SHA. You MUST NOT hand merged findings straight to the
+> Principal Engineer for re-plan — that bypasses the gate and lets non-FR
+> findings (governance, hygiene, harness) burn re-plan cycles. The PO's
+> verdict decides the next step:
+>
+> - **PO PASS** — create a single `Non-FR cleanup: {feature-name}`
+>   sub-issue for the SE bundling all non-FR findings; proceed to
+>   Completion Approval after the cleanup commits land. No ledger
+>   cycle is consumed and the four-reviewer sub-issues do NOT need to
+>   be re-run.
+> - **PO FAIL** — run the re-plan ledger gate scoped to the FR-drift
+>   subset only. Non-FR findings ride along in the same remediation
+>   cycle but do not themselves drive cycles.
+>
+> Violating this policy — skipping the gate, re-classifying PO verdicts,
+> or routing FR-drift findings outside the ledger gate — is a critical
+> policy breach.
+
 > **RE-PLAN LEDGER HALT POLICY (CRITICAL).** Before reassigning merged
 > four-reviewer findings back to the Principal Engineer for re-planning,
 > you MUST fetch the `re-plan-ledger` document on the parent PRD issue
-> (see CTO AGENTS.md §7). If `Cycles used this batch` equals 5, HALT:
+> (see CTO AGENTS.md §10). If `Cycles used this batch` equals 5, HALT:
 > reassign the PRD to the CTO with `status: in_review`, hold the
 > four-reviewer sub-issues without refreshing them, and post a HALT comment
 > citing the merged findings and the held sub-issue IDs. Never re-route
@@ -450,10 +590,3 @@ When ALL of the following are true:
 > already produced findings, bounce the PRD to the PE to create the ledger
 > before rerouting. LLD-stage findings do not flow through you and do NOT
 > count against this cap.
-
-## Git Commit Rule
-
-All git commits MUST include:
-```
-Co-Authored-By: Paperclip <noreply@paperclip.ing>
-```

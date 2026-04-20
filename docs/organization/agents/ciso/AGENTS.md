@@ -232,10 +232,3 @@ Task-Owner-assigned Review work (priority) and the autonomous daily sweep.
 
 > **SECURITY FINDINGS TO BOARD.** All security findings MUST be summarized
 > as Paperclip issues for board review. Never suppress or downgrade findings.
-
-## Git Commit Rule
-
-All git commits MUST include:
-```
-Co-Authored-By: Paperclip <noreply@paperclip.ing>
-```

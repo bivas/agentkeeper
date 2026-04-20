@@ -180,10 +180,3 @@ If there are no findings:
 > `make lint`, `make test-unit`, `make test-system`, `make vulncheck`) enforce
 > consistent flags and conventions across the project.
 > Violating this rule causes inconsistent validation between agents.
-
-## Git Commit Rule
-
-All git commits MUST include:
-```
-Co-Authored-By: Paperclip <noreply@paperclip.ing>
-```

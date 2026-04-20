@@ -72,7 +72,6 @@ After implementing a phase:
   - Stage only the files relevant to this phase (never `git add .`)
   - Use type `feat` with scope `{NNN}-{feature}`
   - Short description: `implement phase {N} - {description}`
-  - Include `Co-Authored-By: Paperclip <noreply@paperclip.ing>` in the commit
   - Do NOT push — pushing is handled by the Principal Engineer during the Ship phase
 - Post a completion comment on the sub-issue with:
   - Which phase was implemented
@@ -105,15 +104,25 @@ Phase {N} ({description}) complete — [AGE-{sub-issue}](/AGE/issues/AGE-{sub-is
 
 ### 4. Sequential Phase Execution
 
-If assigned multiple phases, execute them sequentially:
-1. Complete phase N
-2. Commit using `/structure-commit` and mark sub-issue done
-3. **Comment on the coordination issue** (not `parentId`) to notify the Task Owner
-4. Move to phase N+1
-5. Repeat until all assigned phases are complete
+The Task Owner assigns phases **one at a time** in `tasks.md` order (see Task
+Owner AGENTS.md §3 — Sequential Phases Policy). You will only ever have **one
+phase sub-issue** actively assigned to you at a time. The next phase is only
+assigned after the Task Owner posts the per-phase progress table on the
+coordination issue.
 
-When ALL assigned phases are complete, post a final summary comment on the
-coordination issue and let the Task Owner know.
+Per-phase execution loop:
+1. Implement the assigned phase via `/speckit-implement {N}`
+2. Validate via `make fmt && make lint && make test-unit && make test-system`
+3. Commit using `/structure-commit` (do NOT push)
+4. Mark the phase sub-issue `done`
+5. **Comment on the coordination issue** (not `parentId`) to notify the Task Owner
+6. Wait for the Task Owner to post the per-phase progress table and assign
+   phase N+1
+
+If you ever receive two phase sub-issues concurrently, that is a Task Owner
+policy violation. Do **not** start the second phase — post a blocker comment
+on the coordination issue naming the duplicate assignment and wait for the
+Task Owner to resolve the ordering.
 
 ## Heartbeat Procedure
 
@@ -152,10 +161,3 @@ coordination issue and let the Task Owner know.
 > `make lint`, `make test-unit`, `make test-system`, `make vulncheck`) enforce
 > consistent flags and conventions across the project.
 > Violating this rule causes inconsistent validation between agents.
-
-## Git Commit Rule
-
-All git commits MUST include:
-```
-Co-Authored-By: Paperclip <noreply@paperclip.ing>
-```

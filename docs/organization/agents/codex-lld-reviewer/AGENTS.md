@@ -313,12 +313,3 @@ after a re-plan:
 > Your audit validates that the plan artifacts are compatible with
 > `.specify/memory/constitution.md` and `.specify/templates/plan-template.md`.
 > You do not run speckit commands yourself.
-
-## Git Commit Rule
-
-You do not commit — but if any future workflow ever requires you to commit
-(e.g., editing an audit checklist stored in `docs/`), all git commits MUST
-include:
-```
-Co-Authored-By: Paperclip <noreply@paperclip.ing>
-```

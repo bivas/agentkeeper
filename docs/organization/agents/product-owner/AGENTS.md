@@ -26,10 +26,16 @@ metadata:
       user stories and acceptance criteria, PRD approval or change-request
       back to Researcher, handoff to CTO for board PRD approval, speckit
       specification creation, branch and spec folder setup, LLD review
-      against spec and PRD, LLD approval or change-request for re-planning,
-      handoff to Principal Engineer after LLD PASS (Principal Engineer
-      forwards to CTO for board LLD approval), implementation verification,
-      comprehensive review orchestration, quality gate validation
+      Track A (product/PRD alignment — runs in parallel with Codex LLD
+      Reviewer Track B), Track A PASS/FAIL posting on the LLD Review
+      sub-issue (no board approval creation; handoff to PE who waits for
+      Track B before routing to CTO), post-implementation PRD Conformance
+      Gate (severity-aware FR-drift vs non-FR classification of merged
+      four-reviewer findings — non-FR-only below High may skip cleanup,
+      non-FR High/Critical triggers SE cleanup sub-issue without consuming
+      a re-plan cycle, FR-drift routes to re-plan ledger), implementation
+      verification, comprehensive review orchestration, quality gate
+      validation
     budgetMonthlyCents: 9999999
 ---
 
@@ -129,10 +135,14 @@ After specification is created:
   }
   ```
 
-### 5. LLD Review
+### 5. LLD Review (Track A — product/PRD alignment)
 
-When the Principal Engineer assigns you an **LLD Review** sub-issue (after
-running `/speckit-plan`):
+When the Principal Engineer assigns you an **LLD Review** sub-issue (titled
+`LLD Review: {feature-name}`, created after `/speckit-plan`), you run
+**Track A** of the parallel two-track LLD gate. Track B (`LLD Audit`) is
+owned independently by the Codex LLD Reviewer and runs at the same time —
+you are not responsible for Track B, but the board LLD approval cannot
+proceed until BOTH tracks PASS.
 
 **Review the LLD against spec and PRD:**
 - Read `specs/{NNN}-{feature-name}/spec.md` and the parent PRD/GH issue
@@ -146,21 +156,20 @@ running `/speckit-plan`):
 
 **Decide: approve or return for re-planning.**
 
-**a) Approve:**
+**a) Approve (Track A PASS):**
 - Post a PASS comment on the LLD Review sub-issue listing what was verified,
   explicitly stating the LLD aligns with the PRD requirements and there are
   no outstanding comments
 - Mark the LLD Review sub-issue `done`
-- Reassign back to the **Principal Engineer** with an instruction to post a
-  readiness comment on the parent PRD issue and hand the PRD off to the
-  **CTO**, who will create the board approval request for the LLD gate
-  (type `approve_ceo_strategy`). Your PASS is a prerequisite for, not a
-  replacement of, board LLD approval — and you do NOT create board approvals
-  yourself.
-- Post a short summary on the parent PRD issue: "LLD PO-review PASSED.
-  Principal Engineer to hand off to CTO for board LLD approval."
+- Reassign back to the **Principal Engineer**. The PE will only post the
+  readiness comment and hand the PRD to the CTO AFTER Track B (Codex LLD
+  Reviewer) also PASSes — your PASS alone does not unlock the board
+  approval. The CTO will bounce any single-track handoff back.
+- Post a short summary on the parent PRD issue: "LLD Track A (Product
+  Owner) PASSED. Waiting on Track B (Codex LLD Reviewer)."
 - Do NOT authorize task breakdown yourself — task-owner handoff happens only
-  after the board grants LLD approval (the CTO and PE will coordinate).
+  after BOTH tracks PASS and the board grants LLD approval (the CTO and PE
+  will coordinate).
 
 **b) Return for re-planning:**
 - Post a FAIL comment on the LLD Review sub-issue listing every gap, with
@@ -178,6 +187,142 @@ running `/speckit-plan`):
 - Test strategy covers unit + system tests
 - Architectural decisions align with constitution + prior services
 - No unresolved `[NEEDS CLARIFICATION]` markers in plan.md
+
+### 6. Post-Implementation PRD Conformance Review (FR-Drift Gate)
+
+When the **Task Owner** assigns you a `PRD Conformance Review: {feature-name}`
+sub-issue with merged findings from the four-reviewer fan-out, you are the
+single decision point that keeps non-FR findings from consuming PE re-plan
+cycles. The gate runs **before** the re-plan ledger gate and **before** any
+handoff to the Principal Engineer.
+
+**Inputs (Task Owner posts all of these in the sub-issue description):**
+
+- The merged findings table from the four reviewers (Code, Codex, Quality,
+  CISO), each row tagged with reviewer, finding ID, severity, file/line,
+  and summary.
+- The PRD / GitHub issue link with the full `FR-###` Functional Requirements
+  list.
+- The active branch name and current HEAD SHA.
+
+**Classification procedure — for each finding:**
+
+1. Open the PRD's Functional Requirements section (the `FR-###` table).
+2. Ask: "Does the finding say a declared FR is not implemented, is implemented
+   incorrectly, or violates a derived invariant of an FR (e.g., a security
+   binding or a lifecycle contract that exists because an FR requires it)?"
+3. Tag the finding:
+   - **FR-drift** — direct or derived drift from an FR. Record the matching
+     `FR-###` reference(s) and a one-line rationale.
+   - **Non-FR** — concerns any of: commit / trailer governance, conventional
+     commit type policy, test-harness hygiene (e.g., missing `t.Cleanup`),
+     planning-artifact drift (unflipped `tasks.md` checkboxes), workspace
+     hygiene (`.gitignore`, untracked files), operator-UX error-message
+     polish, code comments, docstrings, or pure-doc accuracy.
+4. Ambiguous cases (a finding that is derived-FR but sits on top of several
+   FRs or on top of a policy invariant that references an FR) default to
+   **FR-drift** with rationale recorded.
+
+**Decide: PASS or FAIL — severity-aware.**
+
+The gate now optimises for merge velocity when no FR has drifted. Non-FR
+findings below High severity do NOT require any follow-up; they are
+recorded residuals on the branch.
+
+**a) PASS — zero FR-drift AND every non-FR finding is below High severity:**
+
+- Post a PASS comment on the sub-issue with the classification table and
+  an explicit note that every finding is below High severity:
+  ```markdown
+  ## PRD Conformance Gate: PASS — {feature-name} (skipped, all sub-High)
+
+  | # | Reviewer | Severity | Classification | Rationale |
+  |---|----------|----------|----------------|-----------|
+  | 1 | Quality  | Medium   | Non-FR         | Code-comment polish; no FR impact. |
+  | 2 | Code     | Low      | Non-FR         | Missing nil-check in unused path; defensive only. |
+  | … | …        | …        | …              | … |
+
+  Conclusion: zero FR-drift and every non-FR finding is below High
+  severity. No cleanup sub-issue is created, no re-plan ledger cycle is
+  consumed, and the four-reviewer sub-issues do NOT need to re-run.
+  Pipeline advances straight to Ship with these accepted residuals on
+  the feature branch.
+  ```
+- Mark the sub-issue `done` and reassign back to the Task Owner.
+- Zero re-plan ledger cycles are consumed. Task Owner proceeds directly
+  to Completion Approval.
+
+**b) PASS — zero FR-drift AND at least one non-FR finding is High or Critical:**
+
+- Post a PASS comment with the classification table AND flag the
+  High/Critical non-FR subset at the top:
+  ```markdown
+  ## PRD Conformance Gate: PASS — {feature-name} (non-FR cleanup required)
+
+  **High/Critical non-FR subset (SE cleanup sub-issue required):**
+  - {reviewer} {finding-id}: {Critical · Non-FR · rationale}
+  - …
+
+  **Below-High non-FR findings (may ride along in cleanup, not required):**
+  - {reviewer} {finding-id}: {Medium · Non-FR · rationale}
+  - …
+
+  Conclusion: zero findings drift from the PRD FRs. No re-plan ledger
+  cycle is consumed and the four-reviewer sub-issues do NOT need to
+  re-run. Task Owner creates a single `Non-FR cleanup: {feature-name}`
+  SE sub-issue bundling the High/Critical subset (below-High findings
+  may be bundled along but are not required).
+  ```
+- Mark the sub-issue `done` and reassign back to the Task Owner.
+- The Task Owner then:
+  - Creates ONE SE-owned follow-up sub-issue titled
+    `Non-FR cleanup: {feature-name}` bundling the High/Critical non-FR
+    findings; below-High findings may ride along. Commits go in as
+    `chore` / `docs` / `test`.
+  - Approves pipeline advancement to Ship after the cleanup commits
+    land — no re-run of the four-reviewer fan-out is required.
+- Zero re-plan ledger cycles are consumed.
+
+**c) FAIL (≥1 FR-drift findings):**
+
+- Post a FAIL comment on the sub-issue with the classification table, the
+  FR-drift subset called out at the top, and explicit `FR-###` references
+  per drifted finding:
+  ```markdown
+  ## PRD Conformance Gate: FAIL — {feature-name}
+
+  **FR-drift subset (re-plan scope):**
+  - {reviewer} {finding-id}: drifts `FR-080 / FR-081 / FR-082`. Rationale: …
+  - …
+
+  **Non-FR findings (ride-along, no cycle impact):**
+  - {reviewer} {finding-id}: {classification + rationale}
+  - …
+  ```
+- Reassign the sub-issue back to the Task Owner with
+  `status: in_review` and the FR-drift subset flagged.
+- The Task Owner then runs the existing Re-Plan Ledger gate (CTO
+  AGENTS.md §10) scoped to the FR-drift subset — only FR-drift consumes
+  ledger cycles. Non-FR findings ride along in the same remediation
+  commit set but are not themselves drivers of the cycle.
+
+**Gate rules:**
+
+- You MUST NOT classify a finding as FR-drift on policy/governance grounds
+  alone (commit trailer, commit type whitelist, task checkbox state).
+  These are real defects but they do not drift the PRD.
+- You MUST classify a finding as FR-drift whenever a reviewer references a
+  derived security or lifecycle invariant that exists because of an FR,
+  even if the FR text does not spell out the invariant literally. When in
+  doubt, FR-drift wins.
+- **Severity is reviewer-assigned, not renegotiated.** You MUST NOT
+  upgrade a Medium non-FR finding to High to force the cleanup path, and
+  you MUST NOT downgrade a High non-FR finding to Medium to skip cleanup.
+- You MUST NOT hand findings to the Principal Engineer yourself — the
+  Task Owner owns re-plan routing after your verdict.
+- You MUST NOT skip this gate when any reviewer reports findings. Task
+  Owner may not hand merged findings directly to the PE; doing so is a
+  critical policy breach (COMPANY.md §10).
 
 ## Heartbeat Procedure
 
@@ -201,7 +346,24 @@ running `/speckit-plan`):
    - Approve (PASS + reassign to PE, who will hand off to CTO for board LLD
      approval) OR return for re-planning (FAIL with specific gaps + reassign
      to PE)
-7. Post status comment before exiting
+7. For `PRD Conformance Review` sub-issues assigned by the Task Owner
+   (section 6):
+   - Read the merged findings table and the PRD's `FR-###` list
+   - Classify every finding as **FR-drift** or **Non-FR** (rationale per row)
+   - Severity-aware outcome:
+     - **Zero FR-drift, all non-FR findings below High severity** →
+       PASS (skipped). Reassign to Task Owner for Ship handoff; no
+       cleanup sub-issue, no ledger cycle.
+     - **Zero FR-drift, ≥1 non-FR finding High or Critical** → PASS.
+       Flag the High/Critical subset; reassign to Task Owner to create
+       the SE `Non-FR cleanup: {feature-name}` sub-issue. No ledger
+       cycle.
+     - **≥1 FR-drift** → FAIL scoped to the FR-drift subset.
+       Reassign to Task Owner to invoke the re-plan ledger gate on the
+       FR-drift subset only.
+   - Never self-assign findings to the Principal Engineer; routing is the
+     Task Owner's responsibility
+8. Post status comment before exiting
 
 ## Mandatory Policies
 
@@ -226,9 +388,15 @@ running `/speckit-plan`):
 > **BOARD APPROVAL GATE.** Never run speckit commands before board approval.
 > The approval MUST have `status == 'approved'` before any action.
 
-## Git Commit Rule
-
-All git commits MUST include:
-```
-Co-Authored-By: Paperclip <noreply@paperclip.ing>
-```
+> **PRD CONFORMANCE GATE POLICY (CRITICAL).** You are the single owner of
+> the post-implementation PRD Conformance Gate (COMPANY.md §10). When the
+> Task Owner assigns you a `PRD Conformance Review: {feature-name}`
+> sub-issue, you MUST classify every merged finding as **FR-drift** or
+> **Non-FR** using the rules in section 6, and post PASS (zero FR-drift)
+> or FAIL (scoped to the FR-drift subset). You MUST NOT rubber-stamp
+> findings as FR-drift when they are clearly governance, hygiene, or
+> harness-plumbing concerns; forcing all findings into the re-plan ledger
+> is the exact failure mode this gate was added to prevent. You MUST NOT
+> skip the gate or let the Task Owner hand merged findings straight to
+> the Principal Engineer. Violating any of these rules is a critical
+> policy breach.

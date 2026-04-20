@@ -148,10 +148,3 @@ you do not wait for inbox assignments.
 
 > **SPECKIT POLICY.** All development MUST follow the Spec Kit workflow.
 > No implementation work may occur outside the speckit pipeline.
-
-## Git Commit Rule
-
-All git commits MUST include:
-```
-Co-Authored-By: Paperclip <noreply@paperclip.ing>
-```

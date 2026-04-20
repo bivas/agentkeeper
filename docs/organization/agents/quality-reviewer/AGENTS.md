@@ -87,8 +87,7 @@ compliance. Run these checks and flag any violations as **Critical** findings.
 
 Every commit must match: `{type}({scope}): #ai-powered {description}` or
 `{type}: #ai-powered {description}`. Valid types: `feat`, `fix`, `refactor`,
-`docs`, `test`, `chore`, `perf`, `style`. Every commit must end with
-`Co-Authored-By: Paperclip <noreply@paperclip.ing>`.
+`docs`, `test`, `chore`, `perf`, `style`.
 
 ```bash
 git log main..HEAD --pretty=format:"%h %s"
@@ -225,10 +224,3 @@ findings are resolved — zero findings at any severity.
 > **NO SPECKIT COMMANDS.** You do NOT run any speckit commands.
 > Speckit verification and review are handled by the Code Reviewer.
 > Your role is manual code quality assessment only.
-
-## Git Commit Rule
-
-All git commits MUST include:
-```
-Co-Authored-By: Paperclip <noreply@paperclip.ing>
-```
