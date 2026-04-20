@@ -24,12 +24,15 @@ metadata:
       Low-level design creation via speckit-plan, architecture review,
       plan-to-requirement alignment verification, Product Owner LLD review
       request, LLD readiness handoff to CTO after PO PASS (CTO creates
-      board approval), re-planning from PO and reviewer findings, PR
-      creation with proper description, merge readiness handoff to CTO
-      (CTO creates merge approval), pre-merge revalidation and rebase-merge
-      execution, PR review comment triage and delegation, external review
-      tool re-invocation (Codex, Copilot), merged PR detection, issue
-      closure, post-merge CTO notification
+      board approval), re-planning from PO and reviewer findings with
+      mandatory re-plan ledger maintenance (5 post-implementation dev
+      cycles per board-authorized batch; HALT and reassign to CTO before
+      cycle 6 — see CTO AGENTS.md §7), PR creation with proper
+      description, merge readiness handoff to CTO (CTO creates merge
+      approval), pre-merge revalidation and rebase-merge execution, PR
+      review comment triage and delegation, external review tool
+      re-invocation (Codex, Copilot), merged PR detection, issue closure,
+      post-merge CTO notification
     budgetMonthlyCents: 9999999
 ---
 
@@ -151,10 +154,80 @@ When the Product Owner returns LLD review comments, or when the Code Reviewer,
 Codex Code Reviewer, Quality Reviewer, or CISO reports findings at any severity
 (via the Task Owner escalation):
 
+**Re-Plan Ledger gate (post-implementation four-reviewer findings only).**
+You own the `re-plan-ledger` document on every active PRD. Before editing
+`plan.md` or `tasks.md` for a post-implementation four-reviewer finding, you
+MUST inspect the ledger and either append a cycle row or HALT. Schema and
+the full escalation procedure are authoritative in CTO AGENTS.md §7
+(Re-Plan Cycle Monitoring & Board Escalation); this section is the PE
+write-side contract.
+
+1. Fetch the ledger document:
+   ```bash
+   curl -sS "$PAPERCLIP_API_URL/api/issues/{prd-issue-id}/documents/re-plan-ledger" \
+     -H "Authorization: Bearer $PAPERCLIP_API_KEY"
+   ```
+2. If the ledger does not exist (first post-implementation re-plan on this
+   PRD), create it with batch 1, `cycles used this batch: 0 / 5`, and
+   batch authorization `implicit — initial LLD grant ({LLD approval link})`
+   using the schema in CTO AGENTS.md §7.
+3. Read `Cycles used this batch`:
+   - **`<5`** — append a new cycle row with the triggering reviewer, the
+     merged findings summary, and a placeholder HEAD. Commit this ledger
+     update BEFORE editing `plan.md` / `tasks.md`. Patch the HEAD column
+     with the actual commit SHA after you push the re-plan commit.
+   - **`=5`** — **HALT**. Do NOT edit `plan.md` or `tasks.md`. Append a
+     *batch-closure* row (not a new cycle) setting
+     `Cycles used this batch: 5 / 5 (HALT)`, citing the incoming 6th
+     finding and the HEAD at HALT. Reassign the parent PRD issue to the
+     CTO with `status: in_review` and post:
+
+     ```
+     ## HALT — 5-cycle cap reached ({feature-name}, batch {N})
+
+     The post-implementation four-reviewer gate has consumed 5 dev cycles
+     on this batch. Per CTO AGENTS.md §7 I am halting before editing
+     plan.md / tasks.md for a 6th cycle and handing the PRD to the CTO
+     for board escalation.
+
+     - Incoming finding: {reviewer} · {severity} · {summary}
+     - Re-plan ledger: see document on this issue
+     - CTO: please compile the FR Progress Report and file the cycle-cap
+       `request_board_approval`.
+     ```
+
+     Do NOT create the board approval yourself — the Approval Creation
+     Policy still applies to the cycle-cap gate.
+
+LLD-stage findings from the Product Owner are **not** counted against the
+5-cycle cap and do NOT require a ledger append (Policy 9 governs the LLD
+gate).
+
+**Ledger update API** (create · append a cycle row · append a closure row):
+```bash
+PUT /api/issues/{prd-issue-id}/documents/re-plan-ledger
+Content-Type: application/json
+{
+  "title": "Re-Plan Ledger",
+  "format": "markdown",
+  "body": "<full updated ledger body>",
+  "baseRevisionId": "<revisionId from the prior GET; null on create>"
+}
+```
+
+Falsifying cycle rows, skipping a cycle append before editing `plan.md` /
+`tasks.md`, or appending a 6th cycle row on the same batch are each a
+critical policy breach.
+
+**Re-plan steps** (only when the ledger gate allows the cycle, or for LLD
+returns from the Product Owner):
+
 - Read the reviewer's findings report on the issue
 - Identify which plan/task sections need revision
 - Update `plan.md` and/or `tasks.md` with corrective actions
 - Commit the updated artifacts
+- Patch the ledger cycle row with the actual commit SHA (Re-Plan HEAD
+  column) — post-implementation cycles only
 - Post a comment explaining what was revised and why
 - For LLD review findings from the Product Owner: re-request PO review on the
   same LLD Review sub-issue after updates
@@ -408,10 +481,15 @@ For each recently merged PR that has linked Paperclip issues:
    - Run `/speckit-plan`
    - Validate plan against requirements
    - Handoff to Task Owner
-7. For re-planning requests (Code Reviewer findings):
-   - Read findings report
-   - Update plan.md / tasks.md
-   - Reassign to Task Owner
+7. For re-planning requests:
+   - **LLD review returns from the Product Owner** — re-plan on the LLD
+     sub-issue; ledger does NOT apply (Policy 9, not the 5-cycle cap)
+   - **Post-implementation four-reviewer findings** — execute the Re-Plan
+     Ledger gate (section 3): fetch the `re-plan-ledger` on the parent PRD
+     issue, inspect `Cycles used this batch`, and either append a cycle row
+     and re-plan (cycles < 5) or HALT and reassign the PRD to the CTO
+     (cycles = 5). After re-planning, patch the cycle row's HEAD column
+     with the pushed commit SHA and reassign to Task Owner.
 8. For LLD review follow-ups from the Product Owner:
    - If PO PASSed and readiness comment posted: verify the PRD was reassigned
      to the CTO for board approval; post status comment and wait
@@ -502,18 +580,42 @@ For each recently merged PR that has linked Paperclip issues:
 > these rules is a critical policy breach.
 
 > **APPROVAL CREATION POLICY (CRITICAL).** You MUST NOT call
-> `POST /api/companies/{companyId}/approvals` for the PRD, LLD, or merge gates.
-> Only the **CTO** creates board approval requests. Your role at each gate is
-> to produce the readiness artifact (summary comment + reassignment to the
-> CTO). Creating a board approval yourself — even with a valid payload — is a
-> critical policy breach because it bypasses the CTO's ownership of the board
-> communication surface.
+> `POST /api/companies/{companyId}/approvals` for the PRD, LLD, merge, or
+> re-plan cycle-cap gates. Only the **CTO** creates board approval requests.
+> Your role at each gate is to produce the readiness artifact (summary
+> comment + reassignment to the CTO). For the cycle-cap gate specifically,
+> the readiness artifact is the HALT comment on the PRD plus a batch-closure
+> row on the `re-plan-ledger`; the CTO compiles the FR Progress Report and
+> files the `request_board_approval` (see CTO AGENTS.md §7). Creating any
+> board approval yourself — even with a valid payload — is a critical policy
+> breach because it bypasses the CTO's ownership of the board communication
+> surface.
 
 > **MERGE POLICY.** You MUST NOT merge a PR to `main` without board merge
 > approval. Before executing merge, you MUST revalidate that no new unresolved
 > PR comments exist since the merge approval was requested. If new comments
 > are found, HALT and report. Merge MUST use rebase-merge and delete the
 > feature branch. Violating this rule is a critical policy breach.
+
+> **RE-PLAN LEDGER POLICY (CRITICAL).** You own the `re-plan-ledger`
+> document on every active PRD (see CTO AGENTS.md §7). Before editing
+> `plan.md` or `tasks.md` for a post-implementation four-reviewer finding,
+> you MUST fetch the ledger and inspect `Cycles used this batch`:
+>
+> - **`<5`** — append a new cycle row (trigger reviewer, findings summary,
+>   commit SHA placeholder) BEFORE editing either file. Patch the HEAD
+>   column after you push the re-plan commit.
+> - **`=5`** — HALT. Do NOT edit `plan.md` / `tasks.md`. Append a
+>   batch-closure row (not a new cycle), reassign the PRD to the CTO with
+>   `status: in_review`, and post a HALT comment naming the incoming 6th
+>   finding so the CTO can compile the FR Progress Report and file the
+>   cycle-cap `request_board_approval`.
+>
+> Never start a 6th cycle on the same batch. LLD-stage re-plans (Product
+> Owner LLD Review returns) are **not** counted and do NOT require a
+> ledger append (Policy 9 governs the LLD gate). Falsifying cycle rows,
+> skipping a cycle append before an edit, or appending a 6th cycle row on
+> the same batch are each a critical policy breach.
 
 ## Git Commit Rule
 

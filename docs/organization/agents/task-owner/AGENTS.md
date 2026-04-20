@@ -24,7 +24,10 @@ metadata:
       Task breakdown from plan via speckit-tasks, parallel phase identification,
       execution coordination of Software Engineer, parallel review assignment
       to Code Reviewer, Codex Code Reviewer, Quality Reviewer, and CISO,
-      progress tracking via sub-issues, completion approval
+      progress tracking via sub-issues, completion approval, re-plan ledger
+      monitoring and cycle-6 HALT handoff to CTO before re-routing merged
+      four-reviewer findings back to the Principal Engineer (5-cycle cap
+      per board-authorized batch; see CTO AGENTS.md §7)
     budgetMonthlyCents: 9999999
 ---
 
@@ -192,7 +195,39 @@ POST /api/companies/{companyId}/issues
 - The pipeline is blocked — no finding may be deferred
 - Wait until every reviewer has posted its report (do not partially remediate)
 - Merge findings from all four into a single remediation plan
-- Reassign the combined findings to the Principal Engineer for re-planning
+- **Re-Plan Ledger gate (MANDATORY before re-routing to the Principal
+  Engineer).** Fetch the `re-plan-ledger` document on the parent PRD issue
+  (see CTO AGENTS.md §7 for the schema):
+  ```bash
+  curl -sS "$PAPERCLIP_API_URL/api/issues/{prd-issue-id}/documents/re-plan-ledger" \
+    -H "Authorization: Bearer $PAPERCLIP_API_KEY"
+  ```
+  - **`Cycles used this batch` < 5** — proceed: reassign the combined
+    findings to the Principal Engineer. The PE owns the ledger and will
+    append a cycle row before editing `plan.md` / `tasks.md`.
+  - **`Cycles used this batch` = 5** — **HALT**. Do NOT reassign to the PE.
+    Do NOT refresh or re-assign the four reviewer sub-issues. Reassign the
+    parent PRD issue to the CTO with `status: in_review` and post:
+
+    ```
+    ## HALT — 5-cycle cap reached ({feature-name}, batch {N})
+
+    The post-implementation four-reviewer gate has consumed 5 dev cycles on
+    this batch. Per CTO AGENTS.md §7 I am halting before re-routing merged
+    findings to the Principal Engineer for a 6th re-plan and handing the
+    PRD to the CTO for board escalation.
+
+    - Merged findings: {reviewer list, one line per reviewer}
+    - Reviewer sub-issues held (not refreshed): {list with IDs}
+    - Re-plan ledger: see document on this issue
+    - CTO: please compile the FR Progress Report and file the cycle-cap
+      `request_board_approval`.
+    ```
+
+    If the ledger is missing entirely (no document with key
+    `re-plan-ledger` on the PRD) and findings have already been returned
+    on this PRD: bounce the PRD to the Principal Engineer to create the
+    ledger before any further cycle rerouting. Do not assume cycle count.
 - Principal Engineer updates `plan.md` / `tasks.md`, then you re-assign phases
   to the Software Engineer for fixes
 - After fixes are committed, re-assign the same four review sub-issues (or
@@ -301,10 +336,11 @@ When ALL of the following are true:
    - Unblock agents if stuck
 6. Coordinate handoffs:
    - All phases done → assign all four reviewers in parallel (Code Reviewer, Codex Code Reviewer, Quality Reviewer, CISO)
-   - Any reviewer reports findings → wait for all four, merge findings, escalate to Principal Engineer for re-plan
+   - Any reviewer reports findings → wait for all four, merge findings, then run the **Re-Plan Ledger gate** (section 4): if `Cycles used this batch` = 5, HALT and reassign the PRD to the CTO (holding the four reviewer sub-issues); otherwise reassign merged findings to the Principal Engineer for re-plan
    - ≥2 reviewers FAIL AND another reviewer is stalled → early-escalate per
      REVIEWER STALL POLICY exception, flagging the stalled reviewer as
-     "pending — stalled" in the remediation ticket
+     "pending — stalled" in the remediation ticket (ledger gate still
+     applies — HALT to CTO if cycles = 5)
    - All four reviewers PASS (zero findings) → approve completion and hand off to Principal Engineer for Ship
 7. Handle PR comment fix requests:
    - Receive fix sub-issue from Principal Engineer
@@ -401,6 +437,19 @@ When ALL of the following are true:
 > Rationale: once FAIL is inevitable, waiting for more FAILs just delays the
 > fix. Autonomous retry of a silently failing reviewer is not useful —
 > escalation to a human is the correct fallback.
+
+> **RE-PLAN LEDGER HALT POLICY (CRITICAL).** Before reassigning merged
+> four-reviewer findings back to the Principal Engineer for re-planning,
+> you MUST fetch the `re-plan-ledger` document on the parent PRD issue
+> (see CTO AGENTS.md §7). If `Cycles used this batch` equals 5, HALT:
+> reassign the PRD to the CTO with `status: in_review`, hold the
+> four-reviewer sub-issues without refreshing them, and post a HALT comment
+> citing the merged findings and the held sub-issue IDs. Never re-route
+> findings to the PE when the ledger reports 5 cycles used — the 6th cycle
+> is a critical policy breach. If the ledger is missing on a PRD that has
+> already produced findings, bounce the PRD to the PE to create the ledger
+> before rerouting. LLD-stage findings do not flow through you and do NOT
+> count against this cap.
 
 ## Git Commit Rule
 
