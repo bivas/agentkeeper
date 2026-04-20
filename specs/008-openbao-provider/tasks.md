@@ -6632,16 +6632,20 @@ need outside that surface MUST escalate via Task Owner → PE → CTO.
 See plan.md §Phase 19 Re-Plan for the full binding description.
 
 **Execution ordering — six-commit SE series (sequential, no parallel)
-+ one optional contingency commit + one doc commit (Phase 19h). No
-rebase, no reword, no force-push — the original Phase 19f atomic
-rebase series was dropped when QC1 + QC2 + QM1 were deferred:**
++ one mandatory Phase 19b-bis Makefile-timeout forward-fire commit
+inserted between step 4 and step 5 per plan amendment R13.1 (see
+plan.md §Appendix A) + one doc commit (Phase 19h). No rebase, no
+reword, no force-push — the original Phase 19f atomic rebase series
+was dropped when QC1 + QC2 + QM1 were deferred:**
 
 1. Phase 19a T331–T335 (H1 — `t.Cleanup(brokerAuditEmitter.Stop)`
    at 5 system-test call sites): single `test(...)` commit.
-2. Phase 19b T336–T337 (Gate 4 re-verification; optional contingency
-   `fix(Makefile)` commit if Gate 4 still TIMES OUT): verification-
-   only by default, one `fix(...)` commit if and only if the
-   contingency fires.
+2. Phase 19b T336–T337 (Gate 4 re-verification; executed verification-
+   only at 9m48s on post-Phase-19a HEAD → **no commit landed**; the
+   originally-authorised contingency `fix(Makefile)` slot fires
+   **forward** in Phase 19b-bis below, per plan amendment R13.1
+   triggered by SE blocker [`00caa7e8`](/AGE/issues/AGE-380#comment-00caa7e8-2af8-490e-a65d-77ff86ac6426)
+   on [AGE-380](/AGE/issues/AGE-380)).
 3. Phase 19c T338–T343 (QM3 case-insensitive predicate + two
    regression tests — **trimmed**: QM2 error-text parity edit
    dropped per board-ack): single `fix(...)` commit.
@@ -6649,6 +6653,18 @@ rebase series was dropped when QC1 + QC2 + QM1 were deferred:**
    — **decision point**: path (a) contract edit triggers board
    re-approval; path (b) impl revert does not): single `docs(...)`
    or `fix(...)` commit depending on path chosen.
+4b. **Phase 19b-bis T366–T367 (Makefile `-timeout=20m` forward-fire —
+    plan amendment R13.1, [AGE-381](/AGE/issues/AGE-381))**: single
+    `fix(Makefile)` commit. Lands the pre-authorised Phase 19b
+    contingency commit on post-Phase-19i HEAD because suite-time
+    growth on post-19c / post-19i HEAD plus staged Phase 19j under
+    `-race` (~12m01s empirical — SE measurement on [AGE-380 comment
+    `00caa7e8`](/AGE/issues/AGE-380#comment-00caa7e8-2af8-490e-a65d-77ff86ac6426))
+    re-triggers the Phase 19b Gate-4 TIMES-OUT condition forward.
+    `Makefile` is outside the LLD-approval-frozen `contracts/`
+    surface → no board re-approval required. Non-ledger posture →
+    no Re-Plan Ledger cycle consumed (in-flight SE blocker, not a
+    post-impl four-reviewer finding).
 5. Phase 19j T347–T349 (M4 — `Get()` reorders `ResolvePath()` ahead
    of `isOperational()` + regression test): single `fix(...)`
    commit.
@@ -6711,6 +6727,22 @@ tests (`make test-unit`) pass; `make fmt` and `make lint` clean.
 
 ### Phase 19b: C1 — Gate 4 Re-Verification (Contingency-Only Commit) ⚠️ BLOCKING
 
+> **Phase 19b-bis forward-fire (plan amendment R13.1 —
+> [AGE-381](/AGE/issues/AGE-381)).** T336 executed at the Phase 19b
+> slot on post-Phase-19a HEAD and PASSed in ~9m48s under the implicit
+> 10m `go test` default, so the verification-only branch fired and
+> **T337 did not fire at this slot**. On post-Phase-19i HEAD plus the
+> staged Phase 19j working tree, `tests/system` under `-race` grew
+> to ~12m01s (SE measurement on [AGE-380 comment `00caa7e8`](/AGE/issues/AGE-380#comment-00caa7e8-2af8-490e-a65d-77ff86ac6426))
+> and the Phase 19b Gate-4 TIMES-OUT condition re-triggered **forward**.
+> The pre-authorised Makefile compensating commit is no longer landed
+> under T337 — it is superseded by **Phase 19b-bis T366 + T367**
+> inserted between the Phase 19i commit and the Phase 19j commit (see
+> §Phase 19b-bis section below). T337 below is preserved as a
+> historical record of the original Phase 19b contingency charter and
+> does **not** land any commit post-R13.1; the Phase 19h closure
+> checkbox flip treats T337 as "superseded by T366/T367 per R13.1".
+
 - [ ] T336 [Phase 19b] [C1] **Run `make test-system` on
       post-Phase-19a HEAD.** Capture the full test-system output to
       a scratch file under `.tmp/` (the `.gitignore` directive
@@ -6740,13 +6772,17 @@ tests (`make test-unit`) pass; `make fmt` and `make lint` clean.
       test-system timeout to XXm — H1 closure alone insufficient
       (C1 AGE-379)`.
 
-**Phase 19b checkpoint.** Default branch: T336 PASSes with no tree
-edit; `make test-system` output captured for §Phase 19 Execution
-Notes. Contingency branch: T337 fires, one `fix(Makefile)` commit
-lands, `make test-system` PASSes under the raised timeout, both the
-original-timeout-failure output and the new-timeout-pass output are
-captured for §Phase 19 Execution Notes. Either way, C1 is closed
-before Phase 19c starts.
+**Phase 19b checkpoint (closed as executed).** T336 PASSed at ~9m48s
+with no tree edit; `make test-system` output captured for §Phase 19
+Execution Notes. T337 did **not** fire at the Phase 19b slot — the
+Phase 19b pre-authorised contingency has been forward-forked into
+**Phase 19b-bis T366 + T367** per plan amendment R13.1
+([AGE-381](/AGE/issues/AGE-381)), which lands the Makefile `-timeout=20m`
+raise between Phase 19i and Phase 19j (see §Phase 19b-bis section
+below). C1 closes in two stages: Phase 19b verification-only on
+post-Phase-19a HEAD (already executed, no commit) + Phase 19b-bis
+Makefile forward-fire on post-Phase-19i HEAD (single `fix(Makefile)`
+commit).
 
 ### Phase 19c: QM3 — Case-Insensitive Scheme Predicate (QM2 Deferred) ⚠️ BLOCKING
 
@@ -6916,6 +6952,102 @@ filed by the CTO and the Task Owner holds the R7 gate until the
 board grants it. If path (b) was chosen, the R7 gate proceeds
 immediately on post-Phase-19k HEAD.
 
+### Phase 19b-bis: C1 — test-system `-timeout` Forward-Fire Contingency (Makefile) ⚠️ BLOCKING
+
+**Plan-amendment note (R13.1 — [AGE-381](/AGE/issues/AGE-381)).** Phase 19b's
+Gate-4 verification executed on post-Phase-19a HEAD at ~9m48s under the
+implicit 10m `go test` per-package default so no compensating Makefile
+edit landed at Phase 19b's slot. On post-Phase-19c / Phase 19i HEAD
+(`ca24a05`) plus the staged Phase 19j working tree, `tests/system`
+under `-race` measures **721.035s (~12m01s)** — the same Gate-4
+TIMES-OUT condition Phase 19b was pre-authorised to compensate for
+re-triggers forward (SE measurement captured on [AGE-380 comment
+`00caa7e8`](/AGE/issues/AGE-380#comment-00caa7e8-2af8-490e-a65d-77ff86ac6426);
+raw logs at `/tmp/ts-run3.log` for the 10m panic and
+`/tmp/ts-racelong.log` for the 20m PASS). Plan amendment R13.1 forks
+the pre-authorised Phase 19b contingency commit into this new
+Phase 19b-bis micro-phase that lands the `Makefile` edit **between the
+Phase 19i commit and the Phase 19j commit**. `Makefile` is outside the
+LLD-approval-frozen `contracts/` surface (approvals
+[`3b81fb55`](/AGE/approvals/3b81fb55-de2a-4578-8cb3-0ca9af34ee87) +
+[`7391ef68`](/AGE/approvals/7391ef68-41b5-434e-b0bf-1d069d784e75) freeze only
+`specs/008-openbao-provider/contracts/*.md`) → no board re-approval
+required. This is an in-flight SE-posted blocker, not a post-impl
+four-reviewer finding → **no Re-Plan Ledger cycle consumed** (ledger
+stays at Batch 1 · `1 / 5`). Budget picked: `-timeout=20m` (~43%
+headroom above the measured 12m01s; 15m considered and rejected at
+≤20% margin; 25m rejected as over-generous without empirical
+justification).
+
+- [ ] T366 [Phase 19b-bis] [C1 forward-fire] **Raise `-timeout` on
+      both `test-system` and `test-system-session` recipes.** File:
+      `Makefile`. Edit the `test-system` recipe
+      ([Makefile:134-135](#)) from
+      `$(GO) test $(GOFLAGS) -race -count=1 -tags=system ./tests/system/... ./internal/...`
+      to
+      `$(GO) test $(GOFLAGS) -race -count=1 -tags=system -timeout=20m ./tests/system/... ./internal/...`.
+      Symmetrically edit the `test-system-session` recipe
+      ([Makefile:137-138](#)) from
+      `$(GO) test $(GOFLAGS) -race -count=1 -tags=system ./tests/system/... -run Session`
+      to
+      `$(GO) test $(GOFLAGS) -race -count=1 -tags=system -timeout=20m ./tests/system/... -run Session`.
+      Insert one explanatory comment line immediately above each
+      recipe naming the re-plan amendment and the justification —
+      e.g.:
+
+      ```
+      # Timeout raised from the implicit 10m default by Phase
+      # 19b-bis (AGE-379 / AGE-381 / C1) because suite-time growth
+      # across Phase 19a + 19c + 19i + 19j + 19k under -race
+      # pushes tests/system across the 10m per-package default;
+      # see plan.md §Phase 19 File-Level Edits and §Phase 19
+      # Execution Ordering step 4b (R13.1 forward-firing
+      # contingency).
+      ```
+
+      No other Makefile edit — **do NOT** widen the scope to touch
+      any other recipe, Makefile target, or non-Makefile file.
+- [ ] T367 [Phase 19b-bis] [C1 forward-fire verification] **Verify
+      Gate 4 PASSes under the raised budget — on the standalone
+      pre-Phase-19j tree.** The Phase 19b-bis commit MUST be
+      standalone green (§Phase 19 Execution Ordering invariant), so
+      run `make test-system` on the tree consisting of
+      post-Phase-19i HEAD (`ca24a05`) + the T366 Makefile edits
+      only — the Phase 19j `pkg/openbao/**` working-tree changes
+      MUST NOT be present during this verification run (stash them
+      locally or verify before the SE un-stashes; Phase 19j's own
+      Gate-4 correctness is separately enforced by Phase 19j's
+      T349 after the 19b-bis commit lands). Capture the full
+      `make test-system` output (include per-package suite-time +
+      exit code) to a scratch file under `/tmp/` (e.g.
+      `/tmp/phase19b-bis-test-system-<timestamp>.log`) — do NOT
+      commit the log; preserve it for §Phase 19 Execution Notes
+      (Phase 19h, T365) capture. Assertions:
+      - `tests/system` suite reports `ok` (not `panic: test timed
+        out`);
+      - measured `tests/system` suite-time is well under the new
+        20m budget (expected ≈12m00s ±`-race` variance — Phase
+        19j's test is a unit-level test in `pkg/openbao` and does
+        NOT affect `tests/system` runtime);
+      - all other `./internal/...` packages report `ok`;
+      - overall `make test-system` exit code is 0.
+
+      If Gate 4 still TIMES OUT under `-timeout=20m`, **HALT** and
+      post a blocker on the Task Owner coordination issue; do NOT
+      widen the 20m budget without a fresh PE amendment.
+
+**Phase 19b-bis checkpoint.** T366 + T367 land in a **single**
+`fix(008-openbao-provider): #ai-powered phase 19b-bis raise
+test-system -timeout for -race suite budget (AGE-379)` commit with
+the canonical `Co-Authored-By: Paperclip <noreply@paperclip.ing>`
+trailer and the `#ai-powered` subject tag per AGENTS.md commit
+rules. Tree diff confined to `Makefile` only. Standalone green —
+`make fmt` + `make lint` + `make test-unit` clean; `make test-system`
+PASSes on the pre-Phase-19j HEAD under the new 20m budget
+(suite-time and exit code captured for Phase 19h). Phase 19j's
+Gate-4 re-verification runs under the raised budget immediately
+after this commit.
+
 ### Phase 19j: M4 — Get() Ordering vs. spec.md Invariant ⚠️ BLOCKING
 
 **Narrowing note (R13).** M4 is a **late-arriving Codex R6
@@ -7081,9 +7213,14 @@ for each into §Phase 19 Execution Notes (T365).
       (`TestNewProvider_JWTAuth_LoginFailure_ZeroesHMACKey`).
       Capture full output.
 - [ ] T356 [Phase 19h] **Gate 4 — `make test-system` PASS.**
-      Expected PASS within default 10-min timeout after H1 closure
-      (Phase 19a); if Phase 19b fallback fired, run under the raised
-      timeout from T337. Capture full output.
+      Expected PASS under the Phase 19b-bis raised `-timeout=20m`
+      budget (Makefile edit landed by T366; plan amendment R13.1 /
+      [AGE-381](/AGE/issues/AGE-381) — see plan.md §Phase 19
+      File-Level Edits `Makefile` bullet + §Phase 19 Execution
+      Ordering step 4b). Capture full output — suite-time and exit
+      code — into §Phase 19 Execution Notes alongside the Phase
+      19b-bis commit SHA and the 12m01s empirical baseline from
+      T367.
 - [ ] T357 [Phase 19h] **Gate 5 — `make kustomize-check` PASS.**
       Golden-diff unchanged (no overlay edits in Phase 19).
 - [ ] T358 [Phase 19h] **Gate 6 — `make vulncheck` zero
@@ -7108,13 +7245,15 @@ for each into §Phase 19 Execution Notes (T365).
       wrap preserves the literal `"http://"` so the pattern still
       matches at both sites. Expected ≥2 hits across
       `pkg/openbao/config.go` + `pkg/openbao/provider.go` + zero
-      lint-silencer siblings. **Gate 12 atomicity check:
-      post-narrowing Phase 19 adds 6 conventional commits + 1
-      doc commit + up to 1 Phase 19b contingency commit; no
-      rebase, no reword, no force-push** — assertion range is
-      `a443e68..HEAD` (branch HEAD advances by a bounded sequence
-      of `pick`-equivalent commits). Verify no interleaved
-      out-of-scope commits landed via
+      lint-silencer siblings. **Gate 12 atomicity check: post-
+      narrowing Phase 19 (post plan amendment R13.1 — [AGE-381](/AGE/issues/AGE-381))
+      adds 6 conventional commits + 1 doc commit + 1 Phase 19b-bis
+      Makefile `fix(...)` commit (the Phase 19b pre-authorised
+      contingency fired forward on post-Phase-19i HEAD per plan
+      amendment R13.1); no rebase, no reword, no force-push** —
+      assertion range is `a443e68..HEAD` (branch HEAD advances by a
+      bounded sequence of `pick`-equivalent commits). Verify no
+      interleaved out-of-scope commits landed via
       `git log --format='%H %s' a443e68..HEAD` inspection against
       the expected 6–8 commit ledger (19a → 19b? → 19c → 19i →
       19j → 19k → 19h).
@@ -7140,12 +7279,19 @@ for each into §Phase 19 Execution Notes (T365).
       and post-Phase-19a runs (stuck drain goroutines pre → zero
       post).
 
-      **(ii) Phase 19b C1 evidence** — raw `make test-system`
-      output on post-Phase-19a HEAD. If default branch (PASS
-      within 10m), just the success line + duration. If
-      contingency branch (T337 fired), include the original 10m
-      TIMEOUT output + the new raised-timeout PASS output + the
-      Makefile diff.
+      **(ii) Phase 19b + Phase 19b-bis C1 evidence** — two
+      capture blocks:
+      - **Phase 19b (9m48s, no commit)** — raw `make test-system`
+        output on post-Phase-19a HEAD showing PASS within the
+        implicit 10m budget (the verification-only branch that
+        fired at Phase 19b's execution).
+      - **Phase 19b-bis (R13.1 forward-fire, [AGE-381](/AGE/issues/AGE-381))**
+        — the 10m TIMEOUT output on post-Phase-19i HEAD plus staged
+        Phase 19j (`tests/system` = 721.035s / panic at 10m0s), the
+        Phase 19b-bis Makefile diff (two recipe-level `-timeout=20m`
+        insertions + two explanatory-comment lines), and the raised-
+        timeout PASS output from T367 (expected ≈12m01s under the
+        20m budget) alongside the Phase 19b-bis commit SHA.
 
       **(iii) Phase 19c QM3 evidence (narrowed)** — `go test
       ./pkg/openbao/... -run
@@ -7172,9 +7318,11 @@ for each into §Phase 19 Execution Notes (T365).
       **(vii) 12-gate re-run evidence (T353–T364)** — one fenced
       block per gate with the exact command + truncated output
       proving PASS. For Gate 4, include the full duration from
-      T356 (so future reviewers can observe whether the H1
-      closure kept us under the default 10-min budget or whether
-      the contingency raised it).
+      T356 (under the Phase 19b-bis raised `-timeout=20m` budget
+      — see plan amendment R13.1 / [AGE-381](/AGE/issues/AGE-381)
+      — so future reviewers can observe that the ~12m01s suite
+      time sits comfortably under the 20m budget with ~43%
+      headroom).
 
       T365 lands in a **single**
       `docs(008-openbao-provider): #ai-powered phase 19h 12-gate

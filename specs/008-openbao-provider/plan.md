@@ -2200,7 +2200,7 @@ remain before the 5-cycle HALT.**
 - `specs/008-openbao-provider/contracts/provider-interface.md` — **conditional on the H2 decision below**. If Phase 19i chooses contract-edit (path (a)), the Table-A wording is reconciled with the landed implementation **and the contract edit is flagged for board re-approval** because `contracts/` is under the LLD approval-frozen set (approval [`3b81fb55`](/AGE/approvals/3b81fb55-ed13-43d2-802d-c8c8ed93f99a)). If Phase 19i chooses impl-revert (path (b)), this file is untouched.
 - `specs/008-openbao-provider/plan.md` (this commit — Phase 19 narrowing; Appendix A R13 row).
 - `specs/008-openbao-provider/tasks.md` (this commit — Phase 19 task entries narrowed to T331–T343 + T344–T352 + T353–T365; new §Phase 19 Execution Notes sub-section after Phase 19h).
-- `Makefile` — **optional, contingency-only**. If Gate 4 (`make test-system`) still TIMES OUT on post-Phase-19a HEAD despite the H1 leak closure (see §Phase 19 Decision — C1/H1 coupling below), a **single** bounded timeout raise (e.g. `-timeout 15m`) lands as a `fix(...)` compensating commit in Phase 19b. **Default expectation is that Phase 19a alone closes C1 and no Makefile edit is required.**
+- `Makefile` — **pre-authorised contingency, fires forward in Phase 19b-bis per plan amendment R13.1 ([AGE-381](/AGE/issues/AGE-381))**. The Phase 19b slot fired the verification-only branch on post-Phase-19a HEAD (9m48s under the implicit 10m `go test` default → no commit landed). On post-Phase-19i HEAD plus the staged Phase 19j working tree, suite-time under `-race` grows to ~12m01s and the same Gate 4 TIMES-OUT condition re-triggers forward — the pre-authorised bounded timeout raise now lands as a **mandatory** single `fix(Makefile)` compensating commit in Phase 19b-bis, between the Phase 19i and Phase 19j commits. Budget picked: `-timeout=20m` (applied symmetrically to `test-system` and `test-system-session` recipes). See §Phase 19 File-Level Edits `Makefile` bullet + §Phase 19 Execution Ordering step 4b + §Appendix A R13.1 for the full rationale. `Makefile` is outside the LLD-approval-frozen `contracts/` set, so no board re-approval is required; no ledger cycle is consumed (in-flight SE-posted blocker).
 
 **Git-history scope (post-narrowing): none.** The Phase 19f atomic
 interactive-rebase was dropped when QC1 + QC2 + QM1 were deferred by
@@ -2381,7 +2381,11 @@ them are counted toward the R7 gate re-run.
 ### Phase 19 Decision
 
 Six fix-level dispositions (one per kept finding) + one C1-contingency
-hook. Nine deferred items carry no disposition; see §Phase 19 Deferred
+hook, forward-fired in Phase 19b-bis per plan amendment R13.1
+([AGE-381](/AGE/issues/AGE-381)) — the hook became a mandatory
+single `fix(Makefile)` commit between Phase 19i and Phase 19j after
+the SE measured ~12m01s on post-Phase-19i HEAD + staged Phase 19j.
+Nine deferred items carry no disposition; see §Phase 19 Deferred
 (Board-Ack) above. All kept items have a concrete, file-level action.
 
 - **C1 / H1 coupling.** The Code Reviewer's C1 report explicitly notes
@@ -2395,17 +2399,22 @@ hook. Nine deferred items carry no disposition; see §Phase 19 Deferred
   goroutines with strictly monotonic age labels, each aligned 1-to-1
   with a prior test's `brokerAuditEmitter` that never called
   `.Stop()`) strongly predicts option (b) alone is sufficient.
-  **Phase 19b is a mandatory verification checkpoint** confirming
-  that prediction: run `make test-system` on post-Phase-19a HEAD; if
-  it PASSes within the default 10-min `go test` timeout, C1 is
-  closed by H1 alone. If it still TIMES OUT, Phase 19b falls back to
-  option (a) — a **bounded, documented** Makefile timeout raise
-  landed as a single `fix(...)` commit (e.g. `go test -timeout 15m`
-  with a TODO cite) — and Phase 19 Execution Notes captures the raw
-  `test-system` output that motivated the raise so Gate 4 is
-  defensibly re-verified on the new budget. Option (c) is rejected
-  as out-of-scope (adds new `make` targets + structural test split,
-  which would reopen the Phase 17 Makefile contract).
+  **Phase 19b is a mandatory verification checkpoint** that
+  executed on post-Phase-19a HEAD at ~9m48s under the implicit 10m
+  default and PASSed the Gate 4 verification without any Makefile
+  edit (no commit landed at the Phase 19b slot). Suite-time growth
+  under `-race` on post-Phase-19i HEAD plus staged Phase 19j
+  (~12m01s empirical — see [AGE-380 comment `00caa7e8`](/AGE/issues/AGE-380#comment-00caa7e8-2af8-490e-a65d-77ff86ac6426))
+  re-triggers the same condition forward, at which point option (a)
+  fires via Phase 19b-bis per plan amendment R13.1 ([AGE-381](/AGE/issues/AGE-381))
+  — a **bounded, documented** Makefile `-timeout=20m` raise on both
+  `test-system` and `test-system-session` recipes, landed as a
+  single `fix(...)` commit between Phase 19i and Phase 19j. Phase
+  19 Execution Notes captures the raw `test-system` output that
+  motivated the forward-fire so Gate 4 is defensibly re-verified on
+  the new 20m budget. Option (c) is rejected as out-of-scope (adds
+  new `make` targets + structural test split, which would reopen
+  the Phase 17 Makefile contract).
 - **H1 disposition.** Phase 19a lands a single `test(...)` commit
   adding `t.Cleanup(brokerAuditEmitter.Stop)` at every call site the
   Code Reviewer identified — three in
@@ -2617,14 +2626,47 @@ narrowing):
   (a)) MUST be flagged for board re-approval per APPROVAL
   CREATION POLICY — the PE files a readiness comment and the CTO
   files the `request_board_approval`.
-- `Makefile` — **[Phase 19b CONTINGENCY ONLY]** — only if Gate 4
-  (`make test-system`) TIMES OUT on post-Phase-19a HEAD despite H1
-  closure, raise the `go test` timeout on the `test-system` target
-  from the implicit default 10m to a bounded 15m (or the minimum
-  that passes). Single `fix(008-openbao-provider): #ai-powered phase
-  19b raise test-system timeout to XXm — H1 closure alone
-  insufficient (C1 AGE-379)` commit. Default expectation: no
-  Makefile edit required — H1 closure alone restores Gate 4.
+- `Makefile` — **[Phase 19b-bis — FORWARD-FIRING CONTINGENCY, MANDATORY ON
+  POST-19I HEAD]** — the Phase 19b verification-only step executed on
+  post-Phase-19a HEAD and PASSed in ~9m48s (under the implicit 10m
+  `go test` per-package default), so no Makefile edit landed at Phase
+  19b. On post-Phase-19c / Phase 19i HEAD plus the staged Phase 19j
+  working tree, the `tests/system` package grows to ~12m01s under
+  `-race` (empirical measurement by the Software Engineer on `ca24a05`
+  + Phase 19j working tree; logs preserved at `/tmp/ts-run3.log` and
+  `/tmp/ts-racelong.log`) — the same Gate-4 TIMES-OUT condition Phase
+  19b was pre-authorised to compensate for re-triggers **forward** on
+  the post-Phase-19i HEAD. Amendment R13.1 (this commit) forks the
+  pre-authorised compensating commit into a new **Phase 19b-bis**
+  micro-phase that lands **between the Phase 19i commit and the Phase
+  19j commit** (see §Phase 19 Execution Ordering step 4b below and
+  `tasks.md` §Phase 19b-bis T366–T367). Scope: raise `-timeout` on
+  both `test-system` and `test-system-session` targets from the
+  implicit 10m default to an explicit `-timeout=20m`, in a single
+  `fix(008-openbao-provider): #ai-powered phase 19b-bis raise
+  test-system -timeout for -race suite budget (AGE-379)` commit with
+  one `# Timeout raised from the implicit 10m default by Phase 19b-bis
+  (AGE-379 / C1) …` explanatory comment above each target. `Makefile`
+  is **not** under the LLD approval-frozen `contracts/` surface
+  (approvals [`3b81fb55`](/AGE/approvals/3b81fb55-de2a-4578-8cb3-0ca9af34ee87)
+  + [`7391ef68`](/AGE/approvals/7391ef68-41b5-434e-b0bf-1d069d784e75)
+  only froze `specs/008-openbao-provider/contracts/*.md`), so this
+  forward fire **does not** trigger a board re-approval — it is a
+  mechanical harness/infra edit that consumes the already-granted R13
+  contingency allowance. Timeout budget picked: **20m** — gives ~43%
+  headroom above the measured 12m01s suite time, absorbs the
+  single additional unit-level test each that Phase 19j and 19k add
+  (neither changes system-suite runtime materially), and matches the
+  value the SE empirically validated on [AGE-380 comment
+  `00caa7e8`](/AGE/issues/AGE-380#comment-00caa7e8-2af8-490e-a65d-77ff86ac6426)
+  (`go test … -timeout=20m … ok  tests/system 721.035s`). 15m was
+  considered and rejected — the measured 721s vs. 900s budget gives
+  only ~20% headroom which would re-trip under macOS/Testcontainers
+  `-race` variance. 25m was considered and rejected — over-generous
+  without empirical justification. Default expectation: Phase 19b
+  stays done with no commit; Phase 19b-bis lands exactly one
+  `Makefile` commit (≈2 LOC of `-timeout=20m` insertion on the
+  `test-system` + `test-system-session` recipes + two comment lines).
 - `specs/008-openbao-provider/plan.md` — this commit (Phase 19
   narrowed re-plan); [Phase 19i / H2] decision record paragraph
   (recording which option was chosen); [Phase 19h] Appendix A R13
@@ -2647,7 +2689,10 @@ narrowing):
 - M5 auth-close: ~5 LOC of provider.go error-branch close + ~40-60
   LOC regression test (including test-only HMAC-buffer-access hook
   if one is needed).
-- `Makefile` contingency: ~1 LOC (only if Phase 19b falls back).
+- `Makefile` Phase 19b-bis (R13.1 forward-firing contingency):
+  ~2 LOC of `-timeout=20m` insertion on `test-system` +
+  `test-system-session` recipes + two explanatory-comment lines
+  above each target.
 - **Dropped vs. original Phase 19:** QM2 ~2 LOC + comment/docstring
   ~20 LOC + `.gitignore` ~4 LOC + rebase refresh (several hundred
   LOC of tasks.md SHA edits) + checkbox flip (23 bookkeeping
@@ -2696,8 +2741,10 @@ Per the binding scope boundary above plus the board-ack narrowing:
 ### Phase 19 Execution Ordering (Post-Narrowing)
 
 Sequential, not parallel. All edits land in a single SE work unit
-as a **six-commit series** (plus one optional Phase 19b contingency
-commit and the Phase 19h post-gate evidence commit). Each commit is
+as a **six-commit series** (plus — post R13.1 plan amendment — one
+**mandatory** Phase 19b-bis Makefile-timeout forward-fire commit
+inserted between step 4 and step 5, and the Phase 19h post-gate
+evidence commit). Each commit is
 standalone green (compiles, full `make test` passes) and includes
 the mandatory `Co-Authored-By: Paperclip <noreply@paperclip.ing>`
 trailer + the `#ai-powered` subject tag. **No rebase, no reword, no
@@ -2711,13 +2758,16 @@ by the board-ack.
    (H1 AGE-379)`. Tree diff: three test files
    (`broker_helpers_test.go`, `us4_identity_audit_test.go`,
    `us5_identity_security_test.go`).
-2. **Gate 4 re-verification (Phase 19b, verification-only by
-   default).** Run `make test-system` on post-Phase-19a HEAD.
-   Expected: PASS within default 10m. If PASS → no commit; proceed
-   to Phase 19c. **If TIMES OUT** → land one
-   `fix(008-openbao-provider): #ai-powered phase 19b raise
-   test-system timeout to XXm — H1 closure alone insufficient (C1
-   AGE-379)` commit. Tree diff confined to `Makefile`.
+2. **Gate 4 re-verification (Phase 19b, verification-only —
+   executed).** `make test-system` on post-Phase-19a HEAD PASSed in
+   ~9m48s under the implicit 10m `go test` default; the Phase 19b
+   verification-only branch fired and **no Makefile commit landed**
+   at this slot. The Phase 19b pre-authorised contingency commit
+   was re-forked into Phase 19b-bis at step 4b below after the SE
+   measured ~12m01s on post-Phase-19i HEAD plus staged Phase 19j
+   under `-race` (plan amendment R13.1 / [AGE-381](/AGE/issues/AGE-381)).
+   See step 4b for the forward-fire commit that now closes C1 on
+   the full post-Phase-19j HEAD.
 3. **QM3 fix commit (Phase 19c, trimmed)** —
    `fix(008-openbao-provider): #ai-powered phase 19c
    case-insensitive scheme predicate + regression tests (QM3
@@ -2751,6 +2801,36 @@ by the board-ack.
    (Phase 19h commit) MUST record the decision rationale + the
    board-re-approval path (if (a)) or the behavioural-regression
    note (if (b)).
+4b. **Phase 19b-bis — test-system timeout budget forward-fire
+    commit (R13.1 plan amendment).** The Phase 19b verification-only
+    check executed on post-Phase-19a HEAD at ~9m48s under the
+    implicit 10m `go test` default so no compensating Makefile edit
+    landed. On post-Phase-19i HEAD plus the staged Phase 19j working
+    tree, the same suite under `-race` measures ~12m01s — the
+    Phase 19b Gate-4 TIMES-OUT condition re-triggers forward. This
+    commit lands the pre-authorised Makefile edit that Phase 19b was
+    chartered for, in a single standalone
+    `fix(008-openbao-provider): #ai-powered phase 19b-bis raise
+    test-system -timeout for -race suite budget (AGE-379)` commit.
+    Tree diff: `Makefile` only — `test-system` recipe and the
+    `test-system-session` sibling each add `-timeout=20m`, with a
+    brief `# Timeout raised from the implicit 10m default by Phase
+    19b-bis (AGE-379 / C1) because suite-time growth across Phase
+    19a + 19c + 19j + 19k under -race pushes the `tests/system`
+    package across the 10m per-package default; see plan.md §Phase
+    19 File-Level Edits and §Phase 19 Execution Ordering step 4b.`
+    comment above each recipe. Commit carries the canonical
+    `Co-Authored-By: Paperclip <noreply@paperclip.ing>` trailer and
+    the `#ai-powered` subject tag per AGENTS.md commit rules. **No
+    board re-approval** — `Makefile` is outside the LLD-approval-
+    frozen `contracts/` set and the R13 plan already authorised the
+    contingency. **No ledger cycle consumed** — this is an in-flight
+    plan amendment triggered by an SE-posted blocker (AGE-380
+    `00caa7e8`), not a post-implementation four-reviewer finding;
+    §RE-PLAN LEDGER POLICY cycle counting applies only to the
+    post-impl four-reviewer gate. Phase 19j's Gate-4 re-verification
+    runs under the raised timeout immediately after this commit
+    lands.
 5. **M4 Get()-ordering fix commit (Phase 19j)** —
    `fix(008-openbao-provider): #ai-powered phase 19j Get() resolves
    path before health check so invalid-name surfaces in degraded
@@ -2771,15 +2851,24 @@ by the board-ack.
    evidence (narrowed)` sub-section capturing the 12-gate re-run
    output, the Phase 19i decision rationale (path a vs. b) + the
    board-re-approval status if path (a), the H2 / M4 / M5 test
-   evidence blocks, and the Phase 19b decision (`make test-system`
-   output on post-Phase-19a HEAD showing PASS-without-Makefile-edit
-   **or** the fallback-branch evidence if the contingency fired).
+   evidence blocks, the Phase 19b verification-only evidence
+   (`make test-system` 9m48s PASS on post-Phase-19a HEAD, no
+   commit), and the **Phase 19b-bis forward-fire evidence** per
+   plan amendment R13.1 ([AGE-381](/AGE/issues/AGE-381)) — the
+   10m TIMEOUT output on post-Phase-19i HEAD + staged Phase 19j,
+   the Phase 19b-bis Makefile diff (two recipe-level `-timeout=20m`
+   insertions + explanatory-comment lines), the raised-timeout
+   PASS output from T367, and the Phase 19b-bis commit SHA.
 
 No other agent activity may land on the branch between these
-six/seven commits; any interleave re-invokes the AGE-368 §HALT
-protocol. The PE doc commit landing the Phase 19 narrowed plan.md +
-tasks.md description **lands before** the SE starts (this current
-commit).
+eight commits (six fix-level + one Phase 19b-bis Makefile `fix(...)`
+inserted at step 4b per plan amendment R13.1 + one doc commit at
+Phase 19h); any interleave re-invokes the AGE-368 §HALT protocol.
+The PE doc commit landing the Phase 19 narrowed plan.md + tasks.md
+description **landed before** the SE started (`dce7f0a` for R12,
+`6a5f56b` for R13, **this commit** for R13.1). No additional PE doc
+commit is required between R13.1 and the SE resumption on Phase
+19b-bis.
 
 ### Phase 19 Post-Gate — 12-Gate Re-Run (Post-Narrowing)
 
@@ -2793,10 +2882,16 @@ outcomes (narrowed):
   `TestNewProvider_HTTPUpperCase_With_TLSMaterial_Rejected`,
   `TestGet_InvalidName_DegradedLifecycle_ReturnsInvalidName`,
   `TestNewProvider_JWTAuth_LoginFailure_ZeroesHMACKey`).
-- Gate 4 (test-system): expected PASS within default 10m after H1
-  closure (Phase 19a). If Phase 19b fallback fired, Gate 4 runs
-  under the raised timeout and PASSes; the raised timeout is
-  documented in §Phase 19 Execution Notes.
+- Gate 4 (test-system): expected PASS under the raised
+  `-timeout=20m` budget landed by **Phase 19b-bis** (R13.1 forward-
+  firing contingency — see §Phase 19 File-Level Edits `Makefile`
+  bullet + §Phase 19 Execution Ordering step 4b). Phase 19b's
+  9m48s verification on post-Phase-19a HEAD no longer holds on
+  post-19c/19i/19j HEAD under `-race` (~12m01s empirical), so the
+  pre-authorised Makefile edit fires forward in Phase 19b-bis
+  ahead of Phase 19j. The raised timeout, the measured ~12m01s
+  suite time, and the Phase 19b-bis commit SHA are all documented
+  in §Phase 19 Execution Notes by the Phase 19h docs commit.
 - Gate 5 (kustomize-check): unchanged, expected PASS.
 - Gate 6 (vulncheck): unchanged, expected PASS (zero new deps).
 - Gates 7 / 8 (FR-103 / FR-101 tripwires): unchanged, expected PASS.
@@ -2838,7 +2933,7 @@ kept items:
 | ---- | -------- | ----- |
 | Code Reviewer | `code-reviewer` | `/speckit-verify-run` + `/speckit-review-run` on the Phase 19 delta — H1 leak closure verification (goroutine dump on `go test -count=1 ./tests/system/...` shows zero lingering `broker/service.(*AuditEmitter).drain` goroutines post-run), C1 closure verification (Gate 4 PASS in default or raised-timeout mode), QM3 case-insensitive predicate + regression tests correctness, H2 reconciliation decision rationale (path a vs. b + board-re-approval status if applicable), M4 `Get()` ordering + regression-test correctness, M5 JWT-close + HMAC-buffer-zero test correctness. Deferred items (QC1/QC2/QM1/QM2/QM4/QM5/M1/M3/QL1/M6) are explicitly **out of review scope**. |
 | Codex Code Reviewer | `codex-code-reviewer` | `/speckit-verify-run` + `/speckit-review-run` on the Phase 19 delta — same scope plus drift detection between the two predicate sites (`config.go` ↔ `provider.go`) after the QM3 edit, independent verification that the H2 decision's rationale is recorded in §Phase 19 Execution Notes, independent verification that M4's reorder does not regress any existing happy-path Get() behaviour, and that M5's close path is reached under initial-login failure without racing the healthy-auth path. |
-| Quality Reviewer | `quality-reviewer` | Manual audit — plan ↔ code parity on §Phase 19 File-Level Edits, six/seven-commit atomicity, commit-format compliance (Co-Authored-By canonical trailer on **every** Phase 19 commit + `#ai-powered` + conventional-commit subject — every kept-item commit lands as `test` / `fix` / `docs`, no `build(...)` or other non-QR-approved type), tasks.md ↔ plan.md ↔ code cross-artifact alignment on the kept items, Phase 19 Execution Notes captures the 12-gate re-run + Phase 19b disposition + H2 decision rationale. Deferred items are explicitly out of QR scope for R7; a future policy-wide sweep would open a new ledger cycle. |
+| Quality Reviewer | `quality-reviewer` | Manual audit — plan ↔ code parity on §Phase 19 File-Level Edits, **eight-commit atomicity** (six fix-level + one Phase 19b-bis Makefile `fix(...)` at step 4b per plan amendment R13.1 + one Phase 19h doc commit), commit-format compliance (Co-Authored-By canonical trailer on **every** Phase 19 commit + `#ai-powered` + conventional-commit subject — every kept-item commit lands as `test` / `fix` / `docs`, no `build(...)` or other non-QR-approved type; Phase 19b-bis commit lands as `fix(008-openbao-provider): #ai-powered phase 19b-bis raise test-system -timeout for -race suite budget (AGE-379)`), tasks.md ↔ plan.md ↔ code cross-artifact alignment on the kept items, Phase 19 Execution Notes captures the 12-gate re-run + Phase 19b disposition (verification-only, 9m48s, no commit) + Phase 19b-bis disposition (forward-fire, Makefile `-timeout=20m`, T367 PASS evidence + commit SHA) + H2 decision rationale. Deferred items are explicitly out of QR scope for R7; a future policy-wide sweep would open a new ledger cycle. |
 | CISO | `ciso` | Security review — CISO binding criterion #2 is still closed after the QM3 case-insensitive edit (in fact **strengthened** — `HTTP://` and `Http://` variants now reject too); FR-019 memory-hygiene invariant is closed by M5 (HS256 `hmacKey` buffer zeroed on initial-login failure); FR-060 taxonomy is reconciled between contract and implementation by the H2 decision (path (a) or (b) — either way the two sides agree post-19i); no new attack surface introduced by M4's ordering change (input validation before liveness is strictly safer). |
 
 Zero findings at any severity across all four lanes on the **6 kept
@@ -2885,6 +2980,7 @@ in the linked commit messages and in the referenced `tasks.md` phase.
 | 2026-04-20 | **R12 (AGE-379)** (`<this-commit>`) | R6 post-Phase-18 four-reviewer gate ([AGE-375](/AGE/issues/AGE-375) Code FAIL — C1 Gate 4 timeout + H1 drain leak + M1 checkboxes + M3 `.gitignore` / [AGE-376](/AGE/issues/AGE-376) Codex **stalled** reassigned to `local-board` via §REVIEWER STALL POLICY early-escalation / [AGE-377](/AGE/issues/AGE-377) Quality FAIL — QC1 + QC2 trailers + QM1 `build(...)` + QM2–QM5 code/docs hygiene / [AGE-378](/AGE/issues/AGE-378) CISO **PASS** zero findings) on HEAD `a443e68` returned a merged FAIL. This re-plan is the zero-deferral remediation: §Phase 19 Re-Plan added between §Phase 18 Review Tracks and §Appendix A covering C1 (H1 leak closure + optional Makefile timeout raise as contingency) + H1 (`t.Cleanup(brokerAuditEmitter.Stop)` at 5 system-test call sites) + QC1 + QC2 + QM1 (atomic interactive-rebase reword of `eea01f8`, `98894ca`, `a4a3721` per Phase 17f CISO C2 atomicity contract; no other branch commit touched; plan.md + tasks.md `build(...)`→`chore(...)` prescription refresh landed in a trailing `docs(...)` commit) + M1 (23-checkbox flip across Phase 17a / 17f / 18; 18 checkboxes deliberately left unflipped — 12-gate battery + older-phase stale) + M3 / QL1 (`.gitignore` `.tmp/` standalone `chore(...)` commit) + QM2 (`provider.go` defensive-mirror error-text parity with `Config.Validate`) + QM3 (case-insensitive scheme predicate via `strings.ToLower` at both predicate sites + two regression tests — no Gate 11 pattern edit, literal `"http://"` preserved) + QM4 (defensive-mirror explanatory comment) + QM5 (`Config.Validate` docstring extension). Ledger: cycle 1 / 5 appended to the `re-plan-ledger` on AGE-275 **before** this commit per §RE-PLAN LEDGER POLICY. Severity rollup: **2 Critical + 1 High + 7 Medium + 1 Low = 11 fix-level items, zero deferrals.** Execution ordering: seven-commit SE series (plus one optional Phase 19b contingency commit and one history-rewriting rebase pass inside Phase 19f). Scope lock: no `spec.md` edit, no constitution edit, no new FRs, no new user stories, no new acceptance criteria, no `NewProvider` / auth / lifecycle / OTel / `ConfigureTLS` refactor, no new `make` targets, no Gate 13, no amendment of `quality-reviewer/AGENTS.md` approved-type list, no policy-wide older-trailer sweep. | Phase 19a–19h (T331+) |
 | 2026-04-20 | **R11.3 (AGE-369 PO FAIL addendum)** (`<this-commit>`) | Product Owner LLD review on [AGE-369](/AGE/issues/AGE-369) comment [`d5649729`](/AGE/issues/AGE-369#comment-d5649729-edc4-48a3-ae8a-9274be0ac42b) PASSed on all four explicit asks (PRD alignment, conditional-HTTPS rationale, four-commit SE ordering, Gate 10 sub-ii proof range) but returned a bounded FAIL with three wording defects inside the §Phase 18 plan/tasks surface. Fixes applied in this commit — all inside the already-approved Option A scope (no board re-approval required per PO re-request path): (a) **Defect A (High) — T323 vacuous-assertion fix.** §Phase 18 File-Level Edits `pkg/openbao/provider_test.go` bullet rewritten to require `err.Error()` contains `"https://"` AND `"TLS material"` substrings (matching T322's error-text assertion pattern) so the pre-Phase-18 `ConfigureTLS` file-read failure cannot satisfy the test vacuously. T323 explicitly rescoped as a **belt-and-suspenders integration test** with a binding **mirror-isolation caveat** documenting that T326 (`provider.go` defensive mirror) **cannot** be isolated from T325 (`Config.Validate()` primary predicate) by any test under the board scope lock (no `NewProvider` refactor, no `newProviderFromValidatedConfig` helper); T326's independent coverage comes from **Phase 17g Gate 11** static scan (CISO criterion #2 dual-hit assertion across `config.go` + `provider.go` + lint-silencer sweep). §Phase 18 Decision §Point 2 rewritten with the same semantics (`Validate()` fires first at `NewProvider:59`; mirror's active role arises only if a future refactor removes the `Validate()` call or the predicate from `Validate()`). (b) **Defect B (Low) — `strings` import parity.** §Phase 18 File-Level Edits `pkg/openbao/provider.go` bullet corrected — `provider.go` **already imports** `strings` (added in Phase 17e commit `23e7cbd` as part of H3 `mapHealthReason` remediation; `pkg/openbao/provider.go:11`); no import edit required. (c) **Defect C (Low) — `NewProvider` signature parity.** §Phase 18 File-Level Edits `pkg/openbao/provider_test.go` bullet corrected — `NewProvider(cfg Config, opts ...Option) (*Provider, error)` takes **no** `context.Context` argument (citation pinned to `pkg/openbao/provider.go:58`); test invocation is `NewProvider(cfg)`, not `NewProvider(ctx, cfg)`. Rollup: **3 wording fixes inside plan.md §Phase 18 Decision + §Phase 18 File-Level Edits + tasks.md T323 / T326 + Phase 18a / 18b checkpoints**. No new FRs, no new user stories, no new phases, no spec.md edits, no constitution.md edits, no gate-count change — all fixes inside the AGE-275 Option A scope boundary. | Phase 18 (T322–T330, wording tightened on T323 + T326 + checkpoints) |
 | 2026-04-20 | **R13 (AGE-379 board-ack narrowing)** (`<this-commit>`) | Board directive on [AGE-379](/AGE/issues/AGE-379) comment [`cdf55c69`](/AGE/issues/AGE-379#comment-cdf55c69-874d-4121-a570-ce8f78c8f1e2) at `2026-04-20T12:26:47.717Z` ("*When re-planning, consider only issues that conflict with the GH functional requirements. If they are not damaging the code or compliance — you can ignore them.*") arrived after the R12 re-plan landed on `dce7f0a` (`12:19Z`) but before Task Owner dispatched the SE. Task Owner applied the filter in [AGE-379 comment `f581e2fd`](/AGE/issues/AGE-379#comment-f581e2fd-93f6-47b5-b925-e434fd678b6f) at `12:33:32Z` and returned the PRD to the PE for scope refinement **inside cycle 1 / 5 of the Re-Plan Ledger** (same row; no new cycle opened). Simultaneously, late-arriving Codex R6 findings on [AGE-376](/AGE/issues/AGE-376) comment [`05eee91e`](/AGE/issues/AGE-376#comment-05eee91e-e840-4d24-b073-0d77f8d55e4b) at `11:55:39Z` are folded into the same cycle 1 row per §REVIEWER STALL POLICY — three of the four Codex items survive the board-ack filter (H2, M4, M5 all KEEP; M6 DEFER as docs rot). Amendment applied in place: (1) §Phase 19 header + authority + ledger state + scope boundary rewritten to reflect narrowing; (2) §Phase 19 Findings severity rollup recomputed as 1 Critical + 2 High + 3 Medium = **6 fix-level items + 9 deferred items** (2 QR-Critical QC1 / QC2 + 6 Medium QM1 / QM2 / QM4 / QM5 / M1 / M6 + 1 Low QL1 + 1 Medium M3), with new §Phase 19 Deferred (Board-Ack `cdf55c69`) block enumerating all nine deferred items + rationale; (3) §Phase 19 Decision narrowed from 13 dispositions to 6 (C1 / H1 / QM3 unchanged; H2 added with two-option decision point between contract edit — triggers board re-approval under [`3b81fb55`](/AGE/approvals/3b81fb55-ed13-43d2-802d-c8c8ed93f99a) — and impl revert; M4 added as `Get()` ordering fix + regression test; M5 added as JWT-auth-close-on-failure + HS256 HMAC-buffer zero test); (4) §Phase 19f Atomic Rebase Contract section **deleted entirely** (QC1/QC2/QM1 deferred → no reword, no force-push, no quiet window); (5) §Phase 19 File-Level Edits narrowed — added `pkg/openbao/contracts/provider-interface.md` (conditional on H2 path (a)) + test entries for M4 / M5 regression tests; removed QM2 parity edit, QM4 comment, QM5 docstring, `.gitignore` edit, rebase-refresh doc edits, checkbox-flip edits; (6) §Phase 19 Out-of-Scope expanded to document the nine deferrals + no-rebase + no-force-push boundary; (7) §Phase 19 Execution Ordering narrowed from 8 commits to **6 fix-level commits + 1 contingency + 1 doc** (19a H1 → 19b C1 verify → 19c QM3 only → 19i H2 → 19j M4 → 19k M5 → 19h gate re-run); (8) §Phase 19 Post-Gate — 12-Gate Re-Run narrowed (Gate 10 sub-ii / Gate 12 assertions updated — no rebase means no SHA rewrite, assertion holds trivially; Gate 11 unchanged); (9) §Phase 19 Review Tracks narrowed to the 6 kept items with deferred items explicitly out of R7 review scope. `re-plan-ledger` cycle-1 row on AGE-275 patched with narrowing addendum in the findings-summary cell + HEAD column re-patched to this commit's SHA; **ledger stays at 1 / 5 cycles used on batch 1; four cycles remain**. Rollup: **6 kept / 9 deferred = 15 items accounted for** (was 11 in R12; +4 late Codex = H2 / M4 / M5 / M6, of which H2 / M4 / M5 kept and M6 deferred). **Zero new FRs, zero new user stories, zero new acceptance criteria, zero rebase, zero force-push, zero branch-history rewrite.** | Phase 19a–19k narrowed (T331–T365 tightened; T344–T352 re-scoped to H2 / M4 / M5; T353–T365 renumbered gate-runner tasks) |
+| 2026-04-20 | **R13.1 (AGE-381 in-flight amendment — Phase 19b-bis forward-fire)** (`<this-commit>`) | Software Engineer posted blocker [`00caa7e8`](/AGE/issues/AGE-380#comment-00caa7e8-2af8-490e-a65d-77ff86ac6426) on [AGE-380](/AGE/issues/AGE-380) at `2026-04-20T15:19:29Z`: Phase 19j code is complete in working tree (TDD red→green, all pre-commit gates green) but `make test-system` under `-race` times out after the implicit 10m per-package `go test` default. Measured on post-Phase-19i HEAD (`ca24a05`) + staged Phase 19j: `tests/system` package = 721.035s (~12m01s) — panics at 10m. Identical invocation with `-timeout=20m` PASSes with exit 0. The Phase 19b slot was a pre-authorised contingency that on Phase 19b execution (post-Phase-19a HEAD) fired the verification-only branch — 9m48s under the implicit 10m, no Makefile commit landed. Post-19c / post-19i / staged-19j test additions under `-race` variance push the same suite across the 10m cliff → the Phase 19b Gate-4 TIMES-OUT condition re-triggers **forward**. Task Owner routed the scope-ambiguity escalation to the PE on [AGE-381](/AGE/issues/AGE-381) at `2026-04-20T15:47:08Z` per [`fdf49d3b`](/AGE/issues/AGE-275#comment-fdf49d3b-c067-4b70-8027-6c5886c0b933) handoff posture. Amendment landed in this commit: (a) §Phase 19 File-Level Edits `Makefile` bullet rewritten from "contingency only, on post-Phase-19a HEAD" to "Phase 19b-bis forward-firing contingency, MANDATORY on post-19i HEAD", picks `-timeout=20m` on both `test-system` and `test-system-session` targets with two explanatory `# Timeout raised …` comment lines, cites approval surface (`Makefile` NOT under `contracts/` → no board re-approval required), cites suite-time measurements + SE's 20m PASS log + headroom rationale (15m rejected as ≤20% margin, 25m rejected as over-generous, 20m ≈43% margin); (b) §Phase 19 Execution Ordering new step **4b** inserted between step 4 (Phase 19i) and step 5 (Phase 19j) describing the Phase 19b-bis commit (`fix(008-openbao-provider): #ai-powered phase 19b-bis raise test-system -timeout for -race suite budget (AGE-379)`, tree diff `Makefile` only, standalone green), plus the opening paragraph updated from "plus one optional Phase 19b contingency commit" to "plus one mandatory Phase 19b-bis Makefile-timeout forward-fire commit"; (c) §Phase 19 Post-Gate — 12-Gate Re-Run **Gate 4** row rewritten to reflect PASS under the Phase 19b-bis raised `-timeout=20m` budget on post-Phase-19 HEAD (the Phase 19b 9m48s evidence no longer holds; documentation anchor remains `§Phase 19 Execution Notes` by Phase 19h); (d) §Phase 19 Re-Plan Total Code Delta row for `Makefile` updated from "~1 LOC (only if Phase 19b falls back)" to "~2 LOC + two explanatory comments (Phase 19b-bis forward-firing)"; (e) `tasks.md` §Phase 19 execution-ordering narrative updated to splice the Phase 19b-bis commit between steps 4 (Phase 19i) and 5 (Phase 19j); (f) new `tasks.md` **§Phase 19b-bis** sub-section inserted between §Phase 19i checkpoint and §Phase 19j header with tasks **T366** (edit `Makefile` to add `-timeout=20m` on `test-system` + `test-system-session` recipes + explanatory comments) and **T367** (re-run `make test-system` on post-Phase-19i HEAD + Phase 19j working tree, assert PASS under 20m budget, capture output for §Phase 19 Execution Notes). **Non-ledger posture:** this amendment is an in-flight SE-posted blocker (not a post-implementation four-reviewer finding); §RE-PLAN LEDGER POLICY cycle counting applies only to the post-impl four-reviewer gate (Code Reviewer / Codex Code Reviewer / Quality Reviewer / CISO). Ledger stays at Batch 1 · `1 / 5 cycles used`; four cycles remain. **No board re-approval required:** `Makefile` is outside the LLD-approval-frozen `contracts/` surface (approvals [`3b81fb55`](/AGE/approvals/3b81fb55-de2a-4578-8cb3-0ca9af34ee87) + [`7391ef68`](/AGE/approvals/7391ef68-41b5-434e-b0bf-1d069d784e75) freeze only `specs/008-openbao-provider/contracts/*.md`) and the R13 plan already pre-authorised the Phase 19b contingency — this is a forward-fire of an already-granted contingency allowance, not a new scope introduction. Rollup: **0 new FRs, 0 new user stories, 0 new acceptance criteria, 0 new gates, 0 ledger cycles consumed, 0 board re-approvals triggered. +1 new phase (19b-bis) with 2 new tasks (T366, T367); +1 commit in the SE series (7 fix-level + 1 doc → 8 code commits + 1 doc)**. Post-amendment SE execution ordering: Phase 19b-bis (Makefile) → Phase 19j (M4) → Phase 19k (M5) → Phase 19h (12-gate re-run + §Phase 19 Execution Notes). | Phase 19b-bis (T366, T367) |
 
 ## Appendix B — Cross-Artifact Traceability
 
