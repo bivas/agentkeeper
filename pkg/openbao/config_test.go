@@ -234,7 +234,7 @@ func TestConfig_Validate_AcceptsGoodPathPrefix(t *testing.T) {
 // Config must Validate successfully.
 func TestLoad_NestedSchema_HappyPath(t *testing.T) {
 	yaml := `
-address: "http://openbao:8200"
+address: "https://openbao:8200"
 namespace: "platform/secrets"
 kv:
   mount: "secret"
@@ -261,7 +261,7 @@ tls:
 	cfg, err := Load([]byte(yaml))
 	require.NoError(t, err)
 	require.NotNil(t, cfg)
-	assert.Equal(t, "http://openbao:8200", cfg.Address)
+	assert.Equal(t, "https://openbao:8200", cfg.Address)
 	assert.Equal(t, "platform/secrets", cfg.Namespace)
 	assert.Equal(t, "secret", cfg.KV.Mount)
 	assert.Equal(t, "v2", cfg.KV.Version)
@@ -620,6 +620,7 @@ func TestValidate_TLSClient_RequiresBothCertAndKey(t *testing.T) {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := validConfig()
+			cfg.Address = "https://127.0.0.1:8200"
 			cfg.TLS = tc.cfg
 			err := cfg.Validate()
 			if tc.wantErr {
@@ -650,6 +651,7 @@ func TestValidate_SkipVerifyWithoutCA_Rejected(t *testing.T) {
 // escape hatch for internal environments that need both.
 func TestValidate_SkipVerifyWithCA_Accepted(t *testing.T) {
 	cfg := validConfig()
+	cfg.Address = "https://127.0.0.1:8200"
 	cfg.TLS.SkipVerify = true
 	cfg.TLS.CA.File = "/tmp/ca.pem"
 	require.NoError(t, cfg.Validate())

@@ -262,6 +262,13 @@ func (c *Config) Validate() error {
 			return err
 		}
 	}
+	if strings.HasPrefix(c.Address, "http://") &&
+		(c.TLS.CA.File != "" || c.TLS.Client.CertFile != "" || c.TLS.Client.KeyFile != "") {
+		return fmt.Errorf(
+			"openbao: address %q must use \"https://\" scheme when any TLS material is configured (ca.file / client.cert_file / client.key_file)",
+			c.Address,
+		)
+	}
 	if err := c.TLS.validate(); err != nil {
 		return err
 	}

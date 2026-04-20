@@ -80,6 +80,14 @@ func NewProvider(cfg Config, opts ...Option) (*Provider, error) {
 	// regressions at the transport layer.
 	apiCfg.Timeout = defaultRequestTimeout
 
+	if strings.HasPrefix(cfg.Address, "http://") &&
+		(cfg.TLS.CA.File != "" || cfg.TLS.Client.CertFile != "" || cfg.TLS.Client.KeyFile != "") {
+		return nil, fmt.Errorf(
+			"openbao: address %q must use \"https://\" scheme when any TLS material is configured",
+			cfg.Address,
+		)
+	}
+
 	if err := apiCfg.ConfigureTLS(&api.TLSConfig{
 		CACert:     cfg.TLS.CA.File,
 		ClientCert: cfg.TLS.Client.CertFile,
