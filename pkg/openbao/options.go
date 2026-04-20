@@ -19,6 +19,14 @@ type providerOptions struct {
 	httpClient           *http.Client
 	reauthInitialBackoff time.Duration
 	reauthMaxBackoff     time.Duration
+	// authMethodFactory is the constructor NewProvider invokes to build
+	// the AuthMethod. Defaulted to the production NewAuthMethod; the only
+	// way to override it is via the `test_internal`-tag-guarded
+	// WithAuthMethodFactoryForTest (pkg/openbao/provider_testinject.go)
+	// which never compiles into production builds. Phase 19k / M5 /
+	// FR-019 uses this seam to force a Login() failure deterministically
+	// and observe HMAC-key zeroing without touching lifecycle code.
+	authMethodFactory func(AuthConfig) (AuthMethod, error)
 }
 
 // WithLogger injects a structured logger. If omitted, a no-op logger is used.

@@ -55,13 +55,14 @@ type Provider struct {
 // NewProvider creates an Provider from the given configuration.
 // It validates the config, creates the API client, authenticates, and
 // returns a ready-to-use provider.
-func NewProvider(cfg Config, opts ...Option) (*Provider, error) {
-	if err := cfg.Validate(); err != nil {
+func NewProvider(cfg Config, opts ...Option) (_ *Provider, err error) {
+	if err = cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("openbao: %w", err)
 	}
 
 	o := &providerOptions{
-		logger: zap.NewNop(),
+		logger:            zap.NewNop(),
+		authMethodFactory: NewAuthMethod,
 	}
 	for _, opt := range opts {
 		opt(o)
@@ -114,10 +115,27 @@ func NewProvider(cfg Config, opts ...Option) (*Provider, error) {
 		client.SetNamespace(cfg.Namespace)
 	}
 
-	authMethod, err := NewAuthMethod(cfg.Auth)
+	authMethod, err := o.authMethodFactory(cfg.Auth)
 	if err != nil {
 		return nil, fmt.Errorf("openbao: creating auth method: %w", err)
 	}
+
+	// Phase 19k / M5 (FR-019 memory hygiene, AGE-379): if NewProvider
+	// fails after authMethod is constructed, close it here so any
+	// credential material it holds — specifically the HS256 hmacKey
+	// buffer inside *jwtissuer.Issuer (zeroed by jwtAuth.Close ->
+	// issuer.Close -> zeroBytes) — is wiped deterministically before
+	// we return. On the success path, ownership passes to the
+	// returned *Provider and Provider.Close (line ~745) handles the
+	// same io.Closer type assertion. Non-JWT auth methods do not
+	// implement io.Closer, so this is a no-op for them.
+	defer func() {
+		if err != nil {
+			if closer, ok := authMethod.(io.Closer); ok {
+				_ = closer.Close()
+			}
+		}
+	}()
 
 	otelInstr := newOTelInstrumentationWithLogger(o.meterProvider, o.tracerProvider, o.logger)
 
