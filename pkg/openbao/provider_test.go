@@ -574,6 +574,34 @@ func TestGet_DegradedLifecycle_ReturnsUnavailableWithoutCallingServer(t *testing
 	assert.False(t, serverCalled, "Get() must not hit the network while lifecycle is degraded")
 }
 
+// --- Phase 19j / M4 (AGE-379): invalid-name errors must surface regardless of
+// lifecycle state. spec.md:135-138,165-166 promises "Invalid OpenBao path
+// format (…): Invalid-name error returned" unconditionally; a degraded
+// provider must not mask the invalid-name contract by returning
+// ErrProviderUnavailable first.
+func TestGet_InvalidName_DegradedLifecycle_ReturnsInvalidName(t *testing.T) {
+	serverCalled := false
+	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		serverCalled = true
+		w.WriteHeader(http.StatusOK)
+	})
+
+	client := newTestClient(t, handler)
+	p := newTestProvider(t, client, 2, "")
+	p.lifecycle = &fakeLifecycle{degraded: true}
+
+	_, err := p.Get(context.Background(), "")
+	require.Error(t, err)
+	assert.ErrorIs(t, err, secret.ErrInvalidName,
+		"Get(invalid-name) in Degraded lifecycle must return the invalid-name error "+
+			"(spec.md:135-138,165-166), not ErrProviderUnavailable")
+	assert.NotErrorIs(t, err, secret.ErrProviderUnavailable,
+		"Degraded lifecycle must not mask invalid-name errors — invalid-name is "+
+			"argument validation and is independent of lifecycle state")
+	assert.False(t, serverCalled,
+		"Get() must not hit the network when the name is invalid, regardless of lifecycle")
+}
+
 // --- T073: Provider.Close ---
 
 func TestProviderClose_NilLifecycleNoError(t *testing.T) {

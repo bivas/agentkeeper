@@ -226,6 +226,22 @@ func (p *Provider) Get(ctx context.Context, name string) (secret.SecretValue, er
 	)
 	defer span.End()
 
+	// Phase 19j / M4 (AGE-379): ResolvePath MUST run before the
+	// isOperational() check so invalid-name errors surface regardless of
+	// lifecycle state. spec.md:135-138,165-166 promises
+	// "Invalid OpenBao path format (…): Invalid-name error returned"
+	// unconditionally — a degraded provider must not mask argument
+	// validation behind ErrProviderUnavailable.
+	resolved, err := ResolvePath(name, p.pathPrefix)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		span.SetAttributes(attribute.String("result", "error"))
+		p.otel.getDuration.Record(ctx, time.Since(start).Seconds())
+		p.otel.getTotal.Add(ctx, 1, metric.WithAttributes(resultAttr("error")))
+		return secret.SecretValue{}, err
+	}
+
 	if ok, _ := p.isOperational(); !ok {
 		err := fmt.Errorf("%w: token lifecycle degraded", secret.ErrProviderUnavailable)
 		span.SetAttributes(
@@ -239,7 +255,7 @@ func (p *Provider) Get(ctx context.Context, name string) (secret.SecretValue, er
 		return secret.SecretValue{}, err
 	}
 
-	sv, err := p.get(ctx, name)
+	sv, err := p.get(ctx, name, resolved)
 
 	duration := time.Since(start).Seconds()
 	p.otel.getDuration.Record(ctx, duration)
@@ -260,12 +276,13 @@ func (p *Provider) Get(ctx context.Context, name string) (secret.SecretValue, er
 	return sv, err
 }
 
-func (p *Provider) get(ctx context.Context, name string) (secret.SecretValue, error) {
-	resolved, err := ResolvePath(name, p.pathPrefix)
-	if err != nil {
-		return secret.SecretValue{}, err
-	}
-
+// get performs the actual KV fetch against OpenBao. The resolved path
+// is computed in the caller (Get) — Phase 19j / M4 moved ResolvePath
+// ahead of the isOperational() check so invalid-name errors surface
+// even in the Degraded lifecycle state. `name` is retained here for
+// error wrapping (ErrNotFound surfaces the original logical name to
+// callers, not the prefix-qualified path).
+func (p *Provider) get(ctx context.Context, name, resolved string) (secret.SecretValue, error) {
 	client, err := p.clientForContext(ctx)
 	if err != nil {
 		return secret.SecretValue{}, fmt.Errorf("openbao: cloning client for session context: %w", err)
