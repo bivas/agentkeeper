@@ -6579,6 +6579,657 @@ required before the PE runs Ship-phase validation gates (`make fmt`,
 
 ---
 
+## Phase 19: R6 Merged Four-Reviewer Gate Remediation (AGE-379) ⚠️ BLOCKING
+
+**Authority.** R6 parallel four-reviewer gate on post-Phase-18 HEAD
+`a443e68` returned a merged FAIL: Code Reviewer
+[AGE-375](/AGE/issues/AGE-375) FAIL (1 Critical C1 + 1 High H1 + 2
+Medium M1, M3 — M2 closed in-band per local-board ack `1a7a8282`);
+Codex Code Reviewer [AGE-376](/AGE/issues/AGE-376) stalled (reassigned
+to `local-board` at `11:52Z` via §REVIEWER STALL POLICY
+early-escalation, Task Owner comment `91612537`); Quality Reviewer
+[AGE-377](/AGE/issues/AGE-377) FAIL (2 Critical QC1 + QC2 + 5 Medium
+QM1–QM5 + 1 Low QL1); CISO [AGE-378](/AGE/issues/AGE-378) **PASS**
+(zero findings). Re-plan sub-issue: [AGE-379](/AGE/issues/AGE-379).
+Severity rollup: **2 Critical + 1 High + 7 Medium + 1 Low = 11
+fix-level items, zero deferrals.**
+
+**Ledger gate.** Cycle 1 / 5 appended to the `re-plan-ledger`
+document on [AGE-275](/AGE/issues/AGE-275) **before** the PE
+re-plan commit landed, per AGENTS.md §RE-PLAN LEDGER POLICY. Four
+cycles remain on batch 1 before the 5-cycle HALT escalation. If a
+human-posted manual Codex summary arrives later on AGE-376, its
+findings append to **cycle 1** (the same row) rather than opening
+a new cycle — this is a bounded exception to the
+"one-reviewer-verdict = one-ledger-row" convention, authorized by
+the stall-policy early-escalation.
+
+**Scope boundary.** Phase 19 MAY touch only the files enumerated in
+plan.md §Phase 19 File-Level Edits. Any apparent need outside that
+surface MUST escalate via Task Owner → PE → CTO. See plan.md §Phase
+19 Re-Plan for the full binding description.
+
+**Execution ordering — seven-commit SE series (sequential, no
+parallel) + one optional contingency commit + one history-rewriting
+rebase pass inside Phase 19f:**
+
+1. Phase 19a T331–T335 (H1 — `t.Cleanup(brokerAuditEmitter.Stop)`
+   at 5 system-test call sites): single `test(...)` commit.
+2. Phase 19b T336–T337 (Gate 4 re-verification; optional contingency
+   `fix(Makefile)` commit if Gate 4 still TIMES OUT): verification-
+   only by default, one `fix(...)` commit if and only if the
+   contingency fires.
+3. Phase 19c T338–T343 (QM2 error-text parity + QM3 case-insensitive
+   predicate + two regression tests): single `fix(...)` commit.
+4. Phase 19d T344–T345 (QM4 defensive-mirror comment + QM5
+   `Config.Validate` docstring extension): single `docs(...)` commit.
+5. Phase 19e T346 (M3 + QL1 `.gitignore` `.tmp/` entry): single
+   `chore(...)` commit.
+6. Phase 19g T347 (M1 — flip 23 landed task checkboxes across Phase
+   17a / 17f / 18): single `docs(...)` commit.
+7. Phase 19f T348–T354 (QC1 + QC2 + QM1 — interactive-rebase reword
+   of `eea01f8`, `98894ca`, `a4a3721` + post-rebase SHA/type refresh
+   commit + force-with-lease push): **atomic series** mirroring the
+   Phase 17f CISO C2 atomicity contract. Content-preserving —
+   `git diff phase19-pre-rebase..HEAD` MUST be empty post-rebase.
+   One trailing `docs(...)` commit refreshes Phase 18 Execution
+   Notes SHAs + `build(...)`→`chore(...)` prescriptions in plan.md
+   + tasks.md.
+8. Phase 19h T355–T367 (12-gate re-run on post-Phase-19 HEAD + Phase
+   19 Execution Notes): single `docs(...)` commit — tree diff
+   confined to `specs/008-openbao-provider/tasks.md` only.
+
+Each commit MUST carry the mandatory
+`Co-Authored-By: Paperclip <noreply@paperclip.ing>` trailer and the
+`#ai-powered` subject tag per AGENTS.md commit rules. No interleaved
+commits from other agents may land on the branch between Phase 19a
+and Phase 19h — any interleave re-invokes the AGE-368 §HALT
+protocol. The Task Owner coordinates the quiet window for the Phase
+19f rebase exactly as in Phase 17f. A separate PE doc commit lands
+the `plan.md` + `tasks.md` edits that describe Phase 19 **before**
+the SE starts (this current commit).
+
+### Phase 19a: H1 — AuditEmitter Drain-Goroutine Leak Cleanup ⚠️ BLOCKING
+
+- [ ] T331 [P] [Phase 19a] [H1] **Wire
+      `t.Cleanup(brokerAuditEmitter.Stop)` at
+      `tests/system/broker_helpers_test.go` helper #1 (~line 183).**
+      File: `tests/system/broker_helpers_test.go`. Immediately below
+      the existing `brokerAuditEmitter :=
+      brokersvc.NewAuditEmitter(brokerAuditor, logger, meter)` call,
+      add `t.Cleanup(brokerAuditEmitter.Stop)`. Mirrors the existing
+      `t.Cleanup(func() { _ = brokerAuditor.Close(ctx) })` pattern
+      two lines above. `*service.AuditEmitter.Stop()` takes no
+      arguments and is idempotent-safe via the `close(e.ch) +
+      <-e.done` pattern in
+      `internal/broker/service/audit_emitter.go:76-79`.
+- [ ] T332 [P] [Phase 19a] [H1] **Wire
+      `t.Cleanup(brokerAuditEmitter.Stop)` at
+      `tests/system/broker_helpers_test.go` helper #2 (~line 516).**
+      File: same. Same insertion pattern immediately below the
+      helper-#2 `NewAuditEmitter` call.
+- [ ] T333 [P] [Phase 19a] [H1] **Wire
+      `t.Cleanup(brokerAuditEmitter.Stop)` at
+      `tests/system/broker_helpers_test.go` helper #3 (~line 731).**
+      File: same. Same insertion pattern immediately below the
+      helper-#3 `NewAuditEmitter` call.
+- [ ] T334 [P] [Phase 19a] [H1] **Wire
+      `t.Cleanup(brokerAuditEmitter.Stop)` at
+      `tests/system/us4_identity_audit_test.go` (~line 136).** File:
+      `tests/system/us4_identity_audit_test.go`. Same insertion
+      pattern below the `NewAuditEmitter` call.
+- [ ] T335 [P] [Phase 19a] [H1] **Wire
+      `t.Cleanup(brokerAuditEmitter.Stop)` at
+      `tests/system/us5_identity_security_test.go` (~line 157).**
+      File: `tests/system/us5_identity_security_test.go`. Same
+      insertion pattern below the `NewAuditEmitter` call.
+
+**Phase 19a checkpoint.** T331–T335 land in a **single**
+`test(008-openbao-provider): #ai-powered phase 19a add
+t.Cleanup(brokerAuditEmitter.Stop) at 5 system-test call sites
+(H1 AGE-379)` commit. Tree diff confined to three test files. Unit
+tests (`make test-unit`) pass; `make fmt` and `make lint` clean.
+
+### Phase 19b: C1 — Gate 4 Re-Verification (Contingency-Only Commit) ⚠️ BLOCKING
+
+- [ ] T336 [Phase 19b] [C1] **Run `make test-system` on
+      post-Phase-19a HEAD.** Capture the full test-system output to
+      a scratch file under `.tmp/` (the `.gitignore` directive
+      landed in Phase 19e covers this, but Phase 19b runs **before**
+      Phase 19e — use a local scratch location such as
+      `/tmp/phase19b-test-system-<timestamp>.log` instead, to avoid
+      introducing an uncommitted working-tree file the rebase would
+      have to stash). Expected: PASS within the default 10-minute
+      `go test` timeout after the H1 goroutine leak closure. If the
+      run PASSes, record the full output for Phase 19h's §Phase 19
+      Execution Notes and **proceed to Phase 19c** with **no tree
+      edit** landing from Phase 19b.
+- [ ] T337 [Phase 19b] [C1] **CONTINGENCY ONLY — raise
+      `test-system` timeout.** Only if T336 TIMES OUT despite H1
+      closure. File: `Makefile`. Modify the `test-system` target
+      from `$(GO) test $(GOFLAGS) -race -count=1 -tags=system
+      ./tests/system/... ./internal/...` to add a bounded
+      `-timeout XXm` flag (pick the minimum multiple of 5m that
+      passes locally — typically 15m). Add a comment immediately
+      above the target naming the re-plan issue and the justification
+      — e.g. `# Timeout raised from the implicit 10m default by
+      Phase 19b (AGE-379 / C1) because H1 closure alone did not
+      restore Gate 4 PASS within 10m; see plan.md §Phase 19
+      Decision — C1 / H1 coupling.` Re-run `make test-system` and
+      verify PASS under the raised budget. Commit via
+      `fix(008-openbao-provider): #ai-powered phase 19b raise
+      test-system timeout to XXm — H1 closure alone insufficient
+      (C1 AGE-379)`.
+
+**Phase 19b checkpoint.** Default branch: T336 PASSes with no tree
+edit; `make test-system` output captured for §Phase 19 Execution
+Notes. Contingency branch: T337 fires, one `fix(Makefile)` commit
+lands, `make test-system` PASSes under the raised timeout, both the
+original-timeout-failure output and the new-timeout-pass output are
+captured for §Phase 19 Execution Notes. Either way, C1 is closed
+before Phase 19c starts.
+
+### Phase 19c: QM2 + QM3 — Case-Insensitive Scheme Predicate + Error-Text Parity ⚠️ BLOCKING
+
+- [ ] T338 [P] [Phase 19c] [QM3] **Failing unit test —
+      `Config.Validate()` rejects upper-case scheme with TLS
+      material.** File: `pkg/openbao/config_test.go`. Add
+      `TestValidate_HTTPUpperCase_With_TLSMaterial_Rejected`. Build
+      a minimally-valid `Config` with `Address:
+      "HTTP://openbao:8200"` + `TLS.CA.File: "/etc/ca.pem"`. Assert
+      `cfg.Validate()` returns a non-nil error whose `Error()`
+      contains all three substrings: `"https://"`, `"TLS material"`,
+      and `"ca.file"` (the `"ca.file"` assertion transitively
+      verifies T340's error-text parity with `provider.go`). MUST
+      fail on pre-T340/T341 HEAD (byte-case-sensitive predicate
+      lets `"HTTP://..."` pass through `Validate()` today); PASSes
+      after T340 lands.
+- [ ] T339 [P] [Phase 19c] [QM3] **Failing unit test — `NewProvider`
+      rejects upper-case scheme with TLS material (belt-and-
+      suspenders).** File: `pkg/openbao/provider_test.go`. Add
+      `TestNewProvider_HTTPUpperCase_With_TLSMaterial_Rejected`.
+      Build a `Config` literal with `Address:
+      "HTTP://openbao:8200"` + a non-empty `TLS.CA.File` path
+      string (file need not exist). Call
+      `NewProvider(cfg)` (signature: `NewProvider(cfg Config, opts
+      ...Option) (*Provider, error)` — **no `context.Context`
+      argument**; see Phase 18 T323 mirror-isolation caveat). Assert
+      `(provider, err) == (nil, <non-nil>)` and `err.Error()`
+      contains all three substrings (`"https://"`,
+      `"TLS material"`, `"ca.file"`). Same mirror-isolation caveat
+      as T323 — this is a belt-and-suspenders integration test; it
+      cannot isolate T341's `provider.go` mirror from T340's
+      `Config.Validate()` primary predicate. T326's independent
+      coverage remains via Phase 17g Gate 11 (tasks.md T321a).
+- [ ] T340 [Phase 19c] [QM3] **Implement case-insensitive scheme
+      predicate in `Config.Validate()`.** File:
+      `pkg/openbao/config.go`. At the current source line ~265,
+      replace:
+      ```go
+      if strings.HasPrefix(c.Address, "http://") &&
+      ```
+      with:
+      ```go
+      if strings.HasPrefix(strings.ToLower(c.Address), "http://") &&
+      ```
+      `strings` is already imported via `validateMountPath`; no
+      import edit needed. After this edit plus T341, T338 flips to
+      PASS.
+- [ ] T341 [Phase 19c] [QM3 + QM2] **Implement case-insensitive
+      scheme predicate + error-text parity in `provider.go`
+      defensive mirror.** File: `pkg/openbao/provider.go`. Two
+      coordinated edits at the current source lines ~83-89:
+      1. Wrap the `cfg.Address` argument in `strings.ToLower(...)`
+         (QM3): replace
+         `if strings.HasPrefix(cfg.Address, "http://") &&` with
+         `if strings.HasPrefix(strings.ToLower(cfg.Address), "http://") &&`.
+      2. Extend the `fmt.Errorf` format string to match
+         `Config.Validate`'s error text byte-for-byte (QM2) — append
+         the `(ca.file / client.cert_file / client.key_file)` hint
+         suffix so `provider.go` emits:
+         ```go
+         return nil, fmt.Errorf(
+             "openbao: address %q must use \"https://\" scheme when any TLS material is configured (ca.file / client.cert_file / client.key_file)",
+             cfg.Address,
+         )
+         ```
+      Post-edit, both predicate sites produce identical user-facing
+      error text (modulo the variable-name difference between
+      `c.Address`/`cfg.Address`, which is captured by `%q` so the
+      observable output is identical). `strings` is already imported
+      at `pkg/openbao/provider.go:11`; no import edit needed.
+- [ ] T342 [Phase 19c] [QM3 verification] **Run targeted unit
+      tests.** Execute:
+      ```bash
+      go test ./pkg/openbao/... -run \
+        '^TestValidate_HTTP_With_|^TestValidate_HTTPUpperCase_With_|^TestValidate_HTTPS_With|^TestValidate_HTTP_Without|^TestNewProvider_HTTP_With_|^TestNewProvider_HTTPUpperCase_With_'
+      ```
+      All 6 Phase 18 tests + 2 Phase 19c tests = **8 tests PASS**
+      post-T340/T341.
+- [ ] T343 [Phase 19c] [QM3 + QM2 verification] **Full `make test`
+      + `make lint` green.** Confirm no regressions across the
+      broader pkg/openbao suite or elsewhere. `make lint` MUST stay
+      clean — no lint-silencer additions tolerated for the
+      `strings.ToLower` wrap.
+
+**Phase 19c checkpoint.** T338–T343 land in a **single**
+`fix(008-openbao-provider): #ai-powered phase 19c case-insensitive
+scheme predicate (QM3) + provider.go error-text parity (QM2) +
+regression tests (AGE-379)` commit. Tree diff: four files
+(`pkg/openbao/config.go`, `pkg/openbao/provider.go`,
+`pkg/openbao/config_test.go`, `pkg/openbao/provider_test.go`).
+
+### Phase 19d: QM4 + QM5 — Defensive-Mirror Comment + Config.Validate Docstring ⚠️ BLOCKING
+
+- [ ] T344 [P] [Phase 19d] [QM5] **Extend `Config.Validate`
+      docstring to name the CISO criterion #2 scheme-predicate
+      invariant.** File: `pkg/openbao/config.go`. Rewrite the
+      docstring at the current source lines 246-249 — preserve the
+      existing `// Validate checks that the Config is complete and
+      self-consistent per the post-FR-090 schema. Timeout /
+      HealthTimeout are not validated here because they are no
+      longer operator-tunable (defaultRequestTimeout /
+      defaultHealthTimeout constants cover both).` text and append
+      a new paragraph citing CISO criterion #2. Suggested wording
+      (SE may refine but semantics MUST match):
+      ```go
+      // Validate also enforces the CISO criterion #2 scheme predicate:
+      // any Address using the http:// scheme is rejected when TLS
+      // material is configured (TLS.CA.File, TLS.Client.CertFile, or
+      // TLS.Client.KeyFile non-empty), so provisioned-but-unused mTLS
+      // material cannot silently co-exist with a plaintext transport.
+      // See specs/008-openbao-provider/plan.md §Phase 18 Decision.
+      ```
+- [ ] T345 [P] [Phase 19d] [QM4] **Add explanatory comment above
+      the `provider.go` defensive-mirror predicate.** File:
+      `pkg/openbao/provider.go`. Insert a multi-line `//` comment
+      block immediately above the defensive-mirror predicate at
+      the current source lines ~83 (after the `apiCfg.Timeout =
+      defaultRequestTimeout` line + blank separator, before the
+      `if strings.HasPrefix(strings.ToLower(cfg.Address), ...)`
+      block). Suggested wording (SE may refine but semantics MUST
+      match):
+      ```go
+      // Defensive mirror of the CISO criterion #2 scheme predicate
+      // from Config.Validate (see specs/008-openbao-provider/plan.md
+      // §Phase 18 Decision §Point 2 and Phase 18b T326). Under the
+      // current NewProvider shape cfg.Validate() fires first at the
+      // cfg.Validate() call above, so this mirror is defensive-only
+      // in the happy path; its active role arises if a future
+      // refactor removes the Validate() call from NewProvider or
+      // moves the scheme predicate out of Validate(). Phase 17g
+      // Gate 11 (two-hit rg static scan across config.go +
+      // provider.go) provides the dual-site drift detection.
+      ```
+
+**Phase 19d checkpoint.** T344 + T345 land in a **single**
+`docs(008-openbao-provider): #ai-powered phase 19d document
+scheme-predicate invariant (QM5 docstring + QM4 defensive-mirror
+comment) (AGE-379)` commit. Both edits are comment-only — zero
+behavioral change, full `make test` green, `make lint` clean.
+Tree diff: two files.
+
+### Phase 19e: M3 + QL1 — Commit `.gitignore` `.tmp/` Scratch Directive ⚠️ BLOCKING
+
+- [ ] T346 [Phase 19e] [M3 + QL1] **Land the `.gitignore` working-
+      tree diff as a standalone `chore(...)` commit.** File:
+      `.gitignore`. The existing working-tree diff (append `.tmp/`
+      plus a two-line explanatory comment block at the bottom of
+      the file) is the canonical artifact. Stage via `git add
+      .gitignore`, verify `git diff --cached` shows **only** the
+      expected three added lines (comment + comment + `.tmp/`
+      entry), and commit with the message
+      `chore(008-openbao-provider): #ai-powered phase 19e add .tmp/
+      scratch directive to .gitignore (M3 / QL1 AGE-379)`. Tree
+      diff confined to `.gitignore` only.
+
+**Phase 19e checkpoint.** Working tree clean post-commit. `git
+status` shows no tracked file drift. QL1 is closed transitively.
+
+### Phase 19g: M1 — Flip 23 Landed Task Checkboxes ⚠️ BLOCKING
+
+- [ ] T347 [Phase 19g] [M1] **Flip 23 task checkboxes in
+      tasks.md.** File: `specs/008-openbao-provider/tasks.md`. Flip
+      `[ ]` → `[X]` for exactly the following 23 task IDs (one
+      checkbox flip per task):
+
+      **Phase 17a (7 flips — tree edits landed in `4d6354c` and
+      `5a93dfe`):**
+      - T279 [C1] Flip overlay scheme — both `:20` and `:35`
+      - T279a [C1] NetworkPolicy egress conditional check (CISO
+        criterion #4)
+      - T280 [M2] Delete orphan `secret.yaml`
+      - T281 [M2] Remove from kustomization
+      - T282 [C1 + M2] Regenerate golden manifest
+      - T283 [M2] Update overlay README Contents table
+      - T284 [C1] Add overlay-scheme tripwire lint + sibling sweep
+
+      **Phase 17f (10 flips — tree edits landed in the `8b03b68`
+      rebase + Execution Notes commit + the `phase17-pre-rebase`
+      annotated tag):**
+      - T303 [C2] Tag safety anchor
+      - T304 [C2] Capture pre-rewrite git log
+      - T305 [C2] Execute `git rebase -i ad3fa01`
+      - T306 [C2] Capture post-rewrite git log
+      - T307 [C2] Verify CISO tree-only integrity check
+      - T308 [L2] Flip 48 tasks.md checkboxes
+      - T308a [L1-extended] L1 artifact refresh commit
+      - T309 [C2] Record Phase 17 Execution Notes
+      - T310 [C2] SHA-pin refresh scan
+      - T311 [C2] Force-with-lease push
+
+      **Phase 18a / 18b / 18c (6 flips — tree edits landed in
+      `4fef9b5`, `98894ca`, `a4a3721`):**
+      - T322 [Phase 18a] Failing unit test — `Config.Validate()`
+        rejects `http://` + TLS material
+      - T323 [Phase 18a] Failing unit test — `NewProvider` rejects
+        `http://` + TLS material end-to-end
+      - T324 [Phase 18a] Regression-guard unit tests
+      - T325 [Phase 18b] Implement scheme predicate in
+        `Config.Validate()`
+      - T326 [Phase 18b] Implement defensive scheme check in
+        `provider.go`
+      - T327 [Phase 18c] Add `make overlay-scheme-check` target
+
+      **Deliberately NOT flipped (18 checkboxes left `[ ]`):**
+      - 12-gate battery (12): T312, T313, T314, T315, T316, T317,
+        T318, T319, T320, T321, T321a, T321b — these flip only
+        after Phase 19h's clean 12-gate re-run on post-Phase-19
+        HEAD.
+      - Pre-existing older-phase stale (6): T125, T154, T164,
+        T198, T205, T206 — carried forward from earlier phases
+        (R3 / R4 / R5 / R5-v3 / F5-extension); out-of-scope for
+        Phase 19 / R6 remediation; left for a future policy-wide
+        sweep if commissioned.
+
+      Post-flip: the 23 enumerated task IDs above MUST each show
+      `[X]`; the 18 deliberately-not-flipped IDs (T312–T321b +
+      T125 / T154 / T164 / T198 / T205 / T206) MUST still show
+      `[ ]`. Phase 19's own task checkboxes (T331–T367) are
+      out-of-scope for T347 and are flipped during their
+      respective phase execution per the standard pattern.
+      Verification commands (capture both blocks into §Phase 19
+      Execution Notes T367):
+      ```bash
+      # pre-T347: every target ID must be [ ]
+      for tid in T279 T279a T280 T281 T282 T283 T284 \
+                 T303 T304 T305 T306 T307 T308 T308a T309 T310 T311 \
+                 T322 T323 T324 T325 T326 T327; do
+        rg -c "^- \[ \] ${tid} " specs/008-openbao-provider/tasks.md \
+          | awk -v t="$tid" '{printf "%s: %s\n", t, $0}'
+      done
+      # expect every line to end in ": 1" (23 lines total)
+
+      # post-T347: every target ID must be [X]
+      for tid in T279 T279a T280 T281 T282 T283 T284 \
+                 T303 T304 T305 T306 T307 T308 T308a T309 T310 T311 \
+                 T322 T323 T324 T325 T326 T327; do
+        rg -c "^- \[X\] ${tid} " specs/008-openbao-provider/tasks.md \
+          | awk -v t="$tid" '{printf "%s: %s\n", t, $0}'
+      done
+      # expect every line to end in ": 1" (23 lines total)
+
+      # post-T347 negative assertion: every deliberately-not-flipped
+      # target must remain [ ]
+      for tid in T312 T313 T314 T315 T316 T317 T318 T319 T320 T321 \
+                 T321a T321b T125 T154 T164 T198 T205 T206; do
+        rg -c "^- \[ \] ${tid} " specs/008-openbao-provider/tasks.md \
+          | awk -v t="$tid" '{printf "%s: %s\n", t, $0}'
+      done
+      # expect every line to end in ": 1" (18 lines total)
+      ```
+
+**Phase 19g checkpoint.** T347 lands in a **single**
+`docs(008-openbao-provider): #ai-powered phase 19g flip 23 landed
+Phase 17a / 17f / 18 task checkboxes (M1 AGE-379)` commit. Tree
+diff confined to `specs/008-openbao-provider/tasks.md` only. The
+commit body enumerates the 23 flipped task IDs.
+
+### Phase 19f: QC1 + QC2 + QM1 — Atomic Interactive Rebase Reword ⚠️ BLOCKING — SEQUENTIAL
+
+**Binding contract.** Mirror the Phase 17f atomic-rebase contract
+endorsed by the CISO under AGE-358 comment `88a13fc4` §4 exactly.
+`git diff phase19-pre-rebase..HEAD` MUST be empty post-rebase
+(tree-content preserved, only SHAs + commit messages change). Land
+the post-rebase `build(...)` → `chore(...)` and SHA-reference
+refresh in a **single** trailing `docs(...)` commit.
+
+- [ ] T348 [Phase 19f] [QC1 + QC2 + QM1] **Tag safety anchor.**
+      Create an annotated tag `phase19-pre-rebase` on the current
+      `008-openbao-provider` HEAD (the commit produced by Phase
+      19g). Record the anchor SHA into §Phase 19 Execution Notes
+      (written by T367). Command:
+      ```bash
+      git tag -a phase19-pre-rebase -m "Phase 19 pre-rebase anchor (AGE-379 R6 remediation)" HEAD
+      ```
+- [ ] T349 [Phase 19f] [QC1 + QC2 + QM1] **Capture pre-rewrite git
+      log.** Record `git log --format='%H %s%n  trailer:
+      %(trailers:key=Co-Authored-By)' eea01f8~1..HEAD` output into
+      a local scratch file (e.g.
+      `/tmp/phase19f-pre-log-<timestamp>.txt`). This is the
+      pre-rebase SHA-and-subject timeline + trailer snapshot; the
+      CISO reviewer uses it as the delta-review anchor.
+- [ ] T350 [Phase 19f] [QC1 + QC2 + QM1] **Execute `git rebase -i
+      eea01f8^`.** Flip `pick` → `reword` on exactly three lines,
+      leaving every other line as `pick`:
+      - `eea01f8` → append canonical trailer:
+        ```
+        docs(organization): #ai-powered codify re-plan cycle-cap governance across CTO, PE, and Task Owner
+
+        <preserved existing body>
+
+        Co-Authored-By: Paperclip <noreply@paperclip.ing>
+        ```
+      - `98894ca` → replace non-canonical trailer:
+        ```
+        feat(008-openbao-provider): #ai-powered implement Phase 18b scheme predicate + defensive mirror (T325-T326)
+
+        <preserved existing body>
+
+        Co-Authored-By: Paperclip <noreply@paperclip.ing>
+        ```
+        (drop the `Co-Authored-By: Paperclip <paperclip@bivas.dev>`
+        line exactly; append the canonical line; preserve every
+        other body line.)
+      - `a4a3721` → rewrite subject `build(...)` → `chore(...)`:
+        ```
+        chore(008-openbao-provider): #ai-powered phase 18 add make overlay-scheme-check target (AGE-275 Option A)
+
+        <preserved existing body>
+
+        Co-Authored-By: Paperclip <noreply@paperclip.ing>
+        ```
+
+      No other commit is touched. Every intervening + subsequent
+      commit (`4fef9b5`, `a443e68`, plus all Phase 19a/19b/19c/19d/
+      19e/19g commits landed on top) stays `pick` and replays with
+      identical trees + messages on new parent SHAs.
+- [ ] T351 [Phase 19f] [QC1 + QC2 + QM1] **Capture post-rewrite git
+      log.** Record the fresh `git log --format='%H %s%n  trailer:
+      %(trailers:key=Co-Authored-By)' eea01f8'~1..HEAD` output
+      (where `eea01f8'` is the post-rebase equivalent SHA) into a
+      second scratch file (e.g.
+      `/tmp/phase19f-post-log-<timestamp>.txt`). Subjects + order
+      MUST match T349 modulo the three reworded lines; SHAs MUST
+      all be fresh. Assert:
+      - Every commit carries `Co-Authored-By: Paperclip
+        <noreply@paperclip.ing>` (zero empty trailers, zero
+        `paperclip@bivas.dev` addresses).
+      - `git log --format='%s' eea01f8'~1..HEAD | rg '^build\('`
+        emits zero lines (no `build(...)` types survived the
+        rebase).
+- [ ] T352 [Phase 19f] [QC1 + QC2 + QM1] **Verify CISO tree-only
+      integrity check.** Run `git diff --stat
+      phase19-pre-rebase..HEAD`. Output MUST be **empty** (zero
+      bytes of diff across the rewritten range). Record the command
+      + empty-output proof into §Phase 19 Execution Notes (T367).
+      If any diff surfaces, HALT — a non-empty diff violates the
+      binding CISO C2 atomicity contract; fix the rebase (abort,
+      reset to `phase19-pre-rebase`, re-run) before proceeding.
+- [ ] T353 [Phase 19f] [QC1 + QC2 + QM1] **Post-rebase SHA/type
+      refresh commit.** Land a **single** trailing `docs(...)`
+      commit editing exactly two files:
+
+      `specs/008-openbao-provider/tasks.md`:
+      1. Replace every `eea01f8`-prefix SHA reference with the
+         post-rebase SHA. Scan before + after with
+         `rg '\beea01f8\b' specs/008-openbao-provider/tasks.md` —
+         both passes MUST agree on the new SHA count + location.
+      2. Replace the Phase 18 Execution Notes `$ git log` block at
+         the current lines ~6984-6985:
+         - `a4a37213580c80f99e0196f49ae2352fe16de4a6 build(008-openbao-provider): ...`
+           → `<new-SHA> chore(008-openbao-provider): ...`
+         - `98894ca8a02830c44b3bc5f8ab557b1dabc2f7a5 feat(008-openbao-provider): ...`
+           → `<new-SHA> feat(008-openbao-provider): ...`
+         Preserve all formatting + surrounding prose.
+      3. Change `build(008-openbao-provider): ...` →
+         `chore(008-openbao-provider): ...` in §Phase 18
+         Execution Ordering item 3 (around line 6309 / T327 final
+         commit-message block around lines 6490-6492).
+
+      `specs/008-openbao-provider/plan.md`:
+      1. Change `build(008-openbao-provider): #ai-powered phase 18
+         add make overlay-scheme-check target (AGE-275 Option A)`
+         → `chore(008-openbao-provider): #ai-powered phase 18 add
+         make overlay-scheme-check target (AGE-275 Option A)` in
+         §Phase 18 Execution Ordering item 3 (around line
+         2089-2091).
+
+      Commit message:
+      `docs(008-openbao-provider): #ai-powered phase 19f refresh
+      Phase 18 execution-notes SHAs + update plan/tasks build→chore
+      prescriptions post-rebase (AGE-379)`. Tree diff confined to
+      those two files — **no Makefile, test, or production-code
+      edits** in this commit.
+- [ ] T354 [Phase 19f] [QC1 + QC2 + QM1] **Force-with-lease push.**
+      Execute `git push --force-with-lease origin
+      008-openbao-provider`. One shot; no retry loops. `main` is
+      untouched. The Task Owner coordinates the push window so
+      in-flight reviewer work on any open sub-issue does not get
+      orphaned mid-review.
+
+**Phase 19f checkpoint.** `phase19-pre-rebase` tag preserved
+locally; `git log --oneline eea01f8'~..HEAD` shows reworded
+subjects on three lines with fresh SHAs; empty `git diff --stat
+phase19-pre-rebase..HEAD`; one trailing `docs(...)` commit
+refreshes plan.md + tasks.md prescriptions + Phase 18 Execution
+Notes SHAs; `origin/008-openbao-provider` matches local HEAD.
+
+### Phase 19h: Post-Phase-19 Gate — 12-Gate Re-Run + Execution Notes ⚠️ BLOCKING
+
+Run the full 12-gate battery from §Phase 17g on post-Phase-19 HEAD
+(the post-rebase HEAD produced by T354). Gate scopes are unchanged
+from Phase 17g / Phase 18; record raw output for each into §Phase
+19 Execution Notes (T367).
+
+- [ ] T355 [Phase 19h] **Gate 1 — `make fmt` clean.** `gofmt -s -w
+      .` + `goimports -l .` yield empty stdout. Capture stderr if
+      non-empty.
+- [ ] T356 [Phase 19h] **Gate 2 — `make lint` zero warnings.**
+      `golangci-lint run ./...` exits 0 with zero warnings. Capture
+      full output.
+- [ ] T357 [Phase 19h] **Gate 3 — `make test-unit` PASS.** Includes
+      Phase 19c's two new regression tests
+      (`TestValidate_HTTPUpperCase_With_TLSMaterial_Rejected`,
+      `TestNewProvider_HTTPUpperCase_With_TLSMaterial_Rejected`).
+      Capture full output.
+- [ ] T358 [Phase 19h] **Gate 4 — `make test-system` PASS.**
+      Expected PASS within default 10-min timeout after H1 closure
+      (Phase 19a); if Phase 19b fallback fired, run under the raised
+      timeout from T337. Capture full output.
+- [ ] T359 [Phase 19h] **Gate 5 — `make kustomize-check` PASS.**
+      Golden-diff unchanged (no overlay edits in Phase 19).
+- [ ] T360 [Phase 19h] **Gate 6 — `make vulncheck` zero
+      High/Critical.** `govulncheck ./...` (or the pinned toolchain
+      equivalent) exits 0.
+- [ ] T361 [Phase 19h] **Gate 7 — FR-103 tripwire.** Run the
+      Phase-17a-authored tripwire script; expected PASS.
+- [ ] T362 [Phase 19h] **Gate 8 — FR-101 tripwire.** Run the
+      Phase-16b-authored GHCR image-pin tripwire; expected PASS.
+- [ ] T363 [Phase 19h] **Gate 9 — `make overlay-scheme-check`
+      PASS.** Phase-18c Makefile target unchanged; expected PASS.
+- [ ] T364 [Phase 19h] **Gate 10 sub-i — Phase 17g reviewer-facing
+      CISO tree-only integrity check.** Unchanged.
+- [ ] T365 [Phase 19h] **Gate 10 sub-ii — canonical proof range
+      `git diff --stat phase17-pre-rebase..5a93dfe`.** Empty output
+      expected. The `5a93dfe` reference is **upstream of `eea01f8`**
+      and therefore unaffected by the Phase 19f rebase — no SHA
+      refresh required for this gate.
+- [ ] T366 [Phase 19h] **Gate 11 — CISO criterion #2 two-hit `rg`
+      assertion.** Unchanged pattern (`'strings.HasPrefix\(.*,
+      "http://"\)'` or equivalent) — the QM3 `strings.ToLower`
+      wrap preserves the literal `"http://"` so the pattern still
+      matches at both sites. Expected ≥2 hits across
+      `pkg/openbao/config.go` + `pkg/openbao/provider.go` + zero
+      lint-silencer siblings. Gate 12 atomicity check: verify no
+      interleaved commits landed during the Phase 19f window via
+      `git log --format='%H %s' phase19-pre-rebase..HEAD` inspection
+      against the expected one-commit ledger (T353 only).
+- [ ] T367 [Phase 19h] **Record Phase 19 Execution Notes.** File:
+      `specs/008-openbao-provider/tasks.md`. Append a new
+      `### Phase 19 Execution Notes — AGE-379 R6 remediation
+      evidence` sub-section immediately after the existing `###
+      Phase 18 Execution Notes — AGE-275 Option A evidence` block
+      (mirror the §Phase 17 / §Phase 18 Execution Notes format —
+      sub-headings per task/phase, fenced code blocks for command
+      output). Capture:
+
+      (i) **Phase 19a H1 evidence** — `go test -count=1 -tags=system
+      ./tests/system/...` goroutine-dump diff between pre-Phase-19a
+      and post-Phase-19a runs (stuck drain goroutines pre → zero
+      post).
+
+      (ii) **Phase 19b C1 evidence** — raw `make test-system`
+      output on post-Phase-19a HEAD. If default branch (PASS within
+      10m), just the success line + duration. If contingency branch
+      (T337 fired), include the original 10m TIMEOUT output + the
+      new raised-timeout PASS output + the Makefile diff.
+
+      (iii) **Phase 19c QM2 + QM3 evidence** — `go test
+      ./pkg/openbao/... -run
+      '^TestValidate_HTTP_With_|^TestValidate_HTTPUpperCase_With_|^TestValidate_HTTPS_With|^TestValidate_HTTP_Without|^TestNewProvider_HTTP_With_|^TestNewProvider_HTTPUpperCase_With_'`
+      full PASS output (8 tests PASS). Plus `diff -u
+      <pre-T341>/provider.go:85-88 <post-T341>/provider.go:85-88`
+      showing the error-text parity edit byte-for-byte.
+
+      (iv) **Phase 19f atomic rebase evidence** — the
+      `phase19-pre-rebase` anchor SHA, the T349 pre-rewrite log
+      block (verbatim), the T351 post-rewrite log block (verbatim
+      with post-rebase SHAs + canonical trailers), the T352
+      empty-diff proof block (`git diff --stat
+      phase19-pre-rebase..HEAD` + empty output), and the T353
+      SHA/type refresh commit SHA.
+
+      (v) **Phase 19g M1 evidence** — pre + post `rg -c '^[- ]*\[
+      \]' specs/008-openbao-provider/tasks.md` counts (41 → 18);
+      the 23-item flipped list (verbatim from the T347 commit
+      body).
+
+      (vi) **12-gate re-run evidence (T355–T366)** — one fenced
+      block per gate with the exact command + truncated output
+      proving PASS. For Gate 4, include the full duration from
+      T358 (so future reviewers can observe whether the H1 closure
+      kept us under the default 10-min budget or whether the
+      contingency raised it).
+
+      T367 lands in a **single**
+      `docs(008-openbao-provider): #ai-powered phase 19h 12-gate
+      re-run evidence + Phase 19 Execution Notes (AGE-379)` commit.
+      Tree diff confined to `specs/008-openbao-provider/tasks.md`
+      only.
+
+**Phase 19h checkpoint.** T355–T367 complete; §Phase 19 Execution
+Notes captures items (i)–(vi) with verbatim command output; all 12
+gates PASS on post-Phase-19 HEAD. Task Owner is authorized to
+re-invoke the parallel four-reviewer gate (Code Reviewer + Codex
+Code Reviewer + Quality Reviewer + CISO) as cycle **R7** on the
+same HEAD. Zero findings at any severity across all four lanes is
+required before the PE runs Ship-phase validation gates (`make
+fmt`, `make lint`, `make test-unit`, `make test-system`, `make
+vulncheck`).
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
