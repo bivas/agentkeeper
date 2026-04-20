@@ -6493,7 +6493,7 @@ Option A)` commit.
 
 ### Phase 18d: Gate-Wording Fixes + Execution Notes ⚠️ BLOCKING
 
-- [ ] T328 [Phase 18d] **Fix T321 Gate 10 sub-ii proof-range wording.**
+- [X] T328 [Phase 18d] **Fix T321 Gate 10 sub-ii proof-range wording.**
       File: `specs/008-openbao-provider/tasks.md`. **Note: this edit is
       already landed in the PE doc commit that precedes Phase 18** (the
       commit that carries this Phase 18 section). T328's role in the SE
@@ -6504,7 +6504,7 @@ Option A)` commit.
       drift is found versus plan.md §Phase 18 gate-reconciliation
       description, open a sub-issue on the coordination issue rather
       than silently editing (AGE-368 §HALT trigger).
-- [ ] T329 [Phase 18d] **Fix T321a Gate 11 wording to match new
+- [X] T329 [Phase 18d] **Fix T321a Gate 11 wording to match new
       enforcement locations.** File:
       `specs/008-openbao-provider/tasks.md`. Same verification-only
       shape as T328: re-read T321a after the PE doc commit lands and
@@ -6514,7 +6514,7 @@ Option A)` commit.
       is found versus plan.md §Phase 17g Gate 11 / §Phase 18
       gate-reconciliation description, open a sub-issue rather than
       silently editing (AGE-368 §HALT trigger).
-- [ ] T330 [Phase 18d] **Record Phase 18 execution evidence.** File:
+- [X] T330 [Phase 18d] **Record Phase 18 execution evidence.** File:
       `specs/008-openbao-provider/tasks.md`. Append a new
       `### Phase 18 Execution Notes — AGE-275 Option A evidence`
       sub-section immediately after the existing `### Phase 17
@@ -6916,3 +6916,225 @@ This proof is captured against the pre-rebase anchor tag
 commits (T308 checkbox flip, T308a FR-060 refresh) are deliberately
 outside the proof range (they land AFTER `phase17-pre-rebase..HEAD`
 advances past the rebase tip).
+
+---
+
+### Phase 18 Execution Notes — AGE-275 Option A evidence
+
+This section is populated by Phase 18d T330 (AGE-373). It mirrors the
+§Phase 17 Execution Notes format: one sub-heading per task (or gate)
+plus fenced code blocks carrying verbatim command output. The four
+Phase 18 commits land atomically per the Phase 18 board mandate; the
+doc commit carrying this section is itself the fourth of the series.
+
+#### T328 [Phase 18d] — Gate 10 sub-ii proof-range wording verification
+
+Re-read of tasks.md T321 Gate 10 sub-ii (at lines 6216–6231 in the
+pre-T330 tree, shifted by T330's append) confirms the canonical proof
+range is `git diff --stat phase17-pre-rebase..5a93dfe` — **not**
+`..HEAD`. The clause explicitly documents that trailing `docs(...)`
+commits from T308, T308a, and any Phase 18 doc commit land outside
+the proof range per the T307 carve-out, and that `..HEAD` is expected
+to be non-empty today because HEAD has advanced past the rebase tip.
+The fresh-clone fallback — use the recorded SHA pair `c3a23b5..5a93dfe`
+directly — is also present. Verdict: **no drift versus plan.md §Phase
+18 gate-reconciliation description**; T328 closure is verification-only
+with no tree edit to the T321 wording (per the T328 contract — any
+drift would trigger the AGE-368 §HALT protocol and a sub-issue on the
+coordination issue, not a silent edit).
+
+#### T329 [Phase 18d] — Gate 11 assertion-locations wording verification
+
+Re-read of tasks.md T321a Gate 11 (at lines 6232–6252 in the pre-T330
+tree) confirms:
+
+- The `rg -n 'strings.HasPrefix\(c?f?g?\.?Address, "http://"\)' pkg/openbao/`
+  pattern is present and asserts **at least two hits** — one inside
+  `pkg/openbao/config.go`'s `Config.Validate()` (primary enforcement,
+  T325) and one inside `pkg/openbao/provider.go` immediately above the
+  `ConfigureTLS` call (defensive mirror, T326).
+- The lint-silencer sibling scan —
+  `rg -n "// NOSONAR|// nolint:|// nosec" pkg/openbao/config.go pkg/openbao/provider.go`
+  — is extended across **both** files with a zero-hit assertion.
+- The pre-Phase-18 failure mode + AGE-368 §HALT escalation path is
+  documented.
+
+Verdict: **no drift versus plan.md §Phase 17g Gate 11 / §Phase 18
+gate-reconciliation description**; T329 closure is verification-only
+with no tree edit to the T321a wording.
+
+#### T330 [Phase 18d] — evidence capture
+
+##### (i) Phase 18 commit SHAs + subjects
+
+Phase 18 SE commit range is `eea01f8..HEAD` — the first SE commit
+(test / T322–T324) is the first commit to land after the PE's
+governance doc commit `eea01f8` (re-plan cycle-cap governance);
+every commit thereafter through HEAD is in Phase 18 scope. The three
+SE-landed commits captured below are the test/feat/build trio. The
+fourth Phase 18 commit — the `docs(...)` commit carrying T328–T330 —
+is **this** commit; its SHA is the branch HEAD after this commit
+lands and becomes visible to reviewers as the top row of
+`git log --format='%H %s' eea01f8..HEAD` post-commit. This mirrors
+the Phase 17f pattern where T308 / T308a trailing docs commits
+self-reference their own landing SHA without an in-tree record.
+
+```
+$ git log --format='%H %s' eea01f8..HEAD   # captured pre-T330 commit
+a4a37213580c80f99e0196f49ae2352fe16de4a6 build(008-openbao-provider): #ai-powered phase 18 add make overlay-scheme-check target (AGE-275 Option A)
+98894ca8a02830c44b3bc5f8ab557b1dabc2f7a5 feat(008-openbao-provider): #ai-powered implement Phase 18b scheme predicate + defensive mirror (T325-T326)
+4fef9b503688d35cd7514b562099474c9acccfd0 test(008-openbao-provider): #ai-powered phase 18 add scheme-predicate failing tests (AGE-275 Option A)
+```
+
+Post-T330-commit the same range produces four lines; the top row is
+the `docs(008-openbao-provider): #ai-powered phase 18 update Gate
+10(ii) + Gate 11 wording + Phase 18 execution notes (AGE-275 Option
+A)` commit authored by this task.
+
+##### (i-bis) Phase 18b predicate-ordering deviation from plan.md literal wording
+
+The Phase 18b scheme-predicate (T325) was placed **before** the
+existing `if err := c.TLS.validate(); err != nil { return err }`
+call inside `Config.Validate()` rather than the literal `plan.md`
+§Phase 18 File-Level Edits instruction of **after**. Captured
+verbatim per the Task Owner's AGE-373 direction (coordination issue
+[AGE-289](/AGE/issues/AGE-289)):
+
+> The Phase 18b scheme-predicate was placed **before**
+> `c.TLS.validate()` rather than the literal `plan.md` instruction
+> of **after**. This ordering is required for the Phase 18a T322
+> single-material cases to observe the scheme-predicate error
+> (otherwise `TLSConfig.validate()`'s bothness check intercepts
+> first). The board-approved LLD
+> ([`3b81fb55`](/AGE/approvals/3b81fb55-de2a-4578-8cb3-0ca9af34ee87))
+> intends early-tripwire semantics, so this is consistent with the
+> decision; only the literal `plan.md` wording is the discrepancy.
+
+Concrete driver: `TLSConfig.validate()` (`pkg/openbao/config.go:325`)
+contains a `Client.CertFile`↔`Client.KeyFile` bothness check — one
+set without the other returns `"tls.client.cert_file and
+tls.client.key_file must both be set or both be empty"`. The T322
+single-material test cases
+(`TestValidate_HTTP_With_ClientCertFile_Rejected` and
+`TestValidate_HTTP_With_ClientKeyFile_Rejected`) each set exactly
+one of the two pair fields. If the scheme predicate had landed
+**after** `c.TLS.validate()` per the literal `plan.md` wording,
+those two T322 tests would have observed the bothness-check error
+text first — which contains neither `"https://"` nor
+`"TLS material"` substrings — and the T322 error-text assertion
+would have failed. Placing the scheme predicate **before**
+`c.TLS.validate()` (at `pkg/openbao/config.go:265` immediately after
+the `KV.PathPrefix` block) implements the board-approved
+early-tripwire semantics: scheme compatibility is asserted **before**
+any downstream TLS field-shape validation, matching the AGE-275
+Option A intent that a `http://` + any TLS material combination must
+be rejected with the scheme-predicate error regardless of the exact
+shape of the supplied material.
+
+**Policy note.** Per the AGE-368 §HALT + AGE-369 scope-lock clauses,
+`plan.md` is approval-frozen — the literal "insert after
+`c.TLS.validate()`" wording is **not** edited to match the code. This
+Execution Note is the canonical reconciliation artifact; any future
+reviewer flagging the plan-vs-code delta MUST read this block and
+the linked `3b81fb55` LLD approval before opening a re-plan.
+
+##### (ii) Phase 18 scheme-predicate test battery
+
+```
+$ go test ./pkg/openbao/... -run '^TestValidate_HTTP_With_|^TestValidate_HTTPS_With|^TestValidate_HTTP_Without|^TestNewProvider_HTTP_With' -v -count=1
+=== RUN   TestValidate_HTTP_With_CAFile_Rejected
+--- PASS: TestValidate_HTTP_With_CAFile_Rejected (0.00s)
+=== RUN   TestValidate_HTTP_With_ClientCertFile_Rejected
+--- PASS: TestValidate_HTTP_With_ClientCertFile_Rejected (0.00s)
+=== RUN   TestValidate_HTTP_With_ClientKeyFile_Rejected
+--- PASS: TestValidate_HTTP_With_ClientKeyFile_Rejected (0.00s)
+=== RUN   TestValidate_HTTPS_With_TLSMaterial_Accepted
+--- PASS: TestValidate_HTTPS_With_TLSMaterial_Accepted (0.00s)
+=== RUN   TestValidate_HTTP_Without_TLSMaterial_Accepted
+--- PASS: TestValidate_HTTP_Without_TLSMaterial_Accepted (0.00s)
+=== RUN   TestNewProvider_HTTP_With_TLSMaterial_Rejected
+    provider_test.go:1274: openbao: openbao: address "http://openbao:8200" must use "https://" scheme when any TLS material is configured (ca.file / client.cert_file / client.key_file)
+--- PASS: TestNewProvider_HTTP_With_TLSMaterial_Rejected (0.00s)
+PASS
+ok  	github.com/bivas/agentkeeper/pkg/openbao	0.419s
+```
+
+All six tests PASS on post-Phase-18b HEAD: three `Config.Validate()`
+rejects (T322 CAFile / ClientCertFile / ClientKeyFile), two
+regression anchors (T324a HTTPS + full TLS accepted; T324b HTTP
+without TLS accepted), and one end-to-end `NewProvider` integration
+(T323 — observed error text carries both `"https://"` and
+`"TLS material"` substrings, confirming the primary predicate fires
+at `pkg/openbao/provider.go:59` before `ConfigureTLS` is reached).
+
+##### (iii) `make overlay-scheme-check` output
+
+```
+$ make overlay-scheme-check
+bash scripts/tests/lint-overlay-http-scheme_test.sh
+>> FR-105 tripwire: assertion (a) PASS (overlay scheme); assertion (b) PASS (sibling sweep — zero credential-backend plain-http:// hits).
+```
+
+Exit code 0 on post-T327 HEAD; the `make` target is a thin forwarder
+to `scripts/tests/lint-overlay-http-scheme_test.sh` (script body
+unchanged from Phase 17a T284). Gate 9 reviewers post-Phase-18 MUST
+use `make overlay-scheme-check` so CI can depend on it by name.
+
+##### (iv) Gate 11 scheme-predicate two-hit assertion
+
+```
+$ rg -n 'strings.HasPrefix\(c?f?g?\.?Address, "http://"\)' pkg/openbao/
+pkg/openbao/config.go:265:	if strings.HasPrefix(c.Address, "http://") &&
+pkg/openbao/provider.go:83:	if strings.HasPrefix(cfg.Address, "http://") &&
+```
+
+Two hits as required: primary enforcement inside
+`pkg/openbao/config.go`'s `Config.Validate()` (T325 landing location
+at line 265) and defensive mirror inside `pkg/openbao/provider.go`
+immediately above the `ConfigureTLS` call (T326 landing location at
+line 83). Gate 11 PASS on post-Phase-18b HEAD.
+
+##### (v) Lint-silencer sibling-scan (zero-hit assertion)
+
+```
+$ rg -n "// NOSONAR|// nolint:|// nosec" pkg/openbao/config.go pkg/openbao/provider.go
+(no output)
+```
+
+Zero hits in either file — no lint silencer masks a plaintext
+fallback branch adjacent to the scheme-predicate block in
+`config.go` (line 265 neighborhood) or the `ConfigureTLS`
+neighborhood in `provider.go` (line 83 neighborhood). Gate 11
+lint-silencer leg PASS.
+
+##### (vi) Gate 10 sub-ii canonical proof
+
+```
+$ git diff --stat phase17-pre-rebase..5a93dfe
+(no output — zero bytes)
+```
+
+Canonical proof range produces empty output: every commit in the
+post-rebase Phase 17 range has byte-for-byte tree parity with its
+pre-rebase counterpart (the `c3a23b5..5a93dfe` SHA pair recorded in
+§Phase 17 Execution Notes T306). Post-Phase-18 HEAD has advanced
+past `5a93dfe` via three SE commits (test/feat/build) plus this
+docs commit; the proof range is **not** `phase17-pre-rebase..HEAD`,
+which is expected to be non-empty today per the T307 carve-out and
+the T321 Gate 10 sub-ii wording.
+
+##### Phase 18 ship-phase validation gates
+
+All four Makefile-driven gates green on pre-T330 HEAD (post-T327):
+
+- `make fmt` — clean (gofmt -s -w + goimports -w).
+- `make lint` — `0 issues.` on `golangci-lint run ./...`.
+- `make test-unit` — 26 packages `ok`, zero `FAIL` lines.
+- `make test-system` — 21 packages `ok`, zero `FAIL` lines
+  (includes Testcontainers-backed OpenBao + session-manager system
+  suites plus the `kustomize-check` overlay-drift gate).
+
+Captured for the Principal Engineer's Ship-phase gate battery per
+AGENTS.md §Phase Completion — the Task Owner's coordination issue
+will re-invoke the parallel four-reviewer gate on the post-T330
+HEAD before the PE proceeds to PR creation.
