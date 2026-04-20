@@ -134,6 +134,7 @@ func TestUS4_IdentityFailed_AuditEvent(t *testing.T) {
 	defer func() { _ = brokerAuditor.Close(context.Background()) }()
 
 	brokerAuditEmitter := brokersvc.NewAuditEmitter(brokerAuditor, zap.NewNop(), metricNoop.Meter{})
+	t.Cleanup(brokerAuditEmitter.Stop)
 
 	invalidKey := "agk_0000000000000000000000000000000000000000000000000000000000000000"
 	sessionValidator := sessionclient.NewClient(env.sessionURL, 5*time.Second, zap.NewNop(), traceNoop.Tracer{}, metricNoop.Meter{})

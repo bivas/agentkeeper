@@ -181,6 +181,7 @@ func setupBrokerTestEnvWithTTL(t *testing.T, sessionTTL time.Duration, opts ...b
 	t.Cleanup(func() { _ = brokerAuditor.Close(ctx) })
 
 	brokerAuditEmitter := brokersvc.NewAuditEmitter(brokerAuditor, logger, meter)
+	t.Cleanup(brokerAuditEmitter.Stop)
 	sessionValidator := sessionclient.NewClient(sessionSrv.URL, 5*time.Second, logger, tracer, meter)
 	authzChecker := adminclient.NewClient(adminSrv.URL, 5*time.Second, logger, tracer, meter)
 
@@ -514,6 +515,7 @@ func setupBrokerMCPTestEnvWithTTL(t *testing.T, sessionTTL time.Duration, opts .
 	}
 
 	brokerAuditEmitter := brokersvc.NewAuditEmitter(brokerAuditor, logger, meter)
+	t.Cleanup(brokerAuditEmitter.Stop)
 	sessionValidator := sessionclient.NewClient(sessionSrv.URL, 5*time.Second, logger, tracer, meter)
 	authzChecker := adminclient.NewClient(adminSrv.URL, 5*time.Second, logger, tracer, meter)
 
@@ -729,6 +731,7 @@ func setupBrokerIdentityMCPTestEnvWithTTL(t *testing.T, sessionTTL, revalidation
 	t.Cleanup(func() { _ = brokerAuditor.Close(ctx) })
 
 	brokerAuditEmitter := brokersvc.NewAuditEmitter(brokerAuditor, logger, meter)
+	t.Cleanup(brokerAuditEmitter.Stop)
 	sessionValidator := sessionclient.NewClient(sessionSrv.URL, 5*time.Second, logger, tracer, meter)
 	authzChecker := adminclient.NewClient(adminSrv.URL, 5*time.Second, logger, tracer, meter)
 
