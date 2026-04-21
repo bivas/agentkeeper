@@ -194,7 +194,8 @@ modified beyond the image-tag literal on line 141.
   `pgcontainer.go:2, 22, 110` and `postgres_helpers_test.go:33` are
   narrative-only — no test behaviour change.
 - `deploy/postgres-init/01-create-admin-db.sh:6` and
-  `docs/development.md:34` flip the `postgres:16*` literal in the
+  `docs/development.md:34` flip the PG16 image-tag literal (the
+  `postgres` tag with its `:16-alpine` / `:16` suffix) in the
   user-facing narrative / example.
 - System test matrix: admin / session / broker / auditor integration
   suites all route through `pgcontainer.Start` — one literal flip
@@ -227,37 +228,63 @@ transitively `make all`) blocks on the check.
   tool dependency is introduced; the repo's
   `.cache/tools/` pinned toolchain pattern already exists for other
   binaries and the tripwire can defer to `rg` on `$PATH`.
-- **Bash + `rg` is the simplest expressible rule.** The check is
-  `rg -q 'postgres:16' specs/ && fail || pass`. No Go program, no
-  dedicated binary, no Python script. YAGNI (Principle II) rejects
-  any more complex implementation.
+- **Bash + `rg` is the simplest expressible rule.** The check is a
+  three-branch dispatch on `rg`'s exit code: `0` → FAIL (match found),
+  `1` → OK (no match), `>1` → ERROR (propagate `rg`'s non-zero exit
+  with its stderr preserved). The naïve one-liner
+  `rg -q 'postgres:16' specs/ && fail || pass` is **rejected** because
+  it collapses the `>1` error branch into `pass`; the canonical recipe
+  captures the exit code explicitly (see the chosen shape below). No
+  Go program, no dedicated binary, no Python script. YAGNI (Principle
+  II) rejects any more complex implementation.
 - **Wiring into `make lint` (not pre-commit) matches spec
   §"Assumptions" bullet 5**: "The tripwire does not need to appear as
   a pre-commit hook or a local developer linter; `make lint` (or a
   CI-only equivalent) is sufficient per board direction."
 - **Human-readable error message requirement (FR-043).** The target
   MUST print a line naming the offending file (at minimum listing the
-  offending paths returned by `rg`). A silent non-zero exit is
-  rejected by FR-043.
+  offending paths returned by `rg`) on the dirty-tree branch, AND MUST
+  propagate `rg`'s stderr unswallowed on the internal-error branch
+  (`rg` exit `>1`). A silent non-zero exit — and a silent zero exit
+  that hides an underlying `rg` error — are both rejected by FR-043.
 
-**Chosen shape** (full contract in `contracts/spec-pg-version-check.md`):
+**Chosen shape** (full contract in `contracts/spec-pg-version-check.md`).
+Raw `rg` exits `0` on match, `1` on no match, and `>1` on internal
+error; the recipe captures the exit code and dispatches on it so the
+`>1` error branch CANNOT collapse into the "clean tree" branch:
 
 ```make
 .PHONY: spec-pg-version-check
 spec-pg-version-check:
 	@if ! command -v rg >/dev/null 2>&1; then \
-	  echo ">> ERROR: rg (ripgrep) is required for spec-pg-version-check; install ripgrep (https://github.com/BurntSushi/ripgrep)."; \
+	  echo ">> ERROR: rg (ripgrep) is required for spec-pg-version-check; install ripgrep (https://github.com/BurntSushi/ripgrep)." >&2; \
 	  exit 1; \
 	fi
-	@if rg -l -n 'postgres:16' specs/; then \
-	  echo ">> FAIL: postgres:16 references reintroduced under specs/ (see files above). PG18 is the canonical repo pin; update the references or add a narrowly-scoped allow-list exception to this target in the same PR."; \
-	  exit 1; \
-	fi
+	@rg -l 'postgres:16' specs/; rc=$$?; \
+	case $$rc in \
+	  0) echo ">> FAIL: postgres:16 references reintroduced under specs/ (see files above). PG18 is the canonical repo pin; update the references or add a narrowly-scoped allow-list exception to this target in the same PR." >&2; exit 1 ;; \
+	  1) exit 0 ;; \
+	  *) echo ">> ERROR: rg exited $$rc while scanning specs/; see rg stderr above." >&2; exit $$rc ;; \
+	esac
 
 lint: spec-pg-version-check $(TOOL_SENTINEL)
 	@test -x $(TOOL_BIN)/golangci-lint || { ... }
 	$(TOOL_BIN)/golangci-lint run ./...
 ```
+
+Notes on the shape:
+
+- `rg`'s stderr is NOT redirected (no `2>/dev/null`). Diagnostic
+  output (e.g., `"rg: /path: Permission denied"`) reaches the CI log
+  so a developer can triage the failure.
+- `rg -l` is used (not `rg -l -n` — `rg`'s `-n` has no effect when
+  `-l` is set) to list offending files on the FAIL branch.
+- `rc=$$?` is the Make-escaped form of `rc=$?`; `$$rc` likewise
+  escapes `$rc` so it reaches the shell.
+- The `case` statement distinguishes all three raw `rg` exit codes;
+  an `if [ "$rc" -eq 0 ] … elif [ "$rc" -eq 1 ] … else …` chain is an
+  equally acceptable shape as long as the `>1` branch propagates
+  non-zero with preserved `rg` stderr.
 
 The exact token-for-token final form is documented in
 `contracts/spec-pg-version-check.md`. The behavioural contract
@@ -298,10 +325,11 @@ token-level rendering is reviewable in the Bundle B PR diff.
 
 ## R-5: Spec-tree sweep technique — deterministic `sed` + verification
 
-**Decision**: Rewrite the 18 `postgres:16*` references across the 5
-enumerated spec files using a deterministic `sed -i ''` pipeline,
-followed by a `rg -c 'postgres:16' specs/` verification that MUST
-print `0` across all five files. The PR diff is the reviewable audit
+**Decision**: Rewrite the 18 PG16 image-tag references (both the bare
+`postgres:16` form and the `postgres:16-alpine` suffix form) across
+the 5 enumerated spec files using a deterministic `sed -i ''`
+pipeline, followed by a `rg -c 'postgres:16' specs/` verification
+that MUST print `0` across all five files. The PR diff is the reviewable audit
 trail.
 
 **Rationale**:
@@ -371,10 +399,12 @@ drift as the PRD evolves); the normative post-condition is the zero-
 allow-list grep, not any specific per-file match count. These are
 intentional PRD self-references, *not* drift, but they are **not**
 excluded from the F4 sweep. Instead, Bundle B rewrites them to a
-clearly-non-literal form (e.g., ``` `postgres:16*` ``` with a trailing
-glob marker, or a line-break inserted inside a code fence) that
-preserves the narrative meaning while breaking the literal `postgres:16`
-substring. This is the "rewrite — preferred" option explicitly captured
+clearly-non-literal form (e.g., split the tag across two inline code
+spans separated by a literal colon — `` `postgres`:`16-alpine` `` —
+which renders identically to the original tag but whose raw markdown
+no longer contains a contiguous `postgres:16` substring; or a
+line-break inserted inside a code fence) that preserves the narrative
+meaning while breaking the literal `postgres:16` substring. This is the "rewrite — preferred" option explicitly captured
 in the contract: `contracts/spec-pg-version-check.md` §5 pins
 "Exclusion at launch: **none**" and spec.md §FR-042 requires
 `rg -c 'postgres:16' specs/` to return **zero** literally. A file-scoped

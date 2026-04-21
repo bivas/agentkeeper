@@ -119,9 +119,12 @@ F4 sweep surface (`postgres:16` → `postgres:18`, `postgres:16-alpine`
 narrative files under `specs/009-dependency-audit-remediation/`
 (`spec.md`, `plan.md`, `research.md`, `quickstart.md`,
 `contracts/spec-pg-version-check.md`, `checklists/requirements.md`)
-are rewritten to a clearly-non-literal form (e.g., `` `postgres:16*` ``
-with a trailing glob marker, or a line-break split) as part of the
-same Bundle B PR. The authoritative enumeration of these 6 files is
+are rewritten to a clearly-non-literal form (e.g., split the tag
+across two inline code spans separated by a literal colon —
+`` `postgres`:`16-alpine` `` — which renders identically to the
+original tag but whose raw markdown no longer contains a contiguous
+`postgres:16` substring; or a line-break split inside a code fence)
+as part of the same Bundle B PR. The authoritative enumeration of these 6 files is
 `plan.md` §Traceability row FR-042, which is cross-referenced verbatim
 from `quickstart.md` Step 4 and `research.md` R-5 §"Self-reference
 handling (PRD's own narrative)". This aligns with
@@ -165,7 +168,7 @@ This section summarises the Phase 1 outputs (`research.md`, `data-model.md`, `co
 ### F4 — Spec-tree `postgres:16` prescriptive sweep (Bundle B)
 
 - **Primary edit surface (5 legacy files, 18 matches — enumerated above in Project Structure).** The sweep is blanket: every match is rewritten to `postgres:18` / `postgres:18-alpine` as appropriate to the match context (bare literal vs. `-alpine` suffix). No per-hunk historical-narrative preservation (board-amended CQ-2 — FR-040/FR-041 retracted/FR-042). No allow-list entry (SC-006).
-- **Secondary edit surface (6 PRD narrative files under `specs/009-dependency-audit-remediation/` — `spec.md`, `plan.md`, `research.md`, `quickstart.md`, `contracts/spec-pg-version-check.md`, `checklists/requirements.md`).** The authoritative enumeration lives in §Traceability row FR-042 below and is cross-referenced verbatim from `quickstart.md` Step 4 and `research.md` R-5 §"Self-reference handling (PRD's own narrative)" — all three artifacts agree on the same 6-file set. The same Bundle B PR rewrites these references to a clearly-non-literal form (e.g., `` `postgres:16*` `` with a trailing glob marker, or a line-break split inside a code fence) so the `rg 'postgres:16'` pattern used by the F4 tripwire no longer matches them. The narrative meaning is preserved; only the literal substring is broken. The step-by-step procedure is in `quickstart.md` Step 4. This choice (rewrite vs. allow-list carve-out) is what lets `contracts/spec-pg-version-check.md` §5 launch with "Exclusion at launch: none" and satisfies spec FR-042 literally.
+- **Secondary edit surface (6 PRD narrative files under `specs/009-dependency-audit-remediation/` — `spec.md`, `plan.md`, `research.md`, `quickstart.md`, `contracts/spec-pg-version-check.md`, `checklists/requirements.md`).** The authoritative enumeration lives in §Traceability row FR-042 below and is cross-referenced verbatim from `quickstart.md` Step 4 and `research.md` R-5 §"Self-reference handling (PRD's own narrative)" — all three artifacts agree on the same 6-file set. The same Bundle B PR rewrites these references to a clearly-non-literal form (e.g., split the tag across two inline code spans separated by a literal colon — `` `postgres`:`16-alpine` `` — which renders identically to the original tag but whose raw markdown no longer contains a contiguous `postgres:16` substring; or a line-break split inside a code fence) so the `rg 'postgres:16'` pattern used by the F4 tripwire no longer matches them. The narrative meaning is preserved; only the literal substring is broken. The step-by-step procedure is in `quickstart.md` Step 4. This choice (rewrite vs. allow-list carve-out) is what lets `contracts/spec-pg-version-check.md` §5 launch with "Exclusion at launch: none" and satisfies spec FR-042 literally.
 - **Tool (primary surface):** a deterministic `sed -i '' 's/postgres:16-alpine/postgres:18-alpine/g; s/postgres:16/postgres:18/g'` across the 5 legacy files, followed by a verification `rg -c 'postgres:16' specs/` that MUST print `0` for those files. The PR diff is the reviewable audit trail (the board's accepted history-recovery mechanism is `git log -p` / `git blame`, per spec §"Edge Cases" bullet 3).
 - **Tool (secondary surface):** manual / small-scale edits per `quickstart.md` Step 4 (the narrative rewrites preserve context and are not amenable to a blanket `sed`). Verification: `! rg -q 'postgres:16' specs/009-dependency-audit-remediation/` (same shape as the tripwire's own command) exits `0`.
 - **Validation:** after **both** surface passes, `rg -c 'postgres:16' specs/` returns `0` across **all** of `specs/` (SC-003, SC-006, FR-042). Acceptance maps to FR-040/FR-042 and US-2 scenario 2.

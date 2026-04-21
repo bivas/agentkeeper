@@ -233,13 +233,23 @@ tripwire allow-list-free at launch.
 
 To keep `make spec-pg-version-check` with zero allow-list entries at
 launch (SC-006), rewrite the PRD's own `postgres:16` literals to a
-non-matching form (e.g., inside backticks as `` `postgres:16` `` — but
-encoded in a way that doesn't match the bare substring, such as
-`` `postgres:16*` `` with the glob marker, or by splitting the string
-across a line break). Use judgement: the narrative meaning MUST be
-preserved, but the literal `postgres:16` substring MUST NOT appear in
-any file under `specs/009-dependency-audit-remediation/` after the
-PR lands.
+non-matching form — one whose raw markdown source no longer contains
+the contiguous 11-character substring `postgres:16`. The canonical
+technique is to split the tag across two inline code spans separated
+by a literal colon — `` `postgres`:`16-alpine` `` — which renders
+identically to the original `postgres:16-alpine` tag but whose raw
+markdown no longer contains the contiguous `postgres:16` substring
+(the backtick between `postgres` and the colon breaks the literal).
+An equivalent shape is a line-break split inside a fenced code block
+so the `16`-digit continuation falls on the next line. Use judgement:
+the narrative meaning MUST be preserved, but the literal `postgres:16`
+substring MUST NOT appear in any file under
+`specs/009-dependency-audit-remediation/` after the PR lands. A
+trailing-glob rewrite (appending `*` or any other suffix after the
+bare tag, without breaking the prefix itself) is **not** an
+acceptable rewrite — the tripwire matches the literal 11-character
+prefix `` `postgres` `` + `:` + `` `16` ``, so any suffix added
+after that prefix still trips the gate.
 
 **Self-reference edit surface — all 6 PRD narrative files.** The
 normative enumeration lives in `plan.md` §Traceability row FR-042
@@ -282,19 +292,28 @@ landing in the same PR.
 Edit `Makefile` to add the `spec-pg-version-check` target and wire it
 into `lint`. Reference contract: `contracts/spec-pg-version-check.md`.
 
-The canonical rendering is:
+The canonical rendering captures `rg`'s exit code and dispatches on
+it so the three raw `rg` branches (`0` match / `1` no match / `>1`
+internal error) stay distinguishable — see
+`contracts/spec-pg-version-check.md` §9 for the full error-handling
+contract. `rg`'s stderr is NOT redirected: the internal-error path
+(`rg` exit `>1`, e.g., permission denied) propagates `rg`'s
+diagnostic straight to the CI log so a developer can triage the
+failure.
 
 ```make
 .PHONY: spec-pg-version-check
 spec-pg-version-check:
 	@if ! command -v rg >/dev/null 2>&1; then \
-	  echo ">> ERROR: rg (ripgrep) is required for spec-pg-version-check; install ripgrep (https://github.com/BurntSushi/ripgrep)."; \
+	  echo ">> ERROR: rg (ripgrep) is required for spec-pg-version-check; install ripgrep (https://github.com/BurntSushi/ripgrep)." >&2; \
 	  exit 1; \
 	fi
-	@if rg -l 'postgres:16' specs/ 2>/dev/null; then \
-	  echo ">> FAIL: postgres:16 references reintroduced under specs/ (see files above). PG18 is the canonical repo pin; update the references or add a narrowly-scoped allow-list entry to spec-pg-version-check in the same PR."; \
-	  exit 1; \
-	fi
+	@rg -l 'postgres:16' specs/; rc=$$?; \
+	case $$rc in \
+	  0) echo ">> FAIL: postgres:16 references reintroduced under specs/ (see files above). PG18 is the canonical repo pin; update the references or add a narrowly-scoped allow-list entry to spec-pg-version-check in the same PR." >&2; exit 1 ;; \
+	  1) exit 0 ;; \
+	  *) echo ">> ERROR: rg exited $$rc while scanning specs/; see rg stderr above." >&2; exit $$rc ;; \
+	esac
 ```
 
 Update the `.PHONY` list on `Makefile:19` to include

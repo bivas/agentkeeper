@@ -299,9 +299,15 @@ structural guarantee, not just the Makefile target.
 - **FR-043**: A CI tripwire `make spec-pg-version-check` MUST be added
   in the same PR as the Bundle B sweep (board-amended CQ-3 Option B).
   The target MUST fail non-zero with a human-readable message when
-  `rg -q 'postgres:16' specs/` matches; it MUST be wired into
-  `make lint` (or a dedicated CI gate with lint-equivalent blocking
-  posture) so silent reintroduction cannot land.
+  `rg 'postgres:16' specs/` matches (raw `rg` exit `0`); it MUST also
+  propagate non-zero when `rg` itself errors (raw `rg` exit `>1`,
+  e.g., permission denied, invalid glob, I/O failure), surfacing
+  `rg`'s stderr to the caller rather than suppressing it. The target
+  MUST NOT collapse the `>1` error branch into the "clean tree"
+  branch — a naïve `if rg -l …; then FAIL; fi` pattern is prohibited
+  (see `contracts/spec-pg-version-check.md` §9). The target MUST be
+  wired into `make lint` (or a dedicated CI gate with lint-equivalent
+  blocking posture) so silent reintroduction cannot land.
 
 **Scope envelope**
 
