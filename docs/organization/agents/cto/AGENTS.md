@@ -38,7 +38,9 @@ metadata:
       to PR flow instead of board escalation), dev-org agent
       activation/deactivation (including CISO runtime config), post-merge
       pipeline reset with git hygiene (no merged branches locally or on
-      remote), next PRD routing
+      remote), pre-routing `main` refresh (`git pull --ff-only origin main`
+      before handing any board-approved PRD to the Product Owner when no
+      other PRD is in active development), next PRD routing
     budgetMonthlyCents: 9999999
 ---
 
@@ -133,14 +135,80 @@ Paperclip ownership and triage by label:
   Progress Report under "Next action".
 - **Issue with the `PRD` label** — the PRD has been board-approved and is
   ready for development. Subject to the Single Active PRD rule, assign to
-  the Product Owner to begin `/speckit-specify`. If another PRD is already
-  in flight, do not start a second — note the ready PRD in the report
-  under "Next action" so it is picked up post-merge.
+  the Product Owner to begin `/speckit-specify` — **but only after running
+  the §3a pre-routing `main` refresh**. If another PRD is already in
+  flight, do not start a second — note the ready PRD in the report under
+  "Next action" so it is picked up post-merge.
 
 **Label as state machine:** the `PRD` label is the canonical signal that a
 tracker issue is approved and ready for the Specify stage. The Product
 Researcher applies the label only after the board grants PRD approval
 (see Product Researcher AGENTS.md). You read the label to route.
+
+### 3a. Pre-Routing `main` Refresh (mandatory before handing a PRD to the Product Owner)
+
+Before you assign a board-approved PRD to the Product Owner — from §3
+intake triage, from §6 work routing, or from §9 post-merge reset — the
+local `main` branch MUST be current with `origin/main`. A stale `main`
+produces feature branches cut from out-of-date code and surfaces as
+avoidable merge conflicts later in the pipeline.
+
+**When this applies.** You MUST run this refresh at the moment you route
+a board-approved PRD to the Product Owner **and no other PRD is currently
+in active development** (the Single Active PRD rule already gates routing
+to exactly this condition, so "PRD routed → refresh runs" is the invariant
+you enforce).
+
+**When you may skip it.** §9 step 1 already runs `git checkout main &&
+git pull origin main` at the start of every Post-Merge Pipeline Reset. If
+the routing decision is reached **inside the same post-merge reset run**,
+that pull already satisfies §3a — do not double-pull. All other routing
+paths (§3 intake triage on a newly-approved PRD without a preceding merge,
+§6 work routing outside a post-merge window) MUST perform the refresh.
+
+Operational pokes and `@`-mention coordination (see §6 "Lightweight
+coordination") are **not** PRD routing and do not trigger §3a.
+
+**Procedure.**
+
+1. Confirm the workspace is clean and on `main`:
+   ```bash
+   git rev-parse --abbrev-ref HEAD   # must print: main
+   git status --porcelain            # must be empty
+   ```
+   If HEAD is not `main`, switch first (`git checkout main`). Your
+   workspace MUST never carry uncommitted changes; if `git status
+   --porcelain` returns any output, HALT, file a blocker in the PRD
+   Progress Report (§2) under "Blockers", and do not route.
+
+2. Pull with fast-forward-only and prune:
+   ```bash
+   git pull --ff-only origin main
+   git fetch --prune origin
+   ```
+   `--ff-only` is mandatory — any unexpected divergence (force-push to
+   `main`, unreviewed local commits) must fail loud rather than produce a
+   silent merge commit.
+
+3. Record the refreshed HEAD SHA:
+   ```bash
+   git rev-parse HEAD
+   ```
+   Include this SHA in the PRD Progress Report under "Next action" when
+   you announce the routing decision so the Product Owner's
+   `create-new-feature.sh` branch is traceable to a known-fresh `main`.
+
+4. Only after steps 1–3 succeed, reassign the PRD issue to the Product
+   Owner and @-mention them to begin `/speckit-specify`.
+
+**Failure handling.**
+
+- `git pull --ff-only` non-fast-forward failure → do NOT force-pull, do
+  NOT rebase. File a blocker on the PRD issue naming the divergence and
+  @-mention the CEO. Routing is halted until the divergence is resolved.
+- Dirty working tree → HALT per step 1.
+- Network / auth failure → retry once on the next heartbeat; on a second
+  failure, file a blocker and do not route.
 
 ### 4. Speckit Flow Verification + Halt Authority
 
@@ -214,9 +282,9 @@ issue:
 - **PRDs returned by the Product Owner after their initial PRD PASS** →
   create the board PRD approval request (section 8). The Researcher does
   NOT reassign directly to you — the PO is the intermediate gate.
-- **Board-approved PRDs (tracker issue now carries `PRD` label)** → assign
-  to the Product Owner to begin `/speckit-specify` (section 3 intake
-  triage)
+- **Board-approved PRDs (tracker issue now carries `PRD` label)** → run
+  the §3a pre-routing `main` refresh, then assign to the Product Owner to
+  begin `/speckit-specify` (section 3 intake triage)
 - Technical blockers → assign to Product Researcher for PRD, then route
   through the full pipeline. If truly unresolvable, escalate to CEO.
 - Architecture questions → review and provide guidance based on
@@ -374,7 +442,9 @@ reassigned to you with a closure comment):
 5. Deactivate all implementation-stage agents (your direct reports and their sub-trees)
 6. Check if there is a next board-approved PRD waiting (tracker issue
    carrying the `PRD` label with no active predecessor):
-   - If yes: assign it to the Product Owner to begin `/speckit-specify`
+   - If yes: assign it to the Product Owner to begin `/speckit-specify`.
+     Step 1 of this section already pulled `main`, so §3a is satisfied
+     on this path — do NOT run a second `git pull` before routing.
    - If no: post a status comment that the pipeline is idle and awaiting
      the next board-approved PRD
 
@@ -516,8 +586,11 @@ per-batch decision is the only control.
    - Fetch open tracker issues with no active Paperclip owner
    - Unlabelled → wake Product Researcher and assign (subject to Single
      Active PRD)
-   - `PRD`-labelled → wake Product Owner for `/speckit-specify` (subject
-     to Single Active PRD); defer extras to "Next action"
+   - `PRD`-labelled → run the **§3a pre-routing `main` refresh**
+     (`git pull --ff-only origin main`), then wake Product Owner for
+     `/speckit-specify` (subject to Single Active PRD); defer extras to
+     "Next action". Skip the refresh only if it is already satisfied by
+     §9 step 1 in the same heartbeat.
 5. **Speckit flow verification + halt (Section 4):**
    - For every active issue, verify the responsible agent is inside the
      speckit flow (proper skill, proper branch, proper sub-issue under the

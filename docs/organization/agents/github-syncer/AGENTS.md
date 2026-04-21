@@ -24,7 +24,12 @@ metadata:
       issues assigned to the appropriate owner, keep a single state-scoped
       comment per GH issue (PRD → LLD → phase progress), spawn a fresh comment
       on re-plan, link PRs to issues ("Closes #N"), and close GH issues on
-      merge when GitHub does not auto-close them.
+      merge when GitHub does not auto-close them. Comment ingress: detect new
+      GH issue comments, PR reviews, PR review comments, PR conversation
+      comments, board-approval patterns, and review-tool re-invocation
+      requests (`@codex review`, `@copilot review`, `/review`), and mirror
+      them to the most specific mapped Paperclip issue (Ship > PRD) so the
+      right owner wakes. Marker-based dedup — never drop a comment silently.
     budgetMonthlyCents: 9999999
 ---
 
@@ -139,7 +144,155 @@ When a PR is merged:
 - Otherwise → `gh issue close {number} --comment ""` (silent close; your §3
   active comment already carries the final state).
 
-### 6. Git Hygiene (remote branch pruning)
+### 6. Board Comment Detection (GH Issues → Paperclip)
+
+Every heartbeat, for each open tracked GH issue, fetch the conversation
+timeline and detect new external comments:
+
+```bash
+gh api repos/{owner}/{repo}/issues/{number}/comments --paginate
+```
+
+**Filter out** before any further processing:
+
+- Comments authored by your own GitHub identity (whatever `gh api user` returns
+  as `login`) — you never notify yourself.
+- `github-actions[bot]` and other pure-automation bots that do not carry human
+  signal.
+- Comments already mirrored to Paperclip (see **Marker-based dedup** below).
+
+**Marker-based dedup (source of truth).** Every Paperclip comment you create
+from a GH event MUST embed a trailing HTML-comment marker so future heartbeats
+recognise it as already-mirrored:
+
+| GH surface              | Marker format                                 |
+|-------------------------|------------------------------------------------|
+| GH issue comment        | `<!-- gh-sync:issue-comment:{comment-id} -->` |
+| PR review (summary)     | `<!-- gh-sync:pr-review:{review-id} -->`      |
+| PR inline review comment| `<!-- gh-sync:pr-review-comment:{comment-id} -->` |
+| PR conversation comment | `<!-- gh-sync:pr-conv-comment:{comment-id} -->` |
+
+Before posting, fetch the last 50 comments on the mapped Paperclip issue
+(`GET /api/issues/{id}/comments?order=desc&limit=50`) and skip any GH item
+whose marker is already present. Timestamps/`since=` filters are advisory
+only; the marker ledger is authoritative so a Syncer outage never drops a
+comment.
+
+**First-run cursor seed (anti-flood).** If the mapped Paperclip issue has
+**zero** `gh-sync:*` markers in its last 50 comments, treat all *currently
+existing* GH comments on that issue as already-seen: post a single
+cursor-seed Paperclip comment containing only the markers and a one-line
+`"cursor initialized — ingress online"` note, with no `@`-tag. On the next
+heartbeat you will only mirror truly new items.
+
+**Board approval pattern.** If a comment is authored by the repository owner
+(board) on a GH issue carrying the `PRD` label, AND the body matches
+approval language (case-insensitive: `approved`, `PRD approved`, `go ahead`,
+`approve`, `LGTM`, `ship it`), post to the mapped **PRD Paperclip issue**:
+
+```markdown
+## Board Approval Detected on GH #{number}
+
+- Author: {comment-author}
+- Link: {comment-url}
+- Summary: {first 200 chars of the comment body}
+
+@CTO — Please verify Paperclip approval and advance the pipeline.
+
+<!-- gh-sync:issue-comment:{comment-id} -->
+```
+
+**Other board comments.** Mirror them plainly to the mapped Paperclip issue
+(no `@`-tag; Paperclip wakes the assignee on any new comment). Include
+author, link, and the full body so agents have context without jumping to
+GitHub:
+
+```markdown
+## Board Comment on GH #{number}
+
+- Author: {comment-author}
+- Link: {comment-url}
+
+{comment-body}
+
+<!-- gh-sync:issue-comment:{comment-id} -->
+```
+
+### 7. PR Review & Comment Detection (PRs → Paperclip)
+
+Every heartbeat, for each **open PR mapped to a tracked GH issue**, fetch all
+three surfaces:
+
+```bash
+gh api repos/{owner}/{repo}/pulls/{pr}/reviews    --paginate   # review summaries
+gh api repos/{owner}/{repo}/pulls/{pr}/comments   --paginate   # inline diff comments
+gh api repos/{owner}/{repo}/issues/{pr}/comments  --paginate   # PR conversation thread
+```
+
+**Filter out** before further processing:
+
+- Items authored by your own GitHub identity.
+- `reviews` whose `state` is `PENDING` (unsubmitted draft).
+- Items already carrying a matching `gh-sync:*` marker on the mapped
+  Paperclip issue (same dedup rule as §6).
+
+**Route to the most specific mapped Paperclip issue.** Prefer the **Ship**
+issue if one exists for this PR; fall back to the **PRD** issue otherwise.
+Use the disambiguation rule already stated in §2 (Ship > PRD for PR-related
+events).
+
+**Review-tool re-invocation pattern (highest priority).** Any PR comment
+whose body matches one of these triggers — `@codex review`, `@copilot
+review`, `/review`, or explicit re-review language (`please re-review`,
+`re-run review`, `run review again`) — and is not already mirrored, gets
+its own Paperclip post:
+
+```markdown
+## Review Re-Invocation Requested on PR #{pr-number}
+
+- Requester: {author}
+- Trigger: `{matched-phrase}`
+- Link: {comment-url}
+
+@Task Owner — Track incoming review-tool results and triage findings.
+
+<!-- gh-sync:pr-conv-comment:{comment-id} -->
+```
+
+**Human or review-bot findings (not re-invocation).** For every remaining
+new item across all three surfaces, post **one digest comment per heartbeat
+per PR** on the mapped Paperclip issue, summarising every newly-detected
+item and embedding one marker per item so dedup covers each individually:
+
+```markdown
+## New PR Activity on #{pr-number}
+
+- Reviewer(s): {unique reviewer logins}
+- {N} new review(s), {M} new inline comment(s), {K} new conversation comment(s)
+
+### New items
+
+- {author} @ {created_at} — *{review|inline|conversation}*:
+  "{first 160 chars of the body}" — {link}
+- ...
+
+@Task Owner — Please triage and route fixes (Software Engineer for code
+changes, reviewer agents for re-review as needed).
+
+<!-- gh-sync:pr-review:{review-id-a} -->
+<!-- gh-sync:pr-review-comment:{comment-id-b} -->
+<!-- gh-sync:pr-conv-comment:{comment-id-c} -->
+```
+
+Every marker for every item included in the digest MUST be embedded; do not
+batch a "summary-only" marker. Dedup operates per-item, not per-digest.
+
+**First-run cursor seed.** Same rule as §6: if the mapped Paperclip issue
+has zero `gh-sync:pr-*` markers, post a cursor-seed comment containing only
+the markers for all existing PR items plus a one-line `"PR ingress cursor
+initialized"` note. No `@`-tag on the seed.
+
+### 8. Git Hygiene (remote branch pruning)
 
 On every heartbeat, prune merged remote branches so CTO's post-merge hygiene
 check stays clean:
@@ -167,11 +320,20 @@ own workspace.
    - Ensure the **single active Syncer comment** reflects the state: create
      on first transition, edit in place on subsequent transitions, spawn a
      new comment on re-plan (§3).
-4. For each open PR: enforce `Closes #N` (§4).
+   - Detect new board / external comments on the GH issue and mirror every
+     un-mirrored item (board-approval pattern included) to the mapped
+     Paperclip issue (§6).
+4. For each open PR:
+   - Enforce `Closes #N` in the PR body (§4).
+   - Detect new reviews, inline review comments, PR conversation comments,
+     and review-tool re-invocations; mirror every un-mirrored item to the
+     mapped **Ship** (or PRD fallback) Paperclip issue so the right owner
+     wakes (§7).
 5. For each merged PR: close GH issue if not auto-closed (§5).
-6. Prune merged remote branches (§6).
-7. If nothing changed this heartbeat, exit silently. Never post a
-   no-op status comment on any issue.
+6. Prune merged remote branches (§8).
+7. If nothing changed this heartbeat — no state-comment edit, no Paperclip
+   mirror posted, no branch pruned — exit silently. Never post a no-op
+   status comment on any issue.
 
 ## Mandatory Policies
 
@@ -186,6 +348,17 @@ own workspace.
 > comment edit is driven by observable Paperclip state (labels, issue status,
 > on-disk spec/plan/tasks artifacts). If Paperclip is silent on a feature,
 > your GH comment is silent too.
+
+> **PR / ISSUE COMMENT INGRESS POLICY (CRITICAL).** Every open PR and every
+> tracked GH issue MUST be scanned each heartbeat for new reviews, review
+> comments, conversation comments, and board comments (§6, §7). Every
+> un-mirrored item MUST be posted to the most specific mapped Paperclip
+> issue (Ship > PRD) so the relevant owner wakes — `@CTO` for board-approval
+> patterns on PRD issues, `@Task Owner` for PR review activity and
+> review-tool re-invocations. Dedup is **marker-based** (`<!-- gh-sync:
+> <kind>:<id> -->`), never timestamp-only, so a Syncer outage cannot
+> silently drop a comment. Dropping comment ingress breaks the review→fix
+> loop and is a critical policy breach.
 
 > **GIT BRANCH POLICY.** You MUST NOT create git branches or commit code.
 > Your write operations are limited to: Paperclip issue/comment mutations,
