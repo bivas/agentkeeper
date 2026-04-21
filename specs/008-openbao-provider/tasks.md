@@ -8503,7 +8503,7 @@ line) + `pkg/openbao/provider_test.go` (3 pinning-assertion updates)
 update + docstring/commentary block refresh). Single atomic commit.
 Stands alone green on every Makefile gate.
 
-- [ ] **T368** [Phase 20a] [CC-R2-H1 (a) — ctx-cancelled enum re-bucket] **Update `HealthWithContext` pre-call ctx.Err() short-circuit to the canonical FR-060 `"server unreachable"` enum token.**
+- [X] **T368** [Phase 20a] [CC-R2-H1 (a) — ctx-cancelled enum re-bucket] **Update `HealthWithContext` pre-call ctx.Err() short-circuit to the canonical FR-060 `"server unreachable"` enum token.**
       - File: `pkg/openbao/provider.go` (line ~517 pre-Phase-20a).
       - Replace `Reason: "health check cancelled"` with
         `Reason: "server unreachable"`.
@@ -8528,7 +8528,7 @@ Stands alone green on every Makefile gate.
         zap warn call (`openbao.health.ctx_cancelled` +
         `zap.Error(err)`); OTel counter still receives
         `result="unhealthy"`.
-- [ ] **T369** [Phase 20a] [CC-R2-H1 (b) — degraded-lifecycle enum re-bucket] **Update `HealthWithContext` degraded-lifecycle short-circuit to the canonical FR-060 `"auth token invalid"` enum token; preserve the old free-form string on a new `lifecycle_state` zap field.**
+- [X] **T369** [Phase 20a] [CC-R2-H1 (b) — degraded-lifecycle enum re-bucket] **Update `HealthWithContext` degraded-lifecycle short-circuit to the canonical FR-060 `"auth token invalid"` enum token; preserve the old free-form string on a new `lifecycle_state` zap field.**
       - File: `pkg/openbao/provider.go` (lines ~520-524 pre-Phase-20a).
       - Replace `Reason: reason` (where `reason` is the value
         returned by `p.isOperational()`) with
@@ -8560,7 +8560,7 @@ Stands alone green on every Makefile gate.
       - Dependencies: T368 (same file, same commit — keep all three
         enum edits atomic so no intermediate HEAD violates the
         closed enum).
-- [ ] **T370** [Phase 20a] [CC-R2-H1 (c) — kv-mount-missing enum re-bucket] **Update `kvMountMissingStatus()` to the canonical FR-060 `"server unreachable"` enum token; preserve mount-path detail via existing log + OTel attributes.**
+- [X] **T370** [Phase 20a] [CC-R2-H1 (c) — kv-mount-missing enum re-bucket] **Update `kvMountMissingStatus()` to the canonical FR-060 `"server unreachable"` enum token; preserve mount-path detail via existing log + OTel attributes.**
       - File: `pkg/openbao/provider.go` (line ~743 pre-Phase-20a).
       - Replace
         `reason := fmt.Sprintf("kv mount %q not found", p.mountPath)`
@@ -8588,7 +8588,7 @@ Stands alone green on every Makefile gate.
         checklist.
       - Dependencies: T368, T369 (same file, same commit — atomic
         enum-rebucketing set).
-- [ ] **T371** [Phase 20a] [CC-R2-M1 — GoDoc ride-along] **Fix the stale `mapHealthReason` GoDoc 503 line to match the landed switch-fall-through behaviour (`"server unreachable"`) and Table A row 3.**
+- [X] **T371** [Phase 20a] [CC-R2-M1 — GoDoc ride-along] **Fix the stale `mapHealthReason` GoDoc 503 line to match the landed switch-fall-through behaviour (`"server unreachable"`) and Table A row 3.**
       - File: `pkg/openbao/provider.go` (line ~577 pre-Phase-20a).
       - Replace the GoDoc comment
         `//	err with *api.ResponseError.StatusCode == 503         → "server sealed"`
@@ -8608,7 +8608,7 @@ Stands alone green on every Makefile gate.
         §RE-PLAN LEDGER POLICY — cycles are driven by FR-drift
         classifications, not raw reviewer severity).
       - Dependencies: none — pure comment edit.
-- [ ] **T372** [Phase 20a] [Pinning-test updates] **Update the three `provider_test.go` pinning assertions and the one `us6_openbao_health_test.go` pinning assertion to the new FR-060 enum tokens; update surrounding docstrings / commentary blocks for narrative parity.**
+- [X] **T372** [Phase 20a] [Pinning-test updates] **Update the three `provider_test.go` pinning assertions and the one `us6_openbao_health_test.go` pinning assertion to the new FR-060 enum tokens; update surrounding docstrings / commentary blocks for narrative parity.**
       - Files:
         - `pkg/openbao/provider_test.go` — three assertion + docstring
           updates.
@@ -8706,7 +8706,7 @@ before the commit is considered complete. `make vulncheck` clean
 All twelve gates from §Phase 19h carry forward unchanged. Phase 20h
 re-runs all twelve on post-Phase-20a HEAD and captures evidence.
 
-- [ ] **T373** [Phase 20h] [12-gate re-run] **Run the 12-gate battery on post-Phase-20a HEAD and capture per-gate PASS evidence into a new §Phase 20 Execution Notes sub-section in tasks.md.**
+- [X] **T373** [Phase 20h] [12-gate re-run] **Run the 12-gate battery on post-Phase-20a HEAD and capture per-gate PASS evidence into a new §Phase 20 Execution Notes sub-section in tasks.md.**
       - Gates: per plan.md §Phase 20 Post-Gate — 12-Gate Re-Run
         (§Phase 19h definitions carried forward unchanged).
       - Evidence capture: `make fmt` (gofmt -l output empty),
@@ -8727,7 +8727,7 @@ re-runs all twelve on post-Phase-20a HEAD and captures evidence.
         commit's diff shows the scoped file set).
       - Dependencies: T368, T369, T370, T371, T372 — Phase 20a
         commit must land before this gate runs.
-- [ ] **T374** [Phase 20h] [docs commit] **Land the Phase 20h docs commit (this task's evidence) as a standalone `docs(...)` commit on `008-openbao-provider`.**
+- [X] **T374** [Phase 20h] [docs commit] **Land the Phase 20h docs commit (this task's evidence) as a standalone `docs(...)` commit on `008-openbao-provider`.**
       - Files: `specs/008-openbao-provider/tasks.md` (new §Phase 20
         Execution Notes sub-section + T368–T373 checkbox flips).
       - Commit subject:
@@ -8776,3 +8776,310 @@ CC-R2-M1 review-thread comments on the PR, re-invokes
 `@codex review` + `@copilot review` on the PR per AGENTS.md §4b,
 and after external reviewers return clean, reassigns PR #17 to the
 CTO for merge-approval handoff per AGENTS.md §5b.
+
+---
+
+### Phase 20 Execution Notes — AGE-413 R2 remediation evidence
+
+This section is populated by Phase 20h T373–T374 (AGE-416). It mirrors
+the §Phase 17 / §Phase 18 / §Phase 19 Execution Notes format: one
+sub-heading per task or gate plus fenced code blocks carrying verbatim
+command output on post-Phase-20a HEAD.
+
+#### (0) Phase 20 commit ledger
+
+Phase 20a code-fix commit + Phase 20 PE re-plan commit that landed the
+plan + tasks edits. Both sit on `008-openbao-provider` on top of HEAD
+`1dba965` (AGE-402 Round-2 lookup-self validation hardening).
+
+```
+$ git log --format='%H %s' 1dba965..6421276
+6421276  fix(008-openbao-provider): #ai-powered phase 20a re-bucket HealthWithContext Reason into FR-060 closed enum (CC-R2-H1) + GoDoc 503 fix (CC-R2-M1 AGE-413)
+9957996  docs(008-openbao-provider): #ai-powered phase 20 re-plan R2 Codex FR-060 HealthWithContext enum drift (AGE-413)
+```
+
+The Phase 20h `docs(...)` commit carrying this Execution Notes
+sub-section is itself the third Phase 20 commit and lands on top of
+`6421276` (HEAD at Phase 20h gate-run time).
+
+#### (i) Phase 20a anomaly — `tests/system/us_openbao_broker_boundary_test.go` scope ride-along
+
+`git diff-tree --name-only` on Phase 20a (`6421276`) shows **four**
+files, not the three listed in T368–T372:
+
+```
+pkg/openbao/provider.go
+pkg/openbao/provider_test.go
+tests/system/us6_openbao_health_test.go
+tests/system/us_openbao_broker_boundary_test.go
+```
+
+The fourth file is a pinning-assertion ride-along on
+`TestUS1_OpenBaoBroker_BadKVMount_HealthzReports503`: the broker
+`/healthz` surface re-exposes the new FR-060 `"server unreachable"`
+token that the Phase 20a `kvMountMissingStatus` edit produces, and the
+original pinning assertion would have red-lined under the Phase 20a
+stand-alone `make test-system` gate pre-condition. The Phase 20a
+commit body documents the ride-along verbatim under `Scope note:
+also updated TestUS1_OpenBaoBroker_BadKVMount_HealthzReports503 ...`.
+No FR impact (the test pins the same FR-060 mapping surfaced through
+the broker; no new behaviour is asserted beyond the canonical enum
+token). No audit ledger cycle consumed — the ride-along folds into
+Batch 1 cycle 2 / 5 on [AGE-275](/AGE/issues/AGE-275)
+`re-plan-ledger`. Flagged here for Quality Reviewer /
+Codex Code Reviewer scope-parity awareness on R8.
+
+#### (ii) 12-gate re-run evidence (T373) — post-Phase-20a HEAD `6421276`
+
+All twelve gates from §Phase 19h carry forward unchanged. Each gate
+was run on HEAD `6421276` with the canonical Makefile target (or the
+pinned alternative for retired targets); exit codes and summary
+output below.
+
+##### Gate 1 — `make fmt` (clean)
+
+```
+$ make fmt
+gofmt -s -w .
+/Users/eliran.bivas/projects/personal/agentkeeper/.cache/tools/bin/goimports -w .
+exit=0
+```
+
+`gofmt -s -w .` + `goimports -w .` yield empty stdout; no files
+rewritten.
+
+##### Gate 2 — `make lint` (`0 issues.`)
+
+```
+$ make lint
+/Users/eliran.bivas/projects/personal/agentkeeper/.cache/tools/bin/golangci-lint run ./...
+0 issues.
+exit=0
+```
+
+##### Gate 3 — `make test-unit` (26 packages ok)
+
+```
+$ make test-unit
+...
+PASS
+coverage: 20.1% of statements
+ok  	github.com/bivas/agentkeeper/cmd/session-manager	2.075s	coverage: 20.1% of statements
+exit=0
+```
+
+26 packages `ok` lines, zero `FAIL` lines (`grep -cE '^ok\s+github'`
+returns `26`; `grep -cE '^FAIL'` returns `0`). Includes the three
+Phase 20a pinning-test updates
+(`TestHealthWithContext_ContextAlreadyCancelled_ReturnsUnhealthyImmediately`,
+`TestHealthWithContext_DegradedLifecycle_ReportsUnhealthy`,
+`TestHealth_KVMountMissing_ReturnsUnhealthyWithReason`) — all PASS
+against the new FR-060 tokens.
+
+##### Gate 4 — `make test-system` (PASS under Phase 19b-bis raised 20m budget)
+
+```
+$ make test-system
+>> verifying OpenBao overlay against golden manifest
+go test -v -race -count=1 -tags=system -timeout=20m ./tests/system/... ./internal/...
+...
+ok  	github.com/bivas/agentkeeper/tests/system	1048.814s
+ok  	github.com/bivas/agentkeeper/internal/admin/postgres	247.417s
+ok  	github.com/bivas/agentkeeper/internal/session/postgres	213.669s
+... (18 further packages ok) ...
+exit=0
+```
+
+`tests/system` package wall-clock = **1048.814s** (~17m29s) on this
+machine — comfortably under the Phase 19b-bis 20m `-timeout` budget
+(AGE-379 / AGE-381 / R13.1) with ~8m30s headroom. 21 packages `ok`,
+zero `FAIL` lines, 878 `--- PASS:` sub-test lines across the suite.
+Includes the Phase 20a pinning-assertion ride-along
+(`TestUS1_OpenBaoBroker_BadKVMount_HealthzReports503`) and the
+Phase 20a system-test pin
+(`TestUS6_Health_DegradedLifecycleSplitBrain`) — both PASS against
+the new FR-060 tokens. Suite-time sits ~46% above the Phase 19b-bis
+12m01s baseline; variance is within the 20m budget established by
+R13.1 specifically to absorb machine-dependent `-race` suite-time
+drift. No new Gate 13 or budget raise is triggered.
+
+##### Gate 5 — `make vulncheck` (zero High/Critical)
+
+```
+$ make vulncheck
+/Users/eliran.bivas/projects/personal/agentkeeper/.cache/tools/bin/govulncheck ./...
+No vulnerabilities found.
+exit=0
+```
+
+##### Gate 6 — `make kustomize-check` (golden-diff clean)
+
+```
+$ make kustomize-check
+>> verifying OpenBao overlay against golden manifest
+exit=0
+```
+
+No overlay edits in Phase 20; golden-diff unchanged from Phase 19h.
+
+##### Gate 7 — `make overlay-scheme-check` / FR-103 tripwire (RETIRED but equivalent PASS)
+
+Per §Phase 19h T361, the `make overlay-scheme-check` target was
+retired post-AGE-394 (bivas finding #4, commit `55dabc9`) together
+with its backing `scripts/tests/lint-overlay-http-scheme_test.sh`.
+Phase 20 inherits the retirement verbatim — the target does not exist
+on post-Phase-20a HEAD (`make overlay-scheme-check` returns
+`make: *** No rule to make target 'overlay-scheme-check'. Stop.`).
+The currently-gating FR-103 verification is the canonical one-liner
+captured under §FR-103 Post-Closure Gate:
+
+```
+$ rg "secret-broker/openbao" \
+    --glob '!deploy/kustomize/secret-broker/overlays/openbao/**' \
+    --glob '!specs/008-openbao-provider/**'
+(zero hits)
+exit=0
+```
+
+Zero hits outside the OpenBao overlay tree + specs/008-openbao-provider
+(both of which are allow-listed) — PASS. The runtime scheme predicate
+(Gate 11) remains the primary CISO criterion #2 enforcement surface
+and is independently asserted below.
+
+##### Gate 8 — commit-format compliance on every Phase 20 commit
+
+Every Phase 20 commit (20a fix + 20h docs; the PE re-plan commit is
+not a Phase 20 code commit per plan.md §Phase 20 Execution Ordering
+but is included here for completeness) carries the canonical
+`Co-Authored-By: Paperclip <noreply@paperclip.ing>` trailer +
+`#ai-powered` marker + conventional-commit subject:
+
+```
+$ git log --format='%H %s' 1dba965..HEAD
+6421276  fix(008-openbao-provider): #ai-powered phase 20a re-bucket HealthWithContext Reason into FR-060 closed enum (CC-R2-H1) + GoDoc 503 fix (CC-R2-M1 AGE-413)
+9957996  docs(008-openbao-provider): #ai-powered phase 20 re-plan R2 Codex FR-060 HealthWithContext enum drift (AGE-413)
+<this-commit>  docs(008-openbao-provider): #ai-powered phase 20h 12-gate re-run evidence + Phase 20 Execution Notes (AGE-413)
+
+$ git log --format=%B 1dba965..HEAD | grep -E '^Co-Authored-By:|#ai-powered'
+fix(008-openbao-provider): #ai-powered phase 20a re-bucket HealthWithContext Reason into FR-060 closed enum (CC-R2-H1) + GoDoc 503 fix (CC-R2-M1 AGE-413)
+Co-Authored-By: Paperclip <noreply@paperclip.ing>
+docs(008-openbao-provider): #ai-powered phase 20 re-plan R2 Codex FR-060 HealthWithContext enum drift (AGE-413)
+Co-Authored-By: Paperclip <noreply@paperclip.ing>
+(+ Phase 20h docs commit canonical trailer — same pattern, committed by this task)
+```
+
+Every commit body carries the canonical trailer + `#ai-powered`.
+
+##### Gate 9 — overlay scheme predicate carry-forward
+
+Pre-existing PASS carried forward from §Phase 19h. Phase 20a does
+not touch `pkg/openbao/config.go` overlay handling or any
+`deploy/kustomize/secret-broker/overlays/openbao/**` manifest; the
+Phase 19h verdict stands. The runtime scheme predicate itself
+(`strings.HasPrefix(strings.ToLower(cfg.Address), "http://") && <TLS
+material present>`) is independently pinned by Gate 11 below.
+
+##### Gate 10 — canonical proof range carry-forward
+
+```
+$ git diff --stat phase17-pre-rebase..5a93dfe
+(empty output)
+exit=0
+```
+
+Empty output expected — Phase 20 performs no rebase (additive
+`pick`-equivalent commits on top of post-Phase-19 HEAD `1dba965`),
+so no Phase 20 SHAs need tracking and the §Phase 17f / §Phase 18 /
+§Phase 19h canonical proof range is preserved verbatim.
+
+```
+$ git log --format='%H' a443e68..HEAD | wc -l
+   21  (19 Phase 19 commits + 2 Phase 20 commits pre-Phase-20h; Phase 20h
+         doc commit lands on top of HEAD and is the 22nd after land)
+```
+
+No rebase, no reword, no force-push.
+
+##### Gate 11 — scheme predicate dual-hit assertion
+
+```
+$ rg -n 'strings.HasPrefix\(.*"http://"\)|strings\.ToLower.*http' \
+    pkg/openbao/config.go pkg/openbao/provider.go
+pkg/openbao/config.go:265:	if strings.HasPrefix(strings.ToLower(c.Address), "http://") &&
+pkg/openbao/provider.go:84:	if strings.HasPrefix(strings.ToLower(cfg.Address), "http://") &&
+(2 hits)
+exit=0
+```
+
+Exactly 2 hits across `config.go` (primary `Config.Validate()`
+enforcement site) + `provider.go` (defensive mirror on `NewProvider`
+entry) — CISO criterion #2 two-hit minimum satisfied. The case-
+insensitive `strings.ToLower` wrap lands at both call sites (Phase 19c
+QM3 closure, preserved through Phase 20a unchanged).
+
+##### Gate 12 — CISO C2 atomicity (single-tree commits)
+
+Phase 20a is a single-tree `fix(...)` commit and Phase 20h is a
+single-tree `docs(...)` commit. `git diff-tree --name-only -r` on
+each Phase 20 commit SHA:
+
+```
+$ git diff-tree --no-commit-id --name-only -r 6421276    # Phase 20a
+pkg/openbao/provider.go
+pkg/openbao/provider_test.go
+tests/system/us6_openbao_health_test.go
+tests/system/us_openbao_broker_boundary_test.go
+
+$ git diff-tree --no-commit-id --name-only -r <this-commit>   # Phase 20h
+specs/008-openbao-provider/tasks.md
+```
+
+Phase 20a tree = 4 files (3 primary T368–T372 targets + the
+us_openbao_broker_boundary_test.go pinning ride-along documented
+under (i) above). Phase 20h tree = 1 file (`tasks.md` — the Execution
+Notes sub-section you are reading plus the T368–T374 checkbox flips).
+No interleaved out-of-scope file in either commit.
+
+#### (iii) Gate matrix summary
+
+| # | Gate                                  | Outcome | Evidence anchor                                  |
+|---|---------------------------------------|---------|--------------------------------------------------|
+| 1 | `make fmt`                            | PASS    | §(ii) Gate 1                                     |
+| 2 | `make lint` (`0 issues.`)             | PASS    | §(ii) Gate 2                                     |
+| 3 | `make test-unit` (26 packages ok)     | PASS    | §(ii) Gate 3                                     |
+| 4 | `make test-system` (21 pkgs ok, 20m)  | PASS    | §(ii) Gate 4 — 1048.814s tests/system            |
+| 5 | `make vulncheck` (0 High/Critical)    | PASS    | §(ii) Gate 5                                     |
+| 6 | `make kustomize-check` (golden-diff)  | PASS    | §(ii) Gate 6                                     |
+| 7 | FR-103 tripwire (retired target)      | PASS    | §(ii) Gate 7 — zero `rg` hits outside allow-list |
+| 8 | Commit-format compliance              | PASS    | §(ii) Gate 8                                     |
+| 9 | Overlay scheme predicate carry-forward| PASS    | §(ii) Gate 9                                     |
+| 10| Canonical proof range carry-forward   | PASS    | §(ii) Gate 10 — empty `git diff --stat`          |
+| 11| Scheme predicate dual-hit (`rg` ≥2)   | PASS    | §(ii) Gate 11 — 2 hits                           |
+| 12| CISO C2 atomicity (single-tree)       | PASS    | §(ii) Gate 12 — Phase 20a/20h trees scoped       |
+
+All twelve gates PASS on post-Phase-20a HEAD `6421276`. The Task
+Owner is authorised to re-invoke the four-reviewer parallel gate (R8)
+on the same HEAD — scope narrowed to the Phase 20a code delta per
+plan.md §Phase 20 Review Tracks.
+
+#### (iv) CC-R2 review-thread reply chain
+
+The Phase 20a commit `6421276` closes both Round-2 Codex Code Reviewer
+findings on PR [#17](https://github.com/bivas/agentkeeper/pull/17):
+
+- **CC-R2-H1** (`HealthWithContext` full-method FR-060 enum drift) —
+  closed by T368 + T369 + T370 (three `Reason:` literals re-bucketed
+  into the closed enum) + T372 (four pinning assertions updated
+  across `provider_test.go` + `us6_openbao_health_test.go`). Every
+  emitted `HealthStatus{...Reason:...}` literal in `pkg/openbao/provider.go`
+  now sits inside the FR-060 closed enum — Codex review-thread reply
+  points at the canonical one-liner cross-check:
+  `rg 'HealthStatus\{.*Reason:' pkg/openbao/provider.go`.
+- **CC-R2-M1** (stale `mapHealthReason` GoDoc 503 line) — closed by
+  T371 (`provider.go:~577` docstring now reads `"server unreachable"`
+  matching the landed switch fall-through at `provider.go:615` and
+  Table A row 3 at `plan.md:419`).
+
+PE will post the review-thread replies + re-invoke
+`@codex review` / `@copilot review` on PR #17 after R8 returns clean
+(AGENTS.md §4b).
