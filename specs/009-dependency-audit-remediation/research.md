@@ -352,17 +352,26 @@ match counts) into an assertion — a clean tree prints nothing and exits
 0; a dirty tree prints the offending files and exits non-zero. This is
 the same shape the tripwire (R-4) uses at runtime.
 
-**Self-reference handling (PRD's own narrative)**: The PRD itself
-(`specs/009-dependency-audit-remediation/spec.md`,
-`checklists/requirements.md`, `plan.md`, `research.md`, `quickstart.md`,
-`contracts/spec-pg-version-check.md`) contains ~100 literal `postgres:16`
-occurrences as part of the drift narrative (e.g., spec.md lines 8, 10,
-95, 100, 116, 117, 135, 137, 162, 178, 181, 187, 195, 198, 226, 227,
-259, 261, 286, 288, …; checklists/requirements.md line 44 — enumerated
-via `rg -n 'postgres:16' specs/009-dependency-audit-remediation/`).
-These are intentional PRD self-references, *not* drift, but they are
-**not** excluded from the F4 sweep. Instead, Bundle B rewrites them to
-a clearly-non-literal form (e.g., ``` `postgres:16*` ``` with a trailing
+**Self-reference handling (PRD's own narrative)** — authoritative
+enumeration for FR-042. The PRD itself contains literal `postgres:16`
+occurrences across exactly **6 narrative files** (enumerated uniformly
+in `plan.md` §Traceability row FR-042 and `quickstart.md` Step 4, so
+all three artifacts agree):
+
+- `specs/009-dependency-audit-remediation/spec.md`
+- `specs/009-dependency-audit-remediation/plan.md`
+- `specs/009-dependency-audit-remediation/research.md`
+- `specs/009-dependency-audit-remediation/quickstart.md`
+- `specs/009-dependency-audit-remediation/contracts/spec-pg-version-check.md`
+- `specs/009-dependency-audit-remediation/checklists/requirements.md`
+
+Per-file match counts at re-plan HEAD are reviewable via
+`rg -c 'postgres:16' specs/009-dependency-audit-remediation/` (they
+drift as the PRD evolves); the normative post-condition is the zero-
+allow-list grep, not any specific per-file match count. These are
+intentional PRD self-references, *not* drift, but they are **not**
+excluded from the F4 sweep. Instead, Bundle B rewrites them to a
+clearly-non-literal form (e.g., ``` `postgres:16*` ``` with a trailing
 glob marker, or a line-break inserted inside a code fence) that
 preserves the narrative meaning while breaking the literal `postgres:16`
 substring. This is the "rewrite — preferred" option explicitly captured

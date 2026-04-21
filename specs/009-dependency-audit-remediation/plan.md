@@ -60,7 +60,7 @@ artifacts are **not applicable** (stub noted in `data-model.md`).
 
 | Principle | Status | Rationale |
 |-----------|--------|-----------|
-| **I. Test-First Delivery** | PASS | Each of the three P1 user stories has an independently-runnable system test under `make test-system` (US-1: the four services build and pass existing Testcontainers suites against `alpine:3.23` + `x/crypto ≥ v0.50.0`; US-2: existing admin/session/broker/auditor integration suites pass end-to-end against `postgres:18-alpine` via the unchanged `pgcontainer.Start`; US-3: a CI-gate assertion confirms `make spec-pg-version-check` blocks a deliberately-introduced `postgres:16` reference). No new unit-level behaviour is introduced; existing unit tests remain the guard for the bcrypt / ssh wrappers that `x/crypto v0.50.0` touches (FR-061). Test creation precedes the tripwire Makefile target (TDD for the single new behaviour — the shell-target assertion is written first, then the target is implemented to pass it). |
+| **I. Test-First Delivery** | PASS | Each of the three P1 user stories has an independently-runnable system-level test on every PR, using the coverage layer spec §"System Test Requirement" authorises for that story. **US-1 / US-2 — `make test-system` (Testcontainers):** the four services build and pass the existing Testcontainers suites against `alpine:3.23` + `x/crypto ≥ v0.50.0` (US-1, spec §US-1 "System Test Requirement" lines 61-66) and against `postgres:18-alpine` via the unchanged `pgcontainer.Start` (US-2, spec §US-2 "System Test Requirement" lines 123-128). **US-3 — equivalent lint/CI layer (`make lint` → `make spec-pg-version-check`):** the three US-3 acceptance scenarios (AC-1 clean tree, AC-2 dirty tree, AC-3 PR CI gate) live in `contracts/spec-pg-version-check.md` §11 and are rehearsed in `quickstart.md` Step 7; the PR CI pipeline runs `make lint` (which depends on `spec-pg-version-check`) on every commit, which is the repeating system-level assertion. This is the exact "equivalent lint/CI layer" option spec §US-3 "System Test Requirement" (lines 184-189) permits in lieu of a `make test-system` entry — no stored Go test file is introduced for US-3. No new unit-level behaviour is introduced; existing unit tests remain the guard for the bcrypt / ssh wrappers that `x/crypto v0.50.0` touches (FR-061). Test creation precedes the tripwire Makefile target (TDD for the single new behaviour — the shell-target assertion is written first, then the target is implemented to pass it). |
 | **II. Simple, Production-Grade Design** | PASS | No new interfaces, packages, or infrastructure. The Alpine bump is a one-line Dockerfile edit. The `x/crypto` bump is `go get` + `go mod tidy`. The PG18 bump is a literal replacement on 4 co-located files. The F4 sweep is a prescriptive `rg` + `sed`-style rewrite across 5 files. The tripwire is a ~5-line Bash assertion inside the Makefile. YAGNI holds — no justification block needed. |
 | **III. Explicit Layer Boundaries** | PASS | Zero code-layer touches. All edits are build-time (Dockerfile, Makefile, `go.mod`) or test-harness (`pgcontainer.go` image-tag literal) or spec-tree prose. Transport / application / domain / infrastructure separation is not affected. |
 | **IV. Interface-Driven Composition** | PASS | No new interfaces, no new seams. `pgcontainer.Start` signature is unchanged; only its container-image literal changes. `x/crypto` API is stable across v0.48 → v0.50 for the bcrypt and `crypto/ssh` wrappers the repo consumes (spec §"Assumptions"; FR-031 escape hatch covers the non-zero failure path). |
@@ -112,16 +112,21 @@ runtime stage, four service-specific stages), and one `Makefile`. No new
 packages are introduced by this PRD. Edit surfaces are enumerated
 above — the LLD audit track can verify the enumeration matches
 `rg -n 'alpine:3\.21|postgres:16|golang\.org/x/crypto' Dockerfile go.mod internal/ tests/ deploy/ docs/ specs/`.
-Two categories of `postgres:16` match surface in `specs/`: (1) the 5
-legacy files / 18 matches enumerated above are the prescriptive F4
-sweep surface (`postgres:16` → `postgres:18`, `postgres:16-alpine` →
-`postgres:18-alpine`); (2) the PRD's own `specs/009-dependency-audit-remediation/`
-narrative references are rewritten to a clearly-non-literal form
-(e.g., `` `postgres:16*` `` with a trailing glob marker, or a
-line-break split) as part of the same Bundle B PR, per
-`quickstart.md` Step 4 and `research.md` R-5 ("Tripwire posture for
-the PRD itself"). This aligns with `contracts/spec-pg-version-check.md`
-§5 "Exclusion at launch: none" and spec `FR-042` ("`rg -c 'postgres:16'
+Two categories of `postgres:16` match surface in `specs/`: **(1)**
+the 5 legacy files / 18 matches enumerated above are the prescriptive
+F4 sweep surface (`postgres:16` → `postgres:18`, `postgres:16-alpine`
+→ `postgres:18-alpine`, via blanket `sed`); **(2)** the PRD's own 6
+narrative files under `specs/009-dependency-audit-remediation/`
+(`spec.md`, `plan.md`, `research.md`, `quickstart.md`,
+`contracts/spec-pg-version-check.md`, `checklists/requirements.md`)
+are rewritten to a clearly-non-literal form (e.g., `` `postgres:16*` ``
+with a trailing glob marker, or a line-break split) as part of the
+same Bundle B PR. The authoritative enumeration of these 6 files is
+`plan.md` §Traceability row FR-042, which is cross-referenced verbatim
+from `quickstart.md` Step 4 and `research.md` R-5 §"Self-reference
+handling (PRD's own narrative)". This aligns with
+`contracts/spec-pg-version-check.md` §5 "Exclusion at launch: none"
+and spec `FR-042` ("`rg -c 'postgres:16'
 specs/` MUST return **zero**") — the tripwire launches with an empty
 allow-list, no `-g '!specs/009-dependency-audit-remediation/**'` carve-out.
 
@@ -160,7 +165,7 @@ This section summarises the Phase 1 outputs (`research.md`, `data-model.md`, `co
 ### F4 — Spec-tree `postgres:16` prescriptive sweep (Bundle B)
 
 - **Primary edit surface (5 legacy files, 18 matches — enumerated above in Project Structure).** The sweep is blanket: every match is rewritten to `postgres:18` / `postgres:18-alpine` as appropriate to the match context (bare literal vs. `-alpine` suffix). No per-hunk historical-narrative preservation (board-amended CQ-2 — FR-040/FR-041 retracted/FR-042). No allow-list entry (SC-006).
-- **Secondary edit surface (this PRD's own `specs/009-dependency-audit-remediation/` files — narrative `postgres:16` references).** The same Bundle B PR rewrites these references to a clearly-non-literal form (e.g., `` `postgres:16*` `` with a trailing glob marker, or a line-break split inside a code fence) so the `rg 'postgres:16'` pattern used by the F4 tripwire no longer matches them. The narrative meaning is preserved; only the literal substring is broken. This is the "preferred" posture documented in `research.md` R-5 ("Tripwire posture for the PRD itself") and the step-by-step procedure is in `quickstart.md` Step 4. This choice (rewrite vs. allow-list carve-out) is what lets `contracts/spec-pg-version-check.md` §5 launch with "Exclusion at launch: none" and satisfies spec FR-042 literally.
+- **Secondary edit surface (6 PRD narrative files under `specs/009-dependency-audit-remediation/` — `spec.md`, `plan.md`, `research.md`, `quickstart.md`, `contracts/spec-pg-version-check.md`, `checklists/requirements.md`).** The authoritative enumeration lives in §Traceability row FR-042 below and is cross-referenced verbatim from `quickstart.md` Step 4 and `research.md` R-5 §"Self-reference handling (PRD's own narrative)" — all three artifacts agree on the same 6-file set. The same Bundle B PR rewrites these references to a clearly-non-literal form (e.g., `` `postgres:16*` `` with a trailing glob marker, or a line-break split inside a code fence) so the `rg 'postgres:16'` pattern used by the F4 tripwire no longer matches them. The narrative meaning is preserved; only the literal substring is broken. The step-by-step procedure is in `quickstart.md` Step 4. This choice (rewrite vs. allow-list carve-out) is what lets `contracts/spec-pg-version-check.md` §5 launch with "Exclusion at launch: none" and satisfies spec FR-042 literally.
 - **Tool (primary surface):** a deterministic `sed -i '' 's/postgres:16-alpine/postgres:18-alpine/g; s/postgres:16/postgres:18/g'` across the 5 legacy files, followed by a verification `rg -c 'postgres:16' specs/` that MUST print `0` for those files. The PR diff is the reviewable audit trail (the board's accepted history-recovery mechanism is `git log -p` / `git blame`, per spec §"Edge Cases" bullet 3).
 - **Tool (secondary surface):** manual / small-scale edits per `quickstart.md` Step 4 (the narrative rewrites preserve context and are not amenable to a blanket `sed`). Verification: `! rg -q 'postgres:16' specs/009-dependency-audit-remediation/` (same shape as the tripwire's own command) exits `0`.
 - **Validation:** after **both** surface passes, `rg -c 'postgres:16' specs/` returns `0` across **all** of `specs/` (SC-003, SC-006, FR-042). Acceptance maps to FR-040/FR-042 and US-2 scenario 2.
@@ -294,8 +299,8 @@ No Complexity Tracking entries required.
 | FR-030 | US-1 | `go.mod:29` + `go.sum` | `make test-unit` + `make test-system` | SC-004 (no newer minor) |
 | FR-031 | US-1 | — (procedural escape hatch) | — | spec §US-1 acceptance scenario 4 |
 | FR-032 | US-1 | `go.sum` | `go mod tidy` post-bump | SC-008 (no unrelated mod churn) |
-| FR-040 | US-2 | 5 spec files / 18 matches | Bundle B PR diff | SC-006 (100% rewritten) |
-| FR-042 | US-2 | same as FR-040 | `rg -c 'postgres:16' specs/` == 0 | SC-003 |
+| FR-040 | US-2 | **Primary surface — 5 legacy spec files / 18 matches** (`specs/002-client-admin/plan.md` 4, `specs/002-client-admin/tasks.md` 2, `specs/003-session-manager/quickstart.md` 1, `specs/008-openbao-provider/quickstart.md` 5, `specs/008-openbao-provider/tasks.md` 6) — blanket `sed` rewrite | Bundle B PR diff | SC-006 (100% rewritten) |
+| FR-042 | US-2 | **Primary surface — 5 legacy spec files / 18 matches** (same as FR-040, via blanket `sed`) **+ Secondary surface — 6 PRD narrative files under `specs/009-dependency-audit-remediation/`** (`spec.md`, `plan.md`, `research.md`, `quickstart.md`, `contracts/spec-pg-version-check.md`, `checklists/requirements.md`) — narrative-preserving rewrites per `quickstart.md` Step 4 and `research.md` R-5 §"Self-reference handling" | `rg -c 'postgres:16' specs/` == 0 across **all** of `specs/` (i.e., `! rg -q 'postgres:16' specs/`, zero-allow-list posture from `contracts/spec-pg-version-check.md` §5) | SC-003, SC-006 |
 | FR-043 | US-3 | `Makefile` target + `.PHONY` list (`Makefile:19`) + `lint` wiring (`Makefile:150`) + CI gate | `contracts/spec-pg-version-check.md` §11 AC-1/AC-2/AC-3 + `quickstart.md` Step 7 rehearsal + `make lint` on every PR | SC-007 (deliverable in Bundle B) |
 | FR-050 | n/a — scope envelope | — | code review rejection | SC-008 |
 | FR-051 | n/a — scope envelope | — | code review rejection | SC-008 |
