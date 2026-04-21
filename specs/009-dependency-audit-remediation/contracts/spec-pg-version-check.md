@@ -45,15 +45,25 @@ binaries + `rg` on `$PATH`).
 
 ## 4. Exit-code contract
 
-| Scenario | Exit code | stdout / stderr requirement |
-|----------|-----------|-----------------------------|
-| `rg` not on `$PATH` | **non-zero** (`1`) | MUST print an actionable stderr message naming `ripgrep` and a pointer for installation (e.g., `"ripgrep (rg) is required for spec-pg-version-check; install ripgrep"`). |
-| Clean tree (no `postgres:16` under `specs/`) | **0** | MAY be silent. MUST NOT print `FAIL`/`ERROR`/`WARN` tokens on a clean tree. |
-| Dirty tree (one or more `postgres:16` matches under `specs/`) | **non-zero** (`1`) | MUST list the offending file path(s) (via `rg -l -n`, via `rg -c`, or equivalent that names the files). MUST print an actionable message that (a) names `PG18` / `postgres:18` as the canonical pin and (b) tells the author to either rewrite the reference or add a narrowly-scoped allow-list entry in the same PR. |
+The target wraps raw `rg`, whose native exit codes are `0` = one or
+more matches, `1` = no match, `>1` (typically `2`) = internal `rg`
+error (permission denied, invalid glob, I/O failure, etc.). The
+target translates those semantics into its own contract below. On the
+error path (`rg` exits `>1`), the target MUST surface the failure
+rather than silently collapsing it into the "clean" branch.
+
+| Scenario | Underlying `rg` exit | Target exit code | stdout / stderr requirement |
+|----------|----------------------|-------------------|-----------------------------|
+| `rg` not on `$PATH` | — (not invoked) | **non-zero** (`1`) | MUST print an actionable stderr message naming `ripgrep` and a pointer for installation (e.g., `"ripgrep (rg) is required for spec-pg-version-check; install ripgrep"`). |
+| Clean tree (no `postgres:16` under `specs/`) | `1` (no match) | **0** | MAY be silent. MUST NOT print `FAIL`/`ERROR`/`WARN` tokens on a clean tree. |
+| Dirty tree (one or more `postgres:16` matches under `specs/`) | `0` (match) | **non-zero** (`1`) | MUST list the offending file path(s) (via `rg -l`, via `rg -c`, or equivalent that names the files). MUST print an actionable message that (a) names `PG18` / `postgres:18` as the canonical pin and (b) tells the author to either rewrite the reference or add a narrowly-scoped allow-list entry in the same PR. |
+| `rg` internal error (permission denied, invalid glob, I/O error) | `>1` (typically `2`) | **non-zero** (propagate `rg`'s exit code, i.e., `>1`) | MUST NOT suppress `rg`'s stderr (no `2>/dev/null`). MUST print a prefixed error line naming the target and the `rg` exit code so the failure is distinguishable in CI logs from a dirty-tree FAIL. The `rg` error detail itself MUST reach stderr verbatim. |
 
 Silent non-zero exit (exit 1 with no stdout/stderr) is **prohibited**.
 A human reading the CI log MUST be able to identify which file(s)
-tripped the gate without additional digging.
+tripped the gate without additional digging, and — on the `rg`
+internal-error path — MUST be able to see the underlying `rg`
+diagnostic.
 
 ## 5. Message shape
 
@@ -105,11 +115,40 @@ path (including the failure path). No side effects are permitted.
 
 ## 9. Error handling
 
-- Any `rg` exit code other than `0` (clean) or `1` (match found)
-  MUST be surfaced to the caller (i.e., the target MUST NOT silently
-  swallow `rg` internal errors such as permission denied on a
-  specific file). The simplest expression is to let Bash's
-  pipefail / direct check propagate `rg`'s exit code on error paths.
+- **Raw `rg` exit-code semantics** (the target MUST treat these
+  literally, NOT the reverse):
+  - `0` — one or more matches found in the scanned tree.
+  - `1` — no match in the scanned tree (clean tree).
+  - `>1` (typically `2`) — `rg` internal error (permission denied on
+    a specific file, invalid glob/regex, I/O failure, unreadable
+    symlink target, etc.).
+- The target MUST distinguish all three cases and MUST NOT collapse
+  the `>1` error branch into the "clean tree" branch. The naïve
+  `if rg -l 'postgres:16' specs/; then FAIL; fi` pattern is
+  **prohibited** for this target: it treats `rg` exits `1` AND `>1`
+  uniformly as the shell-false branch, so an `rg` internal error
+  falls through as if the tree were clean. The canonical recipe MUST
+  instead capture `rg`'s exit code and dispatch on it, e.g.:
+
+  ```bash
+  rg -l 'postgres:16' specs/; rc=$?
+  case $rc in
+    0) echo ">> FAIL: postgres:16 re-introduced (see files above)" >&2; exit 1 ;;
+    1) exit 0 ;;
+    *) echo ">> ERROR: rg exited $rc scanning specs/; see stderr above" >&2; exit "$rc" ;;
+  esac
+  ```
+
+  The target MAY use an equivalent shape (explicit `if [ "$rc" -eq 0 ]`
+  / `elif [ "$rc" -eq 1 ]` / `else` chain, or a guard that emits the
+  match list from a separate `rg` invocation after capturing the
+  exit) as long as the three branches remain distinguishable and
+  `rg`'s `>1` exit propagates non-zero to the caller.
+- `rg`'s stderr MUST NOT be suppressed by the target recipe. The
+  recipe MUST NOT contain `2>/dev/null` or equivalent redirection on
+  the primary `rg` invocation; developers diagnosing a CI failure
+  need the `rg` diagnostic (e.g., `"rg: /path/to/file: Permission
+  denied"`) in the log.
 - The target MUST check for `rg` on `$PATH` before invoking it
   (item 4 above).
 
