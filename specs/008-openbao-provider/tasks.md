@@ -8958,14 +8958,15 @@ but is included here for completeness) carries the canonical
 $ git log --format='%H %s' 1dba965..HEAD
 6421276  fix(008-openbao-provider): #ai-powered phase 20a re-bucket HealthWithContext Reason into FR-060 closed enum (CC-R2-H1) + GoDoc 503 fix (CC-R2-M1 AGE-413)
 9957996  docs(008-openbao-provider): #ai-powered phase 20 re-plan R2 Codex FR-060 HealthWithContext enum drift (AGE-413)
-<this-commit>  docs(008-openbao-provider): #ai-powered phase 20h 12-gate re-run evidence + Phase 20 Execution Notes (AGE-413)
+329502b  docs(008-openbao-provider): #ai-powered phase 20h 12-gate re-run evidence + Phase 20 Execution Notes (AGE-413)
 
 $ git log --format=%B 1dba965..HEAD | grep -E '^Co-Authored-By:|#ai-powered'
 fix(008-openbao-provider): #ai-powered phase 20a re-bucket HealthWithContext Reason into FR-060 closed enum (CC-R2-H1) + GoDoc 503 fix (CC-R2-M1 AGE-413)
 Co-Authored-By: Paperclip <noreply@paperclip.ing>
 docs(008-openbao-provider): #ai-powered phase 20 re-plan R2 Codex FR-060 HealthWithContext enum drift (AGE-413)
 Co-Authored-By: Paperclip <noreply@paperclip.ing>
-(+ Phase 20h docs commit canonical trailer — same pattern, committed by this task)
+docs(008-openbao-provider): #ai-powered phase 20h 12-gate re-run evidence + Phase 20 Execution Notes (AGE-413)
+Co-Authored-By: Paperclip <noreply@paperclip.ing>
 ```
 
 Every commit body carries the canonical trailer + `#ai-powered`.

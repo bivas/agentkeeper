@@ -495,15 +495,16 @@ func TestUS6_OpenBaoBroker_Healthz_TokenRevoked(t *testing.T) {
 		oe.client.Auth().Token().RevokeAccessorWithContext(revCtx, childAccessor),
 		"revoke the child token via accessor (operator revocation drill)")
 
-	// Revocation reason must match the documented provider contract.
-	// contracts/provider-interface.md pins "auth token invalid" for the
-	// invalid/expired token case; we accept a superset of tokens that
-	// might appear if the contract tightens (revoked/forbidden/unauth/
-	// permission denied) so the regression stays green without churning
-	// every time the reason string is refined.
-	revokedReasonRE := regexp.MustCompile(
-		`(?i)(auth\s+token\s+invalid|revoked|forbidden|unauth|permission\s+denied)`,
-	)
+	// Revocation reason is pinned to the FR-060 closed enum token
+	// "auth token invalid" at the /healthz boundary. contracts/provider-
+	// interface.md §Health Table B, plan.md §FR-060, and
+	// pkg/openbao/provider.go HealthWithContext all converge on this
+	// exact reason when lookup-self fails (token revoked / expired /
+	// invalid) after sys/health is healthy. Any broader alternation
+	// would weaken the FR-060 boundary contract (CC-R8-M1 / AGE-422) —
+	// if the upstream reason string is ever re-spelled, update both
+	// the code and this regex together so the boundary remains pinned.
+	revokedReasonRE := regexp.MustCompile(`^auth token invalid$`)
 
 	var lastStatus int
 	var lastReason string

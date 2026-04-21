@@ -96,19 +96,19 @@ A security engineer investigating an incident correlates broker audit logs with 
 
 ### User Story 6 - Health Monitoring (Priority: P3)
 
-A platform operator monitors the broker via its `/health` endpoint. When the OpenBao provider is active, the health check reports both the OpenBao server's health (`sys/health`) and the validity of the broker's auth token (`auth/token/lookup-self`). Kubernetes readiness probes and monitoring systems use this to detect connectivity or auth failures early.
+A platform operator monitors the broker via its `/healthz` liveness and `/readyz` readiness endpoints (the canonical broker health surface registered in `internal/broker/transport/http/routes.go`). When the OpenBao provider is active, the health check reports both the OpenBao server's health (`sys/health`) and the validity of the broker's auth token (`auth/token/lookup-self`). Kubernetes liveness / readiness probes and monitoring systems use these to detect connectivity or auth failures early.
 
 **Why this priority**: Health reporting is important for production operations but not blocking for the core secret retrieval flow. The broker can serve secrets even without perfect health reporting.
 
-**Independent Test**: Start the broker against a healthy OpenBao. Query `/health` and verify the provider status includes both server health and token validity. Seal OpenBao and verify the health status reflects the degraded state.
+**Independent Test**: Start the broker against a healthy OpenBao. Query `/healthz` (and `/readyz`) and verify the provider status includes both server health and token validity. Seal OpenBao and verify the health status reflects the degraded state.
 
-**System Test Requirement**: Start an OpenBao container and the broker. Query health and verify a healthy combined status. Seal OpenBao using the CLI. Query health again and verify the status reflects the sealed server. Unseal and verify recovery.
+**System Test Requirement**: Start an OpenBao container and the broker. Query `/healthz` (and `/readyz`) and verify a healthy combined status. Seal OpenBao using the CLI. Query health again and verify the status reflects the sealed server. Unseal and verify recovery.
 
 **Acceptance Scenarios**:
 
-1. **Given** a healthy OpenBao server and a valid auth token, **When** the broker health endpoint is queried, **Then** the provider reports a healthy status combining `sys/health` and `auth/token/lookup-self` results.
-2. **Given** a sealed OpenBao server, **When** the broker health endpoint is queried, **Then** the provider reports an unhealthy/degraded status indicating the server is sealed.
-3. **Given** an expired or revoked auth token, **When** the broker health endpoint is queried, **Then** the provider reports a degraded status indicating the token is invalid.
+1. **Given** a healthy OpenBao server and a valid auth token, **When** the broker `/healthz` (or `/readyz`) endpoint is queried, **Then** the provider reports a healthy status combining `sys/health` and `auth/token/lookup-self` results.
+2. **Given** a sealed OpenBao server, **When** the broker `/healthz` (or `/readyz`) endpoint is queried, **Then** the provider reports an unhealthy/degraded status indicating the server is sealed.
+3. **Given** an expired or revoked auth token, **When** the broker `/healthz` (or `/readyz`) endpoint is queried, **Then** the provider reports a degraded status indicating the token is invalid.
 
 ---
 

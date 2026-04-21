@@ -501,6 +501,21 @@ func (p *Provider) Health() secret.HealthStatus {
 // outbound call, preserving the broker's aggregate health-check budget
 // (H2/H3/M1).
 //
+// Two short-circuit branches emit FR-060 tokens directly, before the
+// sys/health probe fires, so upstream failures are classified against
+// the closed enum even when we skip the outbound call (Q-R8-M1 /
+// AGE-422):
+//
+//   - ctx.Err() != nil on entry returns Reason="server unreachable"
+//     (the caller's deadline has already expired or the broker root
+//     ctx was cancelled; no connectivity attempt is worthwhile).
+//   - p.isOperational() == false returns Reason="auth token invalid"
+//     (the in-process token lifecycle has landed the provider in a
+//     degraded state — lookup-self proof failed, credentials expired,
+//     or re-auth has exhausted its retry budget — so FR-060 Table B's
+//     canonical auth-invalid token is emitted without re-probing the
+//     server).
+//
 // FR-060: the sys/health outcome is mapped to one of the canonical
 // Reason strings via mapHealthReason ("server uninitialized" / "server
 // standby" / "server sealed" / "server unreachable" / ""). When the
@@ -734,7 +749,15 @@ func bodyLooksLikeMountNotFound(resp *api.Response) bool {
 }
 
 // kvMountMissingStatus records the unhealthy outcome in OTel and returns
-// the operator-readable HealthStatus for a missing KV mount.
+// the FR-060-compliant HealthStatus for a missing KV mount.
+//
+// Operator detail (the configured mount path) rides on the zap
+// "openbao.health.kv_mount_missing" log record's `mount` field and on
+// the OTel health-check counter's `reason="kv_mount_missing"`
+// attribute; it is NOT surfaced on HealthStatus.Reason, which is
+// pinned to the FR-060 closed-enum token "server unreachable" so the
+// /healthz boundary remains within the documented Table A taxonomy
+// (Q-R8-L1 / AGE-422).
 func (p *Provider) kvMountMissingStatus(ctx context.Context) secret.HealthStatus {
 	p.otel.healthCheck.Add(ctx, 1, metric.WithAttributes(
 		resultAttr("unhealthy"),

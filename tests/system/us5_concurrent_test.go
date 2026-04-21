@@ -23,10 +23,18 @@ import (
 // TestUS5_ConcurrentWriters_ZeroLoss verifies that 50+ concurrent goroutines
 // writing through the Go library produce zero data loss, zero interleaving,
 // and zero corruption. Every returned ID must appear exactly once on disk.
+//
+// Test-harness isolation (CC-R8-H1 / AGE-422): the writer serializes 3000
+// fsync-per-event writes through fw.mu, and each Write emits an
+// audit.event.written zap record. Running the full test-system suite
+// under -race alongside parallel OpenBao/PostgreSQL Testcontainers I/O
+// previously caused stderr-lock contention from a development-mode
+// logger to push this test past its suite budget. Use a Nop logger so
+// the concurrency contract is validated in isolation from log-sink
+// back-pressure; no production behaviour is exercised by the logger.
 func TestUS5_ConcurrentWriters_ZeroLoss(t *testing.T) {
 	dir := t.TempDir()
-	logger, err := zap.NewDevelopment()
-	require.NoError(t, err)
+	logger := zap.NewNop()
 
 	cfg := audit.Config{
 		OutputDir:     dir,
@@ -115,10 +123,14 @@ func TestUS5_ConcurrentWriters_ZeroLoss(t *testing.T) {
 
 // TestUS5_ConcurrentWriters_WithRotation verifies concurrent writers produce
 // zero data loss even when file rotation occurs mid-write.
+//
+// Test-harness isolation (CC-R8-H1 / AGE-422): same rationale as
+// TestUS5_ConcurrentWriters_ZeroLoss — a Nop logger removes stderr-lock
+// contention from the full-suite run so the rotation-under-concurrency
+// contract is exercised without log-sink back-pressure.
 func TestUS5_ConcurrentWriters_WithRotation(t *testing.T) {
 	dir := t.TempDir()
-	logger, err := zap.NewDevelopment()
-	require.NoError(t, err)
+	logger := zap.NewNop()
 
 	cfg := audit.Config{
 		OutputDir:     dir,

@@ -1142,12 +1142,17 @@ func TestNewProvider_RejectsEmptyClientToken(t *testing.T) {
 // contracts/provider-interface.md §Health Table A: an OpenBao sys/health
 // probe outcome maps to exactly one of the canonical reason strings —
 // "server uninitialized" (HTTP 501), "server standby" (HTTP 429 / 473),
-// "server sealed" (HTTP 503 with Sealed=true), "server unreachable"
-// (network / DNS / context / any other non-200), or "" (HTTP 200 with
-// Sealed=false + Initialized=true + Standby=false). Edge-case rows
-// (nil/nil and non-ResponseError wrapped) collapse to "server
-// unreachable" so the outer HealthWithContext never surfaces an
-// operator-unreadable error string. (Phase 16e / AGE-350 / T250–T256)
+// "server unreachable" (network / DNS / context / any raw
+// *api.ResponseError that is not 501/429/473, including HTTP 503 from
+// an upstream proxy / LB / sidecar), "server sealed" (reserved for the
+// decoded *api.HealthResponse body path with resp.Sealed=true — OpenBao
+// normalizes a sealed server into an HTTP 200 body with Sealed=true,
+// per FR-060 Table A row 3 and the H3 fix in mapHealthReason), or ""
+// (HTTP 200 with Sealed=false + Initialized=true + Standby=false).
+// Edge-case rows (nil/nil and non-ResponseError wrapped) collapse to
+// "server unreachable" so the outer HealthWithContext never surfaces
+// an operator-unreadable error string. (Phase 16e / AGE-350 / T250–
+// T256; H3 comment refresh CC-R8-L1 / AGE-422)
 
 func TestMapHealthReason_Uninitialized(t *testing.T) {
 	respErr := &api.ResponseError{StatusCode: http.StatusNotImplemented, Errors: []string{"uninitialized"}}

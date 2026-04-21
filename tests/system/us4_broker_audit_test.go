@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -107,15 +108,29 @@ func TestUS4_AuditTrail_InvalidSession(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
 	resp.Body.Close()
 
-	events := readAuditEvents(t, env.auditDir)
+	// The broker audit emitter is intentionally async (channel + drain
+	// goroutine in internal/broker/service/audit_emitter.go) so the
+	// HTTP 401 can return to the caller before the unauthenticated
+	// event is fsynced to disk. The other US-4 tests do a full
+	// session-provisioning handshake before the bogus access, which
+	// gives the drain goroutine plenty of time to flush. The
+	// invalid-session path returns synchronously after a single token
+	// lookup, which is too fast under full-suite load. Poll the audit
+	// directory until the expected event appears (CC-R8-H1 ride-along
+	// / AGE-422 — deterministic retry wrapper around the load-
+	// sensitive audit-event assertion).
 	var unauthEvent map[string]interface{}
-	for _, e := range events {
-		if action, _ := e["action"].(string); action == "secret.access.unauthenticated" {
-			unauthEvent = e
-			break
+	require.Eventually(t, func() bool {
+		events := readAuditEvents(t, env.auditDir)
+		for _, e := range events {
+			if action, _ := e["action"].(string); action == "secret.access.unauthenticated" {
+				unauthEvent = e
+				return true
+			}
 		}
-	}
-	require.NotNil(t, unauthEvent, "expected secret.access.unauthenticated audit event")
+		return false
+	}, 5*time.Second, 50*time.Millisecond,
+		"expected secret.access.unauthenticated audit event on disk within the async-drain budget")
 
 	result, _ := unauthEvent["result"].(map[string]interface{})
 	require.NotNil(t, result)

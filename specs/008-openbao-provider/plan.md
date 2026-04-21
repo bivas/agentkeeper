@@ -3068,8 +3068,8 @@ re-gate PASSes.
 
 **Revision-history anchor.** This section is logged in §Appendix A —
 Revision History as the `R14 (AGE-413)` row (2026-04-21, PE commit
-`<this-commit>`). It is an append-only remediation layer on top of
-Phase 19 artifacts at HEAD `1dba965` (PR [#17](https://github.com/bivas/agentkeeper/pull/17)
+`9957996`). It is an append-only remediation layer on top of Phase 19
+artifacts at HEAD `1dba965` (PR [#17](https://github.com/bivas/agentkeeper/pull/17)
 Round 2 — lookup-self validation hardening); §Phase 17 Re-Plan, §Phase
 18 Re-Plan, §Phase 19 Re-Plan, and every prior section remain the
 binding baseline.
@@ -3094,8 +3094,11 @@ FR-drift classifications, not raw reviewer severity).
 batch 1 was appended to the `re-plan-ledger` document on AGE-275
 **before** this re-plan commit landed (`Cycles used this batch: 1 / 5
 → 2 / 5`). Three cycles remain before the 5-cycle HALT. The cycle-2
-"Re-plan HEAD" column carries the `<pending>` placeholder until this
-commit's SHA lands; the PE patches the HEAD column after push.
+"Re-plan HEAD" column was patched to `9957996` when this re-plan
+commit landed on the branch; the R8 non-FR cleanup remediation
+(AGE-422) rides forward without consuming an additional ledger cycle
+per AGENTS.md §RE-PLAN LEDGER POLICY — non-FR remediation commits do
+not increment the batch counter.
 
 **Scope boundary (binding).** Phase 20 MAY touch only:
 
