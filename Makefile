@@ -19,8 +19,7 @@ LDFLAGS := -s -w
 .PHONY: all build build-auditor build-admin build-session build-broker \
         docker-build docker-build-auditor docker-build-admin docker-build-session docker-build-broker \
         test test-unit test-system test-unit-session test-system-session \
-        lint fmt vulncheck clean tools kustomize-check kustomize-regenerate \
-        overlay-scheme-check
+        lint fmt vulncheck clean tools kustomize-check kustomize-regenerate
 
 # --- Pinned dev tools (R4 / T126 — workspace-local self-bootstrap) -------
 # Pinned so every reviewer / CI runtime resolves the identical binary.
@@ -124,12 +123,6 @@ kustomize-regenerate: $(TOOL_SENTINEL)
 	@test -x $(TOOL_BIN)/kustomize || { echo ">> ERROR: $(TOOL_BIN)/kustomize missing after 'make tools' — check $(TOOL_BIN) permissions and re-run 'make tools'"; exit 1; }
 	$(TOOL_BIN)/kustomize build deploy/kustomize/secret-broker/overlays/openbao > deploy/kustomize/secret-broker/overlays/openbao/overlay-rendered.golden.yaml
 	@echo ">> regenerated deploy/kustomize/secret-broker/overlays/openbao/overlay-rendered.golden.yaml"
-
-# T327 [Phase 18c]: overlay-scheme-check is a thin forwarder to the
-# pre-existing scheme-tripwire script (authored by Phase 17a T284).
-# Folded into the existing Phase 17g Gate 9 battery — not a new gate.
-overlay-scheme-check:
-	bash scripts/tests/lint-overlay-http-scheme_test.sh
 
 # Timeout raised from the implicit 10m default by Phase
 # 19b-bis (AGE-379 / AGE-381 / C1) because suite-time growth
