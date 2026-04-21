@@ -9,6 +9,8 @@ This project is bootstrapped with Spec Kit v0.6.1. Use the installed `speckit-*`
 - PostgreSQL 16+ — new `api_keys` table in session-manager's database (007-caller-identity)
 - Go 1.26+ (per go.mod) + existing (chi, viper, zap, OTel SDK, testify, Testcontainers-go, google/uuid) + new: `github.com/openbao/openbao/api/v2`, `github.com/golang-jwt/jwt/v5` (008-openbao-provider)
 - OpenBao KV v2/v1 (external, network-accessed) (008-openbao-provider)
+- Go 1.26+ (per `go.mod`; latest stable per constitution §Technical Standards). + no **new** Go deps. `golang.org/x/crypto` direct-dep pinned from `v0.48.0` → `≥ v0.50.0` (FR-030). All other repo deps (`chi`, `viper`, `zap`, `cobra`, OpenTelemetry SDK, `testify`, `Testcontainers-go`, `google/uuid`, `pgx/v5`, `golang-migrate/v4`, `openbao/api/v2`, `golang-jwt/jwt/v5`, `mark3labs/mcp-go`) are untouched. `go mod tidy` MUST run and may bump indirect `go.sum` lines — that churn is in-scope and is the only permitted mod file delta (FR-032). (009-dependency-audit-remediation)
+- PostgreSQL 18 via `postgres:18-alpine` in Testcontainers (F2). Wire-compatible substitution; no schema or driver-version change (spec §"Assumptions"). Runtime services are not containerised against Postgres — pin lives only in the test harness + docs/init-script co-located references. (009-dependency-audit-remediation)
 
 ## Recent Changes
 - 008-openbao-provider (AGE-341 closure / AGE-342): Reshaped OpenBao
