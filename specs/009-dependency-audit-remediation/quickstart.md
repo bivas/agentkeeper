@@ -241,6 +241,24 @@ preserved, but the literal `postgres:16` substring MUST NOT appear in
 any file under `specs/009-dependency-audit-remediation/` after the
 PR lands.
 
+**Self-reference edit surface — all 6 PRD narrative files.** The
+normative enumeration lives in `plan.md` §Traceability row FR-042
+and `research.md` R-5 §"Self-reference handling (PRD's own narrative)";
+the complete set is:
+
+- `specs/009-dependency-audit-remediation/spec.md`
+- `specs/009-dependency-audit-remediation/plan.md`
+- `specs/009-dependency-audit-remediation/research.md`
+- `specs/009-dependency-audit-remediation/quickstart.md`
+- `specs/009-dependency-audit-remediation/contracts/spec-pg-version-check.md`
+- `specs/009-dependency-audit-remediation/checklists/requirements.md`
+
+All six files MUST be rewritten in the same Bundle B PR as the
+primary-surface `sed` pass (Step 3). Per-file match counts at the
+re-plan HEAD are reviewable via `rg -c 'postgres:16' specs/009-dependency-audit-remediation/`
+but are not normative — the normative post-condition is the
+zero-allow-list grep below.
+
 Verify:
 
 ```bash
@@ -359,9 +377,19 @@ Bundle B diff set (expected):
 - `specs/003-session-manager/quickstart.md`: 1 line.
 - `specs/008-openbao-provider/quickstart.md`: 5 lines.
 - `specs/008-openbao-provider/tasks.md`: 6 lines.
-- `specs/009-dependency-audit-remediation/spec.md`,
-  `specs/009-dependency-audit-remediation/checklists/requirements.md`:
-  PRD self-reference rewrites (Step 4).
+- PRD self-reference rewrites (Step 4 — narrative-preserving, per
+  `research.md` R-5 §"Self-reference handling") across **all 6 PRD
+  narrative files** — same enumeration as `plan.md` §Traceability row
+  FR-042 and `research.md` R-5:
+  - `specs/009-dependency-audit-remediation/spec.md`
+  - `specs/009-dependency-audit-remediation/plan.md`
+  - `specs/009-dependency-audit-remediation/research.md`
+  - `specs/009-dependency-audit-remediation/quickstart.md`
+  - `specs/009-dependency-audit-remediation/contracts/spec-pg-version-check.md`
+  - `specs/009-dependency-audit-remediation/checklists/requirements.md`
+  Line counts are per-file and visible in the Bundle B PR diff; the
+  normative post-condition is `! rg -q 'postgres:16' specs/` (Step 8,
+  SC-003, SC-006), not any specific per-file line count.
 
 Commit message shape (reviewable — not normative):
 
