@@ -491,6 +491,59 @@ side per the SecretProvider interface's existing two-check design.
 Consumers that string-matched on `"unhealthy"` MUST be updated — none exist
 in-repo (verified by `rg`).
 
+**Full-method enum addendum (Phase 20 / AGE-413 / Codex CC-R2-H1).** The
+FR-060 closed-enum rule (the five non-empty tokens `"server
+uninitialized"`, `"server standby"`, `"server sealed"`, `"server
+unreachable"`, `"auth token invalid"` plus `""`) binds to the **full
+`Provider.HealthWithContext` method** per Appendix B Cross-Artifact
+Traceability row FR-060 — not only to the `mapHealthReason` helper. The
+three additional code sites inside `HealthWithContext` that previously
+emitted bare free-form strings MUST map their outcomes into the same
+closed enum as follows; the bare token is the contract surface, and any
+non-enum detail (mount name, cancellation cause, lifecycle-degradation
+reason code) flows exclusively through structured log fields and OTel
+attributes, never through `HealthStatus.Reason`:
+
+| Code site (`pkg/openbao/provider.go`)                                                          | Pre-Phase-20 Reason                                | Phase 20 Reason          | Enum-mapping rationale                                                                                                                                                                                                                                                                                                                                                                                    |
+|------------------------------------------------------------------------------------------------|----------------------------------------------------|--------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `HealthWithContext` pre-call `ctx.Err()` short-circuit (pre-Phase-20 line 517)                  | `"health check cancelled"`                          | `"server unreachable"`   | A caller whose context is already cancelled observes the same operational outcome as Table A row 4 ("Network error / context deadline / DNS failure / non-`ResponseError` wrapped error → `server unreachable`") — the server is unreachable *from this caller's perspective*, irrespective of whether the underlying OpenBao process is healthy. No outbound call is issued, preserving the H2/H3/M1 budget.       |
+| `isOperational()` degraded-lifecycle short-circuit (pre-Phase-20 line 227 → returned at 523)     | `"lifecycle degraded"`                              | `"auth token invalid"`   | A degraded `TokenLifecycleManager` is a stronger form of Table B row 8 — the token the lifecycle would hand to `lookup-self` is known-bad, so the downstream lookup-self probe would surface `"auth token invalid"` too. Short-circuiting with the same canonical token preserves operator signal parity across the pre-probe short-circuit and the probe-time downgrade paths. The split-brain F6 invariant is preserved (Get() still returns `secret.ErrProviderUnavailable`; HealthWithContext still returns `Healthy=false`). |
+| `kvMountMissingStatus()` — mount-missing response from `checkKVMount` (pre-Phase-20 line 743)   | `fmt.Sprintf("kv mount %q not found", p.mountPath)` | `"server unreachable"`   | The mount-existence probe issues an additional HTTP request to the configured KV path; a 404 (or equivalent "no handler for route" body) is a non-200 HTTP response and therefore maps to Table A row 6 ("Any other non-200 from OpenBao → `server unreachable`"). The mount name continues to be surfaced via `openbao.health.kv_mount_missing` log fields + the OTel counter's `reason="kv_mount_missing"` attribute so operators still get the actionable mount-path detail without breaking the Reason enum. |
+
+**Non-enum detail preservation (binding).** For all three sites above, the
+previously-informational free-form strings are preserved in structured
+form (zap `Warn` fields + OTel counter attributes) so nothing the
+operator could previously observe is lost. Only the `HealthStatus.Reason`
+surface — which the contract defines as a closed enum — is re-bucketed.
+Specifically:
+
+- Context-cancel site: `p.logger.Warn("openbao.health.ctx_cancelled", zap.Error(err))` retains the underlying ctx error; the `result="unhealthy"` OTel counter attribute is unchanged.
+- Degraded-lifecycle site: `p.logger.Warn("openbao.health.lifecycle_degraded")` is extended with a `zap.String("lifecycle_state", reason)` field carrying the old `"lifecycle degraded"` string verbatim for backwards audit-trail compatibility; the `result="unhealthy"` OTel counter attribute is unchanged.
+- KV-mount-missing site: `p.logger.Warn("openbao.health.kv_mount_missing", zap.String("mount", p.mountPath))` already carries the mount path; the OTel counter's `reason="kv_mount_missing"` attribute is retained so dashboards that already disaggregate on that attribute keep working.
+
+**Contract-surface impact.** None. `contracts/provider-interface.md`
+§Health Rule #2 already declares the closed enum as binding ("*Any code
+path that would produce a different string is a bug and must be
+reclassified into one of these buckets before merge*"). Phase 20 is a
+pure implementation-side reclassification to honour the contract that
+was already frozen by approval [`3b81fb55`](/AGE/approvals/3b81fb55-de2a-4578-8cb3-0ca9af34ee87).
+No contract edit is required and no board re-approval is triggered
+(contrast with Phase 19i / H2 which required contract-side reconciliation
+because the Table-A rows themselves drifted from the helper implementation).
+
+**Ride-along GoDoc fix (Codex CC-R2-M1 — non-FR, no cycle impact).** The
+`mapHealthReason` GoDoc block at `pkg/openbao/provider.go:575-578` still
+states `"err with *api.ResponseError.StatusCode == 503 → \"server
+sealed\""` — this is stale and pre-dates the Phase 17e H3 remediation
+that moved raw-503 through the catch-all to `"server unreachable"`
+(matches Table A row 3 above). Phase 20 updates the GoDoc line to
+`"err with *api.ResponseError.StatusCode == 503 → \"server unreachable\""`
+for parity with both the landed switch-fall-through code at
+`pkg/openbao/provider.go:615` AND Table A. PO classified this as a
+non-FR ride-along (docs-rot only, no compliance or FR impact) so it
+folds into the same Phase 20a commit as the three enum re-bucketings
+without consuming an additional ledger cycle.
+
 #### FR-090 — Nested config schema (Option A)
 
 **Decision.** Reshape `OpenBaoConfig` to the nested PRD schema. The
@@ -3011,6 +3064,372 @@ re-gate PASSes.
 
 ---
 
+## Phase 20 Re-Plan (AGE-413) — R2 Codex FR-060 `HealthWithContext` Enum Drift Remediation
+
+**Revision-history anchor.** This section is logged in §Appendix A —
+Revision History as the `R14 (AGE-413)` row (2026-04-21, PE commit
+`<this-commit>`). It is an append-only remediation layer on top of
+Phase 19 artifacts at HEAD `1dba965` (PR [#17](https://github.com/bivas/agentkeeper/pull/17)
+Round 2 — lookup-self validation hardening); §Phase 17 Re-Plan, §Phase
+18 Re-Plan, §Phase 19 Re-Plan, and every prior section remain the
+binding baseline.
+
+**Authority.** R2 post-PR parallel four-reviewer fan-out on HEAD
+`1dba965` returned a merged **3 PASS + 1 FAIL** verdict: Code Reviewer
+[AGE-403](/AGE/issues/AGE-403) PASS, Quality Reviewer
+[AGE-405](/AGE/issues/AGE-405) PASS, CISO
+[AGE-406](/AGE/issues/AGE-406) PASS, Codex Code Reviewer
+[AGE-404](/AGE/issues/AGE-404) **FAIL** (one High + one Medium).
+Product Owner PRD Conformance Gate on [AGE-411](/AGE/issues/AGE-411)
+verdict comment `23cb7601-9986-4a19-91c4-c50600ccc806` at
+`2026-04-21T09:14:15Z` classified the Codex FAIL as **FAIL — 1
+FR-drift (FR-060)** plus **1 non-FR ride-along** (CC-R2-M1 stale
+GoDoc). The FR-drift finding (CC-R2-H1) alone increments the
+re-plan-ledger cycle counter; the non-FR ride-along folds into the
+same remediation commit without consuming an additional cycle (per
+AGENTS.md §RE-PLAN LEDGER POLICY — ledger cycles are driven by
+FR-drift classifications, not raw reviewer severity).
+
+**Ledger state (per AGENTS.md §RE-PLAN LEDGER POLICY).** Cycle 2 of
+batch 1 was appended to the `re-plan-ledger` document on AGE-275
+**before** this re-plan commit landed (`Cycles used this batch: 1 / 5
+→ 2 / 5`). Three cycles remain before the 5-cycle HALT. The cycle-2
+"Re-plan HEAD" column carries the `<pending>` placeholder until this
+commit's SHA lands; the PE patches the HEAD column after push.
+
+**Scope boundary (binding).** Phase 20 MAY touch only:
+
+- `pkg/openbao/provider.go` — three enum re-bucketings (CC-R2-H1) +
+  one GoDoc line update (CC-R2-M1 ride-along). No signature changes,
+  no control-flow restructuring beyond the three `Reason:` literals
+  and the one structured-log field addition on the
+  `openbao.health.lifecycle_degraded` zap record that preserves the
+  old `"lifecycle degraded"` string as a `lifecycle_state` field for
+  audit-trail continuity.
+- `pkg/openbao/provider_test.go` — update the three pinning
+  assertions at `TestHealthWithContext_ContextAlreadyCancelled_ReturnsUnhealthyImmediately`
+  (`"health check cancelled"` → `"server unreachable"`),
+  `TestHealthWithContext_DegradedLifecycle_ReportsUnhealthy`
+  (`"lifecycle degraded"` → `"auth token invalid"`), and
+  `TestHealth_KVMountMissing_ReturnsUnhealthy` (`kv mount "missing-mount"
+  not found` → `"server unreachable"`). Preserve every other invariant
+  these tests pin (no outbound call on ctx-cancel and degraded-lifecycle
+  short-circuits, unhealthy classification, F6 split-brain closure).
+- `tests/system/us6_openbao_health_test.go` — update the
+  `TestUS6_Health_DegradedLifecycleSplitBrain` assertion + docstring
+  references from `"lifecycle degraded"` to `"auth token invalid"`.
+  Preserve every other invariant the test pins (F6 split-brain closure,
+  `Eventually` loop budget, broker-level aggregation).
+- `specs/008-openbao-provider/plan.md` (this commit — §Per-FR
+  Decisions → FR-060 Full-method enum addendum + Phase 20 section +
+  Appendix A R14 row).
+- `specs/008-openbao-provider/tasks.md` (this commit — Phase 20
+  entries T368–T374 appended after the existing Phase 19 Execution
+  Notes).
+
+Any file or commit not listed here is **out of bounds** for Phase 20.
+Any apparent need outside the scope MUST escalate via Task Owner →
+PE → CTO; do NOT silently widen Phase 20.
+
+**Git-history scope: none.** Phase 20 lands as a single fix-level
+SE commit plus this plan/tasks doc commit on top of
+`008-openbao-provider` HEAD `1dba965`. No rebase, no commit reword,
+no force-push.
+
+**Governance locks carried forward.**
+
+- **Zero-deferral.** Both Codex findings (CC-R2-H1 FR-drift + CC-R2-M1
+  non-FR ride-along) are remediated in the same commit; neither is
+  deferred. PO classification determined only the cycle-counting
+  posture, not the remediation posture — both findings are fixed.
+- **No new scope.** Phase 20 is a pure implementation-side
+  reclassification to honour the FR-060 closed-enum rule already
+  declared binding by `contracts/provider-interface.md` §Health Rule
+  #2. No new FRs, no new user stories, no new acceptance criteria,
+  no contract edits, no board re-approval.
+- **Zero refactor.** `NewProvider` auth/lifecycle/OTel paths,
+  `ConfigureTLS` invocation, `mapHealthReason` switch table, and the
+  outer `HealthWithContext` control flow remain structurally
+  unchanged — only the three `Reason:` literals and the one GoDoc
+  line are edited.
+- **Four-reviewer gate re-run.** After Phase 20h passes the 12-gate
+  battery on post-Phase-20a HEAD, the Task Owner MUST re-invoke the
+  parallel Code + Codex + Quality + CISO gate as R8. Zero findings at
+  any severity on the Phase 20a code delta is required before PE
+  resumes the PR-push path (commit is already pushed as part of PR
+  #17; the re-gate runs on the PR HEAD + Phase 20a commit stacked
+  on top).
+
+### Phase 20 Findings — Merged, De-duped, Severity-Normalized
+
+Reviewer sources: Codex Code Reviewer
+([AGE-404](/AGE/issues/AGE-404) — FAIL, two findings); Code Reviewer
+([AGE-403](/AGE/issues/AGE-403) — PASS), Quality Reviewer
+([AGE-405](/AGE/issues/AGE-405) — PASS), CISO
+([AGE-406](/AGE/issues/AGE-406) — PASS) are recorded for completeness
+but contribute zero cycle items. Product Owner PRD Conformance Gate
+on [AGE-411](/AGE/issues/AGE-411) classified CC-R2-H1 as FR-drift
+(cycle-driving) and CC-R2-M1 as non-FR ride-along (no cycle impact).
+
+| # | Finding ID | Reviewer | FR / Classification | Severity | File(s) / Line(s) | Summary |
+|---|------------|----------|---------------------|----------|-------------------|---------|
+| 1 | **CC-R2-H1** | Codex CR ([AGE-404](/AGE/issues/AGE-404)) | **FR-060 drift (PO: FR-drift)** | High | `pkg/openbao/provider.go:513-548,227,738-745`; `pkg/openbao/provider_test.go:873,926,696`; `tests/system/us6_openbao_health_test.go:258`; `specs/008-openbao-provider/contracts/provider-interface.md:51-100` | `Provider.HealthWithContext` emits three `HealthStatus.Reason` strings outside the FR-060 closed enum pinned by `plan.md:410-450` + `contracts/provider-interface.md` §Health Rule #2 and bound to the **full method** by `plan.md:3065` Appendix B traceability row: (a) `"health check cancelled"` (pre-call ctx.Err() short-circuit); (b) `"lifecycle degraded"` via `isOperational` (degraded-lifecycle short-circuit); (c) `kv mount %q not found` in `kvMountMissingStatus`. Pinning tests compound the drift by asserting the out-of-enum strings. |
+| 2 | **CC-R2-M1** | Codex CR ([AGE-404](/AGE/issues/AGE-404)) | Non-FR (PO: ride-along, no cycle impact) | Medium | `pkg/openbao/provider.go:575-578` | Stale GoDoc says `err with *api.ResponseError.StatusCode == 503 → "server sealed"` but `mapHealthReason` falls through to `"server unreachable"` at `provider.go:615` (matches `plan.md:419` Table A row 3 after Phase 17e H3 fix). Pure doc-rot; folds into the same Phase 20a remediation commit as CC-R2-H1. |
+
+**Severity rollup:** 1 High (FR-drift, cycle-driving) + 1 Medium
+(non-FR ride-along, folded) = **2 fix-level items, zero deferrals.**
+
+### Phase 20 Decision
+
+Both findings are remediated in a single atomic Phase 20a commit per
+the canonical FR-060 enum-mapping table in §Per-FR Decisions → FR-060
+Full-method enum addendum:
+
+- **CC-R2-H1 (a) — ctx-cancelled short-circuit.** `Reason:
+  "health check cancelled"` → `Reason: "server unreachable"`. The
+  pre-call short-circuit at `HealthWithContext`'s entry preserves
+  the H2/H3/M1 budget (no outbound call), the ctx error is still
+  logged via `p.logger.Warn("openbao.health.ctx_cancelled",
+  zap.Error(err))`, and the OTel counter still receives
+  `result="unhealthy"`. Only the enum token changes.
+- **CC-R2-H1 (b) — degraded-lifecycle short-circuit.** `Reason:
+  reason` (with `reason = "lifecycle degraded"`) →
+  `Reason: "auth token invalid"`. The `isOperational()` helper
+  continues to return the same `(ok bool, reason string)` shape
+  for the narrow internal consumer inside `HealthWithContext`
+  (kept identical so no other caller breaks); the outer method
+  maps `reason != ""` → canonical `"auth token invalid"` on the
+  `HealthStatus.Reason` field while preserving the free-form
+  `reason` string on a new `zap.String("lifecycle_state", reason)`
+  field attached to the `openbao.health.lifecycle_degraded` log
+  record so audit trails continue to surface the detailed
+  degradation cause. Split-brain F6 closure is preserved
+  byte-for-byte: `Healthy=false`, no outbound call, same counter
+  attribute.
+- **CC-R2-H1 (c) — kv-mount-missing.** `reason :=
+  fmt.Sprintf("kv mount %q not found", p.mountPath)` →
+  `reason := "server unreachable"` literal. The mount name
+  continues to be surfaced via the existing
+  `p.logger.Warn("openbao.health.kv_mount_missing", zap.String(
+  "mount", p.mountPath))` fields AND the existing OTel counter
+  attribute `reason="kv_mount_missing"` — nothing operator-visible
+  is lost except the free-form text on `HealthStatus.Reason`,
+  which was the FR-060 violation.
+- **CC-R2-M1 — GoDoc ride-along.** Line 577 of the `mapHealthReason`
+  GoDoc block updates from `// err with *api.ResponseError.StatusCode
+  == 503         → "server sealed"` to `// err with
+  *api.ResponseError.StatusCode == 503         → "server unreachable"`.
+  One-line edit, same atomic commit as (a)/(b)/(c).
+
+**Alternative considered and rejected:** introducing a new enum token
+(e.g. `"lifecycle degraded"` or `"kv mount missing"`). Rejected because
+(i) the FR-060 closed enum is the approval-frozen contract — adding a
+new token would trigger a contract edit under `contracts/`, which is
+under the LLD approval-frozen set (approval
+[`3b81fb55`](/AGE/approvals/3b81fb55-de2a-4578-8cb3-0ca9af34ee87)) and
+would require board re-approval for a strictly larger scope than the
+CC-R2-H1 finding warrants; (ii) the existing five enum tokens cover
+all three code sites cleanly via their canonical semantic mappings;
+(iii) operator-facing detail is preserved end-to-end via structured
+log fields + OTel attributes that already exist, so no observability
+regression is possible.
+
+### Phase 20 File-Level Edits (Binding — Scope-Locked)
+
+- `pkg/openbao/provider.go`
+  - Line 517 (pre-call ctx.Err() branch in `HealthWithContext`):
+    replace `Reason: "health check cancelled"` with
+    `Reason: "server unreachable"`. Keep the preceding
+    `p.otel.healthCheck.Add(...)` and
+    `p.logger.Warn("openbao.health.ctx_cancelled", zap.Error(err))`
+    calls **verbatim** — they continue to carry the cancellation cause.
+  - Line 522-523 (degraded-lifecycle branch in `HealthWithContext`):
+    replace `Reason: reason` (where `reason` is the free-form string
+    returned by `isOperational()`) with `Reason: "auth token invalid"`.
+    Extend the `p.logger.Warn("openbao.health.lifecycle_degraded")`
+    call to `p.logger.Warn("openbao.health.lifecycle_degraded",
+    zap.String("lifecycle_state", reason))` so the old free-form
+    string remains available to log-based audit trails. Leave the
+    `isOperational()` helper signature and `"lifecycle degraded"`
+    return value at line 227 **unchanged** — the helper's internal
+    contract remains the same; only the outer method's mapping of
+    the helper's return value onto the FR-060 enum changes.
+  - Line 743 (`kvMountMissingStatus` function):
+    replace `reason := fmt.Sprintf("kv mount %q not found",
+    p.mountPath)` with `reason := "server unreachable"` (literal).
+    Keep the preceding `p.otel.healthCheck.Add(...)` call with both
+    `result="unhealthy"` AND `reason="kv_mount_missing"`
+    attributes **verbatim** and keep the
+    `p.logger.Warn("openbao.health.kv_mount_missing",
+    zap.String("mount", p.mountPath))` call **verbatim** — they
+    continue to carry the mount-path detail. The `fmt` import is
+    still required elsewhere in the file, so no import edit.
+  - Line 577 (`mapHealthReason` GoDoc — CC-R2-M1 ride-along):
+    replace the comment `//	err with *api.ResponseError.StatusCode
+    == 503         → "server sealed"` with `//	err with
+    *api.ResponseError.StatusCode == 503         → "server unreachable"`.
+    Matches the landed switch-fall-through behaviour + Table A row 3
+    + `provider.go:615`. No other GoDoc or comment change.
+- `pkg/openbao/provider_test.go`
+  - `TestHealthWithContext_ContextAlreadyCancelled_ReturnsUnhealthyImmediately`
+    (line ~873): update `assert.Equal(t, "health check cancelled",
+    hs.Reason)` → `assert.Equal(t, "server unreachable", hs.Reason)`.
+    Update the surrounding docstring / comment to reflect the new
+    enum mapping (reference Table A row 4 — ctx deadline → server
+    unreachable). Preserve every other assertion (`hs.Healthy ==
+    false`, `called == false` pre-call short-circuit invariant).
+  - `TestHealthWithContext_DegradedLifecycle_ReportsUnhealthy`
+    (line ~926): update `assert.Equal(t, "lifecycle degraded",
+    hs.Reason, ...)` → `assert.Equal(t, "auth token invalid",
+    hs.Reason, "Reason must be the canonical FR-060 \"auth token
+    invalid\" enum token when the lifecycle is degraded (Table B
+    row 8 semantics extended to pre-probe lifecycle state)")`.
+    Update the test docstring above the `func` declaration to
+    reflect the new enum mapping + reference the Full-method enum
+    addendum. Preserve every other assertion (`hs.Healthy == false`,
+    `serverCalled == false` pre-call short-circuit invariant).
+  - `TestHealth_KVMountMissing_ReturnsUnhealthy` (line ~696):
+    update `assert.Equal(t, \`kv mount "missing-mount" not found\`,
+    hs.Reason)` → `assert.Equal(t, "server unreachable", hs.Reason)`.
+    Add a follow-up assertion that the `openbao_health_check_total`
+    counter was incremented with the `reason="kv_mount_missing"`
+    attribute (or a structured-log assertion via observer) so the
+    mount-path detail signal is still pinned somewhere in the test
+    suite — prevents future regressions on the operator-detail
+    preservation invariant. Preserve every other assertion
+    (`hs.Healthy == false`).
+- `tests/system/us6_openbao_health_test.go`
+  - `TestUS6_Health_DegradedLifecycleSplitBrain` (line ~258):
+    update `assert.Equal(t, "lifecycle degraded", hs.Reason, ...)`
+    → `assert.Equal(t, "auth token invalid", hs.Reason,
+    "Reason must be the canonical FR-060 \"auth token invalid\"
+    enum token — Table B row 8 extended to pre-probe lifecycle
+    state per Phase 20 / AGE-413")`. Update the test docstring and
+    the file-top commentary at lines ~154-188 to reflect the new
+    enum mapping (replace the three `"lifecycle degraded"` string
+    literals in the explanatory block with `"auth token invalid"`
+    + a one-sentence pointer to the Phase 20 Full-method enum
+    addendum). Preserve every other invariant the test pins
+    (F6 split-brain closure, `Eventually` loop budget,
+    broker-level aggregation, no outbound call under degraded
+    lifecycle).
+- `specs/008-openbao-provider/plan.md` (this commit):
+  - §Per-FR Decisions → FR-060 Full-method enum addendum (new
+    paragraph + 3-row mapping table + non-enum detail preservation
+    rules + contract-surface-impact note + ride-along GoDoc note),
+    immediately after the Backward-compat note and before the
+    FR-090 section header.
+  - §Phase 20 Re-Plan (this section) inserted between §Phase 19
+    Review Tracks and §Appendix A.
+  - §Appendix A — Revision History: new `R14 (AGE-413)` row
+    appended after the R13.1 row.
+- `specs/008-openbao-provider/tasks.md` (this commit): new §Phase 20
+  section (T368–T374) appended after §Phase 19 Execution Notes.
+
+### Phase 20 Out-of-Scope (Lock In Force)
+
+The following items are **explicitly out of Phase 20** and MUST NOT
+be touched in the remediation commits:
+
+- **No contract edit.** `contracts/provider-interface.md` §Health
+  Rule #2 already declares the closed enum as binding; Phase 20 is
+  a pure implementation-side reclassification. Any perceived need
+  to touch the contract escalates to the CTO (would require board
+  re-approval under approval `3b81fb55`).
+- **No `mapHealthReason` switch table changes.** The 7-row switch
+  + body-flag branches remain byte-for-byte identical to Table A.
+  Only the GoDoc block at lines 575-584 is touched (ride-along
+  CC-R2-M1, one-line fix).
+- **No signature changes.** `Provider.HealthWithContext`,
+  `mapHealthReason`, `isOperational`, `checkKVMount`,
+  `kvMountMissingStatus` all retain their existing Go signatures.
+- **No new imports.** `fmt` stays in the provider.go import list
+  (still used by `kv mount` removal's surrounding call sites if any,
+  and by other call sites in the file). No new packages.
+- **No OTel counter attribute changes.** The existing
+  `openbao_health_check_total` counter attributes
+  (`result="unhealthy"`, `reason="kv_mount_missing"`, etc.) are
+  preserved exactly so existing dashboards do not regress.
+- **No commit rebase or reword.** Phase 20a lands as a fresh
+  conventional-commit append on `008-openbao-provider`. No history
+  rewrite, no force-push.
+- **No scope expansion into other Codex findings.** R2 produced
+  exactly two Codex findings (CC-R2-H1 + CC-R2-M1); Phase 20
+  covers both. Any subsequent Codex re-review that surfaces a new
+  finding starts a **new** ledger cycle (cycle 3 of 5 if
+  CC-R2-level, not reused).
+
+### Phase 20 Execution Ordering
+
+Single-commit atomic remediation, followed by the post-gate 12-gate
+re-run commit:
+
+1. **Phase 20a — enum re-bucketing + test updates + GoDoc fix.** One
+   SE commit with tree diff scoped to `pkg/openbao/provider.go` +
+   `pkg/openbao/provider_test.go` +
+   `tests/system/us6_openbao_health_test.go`. Commit subject:
+   `fix(008-openbao-provider): #ai-powered phase 20a re-bucket HealthWithContext Reason into FR-060 closed enum (CC-R2-H1) + GoDoc 503 fix (CC-R2-M1 AGE-413)`.
+   Standalone green required (`make fmt`, `make lint`,
+   `make test-unit`, `make test-system` under the Phase 19b-bis
+   raised 20m budget, `make vulncheck` — all PASS on the commit
+   alone).
+2. **Phase 20h — 12-gate re-run + Execution Notes.** One SE (or PE)
+   `docs(...)` commit capturing the 12-gate battery PASS evidence
+   on post-Phase-20a HEAD and appending a §Phase 20 Execution Notes
+   sub-section to tasks.md with: per-gate PASS evidence, commit SHA
+   of Phase 20a, plus a reference to the PR #17 review-thread reply
+   chain where CC-R2-H1 + CC-R2-M1 are resolved. Commit subject:
+   `docs(008-openbao-provider): #ai-powered phase 20h 12-gate re-run evidence + Phase 20 Execution Notes (AGE-413)`.
+
+The PE re-plan commit that lands this plan.md + tasks.md update (the
+one currently being authored) comes **before** the Phase 20a SE
+commit and is **not** counted as a Phase 20 code commit — it is a
+plan-doc refresh commit under the ledger-cycle-2 opening gate.
+
+### Phase 20 Post-Gate — 12-Gate Re-Run
+
+All twelve gates from §Phase 19h carry forward unchanged (gate
+definitions are pinned to the Phase 19 baseline). The Phase 20h
+commit re-runs all twelve and captures evidence:
+
+| # | Gate | Expected post-Phase-20a | Evidence in §Phase 20 Execution Notes |
+|---|------|--------------------------|----------------------------------------|
+| 1 | `make fmt` | clean | `gofmt -l` output empty |
+| 2 | `make lint` | `0 issues.` | `golangci-lint run ./...` output |
+| 3 | `make test-unit` | 26 packages ok | test summary |
+| 4 | `make test-system` | PASS under Phase 19b-bis 20m budget | test summary |
+| 5 | `make vulncheck` | zero High/Critical | `govulncheck` output |
+| 6 | `make kustomize-check` | golden-diff clean | diff output empty |
+| 7 | `make overlay-scheme-check` | clean (no `http://` material + TLS) | script output |
+| 8 | Gate 8 — commit-format | every Phase 20 commit has canonical `Co-Authored-By` + `#ai-powered` + conventional subject | `git log --format='%B' Phase20a..HEAD` |
+| 9 | Gate 9 — overlay scheme predicate | pre-existing PASS carried forward | unchanged from Phase 19h |
+| 10 | Gate 10 — canonical proof range | Phase 19 proof range carried forward | unchanged from Phase 19h (Phase 20a is additive, not a rebase) |
+| 11 | Gate 11 — scheme predicate dual-hit | `rg` ≥2 hits across `config.go` + `provider.go` | rg output |
+| 12 | Gate 12 — CISO C2 atomicity | Phase 20a is a single-tree fix commit + Phase 20h is a single-tree doc commit | `git log --name-only Phase20a..HEAD` |
+
+### Phase 20 Review Tracks
+
+After Phase 20h passes the 12-gate battery on post-Phase-20a HEAD,
+the Task Owner re-invokes the four-reviewer parallel gate as **R8**.
+Review scope per lane, narrowed to the Phase 20a code delta:
+
+| Lane | Assignee | Scope |
+| ---- | -------- | ----- |
+| Code Reviewer | `code-reviewer` | `/speckit-verify-run` + `/speckit-review-run` on the Phase 20 delta — verify the three `HealthWithContext` `Reason:` literals now all sit inside the FR-060 closed enum; verify the `isOperational()` helper signature is unchanged; verify the `lifecycle_state` zap field preserves the old free-form string; verify the `kvMountMissingStatus` OTel counter attributes are unchanged. |
+| Codex Code Reviewer | `codex-code-reviewer` | `/speckit-verify-run` + `/speckit-review-run` on the Phase 20 delta — independent verification that CC-R2-H1 is fully closed (no remaining out-of-enum `Reason:` literals in `pkg/openbao/provider.go` — a single `rg 'HealthStatus{.*Reason:' pkg/openbao/provider.go` cross-check over the closed enum suffices) AND that CC-R2-M1 GoDoc line 577 matches the landed code at line 615. |
+| Quality Reviewer | `quality-reviewer` | Manual audit — plan ↔ code parity on §Phase 20 File-Level Edits, commit-format compliance (canonical `Co-Authored-By` + `#ai-powered` + conventional `fix(...)` / `docs(...)` type) on both Phase 20a and Phase 20h, tasks.md ↔ plan.md ↔ code cross-artifact alignment, §Phase 20 Execution Notes capturing the 12-gate re-run evidence. |
+| CISO | `ciso` | Security review — FR-019 memory-hygiene invariant unchanged by Phase 20 (no `NewProvider` / auth-method path touched); FR-060 taxonomy now fully reconciled across implementation ↔ contract ↔ tests; no new attack surface introduced. |
+
+Zero findings at any severity across all four lanes on the Phase 20a
+code delta is required before the Task Owner signals completion back
+to the PE for the PR #17 merge-approval handoff (the PR was created
+pre-Phase-20; Phase 20a lands as a fresh commit on the same PR
+branch, so external reviewers — Codex `@codex review`, Copilot
+`@copilot review`, bivas — MUST also re-review per AGENTS.md §4b
+after the PE pushes the Phase 20a + Phase 20h commits).
+
+---
+
 ## Appendix A — Revision History (timeline)
 
 Short chronological timeline. Plan-internal detail for each cycle lives
@@ -3048,6 +3467,7 @@ in the linked commit messages and in the referenced `tasks.md` phase.
 | 2026-04-20 | **R11.3 (AGE-369 PO FAIL addendum)** (`<this-commit>`) | Product Owner LLD review on [AGE-369](/AGE/issues/AGE-369) comment [`d5649729`](/AGE/issues/AGE-369#comment-d5649729-edc4-48a3-ae8a-9274be0ac42b) PASSed on all four explicit asks (PRD alignment, conditional-HTTPS rationale, four-commit SE ordering, Gate 10 sub-ii proof range) but returned a bounded FAIL with three wording defects inside the §Phase 18 plan/tasks surface. Fixes applied in this commit — all inside the already-approved Option A scope (no board re-approval required per PO re-request path): (a) **Defect A (High) — T323 vacuous-assertion fix.** §Phase 18 File-Level Edits `pkg/openbao/provider_test.go` bullet rewritten to require `err.Error()` contains `"https://"` AND `"TLS material"` substrings (matching T322's error-text assertion pattern) so the pre-Phase-18 `ConfigureTLS` file-read failure cannot satisfy the test vacuously. T323 explicitly rescoped as a **belt-and-suspenders integration test** with a binding **mirror-isolation caveat** documenting that T326 (`provider.go` defensive mirror) **cannot** be isolated from T325 (`Config.Validate()` primary predicate) by any test under the board scope lock (no `NewProvider` refactor, no `newProviderFromValidatedConfig` helper); T326's independent coverage comes from **Phase 17g Gate 11** static scan (CISO criterion #2 dual-hit assertion across `config.go` + `provider.go` + lint-silencer sweep). §Phase 18 Decision §Point 2 rewritten with the same semantics (`Validate()` fires first at `NewProvider:59`; mirror's active role arises only if a future refactor removes the `Validate()` call or the predicate from `Validate()`). (b) **Defect B (Low) — `strings` import parity.** §Phase 18 File-Level Edits `pkg/openbao/provider.go` bullet corrected — `provider.go` **already imports** `strings` (added in Phase 17e commit `23e7cbd` as part of H3 `mapHealthReason` remediation; `pkg/openbao/provider.go:11`); no import edit required. (c) **Defect C (Low) — `NewProvider` signature parity.** §Phase 18 File-Level Edits `pkg/openbao/provider_test.go` bullet corrected — `NewProvider(cfg Config, opts ...Option) (*Provider, error)` takes **no** `context.Context` argument (citation pinned to `pkg/openbao/provider.go:58`); test invocation is `NewProvider(cfg)`, not `NewProvider(ctx, cfg)`. Rollup: **3 wording fixes inside plan.md §Phase 18 Decision + §Phase 18 File-Level Edits + tasks.md T323 / T326 + Phase 18a / 18b checkpoints**. No new FRs, no new user stories, no new phases, no spec.md edits, no constitution.md edits, no gate-count change — all fixes inside the AGE-275 Option A scope boundary. | Phase 18 (T322–T330, wording tightened on T323 + T326 + checkpoints) |
 | 2026-04-20 | **R13 (AGE-379 board-ack narrowing)** (`<this-commit>`) | Board directive on [AGE-379](/AGE/issues/AGE-379) comment [`cdf55c69`](/AGE/issues/AGE-379#comment-cdf55c69-874d-4121-a570-ce8f78c8f1e2) at `2026-04-20T12:26:47.717Z` ("*When re-planning, consider only issues that conflict with the GH functional requirements. If they are not damaging the code or compliance — you can ignore them.*") arrived after the R12 re-plan landed on `dce7f0a` (`12:19Z`) but before Task Owner dispatched the SE. Task Owner applied the filter in [AGE-379 comment `f581e2fd`](/AGE/issues/AGE-379#comment-f581e2fd-93f6-47b5-b925-e434fd678b6f) at `12:33:32Z` and returned the PRD to the PE for scope refinement **inside cycle 1 / 5 of the Re-Plan Ledger** (same row; no new cycle opened). Simultaneously, late-arriving Codex R6 findings on [AGE-376](/AGE/issues/AGE-376) comment [`05eee91e`](/AGE/issues/AGE-376#comment-05eee91e-e840-4d24-b073-0d77f8d55e4b) at `11:55:39Z` are folded into the same cycle 1 row per §REVIEWER STALL POLICY — three of the four Codex items survive the board-ack filter (H2, M4, M5 all KEEP; M6 DEFER as docs rot). Amendment applied in place: (1) §Phase 19 header + authority + ledger state + scope boundary rewritten to reflect narrowing; (2) §Phase 19 Findings severity rollup recomputed as 1 Critical + 2 High + 3 Medium = **6 fix-level items + 9 deferred items** (2 QR-Critical QC1 / QC2 + 6 Medium QM1 / QM2 / QM4 / QM5 / M1 / M6 + 1 Low QL1 + 1 Medium M3), with new §Phase 19 Deferred (Board-Ack `cdf55c69`) block enumerating all nine deferred items + rationale; (3) §Phase 19 Decision narrowed from 13 dispositions to 6 (C1 / H1 / QM3 unchanged; H2 added with two-option decision point between contract edit — triggers board re-approval under [`3b81fb55`](/AGE/approvals/3b81fb55-ed13-43d2-802d-c8c8ed93f99a) — and impl revert; M4 added as `Get()` ordering fix + regression test; M5 added as JWT-auth-close-on-failure + HS256 HMAC-buffer zero test); (4) §Phase 19f Atomic Rebase Contract section **deleted entirely** (QC1/QC2/QM1 deferred → no reword, no force-push, no quiet window); (5) §Phase 19 File-Level Edits narrowed — added `pkg/openbao/contracts/provider-interface.md` (conditional on H2 path (a)) + test entries for M4 / M5 regression tests; removed QM2 parity edit, QM4 comment, QM5 docstring, `.gitignore` edit, rebase-refresh doc edits, checkbox-flip edits; (6) §Phase 19 Out-of-Scope expanded to document the nine deferrals + no-rebase + no-force-push boundary; (7) §Phase 19 Execution Ordering narrowed from 8 commits to **6 fix-level commits + 1 contingency + 1 doc** (19a H1 → 19b C1 verify → 19c QM3 only → 19i H2 → 19j M4 → 19k M5 → 19h gate re-run); (8) §Phase 19 Post-Gate — 12-Gate Re-Run narrowed (Gate 10 sub-ii / Gate 12 assertions updated — no rebase means no SHA rewrite, assertion holds trivially; Gate 11 unchanged); (9) §Phase 19 Review Tracks narrowed to the 6 kept items with deferred items explicitly out of R7 review scope. `re-plan-ledger` cycle-1 row on AGE-275 patched with narrowing addendum in the findings-summary cell + HEAD column re-patched to this commit's SHA; **ledger stays at 1 / 5 cycles used on batch 1; four cycles remain**. Rollup: **6 kept / 9 deferred = 15 items accounted for** (was 11 in R12; +4 late Codex = H2 / M4 / M5 / M6, of which H2 / M4 / M5 kept and M6 deferred). **Zero new FRs, zero new user stories, zero new acceptance criteria, zero rebase, zero force-push, zero branch-history rewrite.** | Phase 19a–19k narrowed (T331–T365 tightened; T344–T352 re-scoped to H2 / M4 / M5; T353–T365 renumbered gate-runner tasks) |
 | 2026-04-20 | **R13.1 (AGE-381 in-flight amendment — Phase 19b-bis forward-fire)** (`<this-commit>`) | Software Engineer posted blocker [`00caa7e8`](/AGE/issues/AGE-380#comment-00caa7e8-2af8-490e-a65d-77ff86ac6426) on [AGE-380](/AGE/issues/AGE-380) at `2026-04-20T15:19:29Z`: Phase 19j code is complete in working tree (TDD red→green, all pre-commit gates green) but `make test-system` under `-race` times out after the implicit 10m per-package `go test` default. Measured on post-Phase-19i HEAD (`ca24a05`) + staged Phase 19j: `tests/system` package = 721.035s (~12m01s) — panics at 10m. Identical invocation with `-timeout=20m` PASSes with exit 0. The Phase 19b slot was a pre-authorised contingency that on Phase 19b execution (post-Phase-19a HEAD) fired the verification-only branch — 9m48s under the implicit 10m, no Makefile commit landed. Post-19c / post-19i / staged-19j test additions under `-race` variance push the same suite across the 10m cliff → the Phase 19b Gate-4 TIMES-OUT condition re-triggers **forward**. Task Owner routed the scope-ambiguity escalation to the PE on [AGE-381](/AGE/issues/AGE-381) at `2026-04-20T15:47:08Z` per [`fdf49d3b`](/AGE/issues/AGE-275#comment-fdf49d3b-c067-4b70-8027-6c5886c0b933) handoff posture. Amendment landed in this commit: (a) §Phase 19 File-Level Edits `Makefile` bullet rewritten from "contingency only, on post-Phase-19a HEAD" to "Phase 19b-bis forward-firing contingency, MANDATORY on post-19i HEAD", picks `-timeout=20m` on both `test-system` and `test-system-session` targets with two explanatory `# Timeout raised …` comment lines, cites approval surface (`Makefile` NOT under `contracts/` → no board re-approval required), cites suite-time measurements + SE's 20m PASS log + headroom rationale (15m rejected as ≤20% margin, 25m rejected as over-generous, 20m ≈43% margin); (b) §Phase 19 Execution Ordering new step **4b** inserted between step 4 (Phase 19i) and step 5 (Phase 19j) describing the Phase 19b-bis commit (`fix(008-openbao-provider): #ai-powered phase 19b-bis raise test-system -timeout for -race suite budget (AGE-379)`, tree diff `Makefile` only, standalone green), plus the opening paragraph updated from "plus one optional Phase 19b contingency commit" to "plus one mandatory Phase 19b-bis Makefile-timeout forward-fire commit"; (c) §Phase 19 Post-Gate — 12-Gate Re-Run **Gate 4** row rewritten to reflect PASS under the Phase 19b-bis raised `-timeout=20m` budget on post-Phase-19 HEAD (the Phase 19b 9m48s evidence no longer holds; documentation anchor remains `§Phase 19 Execution Notes` by Phase 19h); (d) §Phase 19 Re-Plan Total Code Delta row for `Makefile` updated from "~1 LOC (only if Phase 19b falls back)" to "~2 LOC + two explanatory comments (Phase 19b-bis forward-firing)"; (e) `tasks.md` §Phase 19 execution-ordering narrative updated to splice the Phase 19b-bis commit between steps 4 (Phase 19i) and 5 (Phase 19j); (f) new `tasks.md` **§Phase 19b-bis** sub-section inserted between §Phase 19i checkpoint and §Phase 19j header with tasks **T366** (edit `Makefile` to add `-timeout=20m` on `test-system` + `test-system-session` recipes + explanatory comments) and **T367** (re-run `make test-system` on post-Phase-19i HEAD + Phase 19j working tree, assert PASS under 20m budget, capture output for §Phase 19 Execution Notes). **Non-ledger posture:** this amendment is an in-flight SE-posted blocker (not a post-implementation four-reviewer finding); §RE-PLAN LEDGER POLICY cycle counting applies only to the post-impl four-reviewer gate (Code Reviewer / Codex Code Reviewer / Quality Reviewer / CISO). Ledger stays at Batch 1 · `1 / 5 cycles used`; four cycles remain. **No board re-approval required:** `Makefile` is outside the LLD-approval-frozen `contracts/` surface (approvals [`3b81fb55`](/AGE/approvals/3b81fb55-de2a-4578-8cb3-0ca9af34ee87) + [`7391ef68`](/AGE/approvals/7391ef68-41b5-434e-b0bf-1d069d784e75) freeze only `specs/008-openbao-provider/contracts/*.md`) and the R13 plan already pre-authorised the Phase 19b contingency — this is a forward-fire of an already-granted contingency allowance, not a new scope introduction. Rollup: **0 new FRs, 0 new user stories, 0 new acceptance criteria, 0 new gates, 0 ledger cycles consumed, 0 board re-approvals triggered. +1 new phase (19b-bis) with 2 new tasks (T366, T367); +1 commit in the SE series (7 fix-level + 1 doc → 8 code commits + 1 doc)**. Post-amendment SE execution ordering: Phase 19b-bis (Makefile) → Phase 19j (M4) → Phase 19k (M5) → Phase 19h (12-gate re-run + §Phase 19 Execution Notes). | Phase 19b-bis (T366, T367) |
+| 2026-04-21 | **R14 (AGE-413)** (`<this-commit>`) | R2 post-PR four-reviewer fan-out on HEAD `1dba965` (PR [#17](https://github.com/bivas/agentkeeper/pull/17) Round 2 — lookup-self validation hardening) returned a merged **3 PASS + 1 FAIL** verdict: Code Reviewer [AGE-403](/AGE/issues/AGE-403) PASS, Quality Reviewer [AGE-405](/AGE/issues/AGE-405) PASS, CISO [AGE-406](/AGE/issues/AGE-406) PASS, Codex Code Reviewer [AGE-404](/AGE/issues/AGE-404) **FAIL** (one High + one Medium). PO PRD Conformance Gate on [AGE-411](/AGE/issues/AGE-411) verdict comment `23cb7601-9986-4a19-91c4-c50600ccc806` at `2026-04-21T09:14:15Z` classified the FAIL as **FAIL — 1 FR-drift** (CC-R2-H1, FR-060 — `HealthWithContext` full-method enum drift) **plus 1 non-FR ride-along** (CC-R2-M1, stale GoDoc on `mapHealthReason` 503 line). Ledger gate: `Cycles used this batch: 1 / 5 → 2 / 5` on Batch 1 appended to the [`re-plan-ledger`](/AGE/issues/AGE-275#document-re-plan-ledger) document on [AGE-275](/AGE/issues/AGE-275) **before** this re-plan commit landed per §RE-PLAN LEDGER POLICY — three cycles remain before 5-cycle HALT. Re-plan sub-issue: [AGE-413](/AGE/issues/AGE-413). Landed changes (all in this commit): (a) new §Per-FR Decisions → FR-060 **Full-method enum addendum** (paragraph + 3-row mapping table + non-enum detail preservation rules + contract-surface-impact note + ride-along GoDoc note) inserted between the §Backward-compat note and the §FR-090 section header — clarifies that the FR-060 closed enum binds to the **full `Provider.HealthWithContext` method** per `plan.md:3065` Appendix B traceability, not only to the `mapHealthReason` helper, and records the three canonical enum re-bucketings: ctx-cancelled short-circuit → `"server unreachable"` (Table A row 4 semantic — context deadline / no-HTTP-response), degraded-lifecycle short-circuit → `"auth token invalid"` (Table B row 8 semantic extended to pre-probe lifecycle state), kv-mount-missing → `"server unreachable"` (Table A row 6 semantic — any non-200 HTTP response); (b) §Phase 20 Re-Plan (AGE-413) — R2 Codex FR-060 `HealthWithContext` Enum Drift Remediation section inserted between §Phase 19 Review Tracks and §Appendix A, covering authority, ledger state, scope boundary, governance locks carried forward, findings (1 High FR-drift + 1 Medium non-FR ride-along, zero deferrals), decision, file-level edits, out-of-scope lock, execution ordering (two-commit atomic: Phase 20a fix + Phase 20h docs), post-gate 12-gate re-run, and Phase 20 Review Tracks (R8 four-reviewer gate); (c) this Appendix A R14 row appended after R13.1. Rollup: **0 new FRs, 0 new user stories, 0 new acceptance criteria, 0 contract edits, 0 board re-approvals triggered. +1 new phase (Phase 20) with 2 new sub-phases (20a fix + 20h docs); new tasks T368–T372 in tasks.md; 1 ledger cycle consumed (cycle 2 / 5 of Batch 1)**. **Scope lock (binding):** no `spec.md` edit, no `constitution.md` edit, no `contracts/*.md` edit, no new FRs, no new user stories, no new acceptance criteria, no `NewProvider` / auth / lifecycle / OTel / `ConfigureTLS` refactor, no `mapHealthReason` switch table change (only the GoDoc ride-along line at provider.go:577), no new `make` targets, no new validation gates, no rebase, no force-push, no amendment of `quality-reviewer/AGENTS.md` approved-type list, no policy-wide older-trailer sweep. Post-R14 SE execution ordering (single-commit fix + single-commit docs): Phase 20a (provider.go + provider_test.go + us6_openbao_health_test.go) → Phase 20h (12-gate re-run + §Phase 20 Execution Notes). | Phase 20a–20h (T368–T374) |
 
 ## Appendix B — Cross-Artifact Traceability
 
