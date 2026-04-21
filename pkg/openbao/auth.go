@@ -51,6 +51,18 @@ var errLookupSelfTokenMismatch = errors.New("lookup-self id does not match suppl
 // not trust. (plan.md Theme 44 point 3 / T189)
 var errLookupSelfMissingAccessor = errors.New("lookup-self response missing accessor")
 
+// errLookupSelfMissingTTL is returned by tokenAuth.Login when the
+// lookup-self payload omits the `ttl` key entirely. Previously a
+// missing key silently produced LeaseDuration=0, which the lifecycle
+// manager interprets as "token is not renewable"; combined with
+// Renewable=false (also defaulted from a missing key) a partial or
+// spoofed payload could silently disable token renewal and let the
+// broker drift into an unauthenticated state. Require the key to be
+// present and treat absence as a login failure, identical in shape to
+// errLookupSelfMissingAccessor. (Codex Round-1 P2 finding —
+// pkg/openbao/auth.go:365 / AGE-388)
+var errLookupSelfMissingTTL = errors.New("lookup-self response missing ttl")
+
 // AuthMethod abstracts the authentication strategy for OpenBao.
 type AuthMethod interface {
 	// Login authenticates to OpenBao and returns the auth secret containing
@@ -214,6 +226,9 @@ func (a *tokenAuth) Login(ctx context.Context, client *api.Client) (*api.Secret,
 		return nil, fmt.Errorf("openbao: token auth: %w", errLookupSelfMissingAccessor)
 	}
 
+	if _, ok := secret.Data["ttl"]; !ok {
+		return nil, fmt.Errorf("openbao: token auth: %w", errLookupSelfMissingTTL)
+	}
 	ttl, err := ifaceInt(secret.Data, "ttl")
 	if err != nil {
 		return nil, fmt.Errorf("openbao: token auth: parsing ttl: %w", err)

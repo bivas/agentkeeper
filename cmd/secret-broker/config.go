@@ -130,10 +130,13 @@ func loadConfig(configPath string) (*AppConfig, error) {
 // specs/008-openbao-provider/contracts/broker-config.md §Env Var
 // Bindings. AutomaticEnv alone covers keys that have a SetDefault (the
 // default registers the key with Viper so `_`-normalised env lookups
-// succeed), but several FR-090 keys — notably the TLS file paths and
-// the top-level `namespace` — either have no meaningful default or are
-// deliberately unset so the operator opts in. Explicit BindEnv ensures
-// those keys are still resolved from the environment.
+// succeed), but several FR-090 keys — notably the TLS file paths, the
+// top-level `namespace`, and the per-method AppRole/token credential
+// file paths — either have no meaningful default or are deliberately
+// unset so the operator opts in. Explicit BindEnv ensures those keys
+// are still resolved from the environment in env-only deployments
+// (Codex Round-1 finding — env-only AppRole/token auth otherwise
+// surfaced as blank credential paths and tripped startup validation).
 func bindOpenBaoEnv(v *viper.Viper) {
 	keys := []string{
 		"provider.openbao.namespace",
@@ -144,6 +147,9 @@ func bindOpenBaoEnv(v *viper.Viper) {
 		"provider.openbao.auth.jwt.key_file",
 		"provider.openbao.auth.jwt.role",
 		"provider.openbao.auth.jwt.audience",
+		"provider.openbao.auth.approle.role_id_file",
+		"provider.openbao.auth.approle.secret_id_file",
+		"provider.openbao.auth.token.token_file",
 		"provider.openbao.tls.ca.file",
 		"provider.openbao.tls.client.cert_file",
 		"provider.openbao.tls.client.key_file",

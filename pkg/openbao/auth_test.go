@@ -642,6 +642,28 @@ func TestTokenAuth_Login_RejectsMissingAccessor(t *testing.T) {
 	assert.ErrorIs(t, err, errLookupSelfMissingAccessor)
 }
 
+// TestTokenAuth_Login_RejectsMissingTTL pins the Codex Round-1 P2
+// finding (AGE-388) on pkg/openbao/auth.go: when a well-formed
+// lookup-self payload matches the supplied token and carries an
+// accessor but omits the `ttl` key entirely, tokenAuth.Login MUST
+// surface errLookupSelfMissingTTL rather than synthesise a zero-lease
+// secret. Without this check, ifaceInt treats a missing key as
+// (0, nil) and Login returns Renewable:_, LeaseDuration:0 — the
+// TokenLifecycleManager then refuses to start a renew watcher
+// (`Renewable && LeaseDuration > 0`) and the broker drifts silently
+// into an unauthenticated state once the static token expires. A
+// partial or spoofed payload must fail loudly so operators see the
+// protocol violation at login time, not hours later via 403s.
+func TestTokenAuth_Login_RejectsMissingTTL(t *testing.T) {
+	ts := tokenLookupServer(t, `{"data":{"id":"s.token-value","accessor":"acc-no-ttl","renewable":true}}`)
+
+	secret, err := tokenLoginForTest(t, ts, "s.token-value")
+
+	require.Error(t, err)
+	assert.Nil(t, secret)
+	assert.ErrorIs(t, err, errLookupSelfMissingTTL)
+}
+
 // TestTokenAuth_Login_PopulatesSecretAuthFromLookup is the positive-
 // path counterpart to the three rejection tests above: when lookup-self
 // returns a well-formed payload, tokenAuth.Login MUST propagate the
