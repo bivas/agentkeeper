@@ -626,6 +626,30 @@ func TestTokenAuth_Login_RejectsTokenMismatch(t *testing.T) {
 	assert.ErrorIs(t, err, errLookupSelfTokenMismatch)
 }
 
+// TestTokenAuth_Login_RejectsWhitespaceOnlyID pins the Codex Round-2 P1
+// finding (AGE-402) on pkg/openbao/auth.go:220: when a well-formed
+// lookup-self payload returns an `id` that is all-whitespace (e.g.
+// "   "), tokenAuth.Login MUST surface errLookupSelfEmpty rather than
+// treat the post-trim empty `trimID` as a valid prefix of the
+// caller-supplied token. The prior pre-trim `id == ""` check passed
+// whitespace-only ids through, and `strings.HasPrefix(trimToken, "")`
+// is always true — so a malformed/spoofed server response could
+// silently produce a "validated" SecretAuth. This test pins the
+// canonical invariant: literal or prefix match MUST be computed
+// against a non-empty trimmed server id. (Phase 15 / R2-new / plan.md
+// Theme 44 / T192)
+func TestTokenAuth_Login_RejectsWhitespaceOnlyID(t *testing.T) {
+	ts := tokenLookupServer(t, `{"data":{"id":"   ","accessor":"acc-ws","ttl":60,"renewable":true}}`)
+
+	secret, err := tokenLoginForTest(t, ts, "s.token-value")
+
+	require.Error(t, err)
+	assert.Nil(t, secret)
+	assert.ErrorIs(t, err, errLookupSelfEmpty)
+	assert.NotErrorIs(t, err, errLookupSelfTokenMismatch,
+		"whitespace-only id must classify as empty, not mismatch — the post-trim empty trimID would otherwise bypass the prefix check")
+}
+
 // TestTokenAuth_Login_RejectsMissingAccessor pins plan.md Theme 44
 // point 3: every real OpenBao token has an accessor, so a well-formed
 // lookup-self payload that matches the supplied token but carries an

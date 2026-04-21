@@ -211,12 +211,22 @@ func (a *tokenAuth) Login(ctx context.Context, client *api.Client) (*api.Secret,
 		return nil, fmt.Errorf("openbao: token auth: %w: request_id=%s", errLookupSelfEmpty, requestID)
 	}
 
+	// AGE-402 / Codex R2 P1: emptiness MUST be checked post-trim. A
+	// whitespace-only server-returned `id` (e.g. "   ") passes the
+	// pre-trim `id == ""` check, then collapses to an empty `trimID`
+	// under TrimSpace. Because `strings.HasPrefix(x, "")` is always
+	// true, the downstream prefix-tolerance branch would then accept
+	// any caller-supplied token as a "match" and synthesise a
+	// validated SecretAuth from a malformed/spoofed payload. We
+	// therefore compute trimID first and reject an empty trimID as
+	// errLookupSelfEmpty, leaving the subsequent literal/prefix check
+	// to operate exclusively on a non-empty trimmed server id.
 	id := ifaceString(secret.Data, "id")
-	if id == "" {
+	trimID := strings.TrimSpace(id)
+	if trimID == "" {
 		return nil, fmt.Errorf("openbao: token auth: %w: id field missing or empty", errLookupSelfEmpty)
 	}
 	trimToken := strings.TrimSpace(token)
-	trimID := strings.TrimSpace(id)
 	if trimID != trimToken && !strings.HasPrefix(trimToken, trimID) {
 		return nil, fmt.Errorf("openbao: token auth: %w", errLookupSelfTokenMismatch)
 	}

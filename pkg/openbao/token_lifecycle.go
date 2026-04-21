@@ -397,7 +397,8 @@ func (m *TokenLifecycleManager) tryReauthLogin(ctx context.Context, attempt int,
 		err = fmt.Errorf("openbao: reauth: %w: method=%q", errEmptyClientToken, m.authMethod.Name())
 	case errors.Is(err, errLookupSelfEmpty),
 		errors.Is(err, errLookupSelfTokenMismatch),
-		errors.Is(err, errLookupSelfMissingAccessor):
+		errors.Is(err, errLookupSelfMissingAccessor),
+		errors.Is(err, errLookupSelfMissingTTL):
 		reason = renewalErrorLookupSelfFailed
 	}
 	m.recordRenewalError(ctx, reason)

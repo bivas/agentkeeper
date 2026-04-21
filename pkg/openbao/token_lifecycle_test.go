@@ -909,6 +909,46 @@ func TestRetryReauth_LookupSelfFailure_RecordsCounter(t *testing.T) {
 		"ctx not cancelled — context_cancelled MUST NOT fire")
 }
 
+// TestRetryReauth_LookupSelfMissingTTL_RecordsCounter pins the
+// Codex Round-2 P2 finding (AGE-402) on pkg/openbao/token_lifecycle.go:
+// when Login returns a wrapped `errLookupSelfMissingTTL`, tryReauthLogin
+// MUST classify the failure onto the `lookup_self_failed` bucket
+// alongside the other lookup-self validation sentinels
+// (errLookupSelfEmpty / errLookupSelfTokenMismatch /
+// errLookupSelfMissingAccessor) rather than letting it fall through
+// to the default `reauth_login_failed` bucket. Round-1 Fix #1 added
+// the new `errLookupSelfMissingTTL` sentinel in pkg/openbao/auth.go
+// but the FR-041 classification switch was not updated, so missing-TTL
+// lookup-self failures were silently mis-classified on the OTel
+// counter. This test is the plan-drift guard against that taxonomy
+// gap.
+func TestRetryReauth_LookupSelfMissingTTL_RecordsCounter(t *testing.T) {
+	auth := &fakeAuthMethod{
+		results: []fakeAuthResult{
+			{err: fmt.Errorf("openbao: token auth: %w", errLookupSelfMissingTTL)},
+		},
+	}
+	client := lifecycleClient(t, "http://127.0.0.1:0") // RenewSelf will network-fail
+	mgr, reader := newRetryReauthManager(t, client, auth, zap.NewNop(), 1)
+
+	result := mgr.retryReauth(context.Background())
+	assert.Nil(t, result, "retryReauth must return nil after the lookup-self failure exhausts the 1-attempt budget")
+
+	counts := collectRenewalErrorsByReason(t, reader)
+	assert.Equal(t, int64(1), counts[renewalErrorLookupSelfFailed],
+		"lookup_self_failed MUST fire exactly once when Login returns a wrapped errLookupSelfMissingTTL")
+	assert.Zero(t, counts[renewalErrorReauthLoginFailed],
+		"missing-TTL lookup-self sentinel MUST route to lookup_self_failed, not the generic reauth_login_failed bucket")
+	assert.Equal(t, int64(1), counts[renewalErrorRenewSelfFailed],
+		"RenewSelf still dials http://127.0.0.1:0 and fails — renew_self_failed records one datapoint")
+	assert.Equal(t, int64(1), counts[renewalErrorBackoffExhausted],
+		"maxAttempts=1 forces the give-up path — backoff_exhausted MUST record exactly once")
+	assert.Zero(t, counts[renewalErrorEmptyClientToken],
+		"Login returned a classified error, not an empty-token payload — empty_client_token MUST NOT fire")
+	assert.Zero(t, counts[renewalErrorContextCancelled],
+		"ctx not cancelled — context_cancelled MUST NOT fire")
+}
+
 // TestRetryReauth_EmptyClientToken_RecordsCounter (T295 / Phase
 // 17d M3) pins the `empty_client_token` bucket on the FR-041
 // counter. A `fakeAuthMethod` returns
