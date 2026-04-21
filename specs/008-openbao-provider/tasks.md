@@ -5355,7 +5355,7 @@ returns zero hits.
 - [X] T208 `git mv deploy/kustomize/secret-broker/openbao deploy/kustomize/secret-broker/overlays/openbao` (single atomic directory rename; preserves history per plan §FR-103 Decision)
 - [X] T209 Update `Makefile` — every kustomize build path reference (`kustomize-check`, `kustomize-regenerate`, any related targets) to use `deploy/kustomize/secret-broker/overlays/openbao/`
 - [X] T210 Sweep all remaining in-repo references: run `rg "secret-broker/openbao" --glob '!deploy/kustomize/secret-broker/overlays/openbao/**' --glob '!specs/008-openbao-provider/**' .`; for each hit in `scripts/**`, `.github/**`, `deploy/**`, `docs/**`, `tests/**`, or root `README.md`, rewrite to the new `overlays/openbao/` path
-- [X] T211 [P] Create `scripts/tests/lint-overlay-path_test.sh` — advisory shell script that fails if any file outside `specs/008-openbao-provider/**` references `deploy/kustomize/secret-broker/openbao/` (pre-closure path). Non-gating — documents regression tripwire for future renames (plan §FR-103)
+- [X] T211 [P] Create `scripts/tests/lint-overlay-path_test.sh` — advisory shell script that fails if any file outside `specs/008-openbao-provider/**` references `deploy/kustomize/secret-broker/openbao/` (pre-closure path). Non-gating — documents regression tripwire for future renames (plan §FR-103). **Post-AGE-394 note:** this advisory script was deleted in commit `55dabc9` (bivas finding #5) as LLD-authored housekeeping; FR-103 drift is now verified by the Gate 6 / Post-Closure Gate two-glob `rg` one-liner plus `make kustomize-check`.
 - [X] T212 Run `make kustomize-regenerate` to refresh `deploy/kustomize/secret-broker/overlays/openbao/overlay-rendered.golden.yaml` (path-only render; content unchanged by the rename). Commit the regenerated golden alongside the rename
 - [X] T213 Verify Commit A in isolation: `make fmt` clean, `make lint` zero warnings, `make test` unit+system GREEN, `make kustomize-check` GREEN
 
@@ -5576,7 +5576,7 @@ pipeline); gates 3–10 are runnable locally.
 - [X] T271 **Gate 3 — `make test` PASS.** Constitution-named aggregator at `Makefile:93` — runs unit (`./pkg/...` + `./internal/...` + `./cmd/...`) + system (`-tags=system` with `kustomize-check` prereq). All FR-041 + FR-060 + FR-090 tests from Phases 16c/16d/16e PASS
 - [X] T272 **Gate 4 — `make test-system` PASS standalone.** `Makefile:127–128`; `kustomize-check` prerequisite enforces FR-104/FR-105 cert-manager golden-diff on every invocation; all seven `us{1..7}_openbao_*_test.go` PASS against the new GHCR image from Commit B
 - [X] T273 **Gate 5 — `make kustomize-check` PASS standalone.** `Makefile:110–117`; golden-diff against `deploy/kustomize/secret-broker/overlays/openbao/overlay-rendered.golden.yaml` pins `certmanager.yaml`, `kustomization.yaml`, configmap/secret wiring, and base-overlay composition byte-for-byte — FR-104/FR-105 structural gate
-- [X] T274 **Gate 6 — FR-103 regression tripwire.** Run `rg "secret-broker/openbao" --glob '!deploy/kustomize/secret-broker/overlays/openbao/**' --glob '!specs/008-openbao-provider/**' --glob '!scripts/tests/lint-overlay-path_test.sh' .`; zero hits required — any remaining reference to the pre-rename overlay path (outside the overlay itself, outside the spec directory, and outside the FR-103 tripwire script `scripts/tests/lint-overlay-path_test.sh` which intentionally embeds the pre-closure path literal as its detection target — mirrors the tripwire's own `--glob '!scripts/tests/lint-overlay-path_test.sh'` self-exclusion from Phase 16a T211) fails the gate
+- [X] T274 **Gate 6 — FR-103 regression tripwire.** Run `rg "secret-broker/openbao" --glob '!deploy/kustomize/secret-broker/overlays/openbao/**' --glob '!specs/008-openbao-provider/**' .`; zero hits required — any remaining reference to the pre-rename overlay path (outside the overlay itself and outside the spec directory) fails the gate. Post-AGE-394 update (commit `55dabc9`, bivas finding #5): the `!scripts/tests/lint-overlay-path_test.sh` self-exclusion glob from the pre-AGE-394 form has been dropped because the advisory tripwire script it exempted was deleted; the two-glob `rg` above is the authoritative FR-103 verification, paired with `make kustomize-check` golden-diff.
 - [X] T275 **Gate 7 — FR-101 regression tripwire.** Run `rg "quay\.io/openbao" --glob '!specs/008-openbao-provider/**' .`; zero hits required at PR-land time (audit-trail mentions inside `specs/008-openbao-provider/**` are excluded by design per plan §Post-Closure Gate item 7)
 - [X] T276 **Gate 8 — `make fmt` leaves tree clean.** `gofmt -s -w .` + `goimports -w .` produce zero diff against HEAD; every file touched by Phases 16a–16f is canonically formatted (constitution §Delivery Workflow line 107; `Makefile:140–143`)
 - [X] T277 **Gate 9 — `make lint` PASS with zero warnings.** `golangci-lint run ./...` exits 0 across the whole module; any `revive` / `errcheck` / `gosec` / `staticcheck` / `gocritic` advisory introduced by FR-041 / FR-060 / FR-090 runtime edits blocks the gate (constitution §Delivery Workflow line 107; `Makefile:136–138`)
@@ -5682,7 +5682,7 @@ end-to-end enforcement), remove the orphan `secret.yaml`, regenerate the
 golden manifest, and drop the tripwire for future plain-`http://`
 regressions.
 
-- [ ] T279 [P] [C1] **Flip overlay scheme — both `:20` and `:35`.** In
+- [X] T279 [P] [C1] **Flip overlay scheme — both `:20` and `:35`.** In
       `deploy/kustomize/secret-broker/overlays/openbao/configmap.yaml`
       change **both** `address: "http://openbao:8200"` occurrences (line
       `:20` and line `:35` per CISO AGE-358 comment `88a13fc4` §3
@@ -5690,7 +5690,7 @@ regressions.
       other reference to `http://openbao:8200` remains in the overlay
       via `rg 'http://openbao:8200' deploy/kustomize/secret-broker/overlays/openbao/`
       (zero hits required).
-- [ ] T279a [P] [C1] **NetworkPolicy egress conditional check (CISO
+- [X] T279a [P] [C1] **NetworkPolicy egress conditional check (CISO
       criterion #4).** Run `rg -l "openbao" deploy/kustomize/secret-broker/overlays/openbao/networkpolicy*.yaml 2>/dev/null`.
       If any file exists and references `http://openbao:8200` or port
       8200 without TLS annotation, update the egress rule to match the
@@ -5699,42 +5699,46 @@ regressions.
       no NetworkPolicy references openbao egress in overlay openbao/`
       verbatim in §Phase 17 Execution Notes and skip the edit — CISO
       criterion #4 is satisfied.
-- [ ] T280 [P] [M2] **Delete orphan `secret.yaml`.** Remove
+- [X] T280 [P] [M2] **Delete orphan `secret.yaml`.** Remove
       `deploy/kustomize/secret-broker/overlays/openbao/secret.yaml`.
       Both stanzas (`secret-broker-openbao` Opaque with empty
       `signing-key.pem`; `secret-broker-openbao-tls` `kubernetes.io/tls`
       with empty fields) are unreferenced after the Phase 16f cert-manager
       cutover.
-- [ ] T281 [M2] **Remove from kustomization.** Delete the
+- [X] T281 [M2] **Remove from kustomization.** Delete the
       `- secret.yaml` line (line 6) from
       `deploy/kustomize/secret-broker/overlays/openbao/kustomization.yaml`.
-- [ ] T282 [C1 + M2] **Regenerate golden manifest.** Run
+- [X] T282 [C1 + M2] **Regenerate golden manifest.** Run
       `make kustomize-regenerate` to refresh
       `deploy/kustomize/secret-broker/overlays/openbao/overlay-rendered.golden.yaml`.
       The regenerated golden MUST reflect both the scheme flip and the
       `secret.yaml` removal; `make kustomize-check` MUST pass after the
       regen.
-- [ ] T283 [P] [M2] **Update overlay README Contents table.** In
+- [X] T283 [P] [M2] **Update overlay README Contents table.** In
       `deploy/kustomize/secret-broker/overlays/openbao/README.md`, drop
       the `secret.yaml` row from the Contents table (if present).
       Update any prose/address examples from `http://openbao:8200` →
       `https://openbao:8200`.
-- [ ] T284 [P] [C1] **Add overlay-scheme tripwire lint + sibling sweep
-      (CISO criterion #5).** Create
-      `scripts/tests/lint-overlay-http-scheme_test.sh` (mode +x) with
-      **two** assertions chained: (a) `rg 'address: "http://openbao'
+- [X] T284 [P] [C1] **Add overlay-scheme tripwire lint + sibling sweep
+      (CISO criterion #5) — landed in Phase 17a and retired in
+      AGE-394.** Historical record: `scripts/tests/lint-overlay-http-scheme_test.sh`
+      was created (mode +x) with two chained assertions — (a)
+      `rg 'address: "http://openbao'
       deploy/kustomize/secret-broker/overlays/openbao/configmap.yaml`
-      returns zero hits; (b) `rg "http://" deploy/kustomize/ -n | rg
-      -v "^\s*#" | rg
-      "openbao|vault|aws-kms|azure-kv|gcp-kms"` returns zero hits
-      (sibling sweep — any plain-`http://` targeting a credential
-      backend across the whole `deploy/kustomize/` tree blocks closure).
-      Exit non-zero on any hit from either assertion. The pattern MUST
-      self-exclude the script itself if Phase 17g Gate 9 runs it
-      repo-wide. Follow the
-      `scripts/tests/lint-overlay-path_test.sh` template established
-      by FR-103. Record the two assertion exit codes verbatim in §Phase
-      17 Execution Notes.
+      zero hits, and (b) `rg "http://" deploy/kustomize/ -n | rg
+      -v "^\s*#" | rg "openbao|vault|aws-kms|azure-kv|gcp-kms"` zero
+      hits (sibling sweep across `deploy/kustomize/`). Both
+      assertions PASSed; exit codes recorded in §Phase 17 Execution
+      Notes. **Post-AGE-394 reality:** the script was deleted in
+      commit `55dabc9` (bivas finding #4) as LLD-authored advisory
+      housekeeping, and the `make overlay-scheme-check` forwarder
+      added by T327 was deleted alongside it. The currently-gating
+      CISO criterion #2 surface is the T325/T326 runtime scheme
+      predicate in `pkg/openbao/config.go` +
+      `pkg/openbao/provider.go`, which still rejects `http://` on
+      any TLS-configured deployment (see Gate 11 two-hit `rg`
+      assertion). FR-103 drift is gated by the §Post-Closure Gate
+      `rg` one-liner plus `make kustomize-check` golden-diff.
 
 **Phase 17a checkpoint.** `make kustomize-check` PASS; manual
 `rg 'http://openbao' deploy/kustomize/secret-broker/overlays/openbao/`
@@ -6043,17 +6047,17 @@ Per-Phase Decision for rationale.
 
 #### Step-by-step (follow Phase 14 T180/T181 precedent)
 
-- [ ] T303 [C2] **Tag safety anchor.** Create an annotated git tag
+- [X] T303 [C2] **Tag safety anchor.** Create an annotated git tag
       `phase17-pre-rebase` on the current `008-openbao-provider` HEAD
       (whatever SHA is produced by the last Phase 17e commit). Capture
       the anchor SHA into the tasks.md §Phase 17 Execution Notes
       (written by T309 below).
-- [ ] T304 [C2] **Capture pre-rewrite git log.** Record
+- [X] T304 [C2] **Capture pre-rewrite git log.** Record
       `git log --format='%H %s' ad3fa01..HEAD` output into the
       §Phase 17 Execution Notes section (T309). This is the pre-rebase
       SHA-and-subject timeline; the CISO reviewer uses it as the
       delta-review anchor.
-- [ ] T305 [C2] **Execute `git rebase -i ad3fa01`.** Flip `pick`→
+- [X] T305 [C2] **Execute `git rebase -i ad3fa01`.** Flip `pick`→
       `reword` on exactly two lines, leaving every other line as
       `pick`:
       - `4e50c60` → new message:
@@ -6063,19 +6067,19 @@ Per-Phase Decision for rationale.
       Both reworded messages MUST end with the mandatory trailer
       `Co-Authored-By: Paperclip <noreply@paperclip.ing>`. No other
       commit on the branch is touched.
-- [ ] T306 [C2] **Capture post-rewrite git log.** Record the fresh
+- [X] T306 [C2] **Capture post-rewrite git log.** Record the fresh
       `git log --format='%H %s' ad3fa01..HEAD` output into the
       §Phase 17 Execution Notes (T309). Subjects + order MUST match
       T304 exactly (modulo the two reworded lines); SHAs MUST all be
       fresh.
-- [ ] T307 [C2] **Verify CISO tree-only integrity check.** Run
+- [X] T307 [C2] **Verify CISO tree-only integrity check.** Run
       `git diff --stat phase17-pre-rebase..HEAD`. Output MUST be
       **empty** (zero bytes of diff across the rewritten range). Record
       the command + empty-output proof into §Phase 17 Execution Notes
       (T309). If any diff surfaces, HALT — a non-empty diff violates
       the binding CISO scope constraint; fix the rebase (abort, reset
       to `phase17-pre-rebase`, re-run) before proceeding.
-- [ ] T308 [L2] **Flip 48 tasks.md checkboxes.** Land as a **separate**
+- [X] T308 [L2] **Flip 48 tasks.md checkboxes.** Land as a **separate**
       trailing `docs(...)` commit on top of the rebased HEAD (NOT part
       of the rebase — the CISO constraint prohibits tree changes inside
       the rebased range). Flip `[ ]`→`[X]` for every Phase 16 closure
@@ -6085,7 +6089,7 @@ Per-Phase Decision for rationale.
       message:
       `docs(008-openbao-provider): #ai-powered flip Phase 16 closure task checkboxes to complete (AGE-359 L2)`
       with the mandatory `Co-Authored-By` trailer.
-- [ ] T308a [L1-extended] **L1 artifact refresh commit (Codex 19:38
+- [X] T308a [L1-extended] **L1 artifact refresh commit (Codex 19:38
       Verification drift extension).** Land as a **separate
       `docs(...)` commit** inside the same atomic Phase 17f series
       (CISO C2 atomicity contract — see plan.md §CISO C2 Atomicity
@@ -6112,7 +6116,7 @@ Per-Phase Decision for rationale.
       Commit message:
       `docs(008-openbao-provider): #ai-powered refresh L1 FR-060 artifact drift across plan.md:410-427 + tasks.md:5514/5524 (AGE-359 Codex 19:38 Verification extension)`
       with the mandatory `Co-Authored-By` trailer.
-- [ ] T309 [C2] **Record Phase 17 Execution Notes.** Append a new
+- [X] T309 [C2] **Record Phase 17 Execution Notes.** Append a new
       `### Phase 17 Execution Notes — AGE-359 remediation evidence`
       section at the bottom of `specs/008-openbao-provider/tasks.md`
       (after the `## Notes` section) capturing:
@@ -6123,7 +6127,7 @@ Per-Phase Decision for rationale.
       (`git diff --stat phase17-pre-rebase..HEAD` + empty output).
       Fold this into T308's `docs(...)` commit if practical, else land
       as a paired `docs(...)` commit immediately after.
-- [ ] T310 [C2] **SHA-pin refresh scan.** Run
+- [X] T310 [C2] **SHA-pin refresh scan.** Run
       `rg '\b[0-9a-f]{7,}\b' specs/008-openbao-provider/plan.md specs/008-openbao-provider/tasks.md`
       after the rebase + checkbox flip + Execution Notes commit land.
       Verify that every seven-or-more-char SHA reference still resolves
@@ -6137,7 +6141,7 @@ Per-Phase Decision for rationale.
       Notes, T310 refreshes that reference to its post-rebase
       equivalent. Land any fix-up as a third trailing `docs(...)`
       commit if needed.
-- [ ] T311 [C2] **Force-with-lease push.** Execute
+- [X] T311 [C2] **Force-with-lease push.** Execute
       `git push --force-with-lease origin 008-openbao-provider`. This
       phase's force-push is constrained to the feature branch; `main`
       is untouched. The Task Owner coordinates the push window so
@@ -6162,27 +6166,27 @@ all **12** gates below MUST pass locally on the post-rebase HEAD of
 criterion #2 (TLS-enable gate integrity), Gate 12 closes CISO C2
 atomicity contract verification.
 
-- [ ] T312 **Gate 1 — `make fmt` clean.** `gofmt -s -w .` +
+- [X] T312 **Gate 1 — `make fmt` clean.** `gofmt -s -w .` +
       `goimports -w .` produce zero diff against HEAD.
-- [ ] T313 **Gate 2 — `make lint` zero warnings.**
+- [X] T313 **Gate 2 — `make lint` zero warnings.**
       `golangci-lint run ./...` exits 0 across the whole module; any
       `revive` / `errcheck` / `gosec` / `staticcheck` / `gocritic`
       advisory introduced by Phase 17a–17f edits blocks the gate.
-- [ ] T314 **Gate 3 — `make test-unit` PASS.** Includes three new M3
+- [X] T314 **Gate 3 — `make test-unit` PASS.** Includes three new M3
       tests (T293–T295), one new M1 regression test (T297), updated
       L6 `authTotal` assertions (T300), updated L5 INFO-log
       assertions (T299), **new H3 regression test** (T295c —
       `TestMapHealthReason_ProxyUnavailable503`), and **updated H3
       `TestMapHealthReason_Sealed`** (T295b — happy-path-only via
       `resp.Sealed=true` body flag).
-- [ ] T315 **Gate 4 — `make test-system` PASS.** Includes updated us2
+- [X] T315 **Gate 4 — `make test-system` PASS.** Includes updated us2
       derived-`sub` assertion (T290), updated us3 non-default
       `mount_path` run (T291), and **new `us0_openbao_mtls_test.go`
       wire-level mTLS handshake test** (T292a — both positive
       "cert presented → Healthy=true" and negative "cert absent →
       Healthy=false + server unreachable" sub-tests). This gate
       closes CISO acceptance criterion #3.
-- [ ] T316 **Gate 5 — `make kustomize-check` PASS.** Golden-diff
+- [X] T316 **Gate 5 — `make kustomize-check` PASS.** Golden-diff
       reflects C1 scheme flip on **both** configmap lines `:20` and
       `:35` (T279 — CISO criterion #1), M2 `secret.yaml` removal
       (T280–T282), H1 Stakater Reloader annotation (T286), and any
@@ -6190,30 +6194,44 @@ atomicity contract verification.
       if the overlay ships no NetworkPolicy). FR-104 + FR-105
       cert-manager Certificate pins remain unchanged (Phase 16f
       invariant).
-- [ ] T317 **Gate 6 — `make vulncheck` zero High/Critical.** `govulncheck
+- [X] T317 **Gate 6 — `make vulncheck` zero High/Critical.** `govulncheck
       ./...` exits 0; any new vulnerability introduced by Phase 17a–17f
       edits (including via indirect dependency bumps) blocks the gate.
-- [ ] T318 **Gate 7 — FR-103 tripwire.** Run
-      `rg "secret-broker/openbao" --glob '!deploy/kustomize/secret-broker/overlays/openbao/**' --glob '!specs/008-openbao-provider/**' --glob '!scripts/tests/lint-overlay-path_test.sh' .`;
-      zero hits required (identical to Phase 16g T274's amended form).
-- [ ] T319 **Gate 8 — FR-101 tripwire.** Run
+- [X] T318 **Gate 7 — FR-103 tripwire.** Run
+      `rg "secret-broker/openbao" --glob '!deploy/kustomize/secret-broker/overlays/openbao/**' --glob '!specs/008-openbao-provider/**' .`;
+      zero hits required. Post-AGE-394 note: the
+      `!scripts/tests/lint-overlay-path_test.sh` glob exclusion from
+      the pre-AGE-394 form is gone because the advisory tripwire
+      script was deleted in commit `55dabc9` (bivas finding #5); the
+      authoritative FR-103 verification is now the two-glob `rg`
+      invocation above plus the `make kustomize-check` golden-diff.
+- [X] T319 **Gate 8 — FR-101 tripwire.** Run
       `rg "quay\.io/openbao" --glob '!specs/008-openbao-provider/**' .`;
       zero hits required (identical to Phase 16g T275).
-- [ ] T320 **Gate 9 — C1 overlay-scheme tripwire + sibling sweep
-      (CISO criterion #5).** Run `make overlay-scheme-check` (new
-      Phase 18 `make` target added by T327 — thin forwarder to the
-      pre-existing `scripts/tests/lint-overlay-http-scheme_test.sh`
-      authored by Phase 17a T284; script body is unchanged). Exits 0
-      on **two** chained assertions: (a) zero hits for
-      `address: "http://openbao` in the overlay configmap; (b) zero
-      hits for `http://` lines targeting credential-backend hostnames
-      (`openbao|vault|aws-kms|azure-kv|gcp-kms`) across all of
-      `deploy/kustomize/` excluding the lint script itself.
-      Pre-Phase-18 equivalent invocation is
-      `bash scripts/tests/lint-overlay-http-scheme_test.sh` (identical
-      output); post-Phase-18 reviewers MUST use the `make` target so
-      CI can depend on it by name.
-- [ ] T321 **Gate 10 — CISO tree-only integrity check (reviewer-facing).**
+- [X] T320 **Gate 9 — C1 overlay-scheme tripwire + sibling sweep
+      (CISO criterion #5) — RETIRED as advisory tripwire per AGE-394
+      housekeeping (post-Phase-19).** Historical wording (kept for
+      audit trail): Run `make overlay-scheme-check` (Phase 18 `make`
+      target added by T327 — thin forwarder to the pre-existing
+      `scripts/tests/lint-overlay-http-scheme_test.sh` authored by
+      Phase 17a T284) to assert (a) zero hits for
+      `address: "http://openbao` in the overlay configmap and (b)
+      zero hits for `http://` lines targeting credential-backend
+      hostnames (`openbao|vault|aws-kms|azure-kv|gcp-kms`) across
+      `deploy/kustomize/`. **Post-AGE-394 reality:** the
+      `make overlay-scheme-check` target and the
+      `scripts/tests/lint-overlay-http-scheme_test.sh` script were
+      both removed as non-gating LLD-authored advisory tripwires
+      (bivas finding #4, commit `55dabc9`). Runtime validator
+      `pkg/openbao/config.go` still rejects `http://` when TLS
+      material is configured (Phase 18 primary predicate, unchanged).
+      Reviewers SHOULD consult the authoritative FR-103 Post-Closure
+      Gates #6–7 one-liners (`rg "secret-broker/openbao" …` and
+      `rg "quay\.io/openbao" …`) plus
+      `make kustomize-check` golden-diff as the currently-gating
+      verification surface; Gate 9 itself remains `[X]`-closed only
+      as a historical CISO-criterion-#5 record.
+- [X] T321 **Gate 10 — CISO tree-only integrity check (reviewer-facing).**
       Re-read the §Phase 17 Execution Notes block recorded by T309 and
       confirm byte-for-byte:
       (i) pre-rewrite SHAs from T304 match
@@ -6229,7 +6247,7 @@ atomicity contract verification.
       non-empty. If the `phase17-pre-rebase` annotated tag does not
       resolve locally (fresh clone), use the Execution-Notes-recorded
       SHA pair (`c3a23b5..5a93dfe`) directly.
-- [ ] T321a **Gate 11 — CISO criterion #2 TLS-enable gate integrity
+- [X] T321a **Gate 11 — CISO criterion #2 TLS-enable gate integrity
       (post-Phase-18).** Run
       `rg -n 'strings.HasPrefix\(c?f?g?\.?Address, "http://"\)' pkg/openbao/`
       (or the equivalent predicate pattern chosen by the SE — e.g.,
@@ -6250,7 +6268,7 @@ atomicity contract verification.
       `pkg/openbao/config.go`, Phase 18 has not landed yet and the gate
       MUST FAIL — escalate to §HALT per AGE-368, do not attempt to
       close the gate by editing wording.
-- [ ] T321b **Gate 12 — CISO C2 atomicity contract verification.**
+- [X] T321b **Gate 12 — CISO C2 atomicity contract verification.**
       Run `git log --oneline ad3fa01..HEAD | head -20` and assert the
       Phase 17f commit sequence is exactly:
       (i) Phase 17a–17e commits (up to one per sub-phase);
@@ -6324,7 +6342,7 @@ doc commit lands the `plan.md` + `tasks.md` edits that describe Phase
 
 ### Phase 18a: Failing Tests First (TDD) ⚠️ BLOCKING
 
-- [ ] T322 [P] [Phase 18a] **Failing unit test — `Config.Validate()`
+- [X] T322 [P] [Phase 18a] **Failing unit test — `Config.Validate()`
       rejects `http://` + TLS material.** File:
       `pkg/openbao/config_test.go`. Add three test functions:
       `TestValidate_HTTP_With_CAFile_Rejected`,
@@ -6338,7 +6356,7 @@ doc commit lands the `plan.md` + `tasks.md` edits that describe Phase
       / `"client.key_file"` — exact wording follows the error string
       in plan.md §Phase 18 File-Level Edits). MUST fail before T325
       lands; PASS immediately after.
-- [ ] T323 [P] [Phase 18a] **Failing unit test — `NewProvider`
+- [X] T323 [P] [Phase 18a] **Failing unit test — `NewProvider`
       rejects `http://` + TLS material end-to-end
       (belt-and-suspenders integration).** File:
       `pkg/openbao/provider_test.go`. Add
@@ -6386,7 +6404,7 @@ doc commit lands the `plan.md` + `tasks.md` edits that describe Phase
       test. See plan.md §Phase 18 File-Level Edits `provider_test.go`
       bullet and §Phase 18 Decision §Point 2 for the binding
       rationale.
-- [ ] T324 [P] [Phase 18a] **Regression-guard unit tests (two tests).**
+- [X] T324 [P] [Phase 18a] **Regression-guard unit tests (two tests).**
       File: `pkg/openbao/config_test.go`. Add two regression anchors:
       (a) `TestValidate_HTTPS_With_TLSMaterial_Accepted` — `Address:
       "https://openbao:8200"` + full TLS material → `Validate()`
@@ -6422,7 +6440,7 @@ scheme-predicate failing tests (AGE-275 Option A)` commit.
 
 ### Phase 18b: Implementation ⚠️ BLOCKING
 
-- [ ] T325 [Phase 18b] **Implement scheme predicate in
+- [X] T325 [Phase 18b] **Implement scheme predicate in
       `Config.Validate()`.** File: `pkg/openbao/config.go`. Insert the
       predicate block from plan.md §Phase 18 File-Level Edits
       immediately after the existing `if err := c.TLS.validate(); err
@@ -6434,7 +6452,7 @@ scheme-predicate failing tests (AGE-275 Option A)` commit.
       '^TestValidate_HTTP_With_|^TestValidate_HTTPS_With|^TestValidate_HTTP_Without'`
       and assert all five tests PASS (three new T322 fails flipping to
       pass, two T324 regression guards still passing).
-- [ ] T326 [Phase 18b] **Implement defensive scheme check in
+- [X] T326 [Phase 18b] **Implement defensive scheme check in
       `provider.go` above `ConfigureTLS`.** File:
       `pkg/openbao/provider.go`. Insert the defensive guard block from
       plan.md §Phase 18 File-Level Edits immediately above the
@@ -6468,23 +6486,25 @@ mirror (AGE-275 Option A)` commit.
 
 ### Phase 18c: Tripwire Make Target ⚠️ BLOCKING
 
-- [ ] T327 [P] [Phase 18c] **Add `make overlay-scheme-check` target.**
-      File: `Makefile`. Insert a new `.PHONY`-registered target between
-      the existing `kustomize-check` and `vulncheck` targets that
-      invokes the pre-existing
+- [X] T327 [P] [Phase 18c] **Add `make overlay-scheme-check` target
+      (landed in Phase 18 commit `a4a3721`, retired post-AGE-394).**
+      Historical record: a `.PHONY`-registered `overlay-scheme-check`
+      target was added between `kustomize-check` and `vulncheck` that
+      forwarded to the pre-existing
       `scripts/tests/lint-overlay-http-scheme_test.sh` (authored by
-      Phase 17a T284 — script body is **unchanged** in Phase 18). The
-      target declaration matches plan.md §Phase 18 File-Level Edits:
-      ```make
-      .PHONY: overlay-scheme-check
-      overlay-scheme-check:
-      	bash scripts/tests/lint-overlay-http-scheme_test.sh
-      ```
-      If the Makefile already declares a consolidated `.PHONY:` group,
-      add `overlay-scheme-check` to that group and drop the standalone
-      `.PHONY:` line above the target. Run `make overlay-scheme-check`
-      locally on post-T325/T326 HEAD; assert exit code 0 and clean
-      stdout on the current tree.
+      Phase 17a T284). **Post-AGE-394 reality:** both the `make`
+      target and the backing script were deleted as LLD-authored
+      advisory tripwires per bivas finding #4 (commit `55dabc9` —
+      `fix(008-openbao-provider): #ai-powered PR Fix #2 — housekeeping
+      & docs cleanup (bivas findings #3-#6)`). The runtime scheme
+      predicate in `pkg/openbao/config.go` (T325) and its defensive
+      mirror in `pkg/openbao/provider.go` (T326) remain the
+      primary CISO criterion #2 enforcement surface; they
+      still reject `http://` on any TLS-configured deployment. No
+      replacement IaC-time advisory tripwire is required (see
+      AGE-398 CISO defense-in-depth record and AGE-400 L4
+      ride-along); reviewers should rely on the T325/T326 runtime
+      predicates plus `make kustomize-check` golden-diff.
 
 **Phase 18c checkpoint.** `make overlay-scheme-check` exits 0 on a
 clean tree. T327 lands in a single `build(008-openbao-provider):
@@ -6686,7 +6706,7 @@ protocol. A separate PE doc commit lands the narrowed `plan.md` +
 
 ### Phase 19a: H1 — AuditEmitter Drain-Goroutine Leak Cleanup ⚠️ BLOCKING
 
-- [ ] T331 [P] [Phase 19a] [H1] **Wire
+- [X] T331 [P] [Phase 19a] [H1] **Wire
       `t.Cleanup(brokerAuditEmitter.Stop)` at
       `tests/system/broker_helpers_test.go` helper #1 (~line 183).**
       File: `tests/system/broker_helpers_test.go`. Immediately below
@@ -6698,22 +6718,22 @@ protocol. A separate PE doc commit lands the narrowed `plan.md` +
       arguments and is idempotent-safe via the `close(e.ch) +
       <-e.done` pattern in
       `internal/broker/service/audit_emitter.go:76-79`.
-- [ ] T332 [P] [Phase 19a] [H1] **Wire
+- [X] T332 [P] [Phase 19a] [H1] **Wire
       `t.Cleanup(brokerAuditEmitter.Stop)` at
       `tests/system/broker_helpers_test.go` helper #2 (~line 516).**
       File: same. Same insertion pattern immediately below the
       helper-#2 `NewAuditEmitter` call.
-- [ ] T333 [P] [Phase 19a] [H1] **Wire
+- [X] T333 [P] [Phase 19a] [H1] **Wire
       `t.Cleanup(brokerAuditEmitter.Stop)` at
       `tests/system/broker_helpers_test.go` helper #3 (~line 731).**
       File: same. Same insertion pattern immediately below the
       helper-#3 `NewAuditEmitter` call.
-- [ ] T334 [P] [Phase 19a] [H1] **Wire
+- [X] T334 [P] [Phase 19a] [H1] **Wire
       `t.Cleanup(brokerAuditEmitter.Stop)` at
       `tests/system/us4_identity_audit_test.go` (~line 136).** File:
       `tests/system/us4_identity_audit_test.go`. Same insertion
       pattern below the `NewAuditEmitter` call.
-- [ ] T335 [P] [Phase 19a] [H1] **Wire
+- [X] T335 [P] [Phase 19a] [H1] **Wire
       `t.Cleanup(brokerAuditEmitter.Stop)` at
       `tests/system/us5_identity_security_test.go` (~line 157).**
       File: `tests/system/us5_identity_security_test.go`. Same
@@ -6743,7 +6763,7 @@ tests (`make test-unit`) pass; `make fmt` and `make lint` clean.
 > does **not** land any commit post-R13.1; the Phase 19h closure
 > checkbox flip treats T337 as "superseded by T366/T367 per R13.1".
 
-- [ ] T336 [Phase 19b] [C1] **Run `make test-system` on
+- [X] T336 [Phase 19b] [C1] **Run `make test-system` on
       post-Phase-19a HEAD.** Capture the full test-system output to
       a scratch file under `.tmp/` (the `.gitignore` directive
       landed in Phase 19e covers this, but Phase 19b runs **before**
@@ -6755,7 +6775,7 @@ tests (`make test-unit`) pass; `make fmt` and `make lint` clean.
       run PASSes, record the full output for Phase 19h's §Phase 19
       Execution Notes and **proceed to Phase 19c** with **no tree
       edit** landing from Phase 19b.
-- [ ] T337 [Phase 19b] [C1] **CONTINGENCY ONLY — raise
+- [X] T337 [Phase 19b] [C1] **CONTINGENCY ONLY — raise
       `test-system` timeout.** Only if T336 TIMES OUT despite H1
       closure. File: `Makefile`. Modify the `test-system` target
       from `$(GO) test $(GOFLAGS) -race -count=1 -tags=system
@@ -6794,7 +6814,7 @@ two regression tests. T341's QM2 error-text-suffix edit is dropped;
 the test assertions in T338 / T339 no longer require the
 `"ca.file"` substring.
 
-- [ ] T338 [P] [Phase 19c] [QM3] **Failing unit test —
+- [X] T338 [P] [Phase 19c] [QM3] **Failing unit test —
       `Config.Validate()` rejects upper-case scheme with TLS
       material.** File: `pkg/openbao/config_test.go`. Add
       `TestValidate_HTTPUpperCase_With_TLSMaterial_Rejected`. Build
@@ -6807,7 +6827,7 @@ the test assertions in T338 / T339 no longer require the
       parity anchor.) MUST fail on pre-T340 HEAD (byte-case-
       sensitive predicate lets `"HTTP://..."` pass through
       `Validate()` today); PASSes after T340 lands.
-- [ ] T339 [P] [Phase 19c] [QM3] **Failing unit test — `NewProvider`
+- [X] T339 [P] [Phase 19c] [QM3] **Failing unit test — `NewProvider`
       rejects upper-case scheme with TLS material (belt-and-
       suspenders).** File: `pkg/openbao/provider_test.go`. Add
       `TestNewProvider_HTTPUpperCase_With_TLSMaterial_Rejected`.
@@ -6823,7 +6843,7 @@ the test assertions in T338 / T339 no longer require the
       with QM2.) Same mirror-isolation caveat as T323 —
       belt-and-suspenders integration test; T326's independent
       coverage remains via Phase 17g Gate 11 (tasks.md T321a).
-- [ ] T340 [Phase 19c] [QM3] **Implement case-insensitive scheme
+- [X] T340 [Phase 19c] [QM3] **Implement case-insensitive scheme
       predicate in `Config.Validate()`.** File:
       `pkg/openbao/config.go`. At the current source line ~265,
       replace:
@@ -6837,7 +6857,7 @@ the test assertions in T338 / T339 no longer require the
       `strings` is already imported via `validateMountPath`; no
       import edit needed. After this edit plus T341, T338 flips to
       PASS.
-- [ ] T341 [Phase 19c] [QM3 — narrowed, QM2 dropped] **Implement
+- [X] T341 [Phase 19c] [QM3 — narrowed, QM2 dropped] **Implement
       case-insensitive scheme predicate in `provider.go` defensive
       mirror.** File: `pkg/openbao/provider.go`. **Single edit** at
       the current source lines ~83-89: wrap the `cfg.Address`
@@ -6853,7 +6873,7 @@ the test assertions in T338 / T339 no longer require the
       in the predicate (observable behaviour match); the mirror's
       error-text still omits the `(ca.file / …)` suffix as in
       Phase 18b.
-- [ ] T342 [Phase 19c] [QM3 verification] **Run targeted unit
+- [X] T342 [Phase 19c] [QM3 verification] **Run targeted unit
       tests.** Execute:
       ```bash
       go test ./pkg/openbao/... -run \
@@ -6861,7 +6881,7 @@ the test assertions in T338 / T339 no longer require the
       ```
       All 6 Phase 18 tests + 2 Phase 19c tests = **8 tests PASS**
       post-T340/T341.
-- [ ] T343 [Phase 19c] [QM3 verification] **Full `make test` +
+- [X] T343 [Phase 19c] [QM3 verification] **Full `make test` +
       `make lint` green.** Confirm no regressions across the
       broader pkg/openbao suite or elsewhere. `make lint` MUST stay
       clean — no lint-silencer additions tolerated for the
@@ -6888,7 +6908,7 @@ and reads `SealStatus.Sealed == true` from a healthy-body probe.
 Phase 19i picks a reconciliation path **before** committing — the
 decision-record-first pattern.
 
-- [ ] T344 [Phase 19i] [H2 — decision] **Record the FR-060
+- [X] T344 [Phase 19i] [H2 — decision] **Record the FR-060
       reconciliation decision.** File: update the Phase 19
       Execution Notes (Phase 19h, T365) with a top-of-section
       block naming: (i) the chosen path ((a) contract edit / (b)
@@ -6902,7 +6922,7 @@ decision-record-first pattern.
       sealed-vs-unreachable distinction on raw 503 responses.
       This task produces **no code change** by itself — it is the
       decision gate that gates T345's execution.
-- [ ] T345 [Phase 19i] [H2 — action] **Execute the chosen path.**
+- [X] T345 [Phase 19i] [H2 — action] **Execute the chosen path.**
       - **Path (a) — contract edit** (recommended). File:
         `specs/008-openbao-provider/contracts/provider-interface.md`.
         Edit Table A row 3 (raw HTTP 503) so `Reason = "server
@@ -6938,7 +6958,7 @@ decision-record-first pattern.
         re-approval required** under this path.
 
       Either path lands as a single commit; never both.
-- [ ] T346 [Phase 19i] [H2 verification] **Verify FR-060
+- [X] T346 [Phase 19i] [H2 verification] **Verify FR-060
       reconciliation.** Run `make test-unit` (specifically
       `go test ./pkg/openbao/... -run '^TestMapHealthReason'` +
       any related health-taxonomy tests). All tests PASS. If path
@@ -6979,7 +6999,7 @@ headroom above the measured 12m01s; 15m considered and rejected at
 ≤20% margin; 25m rejected as over-generous without empirical
 justification).
 
-- [ ] T366 [Phase 19b-bis] [C1 forward-fire] **Raise `-timeout` on
+- [X] T366 [Phase 19b-bis] [C1 forward-fire] **Raise `-timeout` on
       both `test-system` and `test-system-session` recipes.** File:
       `Makefile`. Edit the `test-system` recipe
       ([Makefile:134-135](#)) from
@@ -7007,7 +7027,7 @@ justification).
 
       No other Makefile edit — **do NOT** widen the scope to touch
       any other recipe, Makefile target, or non-Makefile file.
-- [ ] T367 [Phase 19b-bis] [C1 forward-fire verification] **Verify
+- [X] T367 [Phase 19b-bis] [C1 forward-fire verification] **Verify
       Gate 4 PASSes under the raised budget — on the standalone
       pre-Phase-19j tree.** The Phase 19b-bis commit MUST be
       standalone green (§Phase 19 Execution Ordering invariant), so
@@ -7061,7 +7081,7 @@ format (…): Invalid-name error returned*" — regardless of health).
 Phase 19j reorders the checks so invalid-name errors surface
 regardless of lifecycle state.
 
-- [ ] T347 [P] [Phase 19j] [M4] **Failing unit test —
+- [X] T347 [P] [Phase 19j] [M4] **Failing unit test —
       `Get(invalid-name)` returns invalid-name error in degraded
       state.** File: `pkg/openbao/provider_test.go`. Add
       `TestGet_InvalidName_DegradedLifecycle_ReturnsInvalidName`.
@@ -7080,7 +7100,7 @@ regardless of lifecycle state.
 
       MUST fail on pre-T348 HEAD (current `Get()` returns
       `ErrProviderUnavailable` first); PASSes after T348 lands.
-- [ ] T348 [Phase 19j] [M4] **Implement Get() reorder —
+- [X] T348 [Phase 19j] [M4] **Implement Get() reorder —
       `ResolvePath()` before `isOperational()`.** File:
       `pkg/openbao/provider.go`. In `Get(ctx, name)` at lines
       ~221-265, move the `p.ResolvePath(name)` call (and any
@@ -7091,7 +7111,7 @@ regardless of lifecycle state.
       — the happy path still returns the resolved secret; a
       degraded-provider-valid-name call still returns
       `ErrProviderUnavailable`.
-- [ ] T349 [Phase 19j] [M4 verification] **Verify M4 fix.** Run
+- [X] T349 [Phase 19j] [M4 verification] **Verify M4 fix.** Run
       `go test ./pkg/openbao/... -run '^TestGet_'`. T347 flips to
       PASS; no existing test regresses. Full `make test` green;
       `make lint` clean.
@@ -7113,7 +7133,7 @@ fails. For HS256, this leaks the HMAC key material
 `jwtissuer.Issuer`) un-zeroed until GC, weakening FR-019 memory
 hygiene. Phase 19k adds the explicit close path + a unit test.
 
-- [ ] T350 [P] [Phase 19k] [M5] **Failing unit test — HS256
+- [X] T350 [P] [Phase 19k] [M5] **Failing unit test — HS256
       `hmacKey` is zeroed after initial-login failure.** File:
       `pkg/openbao/provider_test.go` (or sibling
       `pkg/jwtissuer/issuer_test.go` if the buffer assertion
@@ -7140,7 +7160,7 @@ hygiene. Phase 19k adds the explicit close path + a unit test.
 
       MUST fail on pre-T351 HEAD (the HMAC buffer still holds
       key bytes until GC); PASSes after T351 lands.
-- [ ] T351 [Phase 19k] [M5] **Implement `Close()` on initial-login
+- [X] T351 [Phase 19k] [M5] **Implement `Close()` on initial-login
       failure in `NewProvider`.** File: `pkg/openbao/provider.go`.
       At lines ~117-145, wrap the `authMethod.Login(ctx, client)`
       call so a non-nil login error invokes
@@ -7174,7 +7194,7 @@ hygiene. Phase 19k adds the explicit close path + a unit test.
       `jwtAuth.Close` at lines 109-114 which calls
       `issuer.Close()`), so **no interface change** is required —
       only the call-site edit.
-- [ ] T352 [Phase 19k] [M5 verification] **Verify M5 fix.** Run
+- [X] T352 [Phase 19k] [M5 verification] **Verify M5 fix.** Run
       `go test ./pkg/openbao/... -run '^TestNewProvider_JWTAuth_LoginFailure_'`
       (or the path matching T350). T350 flips to PASS; no
       existing test regresses. Full `make test` green; `make
@@ -7230,8 +7250,22 @@ for each into §Phase 19 Execution Notes (T365).
       Phase-17a-authored tripwire script; expected PASS.
 - [X] T360 [Phase 19h] **Gate 8 — FR-101 tripwire.** Run the
       Phase-16b-authored GHCR image-pin tripwire; expected PASS.
-- [X] T361 [Phase 19h] **Gate 9 — `make overlay-scheme-check`
-      PASS.** Phase-18c Makefile target unchanged; expected PASS.
+- [X] T361 [Phase 19h] **Gate 9 — advisory overlay-scheme tripwire
+      RETIRED (post-AGE-394, non-gating).** At Phase 19h execution
+      time this gate ran `make overlay-scheme-check` and passed; the
+      `[X]` flip is retained for audit traceability. Post-AGE-394
+      (bivas finding #4, commit `55dabc9`) the `make` target and
+      backing `scripts/tests/lint-overlay-http-scheme_test.sh` were
+      deleted as LLD-authored advisory tripwires, so Gate 9 no
+      longer has a runnable command surface. The currently-gating
+      FR-103 verification is the one-liner captured under Gate 7 /
+      §FR-103 Post-Closure Gate (`rg "secret-broker/openbao" --glob
+      '!deploy/kustomize/secret-broker/overlays/openbao/**' --glob
+      '!specs/008-openbao-provider/**'`, zero hits required) plus
+      the `make kustomize-check` golden-diff. The T325/T326 runtime
+      scheme predicate in `pkg/openbao/config.go` +
+      `pkg/openbao/provider.go` remains intact as the primary CISO
+      criterion #2 enforcement surface and is covered by Gate 11.
 - [X] T362 [Phase 19h] **Gate 10 sub-i — Phase 17g reviewer-facing
       CISO tree-only integrity check.** Unchanged.
 - [X] T363 [Phase 19h] **Gate 10 sub-ii — canonical proof range
@@ -7833,7 +7867,14 @@ without TLS accepted), and one end-to-end `NewProvider` integration
 `"TLS material"` substrings, confirming the primary predicate fires
 at `pkg/openbao/provider.go:59` before `ConfigureTLS` is reached).
 
-##### (iii) `make overlay-scheme-check` output
+##### (iii) `make overlay-scheme-check` output — HISTORICAL (advisory target + script removed in AGE-394)
+
+The block below captures the exit-code-0 output produced at Phase 18
+close on post-T327 HEAD. Post-AGE-394 (commit `55dabc9`, bivas
+finding #4) both `make overlay-scheme-check` and the backing
+`scripts/tests/lint-overlay-http-scheme_test.sh` script were deleted
+as LLD-authored advisory tripwires. The block is retained for audit
+traceability; it is **not** current, runnable active evidence.
 
 ```
 $ make overlay-scheme-check
@@ -7841,10 +7882,12 @@ bash scripts/tests/lint-overlay-http-scheme_test.sh
 >> FR-105 tripwire: assertion (a) PASS (overlay scheme); assertion (b) PASS (sibling sweep — zero credential-backend plain-http:// hits).
 ```
 
-Exit code 0 on post-T327 HEAD; the `make` target is a thin forwarder
-to `scripts/tests/lint-overlay-http-scheme_test.sh` (script body
-unchanged from Phase 17a T284). Gate 9 reviewers post-Phase-18 MUST
-use `make overlay-scheme-check` so CI can depend on it by name.
+The currently-gating surface for CISO criterion #2 is the T325/T326
+runtime predicate pair in `pkg/openbao/config.go` +
+`pkg/openbao/provider.go` (exercised by Gate 11's two-hit `rg`
+assertion below, and by the T322/T323/T324 unit-test battery in
+block (ii) above). FR-103 overlay-path drift is gated by Gate 7's
+`rg` one-liner + `make kustomize-check` golden-diff.
 
 ##### (iv) Gate 11 scheme-predicate two-hit assertion
 
@@ -8272,21 +8315,31 @@ $ make vulncheck
 No vulnerabilities found.
 ```
 
-##### Gate 7 — FR-103 tripwire PASS (T359)
+##### Gate 7 — FR-103 tripwire PASS (T359) — HISTORICAL (advisory `lint-overlay-path_test.sh` removed in AGE-394)
+
+At Phase 19h execution time the advisory shell tripwire below was
+run and passed. Post-AGE-394 (commit `55dabc9`, bivas finding #5)
+`scripts/tests/lint-overlay-path_test.sh` was deleted as an
+LLD-authored advisory tripwire. The block is retained for audit
+traceability; it is **not** current, runnable active evidence.
 
 ```
 $ bash scripts/tests/lint-overlay-path_test.sh
 >> FR-103 tripwire: no stale overlay path references found.
 ```
 
-Exit 0. The bare-`rg` form
-(`rg "secret-broker/openbao" --glob '!deploy/kustomize/secret-broker/overlays/openbao/**' --glob '!specs/008-openbao-provider/**' .`)
-surfaces 4 hits inside `scripts/tests/lint-overlay-path_test.sh`
-itself, which is the tripwire script carrying the stale path as its
-literal detection pattern; these are **self-references** and the
-script is authoritative: it runs its own scan with a sibling-exclude
-that skips itself and reports `no stale overlay path references
-found`.
+The currently-gating FR-103 verification on HEAD is the two-glob
+`rg` one-liner:
+
+```
+$ rg "secret-broker/openbao" --glob '!deploy/kustomize/secret-broker/overlays/openbao/**' --glob '!specs/008-openbao-provider/**' .
+(no output — zero hits)
+```
+
+Post-AGE-394 the self-reference exemption from the earlier form is
+no longer needed (the script that embedded the pre-closure path
+literal is gone). `make kustomize-check` golden-diff remains the
+paired FR-103 structural gate.
 
 ##### Gate 8 — FR-101 tripwire PASS (T360)
 
@@ -8298,13 +8351,29 @@ $ rg "quay\.io/openbao" --glob '!specs/008-openbao-provider/**' .
 Exit 1 (ripgrep "no matches" convention). Zero hits outside the
 spec directory; the GHCR image pin from Phase 16b is intact.
 
-##### Gate 9 — `make overlay-scheme-check` PASS (T361)
+##### Gate 9 — advisory overlay-scheme tripwire RETIRED post-AGE-394 (historical T361 PASS block)
+
+At Phase 19h execution time Gate 9 ran `make overlay-scheme-check`
+on post-Phase-19k HEAD and produced exit-code-0 output. Post-
+AGE-394 (commit `55dabc9`, bivas finding #4) both the `make`
+target and the backing
+`scripts/tests/lint-overlay-http-scheme_test.sh` script were
+deleted as LLD-authored advisory tripwires, so this block is
+audit history only — **not** current, runnable active evidence.
 
 ```
 $ make overlay-scheme-check
 bash scripts/tests/lint-overlay-http-scheme_test.sh
 >> FR-105 tripwire: assertion (a) PASS (overlay scheme); assertion (b) PASS (sibling sweep — zero credential-backend plain-http:// hits).
 ```
+
+The currently-gating CISO criterion #2 surface is the T325/T326
+runtime scheme predicate in `pkg/openbao/config.go` +
+`pkg/openbao/provider.go`, covered by Gate 11's two-hit `rg`
+assertion below and by the Phase-18 unit-test battery
+(`TestValidate_HTTP_With_*_Rejected`,
+`TestValidate_HTTPUpperCase_With_TLSMaterial_Rejected`,
+`TestNewProvider_HTTP_With_TLSMaterial_Rejected`, and siblings).
 
 ##### Gate 10 sub-i — Phase 17g reviewer-facing CISO tree-only integrity check (T362)
 

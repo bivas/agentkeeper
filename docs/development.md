@@ -5,7 +5,7 @@ examples for contributors running Agentkeeper outside of production. The
 top-level [README](../README.md) focuses on product overview and architecture;
 hands-on how-to content lives here.
 
-### Local Dev Tooling (Self-Bootstrapping)
+## Local Dev Tooling (Self-Bootstrapping)
 
 The `fmt`, `lint`, and `vulncheck` Make targets are self-bootstrapping: they
 install pinned versions of `goimports`, `golangci-lint`, and `govulncheck`
@@ -25,7 +25,7 @@ rm -rf .cache/tools && make tools
 Pinned versions live at the top of the `Makefile`; bump them in a dedicated
 commit so the sentinel at `.cache/tools/bin/.tools-ok` reinstalls cleanly.
 
-### Local Development
+## Local Development
 
 ```bash
 # Start PostgreSQL
@@ -40,7 +40,7 @@ docker run -d --name agentkeeper-pg -p 5432:5432 \
 ./bin/secret-broker --config deploy/config.yaml
 ```
 
-### Kubernetes Deployment
+## Kubernetes Deployment
 
 ```bash
 # Create kind cluster
