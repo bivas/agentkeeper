@@ -35,7 +35,7 @@ sed -i '' 's/^FROM alpine:3\.21 AS runtime/FROM alpine:3.23 AS runtime/' Dockerf
 git diff Dockerfile
 ```
 
-Expected diff: a single line at `Dockerfile:17`.
+Expected diff: a single line at `Dockerfile:16`.
 
 Verify no stale `alpine:3.21` or `alpine:3.22` reference remains in
 the Dockerfile (FR-010 prohibits `3.22` as an interim target):
@@ -333,7 +333,9 @@ Verify the success criteria:
 ! git grep -n 'alpine:3\.21' Dockerfile
 ! git grep -n 'alpine:3\.22' Dockerfile
 ! git grep -n 'postgres:16' internal/ tests/ deploy/ docs/
-rg -c 'postgres:16' specs/ | awk -F: '$2 != 0 && $1 !~ /009-dependency-audit-remediation/ {fail=1; print} END {exit fail}'
+! rg -q 'postgres:16' specs/    # After Step 4 lands, the PRD's own narrative
+                                # references are rewritten; this matches the
+                                # tripwire's own posture (zero allow-list).
 
 # SC-004 — x/crypto currency
 go list -m -u golang.org/x/crypto
