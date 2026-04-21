@@ -581,11 +581,24 @@ func TestUS7_OpenBaoBroker_DegradedProvider_HTTP503(t *testing.T) {
 // asserts that when the broker is configured with a KV mount that does not
 // exist on the OpenBao server, `/healthz` surfaces the misconfiguration at
 // the aggregate broker health endpoint — the same endpoint that the
-// readiness probe hits — with an operator-readable reason naming the
-// misconfigured mount. Mount mismatch is a misconfiguration (FR-011) and
+// readiness probe hits. Mount mismatch is a misconfiguration (FR-011) and
 // must NOT be classified as "secret not found" on a downstream secret
 // request; reporting it on `/healthz` gives operators actionable feedback
 // without any caller traffic.
+//
+// Phase 20 / AGE-413 (FR-060 Full-method enum addendum, Table A row 6
+// applied to kv-mount-missing): the public `/healthz` Reason surface is
+// the canonical FR-060 closed-enum token "server unreachable" — the
+// mount-existence probe issues an HTTP request to the configured KV
+// path, and a 404 / "no handler for route" body is a non-200 response
+// per Table A row 6. The specific missing-mount name is preserved for
+// operator detail on the provider-internal observability surface (the
+// `openbao.health.kv_mount_missing` zap log record's `mount` field and
+// the OTel counter's `reason="kv_mount_missing"` attribute — pinned by
+// the unit-level `TestHealth_KVMountMissing_ReturnsUnhealthyWithReason`).
+// The HTTP `/healthz` body is intentionally the closed-enum token so
+// operators and autoscalers read a stable, known vocabulary off the
+// broker's health surface.
 func TestUS1_OpenBaoBroker_BadKVMount_HealthzReports503(t *testing.T) {
 	oe := newOpenBaoTestEnv(t)
 
@@ -627,9 +640,14 @@ func TestUS1_OpenBaoBroker_BadKVMount_HealthzReports503(t *testing.T) {
 
 	assert.False(t, body.Healthy, "aggregate health must report unhealthy")
 	assert.False(t, body.Provider.Healthy, "provider health must report unhealthy")
-	assert.True(t, strings.Contains(body.Provider.Reason, missingMount),
-		"health reason must name the misconfigured mount for operator visibility; got %q",
-		body.Provider.Reason)
+	assert.Equal(t, "server unreachable", body.Provider.Reason,
+		"Reason on the broker /healthz surface must be the canonical FR-060 "+
+			"\"server unreachable\" enum token — Table A row 6 semantic applied "+
+			"to kv-mount-missing per Phase 20 / AGE-413; specific missing-mount "+
+			"name %q remains observable via the openbao.health.kv_mount_missing "+
+			"zap log + OTel counter reason=kv_mount_missing attribute (pinned at "+
+			"the unit level, not the /healthz surface)",
+		missingMount)
 }
 
 // jwtLoginRecorder is a minimal http.RoundTripper that captures the JSON

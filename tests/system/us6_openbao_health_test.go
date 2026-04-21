@@ -153,7 +153,7 @@ func TestUS6_Health_TokenRevoked(t *testing.T) {
 // invalid". What neither test pins — and what R5-v3 F6 flagged — is the
 // contract under the combined condition: once the lifecycle manager has
 // given up and entered the degraded state, HealthWithContext() must report
-// the SAME reason Get() implicitly does ("lifecycle degraded"), not a
+// the SAME reason Get() implicitly does ("auth token invalid"), not a
 // downstream network / auth reason. If it reports anything else, operators
 // and autoscalers observing only /healthz will not see that every /secrets/*
 // call is already short-circuiting to ErrProviderUnavailable, and the
@@ -165,6 +165,15 @@ func TestUS6_Health_TokenRevoked(t *testing.T) {
 // lifecycle, and this test pins the "real lifecycle + real OpenBao +
 // observable Reason" half, because a behaviour-preserving fix must hold
 // end-to-end, not just under a fake lifecycle.
+//
+// Phase 20 / AGE-413 note: the public HealthStatus.Reason surface was
+// re-bucketed into the FR-060 closed enum (see plan.md §Per-FR Decisions
+// → FR-060 Full-method enum addendum, Table B row 8 extended). A
+// degraded TokenLifecycleManager now surfaces as Reason == "auth token
+// invalid", not the pre-Phase-20 free-form "lifecycle degraded" string;
+// the old free-form string is preserved for log-based audit trails on
+// the openbao.health.lifecycle_degraded zap record's "lifecycle_state"
+// field.
 //
 // Scenario:
 //  1. Seed KV v2 so Get() has a valid target when it would otherwise succeed.
@@ -182,17 +191,13 @@ func TestUS6_Health_TokenRevoked(t *testing.T) {
 //     that p.lifecycle.IsDegraded() is true and Get() is short-circuiting.
 //  7. Immediately probe Health() and pin the post-remediation contract:
 //     - Healthy MUST be false.
-//     - Reason MUST be exactly "lifecycle degraded" (the canonical string
-//     agreed in T202's implementation block, also pinned by T199).
+//     - Reason MUST be exactly "auth token invalid" — the canonical
+//     FR-060 closed-enum token (Phase 20 / AGE-413 Full-method enum
+//     addendum, Table B row 8 extended); see the Phase 20 / AGE-413
+//     note above for the pre-/post-Phase-20 string migration.
 //
-// On current HEAD (pre-T202) step 7 MUST FAIL because HealthWithContext()
-// skips the lifecycle check and contacts the server. The expected RED
-// symptom is Reason == "auth token invalid" (from LookupSelfWithContext
-// failing against the revoked token at pkg/openbao/provider.go:450-454) or
-// another downstream-stage reason — any value other than "lifecycle
-// degraded" is a valid RED signal. The captured RED evidence in the
-// tasks.md Execution Notes will show the actual symptom observed.
-// (Story: Post-Merge Quality / F6; Plan: Theme 49.1; R5-v3 / T200)
+// (Story: Post-Merge Quality / F6; Plan: Theme 49.1; R5-v3 / T200,
+// Phase 20 / AGE-413)
 func TestUS6_Health_DegradedLifecycleSplitBrain(t *testing.T) {
 	env := newOpenBaoTestEnv(t)
 
@@ -255,10 +260,9 @@ func TestUS6_Health_DegradedLifecycleSplitBrain(t *testing.T) {
 	assert.False(t, hs.Healthy,
 		"HealthWithContext must report unhealthy when the token "+
 			"lifecycle is degraded (F6 split-brain with Get())")
-	assert.Equal(t, "lifecycle degraded", hs.Reason,
-		"Reason must be the canonical \"lifecycle degraded\" string "+
-			"(verbatim contract with T202's implementation and T199's "+
-			"unit-level pin); anything else is the RED symptom of F6")
+	assert.Equal(t, "auth token invalid", hs.Reason,
+		"Reason must be the canonical FR-060 \"auth token invalid\" enum token — "+
+			"Table B row 8 semantic extended to pre-probe lifecycle state per Phase 20 / AGE-413")
 }
 
 // startUninitializedOpenBaoContainer launches an OpenBao container in

@@ -22,6 +22,8 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	api "github.com/openbao/openbao/api/v2"
 
@@ -691,9 +693,28 @@ func TestHealth_KVMountMissing_ReturnsUnhealthyWithReason(t *testing.T) {
 	p := newTestProvider(t, client, 2, "")
 	p.mountPath = "missing-mount"
 
+	observedCore, observedLogs := observer.New(zapcore.WarnLevel)
+	p.logger = zap.New(observedCore)
+
 	hs := p.Health()
 	assert.False(t, hs.Healthy)
-	assert.Equal(t, `kv mount "missing-mount" not found`, hs.Reason)
+	assert.Equal(t, "server unreachable", hs.Reason,
+		"Reason must be the canonical FR-060 \"server unreachable\" enum token — "+
+			"Table A row 6 semantic applied to kv-mount-missing per Phase 20 / AGE-413")
+
+	// Phase 20 / AGE-413 operator-detail preservation invariant: the
+	// specific mount path that was missing must remain observable on the
+	// structured log record even though the public HealthStatus.Reason
+	// surface is re-bucketed into the closed enum. Callers that need
+	// which-mount-is-missing detail (dashboards, runbooks) read the
+	// "openbao.health.kv_mount_missing" warn log's "mount" field.
+	mountMissingLogs := observedLogs.FilterMessage("openbao.health.kv_mount_missing").All()
+	require.Len(t, mountMissingLogs, 1,
+		"exactly one openbao.health.kv_mount_missing log record must be emitted")
+	mountField, ok := mountMissingLogs[0].ContextMap()["mount"].(string)
+	require.True(t, ok, `"mount" field must be present on the kv_mount_missing log record`)
+	assert.Equal(t, "missing-mount", mountField,
+		`"mount" field must preserve the specific missing mount path for operator detail`)
 }
 
 func TestHealth_KVMountPresent_FallsThroughToTokenLookup(t *testing.T) {
@@ -856,6 +877,15 @@ func TestGet_KVv2_NilDataMap_ReturnsNotFound(t *testing.T) {
 // TestHealthWithContext_AlreadyCancelled verifies that a cancelled incoming
 // context short-circuits to unhealthy without issuing any outbound call,
 // preserving the broker's aggregate health budget.
+//
+// Phase 20 / AGE-413 (FR-060 Full-method enum addendum, Table A row 4
+// extended): the Reason literal is the canonical FR-060 closed-enum token
+// "server unreachable" — a caller whose context is already cancelled
+// observes the same operational outcome as a network / DNS / context-
+// deadline failure against sys/health. The underlying ctx cancellation
+// cause is preserved on the zap warn log record
+// (openbao.health.ctx_cancelled + zap.Error(err)); only the public
+// HealthStatus.Reason surface is re-bucketed into the closed enum.
 func TestHealthWithContext_AlreadyCancelled(t *testing.T) {
 	var called bool
 	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -870,43 +900,48 @@ func TestHealthWithContext_AlreadyCancelled(t *testing.T) {
 
 	hs := p.HealthWithContext(ctx)
 	assert.False(t, hs.Healthy)
-	assert.Equal(t, "health check cancelled", hs.Reason)
+	assert.Equal(t, "server unreachable", hs.Reason,
+		"Reason must be the canonical FR-060 \"server unreachable\" enum token — "+
+			"Table A row 4 semantic extended to pre-call ctx-cancellation per Phase 20 / AGE-413")
 	assert.False(t, called, "no outbound call must be issued when ctx is already cancelled")
 }
 
 // TestHealthWithContext_DegradedLifecycle_ReportsUnhealthy is the R5-v3 / F6
-// unit RED test that pins the split-brain finding between Provider.Get()
+// unit test that pins the split-brain contract between Provider.Get()
 // and Provider.HealthWithContext() under a degraded TokenLifecycleManager.
 //
 // Context: TestGet_DegradedLifecycle_ReturnsUnavailableWithoutCallingServer
 // (~line 549 above) already proves that when p.lifecycle.IsDegraded() is
 // true, Get() short-circuits to secret.ErrProviderUnavailable without
-// hitting the network. HealthWithContext() at pkg/openbao/provider.go:417
-// never consults p.lifecycle — it goes straight from the ctx.Err()
-// short-circuit to client.Sys().HealthWithContext. That asymmetry means a
-// provider whose token lifecycle has permanently failed can continue to
-// report Healthy == true on /healthz while every call on /secrets/*
-// returns ErrProviderUnavailable. Operators and autoscalers see "green"
-// health and so do not evict or restart the broker; callers get the
-// worst of both worlds (F6).
+// hitting the network. Post-T202, HealthWithContext() mirrors that
+// short-circuit: a degraded lifecycle surfaces as Healthy=false with no
+// outbound call, closing the F6 split-brain where operators and
+// autoscalers observing /healthz could otherwise miss that every
+// /secrets/* call is already short-circuiting to ErrProviderUnavailable.
 //
-// This test pins the post-remediation contract (per T202):
+// Phase 20 / AGE-413 (FR-060 Full-method enum addendum, Table B row 8
+// extended): the Reason literal is the canonical FR-060 closed-enum
+// token "auth token invalid" — a degraded TokenLifecycleManager is a
+// stronger form of the lookup-self-failed signal (the token the
+// lifecycle would hand to lookup-self is known-bad, so the downstream
+// probe would surface the same reason). The pre-Phase-20 free-form
+// "lifecycle degraded" string is preserved for log-based audit trails
+// via the zap warn call (openbao.health.lifecycle_degraded +
+// zap.String("lifecycle_state", reason)); only the public
+// HealthStatus.Reason surface is re-bucketed into the closed enum.
+//
+// This test pins the post-Phase-20a contract:
 //   - When p.lifecycle.IsDegraded() is true, HealthWithContext() MUST NOT
 //     issue any outbound call to the OpenBao server (mirrors the Get()
 //     short-circuit; preserves the broker's aggregate health-check budget
 //     under H2/H3/M1 when the lifecycle is already known-bad).
 //   - HealthStatus.Healthy MUST be false.
-//   - HealthStatus.Reason MUST be exactly "lifecycle degraded" — the
-//     canonical reason string agreed with T202's implementation block.
+//   - HealthStatus.Reason MUST be exactly "auth token invalid" — the
+//     canonical FR-060 closed-enum token (Phase 20 / AGE-413 Full-method
+//     enum addendum, Table B row 8 extended).
 //
-// On current HEAD (pre-T202) this test MUST FAIL because
-// HealthWithContext() skips the lifecycle check and contacts the server.
-// The expected RED symptom is EITHER (a) Healthy == true (if the test
-// handler happens to satisfy every probe stage), OR (b) a non-
-// "lifecycle degraded" Reason from some downstream stage. Either failure
-// mode is a valid RED signal; the captured RED evidence in the tasks.md
-// Execution Notes will show the actual symptom observed.
-// (Story: Post-Merge Quality / F6; Plan: Theme 49.1; R5-v3 / T199)
+// (Story: Post-Merge Quality / F6; Plan: Theme 49.1; R5-v3 / T199,
+// Phase 20 / AGE-413)
 func TestHealthWithContext_DegradedLifecycle_ReportsUnhealthy(t *testing.T) {
 	serverCalled := false
 	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -923,9 +958,9 @@ func TestHealthWithContext_DegradedLifecycle_ReportsUnhealthy(t *testing.T) {
 	assert.False(t, hs.Healthy,
 		"HealthWithContext must report unhealthy when the token "+
 			"lifecycle is degraded (F6 split-brain with Get())")
-	assert.Equal(t, "lifecycle degraded", hs.Reason,
-		"Reason must be the canonical \"lifecycle degraded\" string "+
-			"(verbatim contract with T202's implementation)")
+	assert.Equal(t, "auth token invalid", hs.Reason,
+		"Reason must be the canonical FR-060 \"auth token invalid\" enum token — "+
+			"Table B row 8 semantic extended to pre-probe lifecycle state per Phase 20 / AGE-413")
 	assert.False(t, serverCalled,
 		"HealthWithContext must not hit the network while the "+
 			"lifecycle is already degraded (mirrors Get()'s short-circuit)")

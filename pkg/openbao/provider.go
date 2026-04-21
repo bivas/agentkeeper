@@ -514,13 +514,13 @@ func (p *Provider) HealthWithContext(ctx context.Context) secret.HealthStatus {
 	if err := ctx.Err(); err != nil {
 		p.otel.healthCheck.Add(ctx, 1, metric.WithAttributes(resultAttr("unhealthy")))
 		p.logger.Warn("openbao.health.ctx_cancelled", zap.Error(err))
-		return secret.HealthStatus{Healthy: false, Reason: "health check cancelled"}
+		return secret.HealthStatus{Healthy: false, Reason: "server unreachable"}
 	}
 
 	if ok, reason := p.isOperational(); !ok {
 		p.otel.healthCheck.Add(ctx, 1, metric.WithAttributes(resultAttr("unhealthy")))
-		p.logger.Warn("openbao.health.lifecycle_degraded")
-		return secret.HealthStatus{Healthy: false, Reason: reason}
+		p.logger.Warn("openbao.health.lifecycle_degraded", zap.String("lifecycle_state", reason))
+		return secret.HealthStatus{Healthy: false, Reason: "auth token invalid"}
 	}
 
 	effective := effectiveHealthBudget(ctx, defaultHealthTimeout)
@@ -574,7 +574,7 @@ func (p *Provider) HealthWithContext(ctx context.Context) secret.HealthStatus {
 //
 //	err with *api.ResponseError.StatusCode == 501         → "server uninitialized"
 //	err with *api.ResponseError.StatusCode ∈ {429, 473}   → "server standby"
-//	err with *api.ResponseError.StatusCode == 503         → "server sealed"
+//	err with *api.ResponseError.StatusCode == 503         → "server unreachable"
 //	err other (network/DNS/context/wrapped non-ResponseError) → "server unreachable"
 //	err unmapped *api.ResponseError.StatusCode            → "server unreachable"
 //	nil err + nil resp                                    → "server unreachable"
@@ -740,7 +740,7 @@ func (p *Provider) kvMountMissingStatus(ctx context.Context) secret.HealthStatus
 		resultAttr("unhealthy"),
 		attribute.String("reason", "kv_mount_missing"),
 	))
-	reason := fmt.Sprintf("kv mount %q not found", p.mountPath)
+	reason := "server unreachable"
 	p.logger.Warn("openbao.health.kv_mount_missing", zap.String("mount", p.mountPath))
 	return secret.HealthStatus{Healthy: false, Reason: reason}
 }
