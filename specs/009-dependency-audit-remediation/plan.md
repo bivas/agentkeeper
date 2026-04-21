@@ -11,7 +11,7 @@ bundles against `main @ ef82327` (post-008-openbao-provider merge):
 
 - **Bundle A — F1 + F3 (`alpine:3.21 → 3.23`, `golang.org/x/crypto v0.48.0 → ≥ v0.50.0`):**
   a one-line `Dockerfile` edit (`FROM alpine:3.21 AS runtime` →
-  `FROM alpine:3.23 AS runtime` at `Dockerfile:17`) plus
+  `FROM alpine:3.23 AS runtime` at `Dockerfile:16`) plus
   `go get golang.org/x/crypto@latest && go mod tidy`. Validation is the
   existing gate (`make fmt lint test test-system vulncheck`); no code-path
   changes are expected because the repo only uses `bcrypt` and `crypto/ssh`
@@ -47,7 +47,7 @@ artifacts are **not applicable** (stub noted in `data-model.md`).
 **Language/Version**: Go 1.26+ (per `go.mod`; latest stable per constitution §Technical Standards).  
 **Primary Dependencies**: no **new** Go deps. `golang.org/x/crypto` direct-dep pinned from `v0.48.0` → `≥ v0.50.0` (FR-030). All other repo deps (`chi`, `viper`, `zap`, `cobra`, OpenTelemetry SDK, `testify`, `Testcontainers-go`, `google/uuid`, `pgx/v5`, `golang-migrate/v4`, `openbao/api/v2`, `golang-jwt/jwt/v5`, `mark3labs/mcp-go`) are untouched. `go mod tidy` MUST run and may bump indirect `go.sum` lines — that churn is in-scope and is the only permitted mod file delta (FR-032).  
 **Storage**: PostgreSQL 18 via `postgres:18-alpine` in Testcontainers (F2). Wire-compatible substitution; no schema or driver-version change (spec §"Assumptions"). Runtime services are not containerised against Postgres — pin lives only in the test harness + docs/init-script co-located references.  
-**Testing**: Go `testing` + `testify` + `Testcontainers-go`. Existing hardened `pgcontainer.Start` helper (`internal/testutil/pgcontainer/pgcontainer.go:110` — 90 s startup budget, combined log + listening-port wait, 3-attempt outer retry with narrow substring-matched retry classifier) is unchanged; only its image-tag literal flips to `postgres:18-alpine` (FR-021). No new test harness, no new wait strategy. US-3 adds a Bash+`rg`-based Make target assertion (`make spec-pg-version-check`) that runs in CI via `make lint`; the target's behaviour is covered by a unit-level shell assertion against a fixture plus CI-gate system coverage (spec §US-3 System Test Requirement).  
+**Testing**: Go `testing` + `testify` + `Testcontainers-go`. Existing hardened `pgcontainer.Start` helper (`internal/testutil/pgcontainer/pgcontainer.go:110` — 90 s startup budget, combined log + listening-port wait, 3-attempt outer retry with narrow substring-matched retry classifier) is unchanged; only its image-tag literal flips to `postgres:18-alpine` (FR-021). No new test harness, no new wait strategy. US-3 adds a Bash+`rg`-based Make target assertion (`make spec-pg-version-check`) that runs in CI via `make lint`; the target's behaviour is covered by a CI-gate system assertion executed on every PR via the existing `make lint` gate (the "equivalent lint/CI layer" path permitted by spec §US-3 "System Test Requirement"). The three acceptance scenarios live in `contracts/spec-pg-version-check.md` §11 (AC-1 clean tree, AC-2 dirty tree, AC-3 PR CI gate); the clean+dirty-tree rehearsal is documented step-by-step in `quickstart.md` Step 7 as the author-time walkthrough, and the same `make lint` invocation runs automatically on every PR (FR-043). No new stored Go or shell test file is introduced — the contract document plus the runbook plus the Makefile target together are the US-3 test artifact.  
 **Target Platform**: Linux containers on Kubernetes; developer loops on macOS/Linux via Docker Desktop. No platform-specific changes.  
 **Project Type**: Repository-level dependency hygiene across the four existing Go microservices (`client-auditor`, `client-admin`, `session-manager`, `secret-broker`). No new service, no new package.  
 **Performance Goals**: Non-regression on image build (Alpine 3.21 → 3.23 has no measurable build-time delta on the `apk add --no-cache ca-certificates tzdata` line) and non-regression on `make test-system` wall-clock (PG16 → PG18 is wire-compatible; pull cost bounded by 90 s startup budget already encoded in `postgresStartupTimeout`).  
@@ -89,8 +89,8 @@ specs/009-dependency-audit-remediation/
 ### Source Code (repository root — edit surfaces only; **no new packages**)
 
 ```text
-Dockerfile                                               # FR-010: line 17 — FROM alpine:3.21 → alpine:3.23
-go.mod                                                   # FR-030: direct-dep line — golang.org/x/crypto v0.48.0 → ≥ v0.50.0
+Dockerfile                                               # FR-010: line 16 — FROM alpine:3.21 → alpine:3.23
+go.mod                                                   # FR-030: direct-dep line 29 — golang.org/x/crypto v0.48.0 → ≥ v0.50.0
 go.sum                                                   # FR-032: churn from `go mod tidy` (indirect — acceptable)
 Makefile                                                 # FR-043: + `spec-pg-version-check` target; + wiring into `lint`
 internal/testutil/pgcontainer/pgcontainer.go             # FR-020: image-tag literal on line 141 → "postgres:18-alpine"; comment lines 2, 22, 110 narrative refresh (PG16 → PG18)
@@ -111,9 +111,19 @@ microservices sharing one Go module, one `Dockerfile` (single shared
 runtime stage, four service-specific stages), and one `Makefile`. No new
 packages are introduced by this PRD. Edit surfaces are enumerated
 above — the LLD audit track can verify the enumeration matches
-`rg -n 'alpine:3\.21|postgres:16|golang\.org/x/crypto' Dockerfile go.mod internal/ tests/ deploy/ docs/ specs/`
-excluding this PRD's own files (which are PRD self-references and
-remain as-is).
+`rg -n 'alpine:3\.21|postgres:16|golang\.org/x/crypto' Dockerfile go.mod internal/ tests/ deploy/ docs/ specs/`.
+Two categories of `postgres:16` match surface in `specs/`: (1) the 5
+legacy files / 18 matches enumerated above are the prescriptive F4
+sweep surface (`postgres:16` → `postgres:18`, `postgres:16-alpine` →
+`postgres:18-alpine`); (2) the PRD's own `specs/009-dependency-audit-remediation/`
+narrative references are rewritten to a clearly-non-literal form
+(e.g., `` `postgres:16*` `` with a trailing glob marker, or a
+line-break split) as part of the same Bundle B PR, per
+`quickstart.md` Step 4 and `research.md` R-5 ("Tripwire posture for
+the PRD itself"). This aligns with `contracts/spec-pg-version-check.md`
+§5 "Exclusion at launch: none" and spec `FR-042` ("`rg -c 'postgres:16'
+specs/` MUST return **zero**") — the tripwire launches with an empty
+allow-list, no `-g '!specs/009-dependency-audit-remediation/**'` carve-out.
 
 ## Design Overview (Phase 1)
 
@@ -121,18 +131,18 @@ This section summarises the Phase 1 outputs (`research.md`, `data-model.md`, `co
 
 ### F1 — Alpine 3.21 → 3.23 (Bundle A)
 
-- **Edit surface (1):** `Dockerfile:17` — `FROM alpine:3.21 AS runtime` → `FROM alpine:3.23 AS runtime`. Board-amended target (CQ-1) is `3.23`; `3.22` MUST NOT appear even as an interim step (FR-010). The builder stage (`golang:1.26-alpine` at `Dockerfile:1`) is deliberately out of scope (FR-012).
-- **Behavioural risk:** `apk add --no-cache ca-certificates tzdata` (Dockerfile line 19) is the only package-manager call in the runtime stage. Both packages are present in Alpine 3.23 main repo; no script changes required (see `research.md` R-1).
+- **Edit surface (1):** `Dockerfile:16` — `FROM alpine:3.21 AS runtime` → `FROM alpine:3.23 AS runtime`. Board-amended target (CQ-1) is `3.23`; `3.22` MUST NOT appear even as an interim step (FR-010). The builder stage (`golang:1.26-alpine` at `Dockerfile:1`) is deliberately out of scope (FR-012).
+- **Behavioural risk:** `apk add --no-cache ca-certificates tzdata` (Dockerfile line 18) is the only package-manager call in the runtime stage. Both packages are present in Alpine 3.23 main repo; no script changes required (see `research.md` R-1).
 - **Validation:** all four service images build under `make docker-build` (which fans to `docker-build-auditor`, `docker-build-admin`, `docker-build-session`, `docker-build-broker`); each resolves the shared `runtime` stage exactly once. `make vulncheck` reports zero reachable CVEs after the bump (SC-002). Acceptance maps to FR-010/FR-011/FR-012 and US-1 scenarios 1 and 3.
 
 ### F3 — `golang.org/x/crypto v0.48.0 → ≥ v0.50.0` (Bundle A, paired with F1)
 
-- **Edit surface (2):** `go.mod:31` direct-dep line + `go.sum` churn from `go mod tidy`. No source code is touched (spec §"Assumptions"; constitution Principle IV — no new seams).
+- **Edit surface (2):** `go.mod:29` direct-dep line + `go.sum` churn from `go mod tidy`. No source code is touched (spec §"Assumptions"; constitution Principle IV — no new seams).
 - **Consumer surfaces in the repo (audit-track evidence):**
   - `pkg/session/credentials.go` / `internal/session/credentials/*` consume `golang.org/x/crypto/bcrypt` via the existing session-manager credential-hashing wrapper (see `research.md` R-2).
   - `pkg/jwtissuer/*` consumes `golang.org/x/crypto` indirectly via `golang-jwt/jwt/v5` and directly for PEM key parsing primitives if configured with ED25519 keys (008-openbao-provider surface).
 - **FR-031 escape hatch procedure:** if `make test-unit` or `make test-system` fails on the bump, pin to the nearest green minor (e.g., `v0.49.0`) and open a follow-up issue re-raising F3 for the failing minor in the same development cycle. Silent downgrade is prohibited (FR-031).
-- **Validation:** `go list -m -u golang.org/x/crypto` reports no newer minor update (or only a patch bump — SC-004). `make test-unit` (which runs `./pkg/... ./internal/... ./cmd/...` per `Makefile:100`) covers the bcrypt and JWT key-parsing paths. Acceptance maps to FR-030/FR-031/FR-032 and US-1 scenarios 2, 3, and 4.
+- **Validation:** `go list -m -u golang.org/x/crypto` reports no newer minor update (or only a patch bump — SC-004). `make test-unit` (the `test-unit` target declared at `Makefile:99`, whose recipe runs `./pkg/... ./internal/... ./cmd/...`) covers the bcrypt and JWT key-parsing paths. Acceptance maps to FR-030/FR-031/FR-032 and US-1 scenarios 2, 3, and 4.
 
 ### F2 — `postgres:16-alpine → postgres:18-alpine` (Bundle B)
 
@@ -149,16 +159,18 @@ This section summarises the Phase 1 outputs (`research.md`, `data-model.md`, `co
 
 ### F4 — Spec-tree `postgres:16` prescriptive sweep (Bundle B)
 
-- **Edit surface (5 files, 18 matches — enumerated above in Project Structure).** The sweep is blanket: every match is rewritten to `postgres:18` / `postgres:18-alpine` as appropriate to the match context (bare literal vs. `-alpine` suffix). No per-hunk historical-narrative preservation (board-amended CQ-2 — FR-040/FR-041 retracted/FR-042). No allow-list entry (SC-006).
-- **Tool:** a deterministic `sed -i '' 's/postgres:16-alpine/postgres:18-alpine/g; s/postgres:16/postgres:18/g'` across the enumerated files, followed by a verification `rg -c 'postgres:16' specs/` that MUST print `0`. The PR diff is the reviewable audit trail (the board's accepted history-recovery mechanism is `git log -p` / `git blame`, per spec §"Edge Cases" bullet 3).
-- **Validation:** `rg -c 'postgres:16' specs/` returns `0` across all five files (SC-003, SC-006). Acceptance maps to FR-040/FR-042 and US-2 scenario 2.
+- **Primary edit surface (5 legacy files, 18 matches — enumerated above in Project Structure).** The sweep is blanket: every match is rewritten to `postgres:18` / `postgres:18-alpine` as appropriate to the match context (bare literal vs. `-alpine` suffix). No per-hunk historical-narrative preservation (board-amended CQ-2 — FR-040/FR-041 retracted/FR-042). No allow-list entry (SC-006).
+- **Secondary edit surface (this PRD's own `specs/009-dependency-audit-remediation/` files — narrative `postgres:16` references).** The same Bundle B PR rewrites these references to a clearly-non-literal form (e.g., `` `postgres:16*` `` with a trailing glob marker, or a line-break split inside a code fence) so the `rg 'postgres:16'` pattern used by the F4 tripwire no longer matches them. The narrative meaning is preserved; only the literal substring is broken. This is the "preferred" posture documented in `research.md` R-5 ("Tripwire posture for the PRD itself") and the step-by-step procedure is in `quickstart.md` Step 4. This choice (rewrite vs. allow-list carve-out) is what lets `contracts/spec-pg-version-check.md` §5 launch with "Exclusion at launch: none" and satisfies spec FR-042 literally.
+- **Tool (primary surface):** a deterministic `sed -i '' 's/postgres:16-alpine/postgres:18-alpine/g; s/postgres:16/postgres:18/g'` across the 5 legacy files, followed by a verification `rg -c 'postgres:16' specs/` that MUST print `0` for those files. The PR diff is the reviewable audit trail (the board's accepted history-recovery mechanism is `git log -p` / `git blame`, per spec §"Edge Cases" bullet 3).
+- **Tool (secondary surface):** manual / small-scale edits per `quickstart.md` Step 4 (the narrative rewrites preserve context and are not amenable to a blanket `sed`). Verification: `! rg -q 'postgres:16' specs/009-dependency-audit-remediation/` (same shape as the tripwire's own command) exits `0`.
+- **Validation:** after **both** surface passes, `rg -c 'postgres:16' specs/` returns `0` across **all** of `specs/` (SC-003, SC-006, FR-042). Acceptance maps to FR-040/FR-042 and US-2 scenario 2.
 
 ### F4 tripwire — `make spec-pg-version-check` (Bundle B)
 
 - **Edit surface (1):** `Makefile` — new target + wiring into `lint`. Full contract in `contracts/spec-pg-version-check.md`.
 - **Design:** a single Bash line using the repo's existing pinned tooling (`rg` is a developer prerequisite, not added by this PRD — if `rg` is missing we fail with a pointed error message so developers know to install it). Exit code `0` on a clean tree, non-zero with a human-readable message naming the offending files on drift. Wired into `lint` so `make lint` (and therefore `make all`, which runs `fmt lint test build`) blocks on the check.
 - **Allow-list semantics (spec §"Edge Cases" bullet 4):** the target starts with zero allow-list entries. A future spec that legitimately needs `postgres:16` (e.g., a historical migration description) updates the target itself in the same PR that introduces the reference. The target MUST NOT be silently disabled or weakened by a commit that removes the wiring without adding the allow-list entry.
-- **Validation:** (a) `make spec-pg-version-check` exits `0` on clean tree; (b) introducing a deliberate `postgres:16` reference under `specs/` and re-running the target exits non-zero with a message naming the file; (c) the PR CI pipeline runs `make lint`, and a failure of the tripwire blocks the PR. Acceptance maps to FR-043 and US-3 scenarios 1, 2, 3.
+- **Validation — test artifact binding:** the US-3 acceptance surface is the triple `(Makefile target + contract + CI gate)` — no new Go/shell test file is introduced. The three acceptance scenarios are enumerated in `contracts/spec-pg-version-check.md` §11 as AC-1 (clean tree → exit 0 silent), AC-2 (dirty tree → non-zero + offending filename), AC-3 (PR CI → `make lint` blocks on tripwire failure). The AC-1/AC-2 rehearsal is documented step-by-step in `quickstart.md` Step 7 as the author-time walkthrough (clean-tree assertion + deliberate dirty-tree edit-and-revert); AC-3 runs automatically on every PR because `spec-pg-version-check` is a prerequisite of the `lint` target (`Makefile:150`) which is itself a GitHub Actions required check. This is the spec §US-3 "equivalent lint/CI layer" coverage path — the stored artifact is the contract document plus the Makefile target plus the runbook, and the PR itself is the recurring system-level assertion. Acceptance maps to FR-043 and US-3 scenarios 1, 2, 3.
 
 ### Data model
 
@@ -273,18 +285,18 @@ No Complexity Tracking entries required.
 
 | FR | User Story | Edit Surface | System Test | Success Criterion |
 |----|-----------|--------------|-------------|-------------------|
-| FR-010 | US-1 | `Dockerfile:17` | `make docker-build` + existing system tests on bumped runtime | SC-003 (alpine:3.21 grep returns 0) |
+| FR-010 | US-1 | `Dockerfile:16` | `make docker-build` + existing system tests on bumped runtime | SC-003 (alpine:3.21 grep returns 0) |
 | FR-011 | US-1 | `Dockerfile` runtime stage + 4 service stages | `make docker-build` | SC-001 (F1 RESOLVED on next sweep) |
 | FR-012 | US-1 | builder stage (not changed) | — | out-of-scope carve-out |
 | FR-020 | US-2 | `pgcontainer.go:141` + 3 comment refs + 3 doc/test/init refs | `make test-system` on PG18 | SC-003 (postgres:16 grep returns 0 outside specs/) |
 | FR-021 | US-2 | `pgcontainer.go` wait strategy (unchanged) | `make test-system` on PG18 | SC-001 (F2 RESOLVED) |
 | FR-022 | US-2 | `specs/002-client-admin/tasks.md` T206/T207/T217 | `make test-system` on PG18 (closes evidence gap by landing code) | SC-008 (no evidence-only commit) |
-| FR-030 | US-1 | `go.mod:31` + `go.sum` | `make test-unit` + `make test-system` | SC-004 (no newer minor) |
+| FR-030 | US-1 | `go.mod:29` + `go.sum` | `make test-unit` + `make test-system` | SC-004 (no newer minor) |
 | FR-031 | US-1 | — (procedural escape hatch) | — | spec §US-1 acceptance scenario 4 |
 | FR-032 | US-1 | `go.sum` | `go mod tidy` post-bump | SC-008 (no unrelated mod churn) |
 | FR-040 | US-2 | 5 spec files / 18 matches | Bundle B PR diff | SC-006 (100% rewritten) |
 | FR-042 | US-2 | same as FR-040 | `rg -c 'postgres:16' specs/` == 0 | SC-003 |
-| FR-043 | US-3 | `Makefile` + CI gate | tripwire assertion against fixture + CI-gate verification | SC-007 (deliverable in Bundle B) |
+| FR-043 | US-3 | `Makefile` target + `.PHONY` list (`Makefile:19`) + `lint` wiring (`Makefile:150`) + CI gate | `contracts/spec-pg-version-check.md` §11 AC-1/AC-2/AC-3 + `quickstart.md` Step 7 rehearsal + `make lint` on every PR | SC-007 (deliverable in Bundle B) |
 | FR-050 | n/a — scope envelope | — | code review rejection | SC-008 |
 | FR-051 | n/a — scope envelope | — | code review rejection | SC-008 |
 | FR-060 | all | all | `make fmt lint test test-system vulncheck` | constitution Principles I + V |

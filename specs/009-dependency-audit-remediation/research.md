@@ -12,7 +12,7 @@ tripwire. No NEEDS CLARIFICATION remains open at plan-time.
 ## R-1: Alpine target — `3.23` (not `3.22`)
 
 **Decision**: Rewrite `FROM alpine:3.21 AS runtime` to
-`FROM alpine:3.23 AS runtime` at `Dockerfile:17`. `alpine:3.22` MUST NOT
+`FROM alpine:3.23 AS runtime` at `Dockerfile:16`. `alpine:3.22` MUST NOT
 appear as an interim target (FR-010).
 
 **Rationale**:
@@ -24,13 +24,14 @@ appear as an interim target (FR-010).
   pass. `3.23` is the minimum choice that keeps the repo out of the
   EOL warning window for the next release cycle.
 - The repo's runtime stage only installs two packages via `apk add
-  --no-cache ca-certificates tzdata` (`Dockerfile:19`). Both packages are
+  --no-cache ca-certificates tzdata` (`Dockerfile:18`). Both packages are
   present in Alpine 3.23's main repository and are API-stable
   (certificate bundle format and tzdata format are not Alpine-version
   dependent at this usage level).
-- The `addgroup -S` / `adduser -S` / `mkdir -p /var/lib/agentkeeper/...`
-  / `chown` lines on `Dockerfile:20-22` are BusyBox utilities whose
-  CLI surface is stable across Alpine 3.x minor versions.
+- The `addgroup -S` / `adduser -S` utilities on `Dockerfile:19` and the
+  `mkdir -p /var/lib/agentkeeper/...` / `chown` lines on
+  `Dockerfile:21-22` are BusyBox utilities whose CLI surface is stable
+  across Alpine 3.x minor versions.
 
 **Alternatives considered**:
 
@@ -50,7 +51,7 @@ appear as an interim target (FR-010).
 
 - The edit is a single-line rewrite. No multi-arch manifest change
   (the repo's `docker build` targets amd64 only via `GOOS=linux
-  GOARCH=amd64` at `Dockerfile:12`).
+  GOARCH=amd64` at `Dockerfile:10`).
 - `make docker-build` fans to the four service stages; each resolves
   the shared `runtime` stage once. The four build commands
   (`docker-build-auditor`, `docker-build-admin`, `docker-build-session`,
@@ -118,9 +119,10 @@ MUST call this out explicitly; silent downgrade is a critical breach
 - Exact command: `go get golang.org/x/crypto@latest && go mod tidy`.
   `@latest` resolves at runtime to whatever upstream version is
   current; the PR body records the resolved version for auditability.
-- `make test-unit` is the primary guard for the bcrypt wrapper; it
-  runs `./pkg/... ./internal/... ./cmd/...` with `-race -count=1`
-  (Makefile:100) which exercises every direct consumer.
+- `make test-unit` is the primary guard for the bcrypt wrapper; the
+  target is declared at `Makefile:99` and its recipe (`Makefile:100`)
+  runs `./pkg/... ./internal/... ./cmd/...` with `-race -count=1`,
+  exercising every direct consumer.
 - `make test-system` covers the end-to-end auth flows via
   Testcontainers (session-manager + admin integration suites).
 
@@ -350,26 +352,37 @@ match counts) into an assertion — a clean tree prints nothing and exits
 0; a dirty tree prints the offending files and exits non-zero. This is
 the same shape the tripwire (R-4) uses at runtime.
 
-**Self-reference exclusion**: `specs/009-dependency-audit-remediation/`
-MUST be excluded from the sweep because the spec itself and the
-checklist reference the literal `postgres:16` as part of the drift
-narrative (spec.md line 27; checklists/requirements.md line 1). These
-are PRD self-references and are intentional — not drift. The exclusion
-is implicit because the sweep command enumerates only the 5 target
-files; PRD self-refs are untouched.
+**Self-reference handling (PRD's own narrative)**: The PRD itself
+(`specs/009-dependency-audit-remediation/spec.md`,
+`checklists/requirements.md`, `plan.md`, `research.md`, `quickstart.md`,
+`contracts/spec-pg-version-check.md`) contains ~100 literal `postgres:16`
+occurrences as part of the drift narrative (e.g., spec.md lines 8, 10,
+95, 100, 116, 117, 135, 137, 162, 178, 181, 187, 195, 198, 226, 227,
+259, 261, 286, 288, …; checklists/requirements.md line 44 — enumerated
+via `rg -n 'postgres:16' specs/009-dependency-audit-remediation/`).
+These are intentional PRD self-references, *not* drift, but they are
+**not** excluded from the F4 sweep. Instead, Bundle B rewrites them to
+a clearly-non-literal form (e.g., ``` `postgres:16*` ``` with a trailing
+glob marker, or a line-break inserted inside a code fence) that
+preserves the narrative meaning while breaking the literal `postgres:16`
+substring. This is the "rewrite — preferred" option explicitly captured
+in the contract: `contracts/spec-pg-version-check.md` §5 pins
+"Exclusion at launch: **none**" and spec.md §FR-042 requires
+`rg -c 'postgres:16' specs/` to return **zero** literally. A file-scoped
+allow-list carve-out (`-g '!specs/009-dependency-audit-remediation/**'`)
+was explicitly rejected because it permanently encodes a carve-out in
+the tripwire for a single PRD's narrative (SC-006).
 
-**Tripwire posture for the PRD itself**: After Bundle B lands, the
-tripwire in `make spec-pg-version-check` will see the `postgres:16`
-references inside `specs/009-dependency-audit-remediation/` and fail.
-This is handled via the allow-list mechanism — the Bundle B PR adds
-either a file-scoped exclusion (`-g '!specs/009-dependency-audit-remediation/**'`)
-or rewrites the PRD's own references during the sweep (preferred —
-one fewer carve-out to maintain). Contract-level decision: the
-Bundle B PR rewrites the PRD's own references (spec.md + checklists)
-to use a quoted, clearly-non-literal form (e.g., ``` `postgres:16*` ```
-inside backticks) that does **not** match the `rg 'postgres:16'`
-pattern. This keeps the tripwire zero-allow-list-entries-at-launch
-(SC-006).
+**Step-by-step procedure**: see `quickstart.md` Step 4 ("Sweep Bundle B
+spec-tree `postgres:16` references") which documents the mechanical edit
+pattern and the tool-level verification. The `plan.md` §F4 design
+section captures the dual-surface split (5 legacy files via blanket
+`sed` vs. the authoring-PRD files via narrative-preserving rewrites).
+
+**Tripwire posture (zero allow-list)**: After Bundle B lands, both
+surfaces pass the same final assertion — `rg -c 'postgres:16' specs/`
+returns `0` across **all** of `specs/` — so `make spec-pg-version-check`
+launches with an empty allow-list (contract §5, SC-006).
 
 **Alternatives considered**:
 
