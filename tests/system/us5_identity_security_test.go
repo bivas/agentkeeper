@@ -155,6 +155,7 @@ func TestUS5_KeyRedactedInLogs(t *testing.T) {
 	defer func() { _ = brokerAuditor.Close(context.Background()) }()
 
 	brokerAuditEmitter := brokersvc.NewAuditEmitter(brokerAuditor, logger, metricNoop.Meter{})
+	t.Cleanup(brokerAuditEmitter.Stop)
 	sessionValidator := sessionclient.NewClient(env.sessionURL, 5*time.Second, logger, traceNoop.Tracer{}, metricNoop.Meter{})
 
 	idsCfg := brokeridentity.Config{

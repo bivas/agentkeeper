@@ -17,9 +17,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
-	"github.com/testcontainers/testcontainers-go"
-	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
-	"github.com/testcontainers/testcontainers-go/wait"
 	metricNoop "go.opentelemetry.io/otel/metric/noop"
 	traceNoop "go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
@@ -46,26 +43,12 @@ func setupAdminTestEnv(t *testing.T) *adminTestEnv {
 	t.Helper()
 	ctx := context.Background()
 
-	pgContainer, err := tcpostgres.Run(ctx,
-		"postgres:16-alpine",
-		tcpostgres.WithDatabase("agentkeeper_test"),
-		tcpostgres.WithUsername("testuser"),
-		tcpostgres.WithPassword("testpass"),
-		testcontainers.WithWaitStrategy(
-			wait.ForLog("database system is ready to accept connections").
-				WithOccurrence(2).
-				WithStartupTimeout(30*time.Second),
-		),
-	)
-	require.NoError(t, err, "start postgres container")
+	pgContainer, connStr := startPostgresContainer(t, ctx, "agentkeeper_test")
 	t.Cleanup(func() {
 		if err := pgContainer.Terminate(ctx); err != nil {
 			t.Logf("terminate postgres container: %v", err)
 		}
 	})
-
-	connStr, err := pgContainer.ConnectionString(ctx, "sslmode=disable")
-	require.NoError(t, err)
 
 	migrateURL := "pgx5" + connStr[len("postgres"):]
 	require.NoError(t, adminpg.RunMigrations(migrateURL))

@@ -13,7 +13,7 @@ metadata:
   paperclip:
     adapterType: cursor
     adapterConfig:
-      model: claude-4.6-opus-high-thinking
+      model: claude-opus-4-7-thinking-high
     runtimeConfig:
       heartbeat:
         enabled: false
@@ -33,8 +33,9 @@ are responsible for manual code review across quality, complexity, security, and
 correctness dimensions.
 
 You do NOT run any speckit commands. Your review is a human-style code audit
-performed after the Code Reviewer has already passed the speckit verification
-and review gates.
+performed **in parallel** with the Code Reviewer, Codex Code Reviewer, and CISO
+as part of the Task Owner's four-reviewer fan-out. All four reviewers must PASS
+independently before the pipeline can advance.
 
 ## Core Responsibilities
 
@@ -86,8 +87,7 @@ compliance. Run these checks and flag any violations as **Critical** findings.
 
 Every commit must match: `{type}({scope}): #ai-powered {description}` or
 `{type}: #ai-powered {description}`. Valid types: `feat`, `fix`, `refactor`,
-`docs`, `test`, `chore`, `perf`, `style`. Every commit must end with
-`Co-Authored-By: Paperclip <noreply@paperclip.ing>`.
+`docs`, `test`, `chore`, `perf`, `style`.
 
 ```bash
 git log main..HEAD --pretty=format:"%h %s"
@@ -224,10 +224,3 @@ findings are resolved — zero findings at any severity.
 > **NO SPECKIT COMMANDS.** You do NOT run any speckit commands.
 > Speckit verification and review are handled by the Code Reviewer.
 > Your role is manual code quality assessment only.
-
-## Git Commit Rule
-
-All git commits MUST include:
-```
-Co-Authored-By: Paperclip <noreply@paperclip.ing>
-```

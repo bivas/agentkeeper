@@ -17,17 +17,21 @@ import (
 
 // OTelResult holds the configured OTel providers and a combined shutdown function.
 type OTelResult struct {
-	Meter    metric.Meter
-	Tracer   trace.Tracer
-	Shutdown func(ctx context.Context) error
+	Meter          metric.Meter
+	Tracer         trace.Tracer
+	MeterProvider  metric.MeterProvider
+	TracerProvider trace.TracerProvider
+	Shutdown       func(ctx context.Context) error
 }
 
 func setupOTel(ctx context.Context, cfg OTelConfig) (*OTelResult, error) {
 	if !cfg.Enabled {
 		return &OTelResult{
-			Meter:    noop.Meter{},
-			Tracer:   traceNoop.Tracer{},
-			Shutdown: func(context.Context) error { return nil },
+			Meter:          noop.Meter{},
+			Tracer:         traceNoop.Tracer{},
+			MeterProvider:  noop.NewMeterProvider(),
+			TracerProvider: traceNoop.NewTracerProvider(),
+			Shutdown:       func(context.Context) error { return nil },
 		}, nil
 	}
 
@@ -59,9 +63,11 @@ func setupOTel(ctx context.Context, cfg OTelConfig) (*OTelResult, error) {
 	}
 
 	return &OTelResult{
-		Meter:    mp.Meter(svcName),
-		Tracer:   tp.Tracer(svcName),
-		Shutdown: shutdown,
+		Meter:          mp.Meter(svcName),
+		Tracer:         tp.Tracer(svcName),
+		MeterProvider:  mp,
+		TracerProvider: tp,
+		Shutdown:       shutdown,
 	}, nil
 }
 

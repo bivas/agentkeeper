@@ -1,0 +1,36 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: secret-broker
+spec:
+  template:
+    metadata:
+      annotations:
+        reloader.stakater.com/auto: "true"
+    spec:
+      containers:
+        - name: secret-broker
+          volumeMounts:
+            - mountPath: /var/lib/agentkeeper/secrets
+              $patch: delete
+            - mountPath: /etc/agentkeeper/keys
+              $patch: delete
+            - name: broker-jwt-signing-key
+              mountPath: /var/run/broker/jwt
+              readOnly: true
+            - name: broker-openbao-client
+              mountPath: /var/run/broker/openbao
+              readOnly: true
+      volumes:
+        - name: secrets
+          $patch: delete
+        - name: encryption-key
+          $patch: delete
+        - name: broker-jwt-signing-key
+          secret:
+            secretName: broker-jwt-signing-key
+            defaultMode: 0400
+        - name: broker-openbao-client
+          secret:
+            secretName: broker-openbao-client
+            defaultMode: 0400

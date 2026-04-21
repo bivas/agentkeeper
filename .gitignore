@@ -41,3 +41,13 @@ Thumbs.db
 # Build output
 bin/
 dist/
+
+# Tool cache (Makefile pinned-tools sentinel)
+.cache/
+
+# Quickstart demo audit directory (specs/008-openbao-provider/quickstart.md §4)
+.audit/
+
+# Scratch directory for intermediate/ephemeral workflow artifacts
+# (PRD drafts, review logs, gate outputs, debugging dumps, etc.)
+.tmp/

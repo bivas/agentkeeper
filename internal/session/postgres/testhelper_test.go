@@ -5,18 +5,15 @@ package postgres_test
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/testcontainers/testcontainers-go"
-	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
-	"github.com/testcontainers/testcontainers-go/wait"
 	"go.opentelemetry.io/otel/metric"
 	metricNoop "go.opentelemetry.io/otel/metric/noop"
 	"go.opentelemetry.io/otel/trace"
 	traceNoop "go.opentelemetry.io/otel/trace/noop"
 
 	sessionpg "github.com/bivas/agentkeeper/internal/session/postgres"
+	"github.com/bivas/agentkeeper/internal/testutil/pgcontainer"
 )
 
 func noopMeter() metric.Meter  { return metricNoop.Meter{} }
@@ -24,40 +21,28 @@ func noopTracer() trace.Tracer { return traceNoop.Tracer{} }
 
 const (
 	testDBName = "agentkeeper_session_test"
-	testDBUser = "testuser"
-	testDBPass = "testpass"
 )
 
 // setupTestDB starts a PostgreSQL container, runs migrations, and returns a
 // connected pgxpool.Pool. The container is terminated when the test finishes.
+//
+// Phase 13i / T159 (R4-Late NEW-H1): container bring-up is delegated to
+// internal/testutil/pgcontainer.Start so this package inherits the
+// hardened combined log+port wait strategy, 90 s startup budget, and
+// the single-retry papering over the mapped-port-not-yet-registered
+// window. The prior inline tcpostgres.Run spelling used a 30 s log-only
+// wait, which is the exact shape that surfaced the
+// `port "5432/tcp" not found` flake on cold Docker daemons.
 func setupTestDB(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	ctx := context.Background()
 
-	pgContainer, err := tcpostgres.Run(ctx,
-		"postgres:16-alpine",
-		tcpostgres.WithDatabase(testDBName),
-		tcpostgres.WithUsername(testDBUser),
-		tcpostgres.WithPassword(testDBPass),
-		testcontainers.WithWaitStrategy(
-			wait.ForLog("database system is ready to accept connections").
-				WithOccurrence(2).
-				WithStartupTimeout(30*time.Second),
-		),
-	)
-	if err != nil {
-		t.Fatalf("start postgres container: %v", err)
-	}
+	pgContainer, connStr := pgcontainer.Start(ctx, t, testDBName)
 	t.Cleanup(func() {
 		if err := pgContainer.Terminate(ctx); err != nil {
 			t.Logf("terminate postgres container: %v", err)
 		}
 	})
-
-	connStr, err := pgContainer.ConnectionString(ctx, "sslmode=disable")
-	if err != nil {
-		t.Fatalf("get connection string: %v", err)
-	}
 
 	if err := sessionpg.RunMigrations(connStr); err != nil {
 		t.Fatalf("run migrations: %v", err)
