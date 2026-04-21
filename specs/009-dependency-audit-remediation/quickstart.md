@@ -1,0 +1,400 @@
+# Quickstart: Dependency Audit Remediation (F1–F4)
+
+**Branch**: `009-dependency-audit-remediation` | **Date**: 2026-04-21
+
+Two atomic PR bundles, each landed as a single PR against
+`main @ ef82327` (post-008-openbao-provider merge).
+
+- **Bundle A — F1 + F3**: `alpine:3.21 → 3.23`, `golang.org/x/crypto
+  v0.48.0 → ≥ v0.50.0`.
+- **Bundle B — F2 + F4 + F4 tripwire**: `postgres:16-alpine → 18-alpine`
+  (4 runtime/test pins), prescriptive spec-tree sweep (5 files / 18
+  matches), `make spec-pg-version-check` Makefile target + `lint` wiring,
+  `specs/002-client-admin/tasks.md` T206/T207/T217 evidence alignment.
+
+---
+
+## Prerequisites
+
+- Clean working tree on branch `009-dependency-audit-remediation`
+  (cut from `main @ ef82327`).
+- Pinned toolchain installed: `make tools` (installs `goimports`,
+  `golangci-lint`, `govulncheck`, `kustomize` into `$(CURDIR)/.cache/tools/bin`).
+- Docker daemon reachable for `docker build` and Testcontainers.
+- `rg` (ripgrep) on `$PATH` (developer prerequisite; required by the
+  Bundle B tripwire target and by the sweep verification step).
+
+---
+
+## Bundle A — F1 + F3 runbook
+
+### Step 1: Alpine 3.21 → 3.23 (FR-010, FR-011)
+
+```bash
+sed -i '' 's/^FROM alpine:3\.21 AS runtime/FROM alpine:3.23 AS runtime/' Dockerfile
+git diff Dockerfile
+```
+
+Expected diff: a single line at `Dockerfile:17`.
+
+Verify no stale `alpine:3.21` or `alpine:3.22` reference remains in
+the Dockerfile (FR-010 prohibits `3.22` as an interim target):
+
+```bash
+! git grep -n 'alpine:3\.21\b' Dockerfile
+! git grep -n 'alpine:3\.22\b' Dockerfile
+```
+
+Build the four service images from the bumped base:
+
+```bash
+make docker-build
+```
+
+Expected: all four images (`client-auditor`, `client-admin`,
+`session-manager`, `secret-broker`) build successfully.
+
+### Step 2: `golang.org/x/crypto` bump (FR-030, FR-032)
+
+```bash
+go get golang.org/x/crypto@latest
+go mod tidy
+git diff go.mod go.sum
+```
+
+Expected `go.mod` change: the `golang.org/x/crypto v0.48.0` direct-dep
+line is replaced with the resolved version (`≥ v0.50.0`). `go.sum`
+churn on transitive deps (`golang.org/x/sys`, `golang.org/x/term`) is
+expected and in-scope. No other `go.mod` line may change.
+
+Verify the bump is policy-compliant:
+
+```bash
+go list -m -u golang.org/x/crypto
+```
+
+Expected: the printed version is `≥ v0.50.0` and the `(newer: ...)`
+annotation is absent (SC-004). If a `patch` update is still
+outstanding, that is acceptable per FR-031.
+
+### Step 3: Validate (FR-060, FR-061)
+
+Run all gates locally:
+
+```bash
+make fmt
+make lint
+make test-unit
+make test-system
+make vulncheck
+```
+
+Expected: all five commands exit 0. `make vulncheck` MUST report zero
+reachable vulnerabilities (SC-002).
+
+### FR-031 escape hatch (only if Step 3 fails on the `x/crypto` bump)
+
+If `make test-unit` or `make test-system` fails after the `x/crypto`
+bump (e.g., a hidden behavioural change in bcrypt or an ssh parser
+quirk):
+
+1. Identify the nearest green minor below `@latest` (e.g., `v0.49.0`).
+2. Pin to it:
+   ```bash
+   go get golang.org/x/crypto@v0.49.0
+   go mod tidy
+   ```
+3. Open a follow-up issue re-raising F3 for the failing minor
+   (reference the CISO audit tracker AGE-304 and PRD AGE-407).
+4. Call out the escape-hatch exercise explicitly in the Bundle A PR
+   body. Silent downgrade is prohibited (FR-031).
+
+### Step 4: Commit and open Bundle A PR
+
+Bundle A diff set (expected):
+
+- `Dockerfile`: 1 line.
+- `go.mod`: 1 line.
+- `go.sum`: transitive churn (unbounded, but MUST be mechanical
+  `go mod tidy` output — no unrelated module edits).
+
+Commit message shape (reviewable — not normative):
+
+```
+feat(009-dependency-audit-remediation): Bundle A — alpine 3.21 → 3.23 + x/crypto v0.48.0 → v0.50.0
+
+- FR-010: Dockerfile runtime base → alpine:3.23 (board CQ-1).
+- FR-030: golang.org/x/crypto direct dep → v0.50.0+.
+- FR-032: go mod tidy churn on transitive deps (x/sys, x/term).
+- All gates green: fmt, lint, test-unit, test-system, vulncheck.
+- Closes F1 (CISO Dependency Audit).
+- Closes F3 (CISO Dependency Audit).
+```
+
+---
+
+## Bundle B — F2 + F4 + F4 tripwire runbook
+
+**Prerequisite**: Bundle A has merged (or Bundle B is applied directly
+on `main`, if A has not yet landed — both sequences are acceptable per
+spec §US-2 "Independent Test").
+
+### Step 1: PG16 → PG18 runtime/test pin (FR-020, FR-021)
+
+```bash
+sed -i '' \
+  -e 's|"postgres:16-alpine"|"postgres:18-alpine"|g' \
+  internal/testutil/pgcontainer/pgcontainer.go
+```
+
+Refresh the narrative comments in `pgcontainer.go` (lines 2, 22, 110):
+
+```bash
+sed -i '' \
+  -e 's|postgres:16-alpine|postgres:18-alpine|g' \
+  -e 's|postgres:16 image|postgres:18 image|g' \
+  internal/testutil/pgcontainer/pgcontainer.go
+```
+
+Apply the same refresh to the three co-located files:
+
+```bash
+sed -i '' \
+  -e 's|postgres:16-alpine|postgres:18-alpine|g' \
+  -e 's|postgres:16 image|postgres:18 image|g' \
+  tests/system/postgres_helpers_test.go \
+  deploy/postgres-init/01-create-admin-db.sh \
+  docs/development.md
+```
+
+Verify no PG16 literal remains outside `specs/`:
+
+```bash
+! git grep -n 'postgres:16' internal/ tests/ deploy/ docs/
+```
+
+The `!` inverts the exit code — this assertion passes when `git grep`
+finds nothing.
+
+### Step 2: Run the system test matrix on PG18 (FR-021)
+
+```bash
+make test-system
+```
+
+Expected: every system test in the suite passes end-to-end against
+`postgres:18-alpine` containers. The hardened `pgcontainer.Start`
+helper is unchanged — the wait strategy, the 90 s startup budget, and
+the 3-attempt outer retry all remain in force.
+
+### PG18 surfacing behaviour risk (only if Step 2 fails)
+
+If `make test-system` fails on PG18:
+
+1. Do NOT apply the spec sweep (Step 3). The paired bundle is
+   reversible only while the sweep has not landed.
+2. Document the failing surface in the PR thread (which service test,
+   which query, which `initdb` hook). No partial merge is permitted
+   (FR-051 + spec §"Edge Cases" bullet 2).
+3. The branch stalls until the PG18 surface is resolved. Options
+   include a `pgx` / init-script fix or (if the incompatibility is
+   genuinely unfixable) escalating the PRD back to the board for a
+   scope amendment.
+
+### Step 3: Spec-tree prescriptive sweep (FR-040, FR-042)
+
+```bash
+sed -i '' \
+  -e 's/postgres:16-alpine/postgres:18-alpine/g' \
+  -e 's/postgres:16/postgres:18/g' \
+  specs/002-client-admin/plan.md \
+  specs/002-client-admin/tasks.md \
+  specs/003-session-manager/quickstart.md \
+  specs/008-openbao-provider/quickstart.md \
+  specs/008-openbao-provider/tasks.md
+```
+
+Order matters: the more-specific `postgres:16-alpine` substitution runs
+first so `-alpine` suffixes are preserved.
+
+Verify the sweep is complete:
+
+```bash
+rg -c 'postgres:16' specs/ | awk -F: '$2 != 0 && $1 !~ /009-dependency-audit-remediation/ {fail=1; print} END {exit fail}'
+```
+
+Expected: exit 0 with no output (SC-003, SC-006). The exclusion for
+`009-dependency-audit-remediation` is there because the PRD itself
+intentionally mentions `postgres:16` in the drift narrative; those
+references are rewritten separately in Step 4 below to keep the
+tripwire allow-list-free at launch.
+
+### Step 4: Rewrite this PRD's own PG16 references (F4 tripwire compatibility)
+
+To keep `make spec-pg-version-check` with zero allow-list entries at
+launch (SC-006), rewrite the PRD's own `postgres:16` literals to a
+non-matching form (e.g., inside backticks as `` `postgres:16` `` — but
+encoded in a way that doesn't match the bare substring, such as
+`` `postgres:16*` `` with the glob marker, or by splitting the string
+across a line break). Use judgement: the narrative meaning MUST be
+preserved, but the literal `postgres:16` substring MUST NOT appear in
+any file under `specs/009-dependency-audit-remediation/` after the
+PR lands.
+
+Verify:
+
+```bash
+! rg -q 'postgres:16' specs/009-dependency-audit-remediation/
+```
+
+### Step 5: Close the speckit-integrity gap (FR-022)
+
+Review `specs/002-client-admin/tasks.md` T206/T207/T217 (around lines
+555–556 and the T217 block). These three task items are checked `[X]`
+but reference the un-landed PG16→PG18 migration.
+
+After Step 1 has landed the code change (the runtime pin flip inside
+`pgcontainer.go`) and Step 3 has aligned the spec prose, T206/T207/T217
+are now accurate. No evidence-update-only commit is permitted (spec
+§US-2 scenario 4) — the checkbox repair is satisfied by the code
+landing in the same PR.
+
+### Step 6: Add the tripwire target (FR-043)
+
+Edit `Makefile` to add the `spec-pg-version-check` target and wire it
+into `lint`. Reference contract: `contracts/spec-pg-version-check.md`.
+
+The canonical rendering is:
+
+```make
+.PHONY: spec-pg-version-check
+spec-pg-version-check:
+	@if ! command -v rg >/dev/null 2>&1; then \
+	  echo ">> ERROR: rg (ripgrep) is required for spec-pg-version-check; install ripgrep (https://github.com/BurntSushi/ripgrep)."; \
+	  exit 1; \
+	fi
+	@if rg -l 'postgres:16' specs/ 2>/dev/null; then \
+	  echo ">> FAIL: postgres:16 references reintroduced under specs/ (see files above). PG18 is the canonical repo pin; update the references or add a narrowly-scoped allow-list entry to spec-pg-version-check in the same PR."; \
+	  exit 1; \
+	fi
+```
+
+Update the `.PHONY` list on `Makefile:19` to include
+`spec-pg-version-check`.
+
+Update the `lint` target on `Makefile:150` to depend on
+`spec-pg-version-check`:
+
+```make
+lint: spec-pg-version-check $(TOOL_SENTINEL)
+	@test -x $(TOOL_BIN)/golangci-lint || { echo ">> ERROR: $(TOOL_BIN)/golangci-lint missing after 'make tools' — check $(TOOL_BIN) permissions and re-run 'make tools'"; exit 1; }
+	$(TOOL_BIN)/golangci-lint run ./...
+```
+
+### Step 7: Validate the tripwire (US-3 acceptance)
+
+Clean-tree assertion:
+
+```bash
+make spec-pg-version-check
+echo "exit=$?"    # expect: exit=0
+```
+
+Dirty-tree assertion (temporarily add a bogus reference and revert):
+
+```bash
+echo 'postgres:16-alpine' >> specs/002-client-admin/plan.md
+make spec-pg-version-check    # expect: non-zero, names specs/002-client-admin/plan.md
+git checkout -- specs/002-client-admin/plan.md
+```
+
+CI-gate assertion:
+
+```bash
+make lint    # expect: exit 0 on clean tree; exit non-zero if spec-pg-version-check fails
+```
+
+### Step 8: Validate Bundle B end-to-end (FR-060, FR-061)
+
+```bash
+make fmt
+make lint
+make test-unit
+make test-system
+make vulncheck
+```
+
+Expected: all five exit 0.
+
+Verify the success criteria:
+
+```bash
+# SC-003 — negative greps
+! git grep -n 'alpine:3\.21' Dockerfile
+! git grep -n 'alpine:3\.22' Dockerfile
+! git grep -n 'postgres:16' internal/ tests/ deploy/ docs/
+rg -c 'postgres:16' specs/ | awk -F: '$2 != 0 && $1 !~ /009-dependency-audit-remediation/ {fail=1; print} END {exit fail}'
+
+# SC-004 — x/crypto currency
+go list -m -u golang.org/x/crypto
+```
+
+### Step 9: Commit and open Bundle B PR
+
+Bundle B diff set (expected):
+
+- `internal/testutil/pgcontainer/pgcontainer.go`: ~4 lines (1 literal
+  + 3 comment refreshes).
+- `tests/system/postgres_helpers_test.go`: 1 comment line.
+- `deploy/postgres-init/01-create-admin-db.sh`: 1 comment line.
+- `docs/development.md`: 1 example line.
+- `Makefile`: new target + `.PHONY` update + `lint:` dependency
+  addition (~12 lines).
+- `specs/002-client-admin/plan.md`: 4 lines.
+- `specs/002-client-admin/tasks.md`: 2 lines + T206/T207/T217
+  evidence alignment (if any prose needs updating beyond the
+  mechanical sweep — typically zero additional edits).
+- `specs/003-session-manager/quickstart.md`: 1 line.
+- `specs/008-openbao-provider/quickstart.md`: 5 lines.
+- `specs/008-openbao-provider/tasks.md`: 6 lines.
+- `specs/009-dependency-audit-remediation/spec.md`,
+  `specs/009-dependency-audit-remediation/checklists/requirements.md`:
+  PRD self-reference rewrites (Step 4).
+
+Commit message shape (reviewable — not normative):
+
+```
+feat(009-dependency-audit-remediation): Bundle B — postgres:16 → 18 + spec-tree sweep + tripwire
+
+- FR-020: pgcontainer + co-located files → postgres:18-alpine.
+- FR-022: specs/002-client-admin/tasks.md T206/T207/T217 closed by landing the code.
+- FR-040/FR-042: prescriptive sweep, 18/18 specs/ refs rewritten (board CQ-2).
+- FR-043: make spec-pg-version-check target + lint wiring (board CQ-3 Option B).
+- All gates green: fmt, lint, test-unit, test-system, vulncheck.
+- Closes F2 (CISO Dependency Audit).
+- Closes F4 (CISO Dependency Audit).
+```
+
+---
+
+## Out-of-scope checks (enforced at code review)
+
+The Bundle A and Bundle B PR diffs MUST NOT include:
+
+- Any edit under `deploy/kustomize/**` (F5 out-of-scope).
+- Any edit to `tests/system/openbao_helpers_test.go` (F6
+  out-of-scope).
+- Any edit to `go.mod` beyond the single `golang.org/x/crypto` line
+  (FR-032).
+- Any toolchain bump (e.g., `golang:1.26-alpine` → later; FR-012
+  carve-out).
+- Any docs churn, refactor, or feature work unrelated to F1–F4
+  (FR-051, SC-008).
+- Any change to the hardened `pgcontainer.Start` wait-strategy
+  implementation (only the image-tag literal flips; spec §US-2).
+
+A reviewer seeing any of the above in a Bundle A or Bundle B PR
+rejects the PR regardless of reviewer consensus on the change's
+merit.
+
+*End of quickstart.*
