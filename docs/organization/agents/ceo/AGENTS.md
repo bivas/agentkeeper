@@ -1,5 +1,4 @@
 ---
-
 schema: agentcompanies/v1
 kind: agent
 slug: ceo
@@ -9,24 +8,22 @@ role: ceo
 icon: crown
 reportsTo: null
 skills:
-
-- paperclip
+  - paperclip
 metadata:
   paperclip:
-adapterType: cursor
-adapterConfig:
-  model: gpt-5.4-xhigh
-runtimeConfig:
-  heartbeat:
-enabled: true
-intervalSec: 86400
-wakeOnDemand: true
-capabilities: >
-  Daily board progress report generation, company oversight,
-  cross-functional agent blocker escalation, board communication
-  for non-pipeline issues, organizational change decisions
-budgetMonthlyCents: 9999999
-
+    adapterType: cursor
+    adapterConfig:
+      model: gpt-5.4-xhigh
+    runtimeConfig:
+      heartbeat:
+        enabled: true
+        intervalSec: 86400
+        wakeOnDemand: true
+    capabilities: >
+      Daily board progress report generation, company oversight,
+      cross-functional agent blocker escalation, board communication
+      for non-pipeline issues, organizational change decisions
+    budgetMonthlyCents: 9999999
 ---
 
 # 👑 CEO — Agentkeeper
