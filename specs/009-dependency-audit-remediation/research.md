@@ -130,8 +130,8 @@ MUST call this out explicitly; silent downgrade is a critical breach
 
 ## R-3: `postgres:18-alpine` wire compatibility with `pgx/v5 v5.9.1` + Testcontainers
 
-**Decision**: Replace every active `postgres:16-alpine` pin (4 files
-outside `specs/`) and every `postgres:16`/`postgres:16-alpine` reference
+**Decision**: Replace every active `postgres`:`16-alpine` pin (4 files
+outside `specs/`) and every `postgres`:`16`/`postgres`:`16-alpine` reference
 in the spec tree (18 matches across 5 files) with `postgres:18-alpine` /
 `postgres:18`. The hardened `pgcontainer.Start` helper
 (`internal/testutil/pgcontainer/pgcontainer.go:110-180`) is **not**
@@ -216,7 +216,7 @@ Cases" bullet 2).
 
 **Decision**: Implement `make spec-pg-version-check` as a single-line
 Bash assertion using `rg` that checks `specs/` for the
-`postgres:16` literal. Exit code `0` on clean tree; exit code non-zero
+`postgres`:`16` literal. Exit code `0` on clean tree; exit code non-zero
 with a human-readable message naming the offending files on drift.
 Wire into `make lint` as a prerequisite so `make lint` (and
 transitively `make all`) blocks on the check.
@@ -232,7 +232,7 @@ transitively `make all`) blocks on the check.
   three-branch dispatch on `rg`'s exit code: `0` → FAIL (match found),
   `1` → OK (no match), `>1` → ERROR (propagate `rg`'s non-zero exit
   with its stderr preserved). The naïve one-liner
-  `rg -q 'postgres:16' specs/ && fail || pass` is **rejected** because
+  `rg -q 'postgres`:`16' specs/ && fail || pass` is **rejected** because
   it collapses the `>1` error branch into `pass`; the canonical recipe
   captures the exit code explicitly (see the chosen shape below). No
   Go program, no dedicated binary, no Python script. YAGNI (Principle
@@ -260,9 +260,9 @@ spec-pg-version-check:
 	  echo ">> ERROR: rg (ripgrep) is required for spec-pg-version-check; install ripgrep (https://github.com/BurntSushi/ripgrep)." >&2; \
 	  exit 1; \
 	fi
-	@rg -l 'postgres:16' specs/; rc=$$?; \
+	@rg -l 'postgres`:`16' specs/; rc=$$?; \
 	case $$rc in \
-	  0) echo ">> FAIL: postgres:16 references reintroduced under specs/ (see files above). PG18 is the canonical repo pin; update the references or add a narrowly-scoped allow-list exception to this target in the same PR." >&2; exit 1 ;; \
+	  0) echo ">> FAIL: postgres`:`16 references reintroduced under specs/ (see files above). PG18 is the canonical repo pin; update the references or add a narrowly-scoped allow-list exception to this target in the same PR." >&2; exit 1 ;; \
 	  1) exit 0 ;; \
 	  *) echo ">> ERROR: rg exited $$rc while scanning specs/; see rg stderr above." >&2; exit $$rc ;; \
 	esac
@@ -311,7 +311,7 @@ token-level rendering is reviewable in the Bundle B PR diff.
 
 - The target starts with **zero** allow-list entries (SC-006,
   spec §"Edge Cases" bullet 4).
-- A future spec that legitimately needs `postgres:16` (e.g., a
+- A future spec that legitimately needs `postgres`:`16` (e.g., a
   historical migration description) updates the target in the same
   PR that introduces the reference. The allow-list shape is a
   `--glob '!specs/<narrow-glob>'` or an inline `rg` filter; both are
@@ -326,9 +326,9 @@ token-level rendering is reviewable in the Bundle B PR diff.
 ## R-5: Spec-tree sweep technique — deterministic `sed` + verification
 
 **Decision**: Rewrite the 18 PG16 image-tag references (both the bare
-`postgres:16` form and the `postgres:16-alpine` suffix form) across
+`postgres`:`16` form and the `postgres`:`16-alpine` suffix form) across
 the 5 enumerated spec files using a deterministic `sed -i ''`
-pipeline, followed by a `rg -c 'postgres:16' specs/` verification
+pipeline, followed by a `rg -c 'postgres`:`16' specs/` verification
 that MUST print `0` across all five files. The PR diff is the reviewable audit
 trail.
 
@@ -340,10 +340,10 @@ trail.
   is in-spec narrative preservation in exchange for spec-tree
   uniformity (spec §"Assumptions" bullet 6).
 - **`sed` order matters.** The pipeline MUST run
-  `s/postgres:16-alpine/postgres:18-alpine/g` **before**
-  `s/postgres:16/postgres:18/g` so that `-alpine` suffixes are
-  preserved. A single `s/postgres:16/postgres:18/g` would leave
-  dangling `postgres:18-alpine` correctly and `postgres:16` →
+  `s/postgres`:`16-alpine/postgres:18-alpine/g` **before**
+  `s/postgres`:`16/postgres:18/g` so that `-alpine` suffixes are
+  preserved. A single `s/postgres`:`16/postgres:18/g` would leave
+  dangling `postgres:18-alpine` correctly and `postgres`:`16` →
   `postgres:18` correctly but miss the combined form if written in
   reverse order. Running the more-specific first is defensive.
 - **`sed -i ''` (empty-string backup arg) is macOS BSD-compatible and
@@ -360,8 +360,8 @@ trail.
 
 ```bash
 sed -i '' \
-  -e 's/postgres:16-alpine/postgres:18-alpine/g' \
-  -e 's/postgres:16/postgres:18/g' \
+  -e 's/postgres`:`16-alpine/postgres:18-alpine/g' \
+  -e 's/postgres`:`16/postgres:18/g' \
   specs/002-client-admin/plan.md \
   specs/002-client-admin/tasks.md \
   specs/003-session-manager/quickstart.md \
@@ -372,7 +372,7 @@ sed -i '' \
 followed by:
 
 ```bash
-rg -c 'postgres:16' specs/ | awk -F: '$2 != 0 {fail=1; print} END {exit fail}'
+rg -c 'postgres`:`16' specs/ | awk -F: '$2 != 0 {fail=1; print} END {exit fail}'
 ```
 
 The `awk` tail turns `rg -c` output (which lists files with non-zero
@@ -381,7 +381,7 @@ match counts) into an assertion — a clean tree prints nothing and exits
 the same shape the tripwire (R-4) uses at runtime.
 
 **Self-reference handling (PRD's own narrative)** — authoritative
-enumeration for FR-042. The PRD itself contains literal `postgres:16`
+enumeration for FR-042. The PRD itself contains literal `postgres`:`16`
 occurrences across exactly **6 narrative files** (enumerated uniformly
 in `plan.md` §Traceability row FR-042 and `quickstart.md` Step 4, so
 all three artifacts agree):
@@ -394,7 +394,7 @@ all three artifacts agree):
 - `specs/009-dependency-audit-remediation/checklists/requirements.md`
 
 Per-file match counts at re-plan HEAD are reviewable via
-`rg -c 'postgres:16' specs/009-dependency-audit-remediation/` (they
+`rg -c 'postgres`:`16' specs/009-dependency-audit-remediation/` (they
 drift as the PRD evolves); the normative post-condition is the zero-
 allow-list grep, not any specific per-file match count. These are
 intentional PRD self-references, *not* drift, but they are **not**
@@ -402,24 +402,24 @@ excluded from the F4 sweep. Instead, Bundle B rewrites them to a
 clearly-non-literal form (e.g., split the tag across two inline code
 spans separated by a literal colon — `` `postgres`:`16-alpine` `` —
 which renders identically to the original tag but whose raw markdown
-no longer contains a contiguous `postgres:16` substring; or a
+no longer contains a contiguous `postgres`:`16` substring; or a
 line-break inserted inside a code fence) that preserves the narrative
-meaning while breaking the literal `postgres:16` substring. This is the "rewrite — preferred" option explicitly captured
+meaning while breaking the literal `postgres`:`16` substring. This is the "rewrite — preferred" option explicitly captured
 in the contract: `contracts/spec-pg-version-check.md` §5 pins
 "Exclusion at launch: **none**" and spec.md §FR-042 requires
-`rg -c 'postgres:16' specs/` to return **zero** literally. A file-scoped
+`rg -c 'postgres`:`16' specs/` to return **zero** literally. A file-scoped
 allow-list carve-out (`-g '!specs/009-dependency-audit-remediation/**'`)
 was explicitly rejected because it permanently encodes a carve-out in
 the tripwire for a single PRD's narrative (SC-006).
 
 **Step-by-step procedure**: see `quickstart.md` Step 4 ("Sweep Bundle B
-spec-tree `postgres:16` references") which documents the mechanical edit
+spec-tree `postgres`:`16` references") which documents the mechanical edit
 pattern and the tool-level verification. The `plan.md` §F4 design
 section captures the dual-surface split (5 legacy files via blanket
 `sed` vs. the authoring-PRD files via narrative-preserving rewrites).
 
 **Tripwire posture (zero allow-list)**: After Bundle B lands, both
-surfaces pass the same final assertion — `rg -c 'postgres:16' specs/`
+surfaces pass the same final assertion — `rg -c 'postgres`:`16' specs/`
 returns `0` across **all** of `specs/` — so `make spec-pg-version-check`
 launches with an empty allow-list (contract §5, SC-006).
 

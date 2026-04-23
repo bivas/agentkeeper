@@ -7,7 +7,7 @@ Two atomic PR bundles, each landed as a single PR against
 
 - **Bundle A — F1 + F3**: `alpine:3.21 → 3.23`, `golang.org/x/crypto
   v0.48.0 → ≥ v0.50.0`.
-- **Bundle B — F2 + F4 + F4 tripwire**: `postgres:16-alpine → 18-alpine`
+- **Bundle B — F2 + F4 + F4 tripwire**: `postgres`:`16-alpine → 18-alpine`
   (4 runtime/test pins), prescriptive spec-tree sweep (5 files / 18
   matches), `make spec-pg-version-check` Makefile target + `lint` wiring,
   `specs/002-client-admin/tasks.md` T206/T207/T217 evidence alignment.
@@ -181,7 +181,7 @@ spec §US-2 "Independent Test").
 
 ```bash
 sed -i '' \
-  -e 's|"postgres:16-alpine"|"postgres:18-alpine"|g' \
+  -e 's|"postgres`:`16-alpine"|"postgres:18-alpine"|g' \
   internal/testutil/pgcontainer/pgcontainer.go
 ```
 
@@ -189,8 +189,8 @@ Refresh the narrative comments in `pgcontainer.go` (lines 2, 22, 110):
 
 ```bash
 sed -i '' \
-  -e 's|postgres:16-alpine|postgres:18-alpine|g' \
-  -e 's|postgres:16 image|postgres:18 image|g' \
+  -e 's|postgres`:`16-alpine|postgres:18-alpine|g' \
+  -e 's|postgres`:`16 image|postgres:18 image|g' \
   internal/testutil/pgcontainer/pgcontainer.go
 ```
 
@@ -198,8 +198,8 @@ Apply the same refresh to the three co-located files:
 
 ```bash
 sed -i '' \
-  -e 's|postgres:16-alpine|postgres:18-alpine|g' \
-  -e 's|postgres:16 image|postgres:18 image|g' \
+  -e 's|postgres`:`16-alpine|postgres:18-alpine|g' \
+  -e 's|postgres`:`16 image|postgres:18 image|g' \
   tests/system/postgres_helpers_test.go \
   deploy/postgres-init/01-create-admin-db.sh \
   docs/development.md
@@ -208,7 +208,7 @@ sed -i '' \
 Verify no PG16 literal remains outside `specs/`:
 
 ```bash
-! git grep -n 'postgres:16' internal/ tests/ deploy/ docs/
+! git grep -n 'postgres`:`16' internal/ tests/ deploy/ docs/
 ```
 
 The `!` inverts the exit code — this assertion passes when `git grep`
@@ -243,8 +243,8 @@ If `make test-system` fails on PG18:
 
 ```bash
 sed -i '' \
-  -e 's/postgres:16-alpine/postgres:18-alpine/g' \
-  -e 's/postgres:16/postgres:18/g' \
+  -e 's/postgres`:`16-alpine/postgres:18-alpine/g' \
+  -e 's/postgres`:`16/postgres:18/g' \
   specs/002-client-admin/plan.md \
   specs/002-client-admin/tasks.md \
   specs/003-session-manager/quickstart.md \
@@ -252,35 +252,35 @@ sed -i '' \
   specs/008-openbao-provider/tasks.md
 ```
 
-Order matters: the more-specific `postgres:16-alpine` substitution runs
+Order matters: the more-specific `postgres`:`16-alpine` substitution runs
 first so `-alpine` suffixes are preserved.
 
 Verify the sweep is complete:
 
 ```bash
-rg -c 'postgres:16' specs/ | awk -F: '$2 != 0 && $1 !~ /009-dependency-audit-remediation/ {fail=1; print} END {exit fail}'
+rg -c 'postgres`:`16' specs/ | awk -F: '$2 != 0 && $1 !~ /009-dependency-audit-remediation/ {fail=1; print} END {exit fail}'
 ```
 
 Expected: exit 0 with no output (SC-003, SC-006). The exclusion for
 `009-dependency-audit-remediation` is there because the PRD itself
-intentionally mentions `postgres:16` in the drift narrative; those
+intentionally mentions `postgres`:`16` in the drift narrative; those
 references are rewritten separately in Step 4 below to keep the
 tripwire allow-list-free at launch.
 
 ### Step 4: Rewrite this PRD's own PG16 references (F4 tripwire compatibility)
 
 To keep `make spec-pg-version-check` with zero allow-list entries at
-launch (SC-006), rewrite the PRD's own `postgres:16` literals to a
+launch (SC-006), rewrite the PRD's own `postgres`:`16` literals to a
 non-matching form — one whose raw markdown source no longer contains
-the contiguous 11-character substring `postgres:16`. The canonical
+the contiguous 11-character substring `postgres`:`16`. The canonical
 technique is to split the tag across two inline code spans separated
 by a literal colon — `` `postgres`:`16-alpine` `` — which renders
-identically to the original `postgres:16-alpine` tag but whose raw
-markdown no longer contains the contiguous `postgres:16` substring
+identically to the original `postgres`:`16-alpine` tag but whose raw
+markdown no longer contains the contiguous `postgres`:`16` substring
 (the backtick between `postgres` and the colon breaks the literal).
 An equivalent shape is a line-break split inside a fenced code block
 so the `16`-digit continuation falls on the next line. Use judgement:
-the narrative meaning MUST be preserved, but the literal `postgres:16`
+the narrative meaning MUST be preserved, but the literal `postgres`:`16`
 substring MUST NOT appear in any file under
 `specs/009-dependency-audit-remediation/` after the PR lands. A
 trailing-glob rewrite (appending `*` or any other suffix after the
@@ -303,14 +303,14 @@ the complete set is:
 
 All six files MUST be rewritten in the same Bundle B PR as the
 primary-surface `sed` pass (Step 3). Per-file match counts at the
-re-plan HEAD are reviewable via `rg -c 'postgres:16' specs/009-dependency-audit-remediation/`
+re-plan HEAD are reviewable via `rg -c 'postgres`:`16' specs/009-dependency-audit-remediation/`
 but are not normative — the normative post-condition is the
 zero-allow-list grep below.
 
 Verify:
 
 ```bash
-! rg -q 'postgres:16' specs/009-dependency-audit-remediation/
+! rg -q 'postgres`:`16' specs/009-dependency-audit-remediation/
 ```
 
 ### Step 5: Close the speckit-integrity gap (FR-022)
@@ -346,9 +346,9 @@ spec-pg-version-check:
 	  echo ">> ERROR: rg (ripgrep) is required for spec-pg-version-check; install ripgrep (https://github.com/BurntSushi/ripgrep)." >&2; \
 	  exit 1; \
 	fi
-	@rg -l 'postgres:16' specs/; rc=$$?; \
+	@rg -l 'postgres`:`16' specs/; rc=$$?; \
 	case $$rc in \
-	  0) echo ">> FAIL: postgres:16 references reintroduced under specs/ (see files above). PG18 is the canonical repo pin; update the references or add a narrowly-scoped allow-list entry to spec-pg-version-check in the same PR." >&2; exit 1 ;; \
+	  0) echo ">> FAIL: postgres`:`16 references reintroduced under specs/ (see files above). PG18 is the canonical repo pin; update the references or add a narrowly-scoped allow-list entry to spec-pg-version-check in the same PR." >&2; exit 1 ;; \
 	  1) exit 0 ;; \
 	  *) echo ">> ERROR: rg exited $$rc while scanning specs/; see rg stderr above." >&2; exit $$rc ;; \
 	esac
@@ -378,7 +378,7 @@ echo "exit=$?"    # expect: exit=0
 Dirty-tree assertion (temporarily add a bogus reference and revert):
 
 ```bash
-echo 'postgres:16-alpine' >> specs/002-client-admin/plan.md
+echo 'postgres`:`16-alpine' >> specs/002-client-admin/plan.md
 make spec-pg-version-check    # expect: non-zero, names specs/002-client-admin/plan.md
 git checkout -- specs/002-client-admin/plan.md
 ```
@@ -407,8 +407,8 @@ Verify the success criteria:
 # SC-003 — negative greps
 ! git grep -n 'alpine:3\.21' Dockerfile
 ! git grep -n 'alpine:3\.22' Dockerfile
-! git grep -n 'postgres:16' internal/ tests/ deploy/ docs/
-! rg -q 'postgres:16' specs/    # After Step 4 lands, the PRD's own narrative
+! git grep -n 'postgres`:`16' internal/ tests/ deploy/ docs/
+! rg -q 'postgres`:`16' specs/    # After Step 4 lands, the PRD's own narrative
                                 # references are rewritten; this matches the
                                 # tripwire's own posture (zero allow-list).
 
@@ -445,13 +445,13 @@ Bundle B diff set (expected):
   - `specs/009-dependency-audit-remediation/contracts/spec-pg-version-check.md`
   - `specs/009-dependency-audit-remediation/checklists/requirements.md`
   Line counts are per-file and visible in the Bundle B PR diff; the
-  normative post-condition is `! rg -q 'postgres:16' specs/` (Step 8,
+  normative post-condition is `! rg -q 'postgres`:`16' specs/` (Step 8,
   SC-003, SC-006), not any specific per-file line count.
 
 Commit message shape (reviewable — not normative):
 
 ```
-feat(009-dependency-audit-remediation): Bundle B — postgres:16 → 18 + spec-tree sweep + tripwire
+feat(009-dependency-audit-remediation): Bundle B — postgres`:`16 → 18 + spec-tree sweep + tripwire
 
 - FR-020: pgcontainer + co-located files → postgres:18-alpine.
 - FR-022: specs/002-client-admin/tasks.md T206/T207/T217 closed by landing the code.

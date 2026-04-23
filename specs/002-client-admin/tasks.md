@@ -552,8 +552,8 @@ first and at least one Testcontainers-based system test (Constitution §I TDD).
 
 ### Sub-phase 14H — PostgreSQL Version Update (#11, #12 — P1)
 
-- [X] T206 [P] Update `postgres:16-alpine` to `postgres:18-alpine` in internal/admin/postgres/testhelper_test.go
-- [X] T207 [P] Update `postgres:16-alpine` to `postgres:18-alpine` in tests/system/admin_helpers_test.go
+- [X] T206 [P] Update `postgres:18-alpine` to `postgres:18-alpine` in internal/admin/postgres/testhelper_test.go
+- [X] T207 [P] Update `postgres:18-alpine` to `postgres:18-alpine` in tests/system/admin_helpers_test.go
 - [X] T208 [P] Update PostgreSQL version references from 16 to 18 in specs/002-client-admin/quickstart.md and specs/002-client-admin/data-model.md if present
 
 ### Sub-phase 14I — Pool Config Semantics Fix (#13 — P2)

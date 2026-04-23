@@ -1416,7 +1416,7 @@ are already running. Plan.md Theme 37. Reuses existing binaries
      (a) Postgres 16 on `localhost:5432` — recommended spelling is
      `docker run -d --name agentkeeper-pg -p 5432:5432 -e
      POSTGRES_DB=agentkeeper -e POSTGRES_PASSWORD=postgres
-     postgres:16`; alternate deployments that satisfy
+     postgres:18`; alternate deployments that satisfy
      `deploy/session-manager-config.yaml`'s connection string are
      also acceptable;
      (b) session-manager — build via `make build`, run with
@@ -1842,7 +1842,7 @@ quickstart executable top-to-bottom on a clean host.
 - [X] **T178** Append a "Minimal-Host Compose Variant" appendix
   (new Section 7) to `specs/008-openbao-provider/quickstart.md`
   containing a copy-pasteable `docker-compose.yml` that brings up
-  the four long-lived dependencies (`postgres:16`, OpenBao dev-
+  the four long-lived dependencies (`postgres:18`, OpenBao dev-
   server, session-manager, client-admin) with the same ports and
   configs referenced in Sections 0–4. The variant is doc-only —
   no Kustomize, Helm, or production deployment asset is added or
@@ -2617,7 +2617,7 @@ are not revived.
          `docker run` seeds `POSTGRES_DB=agentkeeper_session` and
          is followed by a `pg_isready` wait loop plus
          `docker exec -u postgres ... createdb -O agentkeeper
-         agentkeeper_admin`, because the `postgres:16` image only
+         agentkeeper_admin`, because the `postgres:18` image only
          honours a single `POSTGRES_DB` on first boot. An
          inline explanation (and a cross-reference to §7's
          Docker Compose parity path) is added so operators
@@ -4629,7 +4629,7 @@ configuration.
      loop is added, followed by
      `docker exec -u postgres agentkeeper-pg createdb -O
      agentkeeper agentkeeper_admin`. An inline explanation
-     records that the `postgres:16` image only honours one
+     records that the `postgres:18` image only honours one
      `POSTGRES_DB` on first boot, and cross-references §7's
      initdb-hook path for operators who prefer
      `docker compose up`.
@@ -4674,7 +4674,7 @@ configuration.
    ```
 
    wrapped in a comment header that names T207, explains the
-   `postgres:16` initdb-hook contract (`/docker-entrypoint-initdb.d/*.sh`
+   `postgres:18` initdb-hook contract (`/docker-entrypoint-initdb.d/*.sh`
    runs exactly once, before client connections are
    accepted), and cross-references quickstart §7 (compose
    path) and §0(a) (native-flow equivalent via
@@ -5076,7 +5076,7 @@ Attempt #3 walked past both prior gates and then stalled
 at **§0(a), native-flow step 2**: the two-step Postgres
 provisioning that T207 added to the quickstart prescribes
 the pattern
-`docker run … -e POSTGRES_USER=agentkeeper … -e POSTGRES_DB=agentkeeper_session postgres:16`
+`docker run … -e POSTGRES_USER=agentkeeper … -e POSTGRES_DB=agentkeeper_session postgres:18`
 followed by
 `docker exec -u postgres agentkeeper-pg createdb -O agentkeeper agentkeeper_admin`
 to provision the second logical DB. The two commands are

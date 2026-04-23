@@ -30,7 +30,7 @@ import (
 // "first startup" serialisation was already deleted as part of
 // Phase 13d / T139 (R4-M2) and is gone for good.
 
-// startPostgresContainer starts a postgres:16-alpine container via the
+// startPostgresContainer starts a postgres:18-alpine container via the
 // extracted pgcontainer.Start helper and returns the container along
 // with a pgx-driver connection string (sslmode=disable). Callers are
 // responsible for applying `t.Cleanup(func() { _ = container.Terminate(ctx) })`.

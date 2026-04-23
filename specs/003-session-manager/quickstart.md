@@ -89,7 +89,7 @@ docker run -d --name agentkeeper-sessions-pg \
   -e POSTGRES_PASSWORD=agentkeeper \
   -e POSTGRES_DB=agentkeeper_sessions \
   -p 5433:5432 \
-  postgres:16
+  postgres:18
 
 # Start client-admin (prerequisite for client registry resolution)
 ./bin/client-admin --config config-admin.yaml

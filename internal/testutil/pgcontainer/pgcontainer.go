@@ -1,5 +1,5 @@
 // Package pgcontainer provides a hardened Testcontainers helper for
-// bringing up postgres:16-alpine instances from Go tests.
+// bringing up postgres:18-alpine instances from Go tests.
 //
 // The helper was lifted out of tests/system/postgres_helpers_test.go as
 // part of Phase 13i / T157 (R4-Late NEW-H1). That file is constrained
@@ -19,7 +19,7 @@
 //     ForListeningPort) so the container only reports ready once the
 //     TCP listener is bound, not just the startup log line.
 //   - 90 s startup timeout (postgresStartupTimeout) to tolerate cold
-//     `docker pull postgres:16-alpine` on loaded machines.
+//     `docker pull postgres:18-alpine` on loaded machines.
 //   - Outer retry loop around tcpostgres.Run (Phase 13i / T160) that
 //     re-attempts container creation when testcontainers-go's internal
 //     wait strategy bails with `mapped port: check target ... context
@@ -107,7 +107,7 @@ const (
 	mappedPortCheckTargetSubstring = "mapped port: check target"
 )
 
-// Start brings up a postgres:16-alpine container with the hardened
+// Start brings up a postgres:18-alpine container with the hardened
 // wait strategy and returns the container along with a pgx-driver
 // connection string (`sslmode=disable`). The caller is responsible for
 // registering cleanup via t.Cleanup(func() { _ = container.Terminate(ctx) });
@@ -138,7 +138,7 @@ func Start(
 		}
 
 		c, err := tcpostgres.Run(ctx,
-			"postgres:16-alpine",
+			"postgres:18-alpine",
 			tcpostgres.WithDatabase(dbName),
 			tcpostgres.WithUsername("testuser"),
 			tcpostgres.WithPassword("testpass"),

@@ -75,10 +75,10 @@ docker run -d --name agentkeeper-pg -p 5432:5432 \
   -e POSTGRES_USER=agentkeeper \
   -e POSTGRES_PASSWORD=agentkeeper \
   -e POSTGRES_DB=agentkeeper_session \
-  postgres:16
+  postgres:18
 
 # Wait for Postgres to accept connections, then create the second DB.
-# The official postgres:16 image only honours a single POSTGRES_DB on
+# The official postgres:18 image only honours a single POSTGRES_DB on
 # first boot, so the client-admin database is created as an explicit
 # follow-up step.
 until docker exec agentkeeper-pg pg_isready -U agentkeeper -d agentkeeper_session >/dev/null 2>&1; do
@@ -551,14 +551,14 @@ root (same directory as `Makefile` / `Dockerfile`):
 # Replaces §0(a)-(d); everything from §1 onward is unchanged.
 services:
   postgres:
-    image: postgres:16
+    image: postgres:18
     environment:
       POSTGRES_USER: agentkeeper
       POSTGRES_PASSWORD: agentkeeper
       # Split-DB (T207, F5-extension-2): session-manager and
       # client-admin each own their own logical database to keep
       # their independent schema_migrations tables isolated. The
-      # postgres:16 image honours a single POSTGRES_DB on first
+      # postgres:18 image honours a single POSTGRES_DB on first
       # boot (used here to seed agentkeeper_session); the second
       # database is created via the init script mounted below.
       # See specs/008-openbao-provider/tasks.md T207 — GREEN
@@ -567,7 +567,7 @@ services:
       POSTGRES_DB: agentkeeper_session
     volumes:
       # Seeds the agentkeeper_admin database on first boot. The
-      # postgres:16 image runs any *.sh / *.sql file under
+      # postgres:18 image runs any *.sh / *.sql file under
       # /docker-entrypoint-initdb.d/ exactly once, before
       # accepting client connections, so client-admin's migrator
       # finds its target database ready on startup.

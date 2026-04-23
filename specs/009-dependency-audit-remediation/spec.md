@@ -5,9 +5,9 @@
 **Status**: Draft
 **Input**: Remediate four MEDIUM-severity repository-level findings surfaced by
 the CISO Dependency Audit (AGE-304 / GH #18): F1 — `alpine:3.21` runtime base
-is near End-Of-Life; F2 — `postgres:16-alpine` runtime drift vs. the
+is near End-Of-Life; F2 — `postgres`:`16-alpine` runtime drift vs. the
 spec-complete PG18 target; F3 — `golang.org/x/crypto v0.48.0` is two minor
-versions behind `v0.50.0`; F4 — 18 stale `postgres:16` references in
+versions behind `v0.50.0`; F4 — 18 stale `postgres`:`16` references in
 `specs/`. Board-amended on 2026-04-21: Alpine target is **3.23** (CQ-1);
 the spec-tree sweep is **prescriptive** — blanket rewrite of all 18 refs,
 no per-hunk historical preservation (CQ-2); the
@@ -92,12 +92,12 @@ vulnerabilities.
 
 ---
 
-### User Story 2 — Repository uniformly runs on `postgres:18-alpine` with zero `postgres:16` in `specs/` (Priority: P1)
+### User Story 2 — Repository uniformly runs on `postgres:18-alpine` with zero `postgres`:`16` in `specs/` (Priority: P1)
 
 A Software Engineer landing the Bundle B remediation PR — the paired
 runtime/test pin bump (F2) plus the prescriptive spec-tree sweep (F4) —
 observes that every runtime and test-harness reference is
-`postgres:18-alpine`, and `rg -c 'postgres:16' specs/` returns **zero**.
+`postgres:18-alpine`, and `rg -c 'postgres`:`16' specs/` returns **zero**.
 The speckit-integrity gap in `specs/002-client-admin/tasks.md`
 (T206/T207/T217 previously checked `[X]` against an un-landed PG16→PG18
 migration) is closed in the same PR. Future Spec Writers inherit PG18 as
@@ -113,8 +113,8 @@ PG16 reference via a new spec or test helper.
 
 **Independent Test**: Apply the Bundle B runbook to a clean working tree
 that already has Bundle A landed (or directly on `main`, if A has
-merged): rewrite the four runtime/doc `postgres:16-alpine` pins to
-`postgres:18-alpine`; rewrite every `postgres:16`/`postgres:16-alpine`
+merged): rewrite the four runtime/doc `postgres`:`16-alpine` pins to
+`postgres:18-alpine`; rewrite every `postgres`:`16`/`postgres`:`16-alpine`
 reference across the 18 matches in the five `specs/` files (prescriptive,
 no historical exception); correct the T206/T207/T217 checkbox evidence
 to match landed reality. Verify `make test-system` passes end-to-end on
@@ -132,9 +132,9 @@ as exercised by `deploy/postgres-init/01-create-admin-db.sh`).
 **Acceptance Scenarios**:
 
 1. **Given** Bundle B is applied, **When**
-   `git grep -n 'postgres:16' internal/ tests/ deploy/ docs/` runs,
+   `git grep -n 'postgres`:`16' internal/ tests/ deploy/ docs/` runs,
    **Then** no match is returned.
-2. **Given** Bundle B is applied, **When** `rg -c 'postgres:16' specs/`
+2. **Given** Bundle B is applied, **When** `rg -c 'postgres`:`16' specs/`
    runs, **Then** the result is `0` across all five previously-affected
    files (`specs/002-client-admin/plan.md`,
    `specs/002-client-admin/tasks.md`,
@@ -159,7 +159,7 @@ as exercised by `deploy/postgres-init/01-create-admin-db.sh`).
 
 ### User Story 3 — Future PG16 re-introductions in `specs/` fail CI loud (Priority: P1)
 
-A future Spec Writer drafting `specs/NNN-…` reaches for a `postgres:16`
+A future Spec Writer drafting `specs/NNN-…` reaches for a `postgres`:`16`
 image tag out of muscle memory or copy-paste from a historical branch.
 When they push the spec, CI fails non-zero with a human-readable
 message pointing to `make spec-pg-version-check`. The drift is caught
@@ -175,16 +175,16 @@ its role as the durable guarantee behind US-2.
 
 **Independent Test**: With Bundle B applied, run
 `make spec-pg-version-check` on a clean tree — it exits `0`. Introduce
-a deliberate `postgres:16` reference in any `specs/*.md` file, run
+a deliberate `postgres`:`16` reference in any `specs/*.md` file, run
 `make spec-pg-version-check` again — it exits non-zero with a
 human-readable error message that names the offending file(s) or at a
-minimum the `postgres:16` marker. The same target is wired into
+minimum the `postgres`:`16` marker. The same target is wired into
 `make lint` (or a dedicated blocking CI gate) so CI fails loud on PR.
 
 **System Test Requirement**: A repository-level CI gate is invoked from
 the standard PR pipeline. In the system-test suite (or the equivalent
 lint/CI layer), an end-to-end check confirms that a new commit
-introducing `postgres:16` under `specs/` causes the gate to fail, and
+introducing `postgres`:`16` under `specs/` causes the gate to fail, and
 that a clean tree causes the gate to succeed. This verifies the
 structural guarantee, not just the Makefile target.
 
@@ -192,10 +192,10 @@ structural guarantee, not just the Makefile target.
 
 1. **Given** Bundle B is applied on a clean tree, **When**
    `make spec-pg-version-check` runs, **Then** the command exits `0`.
-2. **Given** Bundle B is applied, **When** any `postgres:16` reference
+2. **Given** Bundle B is applied, **When** any `postgres`:`16` reference
    is introduced under `specs/` and `make spec-pg-version-check` is
    re-run, **Then** the command exits non-zero with a human-readable
-   message identifying that `postgres:16` has been re-introduced.
+   message identifying that `postgres`:`16` has been re-introduced.
 3. **Given** Bundle B is applied, **When** the PR CI pipeline runs,
    **Then** `make spec-pg-version-check` executes as part of
    `make lint` (or an equivalent blocking CI gate) and a failure of the
@@ -223,8 +223,8 @@ structural guarantee, not just the Makefile target.
   `git log -p specs/002-client-admin/plan.md` or `git blame` rather
   than in-file narrative. This trade-off is explicit in the PRD §12 /
   §0 board-amendment block.
-- **Tripwire surfaces a legitimate `postgres:16` reference.** If a
-  future spec *must* reference `postgres:16` (e.g., describing a
+- **Tripwire surfaces a legitimate `postgres`:`16` reference.** If a
+  future spec *must* reference `postgres`:`16` (e.g., describing a
   historical migration), the author updates `make spec-pg-version-check`
   to permit a narrowly-scoped allow-list entry alongside the spec PR.
   The tripwire is not permitted to be silently disabled or weakened
@@ -256,9 +256,9 @@ structural guarantee, not just the Makefile target.
 - **FR-012**: The builder stage MAY remain on `golang:1.26-alpine` or
   later; no Go-version bump is in scope for this PRD.
 
-**F2 — `postgres:16-alpine` runtime drift**
+**F2 — `postgres`:`16-alpine` runtime drift**
 
-- **FR-020**: Every active `postgres:16-alpine` runtime pin in the repo
+- **FR-020**: Every active `postgres`:`16-alpine` runtime pin in the repo
   MUST be replaced with `postgres:18-alpine`. The `pgcontainer` helper,
   the system-test helper, the Postgres init hook, and the developer docs
   MUST all reference PG18.
@@ -283,9 +283,9 @@ structural guarantee, not just the Makefile target.
 - **FR-032**: `go mod tidy` MUST run after the bump. `go.sum` churn is
   expected; no unrelated `go.mod` modifications may ride along.
 
-**F4 — Spec-tree `postgres:16` drift (prescriptive sweep)**
+**F4 — Spec-tree `postgres`:`16` drift (prescriptive sweep)**
 
-- **FR-040**: All `postgres:16` / `postgres:16-alpine` references in the
+- **FR-040**: All `postgres`:`16` / `postgres`:`16-alpine` references in the
   `specs/` tree MUST be rewritten to `postgres:18` / `postgres:18-alpine`.
   The sweep is blanket and prescriptive (board-amended CQ-2) — no
   per-hunk classification, no historical-narrative preservation in
@@ -293,13 +293,13 @@ structural guarantee, not just the Makefile target.
 - ~~FR-041~~: *(Retracted by board amendment CQ-2.)* The LLD MUST NOT
   introduce a prescriptive-vs-historical classification step; all 18
   references are in scope for rewrite.
-- **FR-042**: After the sweep, `rg -c 'postgres:16' specs/` MUST return
+- **FR-042**: After the sweep, `rg -c 'postgres`:`16' specs/` MUST return
   **zero**. There is no permitted historical-narrative exception
   (board-amended CQ-2).
 - **FR-043**: A CI tripwire `make spec-pg-version-check` MUST be added
   in the same PR as the Bundle B sweep (board-amended CQ-3 Option B).
   The target MUST fail non-zero with a human-readable message when
-  `rg 'postgres:16' specs/` matches (raw `rg` exit `0`); it MUST also
+  `rg 'postgres`:`16' specs/` matches (raw `rg` exit `0`); it MUST also
   propagate non-zero when `rg` itself errors (raw `rg` exit `>1`,
   e.g., permission denied, invalid glob, I/O failure), surfacing
   `rg`'s stderr to the caller rather than suppressing it. The target
@@ -355,7 +355,7 @@ new persistent records. The artifacts modified are purely build-time
   `golang.org/x/crypto`; sole surface for F3.
 - **PG container pin (`internal/testutil/pgcontainer/pgcontainer.go`
   and co-located doc / test / init-script files)** — the 4-file set
-  that carries the runtime and test-harness `postgres:16-alpine`
+  that carries the runtime and test-harness `postgres`:`16-alpine`
   pin; sole surface for F2.
 - **Spec-tree PG references (`specs/002-client-admin/plan.md`,
   `specs/002-client-admin/tasks.md`,
@@ -380,8 +380,8 @@ new persistent records. The artifacts modified are purely build-time
   `govulncheck` clean baseline is preserved.
 - **SC-003**: After both bundles merge, `git grep -n 'alpine:3\.21'
   Dockerfile`, `git grep -n 'alpine:3\.22' Dockerfile`,
-  `git grep -n 'postgres:16' internal/ tests/ deploy/ docs/`, and
-  `rg -c 'postgres:16' specs/` each return zero matches.
+  `git grep -n 'postgres`:`16' internal/ tests/ deploy/ docs/`, and
+  `rg -c 'postgres`:`16' specs/` each return zero matches.
 - **SC-004**: After both bundles merge,
   `go list -m -u golang.org/x/crypto` reports no newer minor update
   available (or, under the FR-031 escape hatch, reports only a patch
@@ -392,8 +392,8 @@ new persistent records. The artifacts modified are purely build-time
   the existing Testcontainers suites running against the bumped
   Alpine / PG18 bases; US-3 is covered by a repository-level CI
   assertion that the `make spec-pg-version-check` target blocks a
-  deliberately-introduced `postgres:16` reference.
-- **SC-006**: 100 % of the 18 `postgres:16` references in the five
+  deliberately-introduced `postgres`:`16` reference.
+- **SC-006**: 100 % of the 18 `postgres`:`16` references in the five
   spec files are rewritten by the Bundle B sweep. No historical-narrative
   exception is preserved; no allow-list entry is added.
 - **SC-007**: The Bundle B PR contains the `make spec-pg-version-check`

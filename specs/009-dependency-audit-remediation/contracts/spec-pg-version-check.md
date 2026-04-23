@@ -31,15 +31,15 @@ binaries + `rg` on `$PATH`).
 ## 3. Inputs
 
 - **Scan root**: `specs/` (relative to repository root).
-- **Pattern**: the literal string `postgres:16` (no regex
-  metacharacters). This matches both the bare `postgres:16` tag and
-  the `postgres:16-alpine` tag via the shared `postgres:16` prefix.
+- **Pattern**: the literal string `postgres`:`16` (no regex
+  metacharacters). This matches both the bare `postgres`:`16` tag and
+  the `postgres`:`16-alpine` tag via the shared `postgres`:`16` prefix.
 - **Exclusion at launch**: none. The target starts with zero
   allow-list entries per SC-006.
 - **Future allow-list entries**: MAY be added narrowly as
   `rg --glob '!specs/<narrow-path-or-glob>'` inline arguments in the
   target recipe. Each allow-list entry MUST be added in the same PR
-  that introduces the legitimate `postgres:16` reference; drive-by
+  that introduces the legitimate `postgres`:`16` reference; drive-by
   allow-list additions with no accompanying spec reference MUST be
   rejected at code review (spec §"Edge Cases" bullet 4).
 
@@ -55,8 +55,8 @@ rather than silently collapsing it into the "clean" branch.
 | Scenario | Underlying `rg` exit | Target exit code | stdout / stderr requirement |
 |----------|----------------------|-------------------|-----------------------------|
 | `rg` not on `$PATH` | — (not invoked) | **non-zero** (`1`) | MUST print an actionable stderr message naming `ripgrep` and a pointer for installation (e.g., `"ripgrep (rg) is required for spec-pg-version-check; install ripgrep"`). |
-| Clean tree (no `postgres:16` under `specs/`) | `1` (no match) | **0** | MAY be silent. MUST NOT print `FAIL`/`ERROR`/`WARN` tokens on a clean tree. |
-| Dirty tree (one or more `postgres:16` matches under `specs/`) | `0` (match) | **non-zero** (`1`) | MUST list the offending file path(s) (via `rg -l`, via `rg -c`, or equivalent that names the files). MUST print an actionable message that (a) names `PG18` / `postgres:18` as the canonical pin and (b) tells the author to either rewrite the reference or add a narrowly-scoped allow-list entry in the same PR. |
+| Clean tree (no `postgres`:`16` under `specs/`) | `1` (no match) | **0** | MAY be silent. MUST NOT print `FAIL`/`ERROR`/`WARN` tokens on a clean tree. |
+| Dirty tree (one or more `postgres`:`16` matches under `specs/`) | `0` (match) | **non-zero** (`1`) | MUST list the offending file path(s) (via `rg -l`, via `rg -c`, or equivalent that names the files). MUST print an actionable message that (a) names `PG18` / `postgres:18` as the canonical pin and (b) tells the author to either rewrite the reference or add a narrowly-scoped allow-list entry in the same PR. |
 | `rg` internal error (permission denied, invalid glob, I/O error) | `>1` (typically `2`) | **non-zero** (propagate `rg`'s exit code, i.e., `>1`) | MUST NOT suppress `rg`'s stderr (no `2>/dev/null`). MUST print a prefixed error line naming the target and the `rg` exit code so the failure is distinguishable in CI logs from a dirty-tree FAIL. The `rg` error detail itself MUST reach stderr verbatim. |
 
 Silent non-zero exit (exit 1 with no stdout/stderr) is **prohibited**.
@@ -124,16 +124,16 @@ path (including the failure path). No side effects are permitted.
     symlink target, etc.).
 - The target MUST distinguish all three cases and MUST NOT collapse
   the `>1` error branch into the "clean tree" branch. The naïve
-  `if rg -l 'postgres:16' specs/; then FAIL; fi` pattern is
+  `if rg -l 'postgres`:`16' specs/; then FAIL; fi` pattern is
   **prohibited** for this target: it treats `rg` exits `1` AND `>1`
   uniformly as the shell-false branch, so an `rg` internal error
   falls through as if the tree were clean. The canonical recipe MUST
   instead capture `rg`'s exit code and dispatch on it, e.g.:
 
   ```bash
-  rg -l 'postgres:16' specs/; rc=$?
+  rg -l 'postgres`:`16' specs/; rc=$?
   case $rc in
-    0) echo ">> FAIL: postgres:16 re-introduced (see files above)" >&2; exit 1 ;;
+    0) echo ">> FAIL: postgres`:`16 re-introduced (see files above)" >&2; exit 1 ;;
     1) exit 0 ;;
     *) echo ">> ERROR: rg exited $rc scanning specs/; see stderr above" >&2; exit "$rc" ;;
   esac
@@ -164,7 +164,7 @@ path (including the failure path). No side effects are permitted.
    repo immediately after the Bundle B sweep lands — exit 0, silent
    or `OK`-shaped stdout.
 2. **Dirty-tree scenario** (US-3 scenario 2): introduce a deliberate
-   `postgres:16` reference in any `specs/*.md` file, re-run the
+   `postgres`:`16` reference in any `specs/*.md` file, re-run the
    target — exit non-zero, stdout/stderr names the offending file.
 3. **CI-gate scenario** (US-3 scenario 3): run `make lint` on the
    repo with a deliberately-dirty `specs/` tree — `make lint`
