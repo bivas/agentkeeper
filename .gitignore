@@ -51,3 +51,6 @@ dist/
 # Scratch directory for intermediate/ephemeral workflow artifacts
 # (PRD drafts, review logs, gate outputs, debugging dumps, etc.)
 .tmp/
+
+# Local Paperclip heartbeat run artifacts (blocker reports, run dumps, etc.)
+.paperclip-runs/
