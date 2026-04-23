@@ -75,7 +75,7 @@ rebase-merged PR alongside the Phase 3 F1/F3 commit (FR-051 per-PR
 atomicity — see `plan.md` §"Bundle Sequencing & PR Shape"). Bundle
 A and Bundle B remain the only two permitted PR shapes for this PRD.
 
-- [ ] T002a Phase 2.5 baseline-tidy diff-shape assertion: on the
+- [X] T002a Phase 2.5 baseline-tidy diff-shape assertion: on the
   unmodified feature branch HEAD (`f82a355` or the current branch
   HEAD after T002), run `go mod tidy` as the sole command (no `go
   get`, no version bump). Capture the diff via
@@ -101,7 +101,7 @@ A and Bundle B remain the only two permitted PR shapes for this PRD.
   the full `git diff` output — Phase 2.5 is expected to be
   deterministic and any drift from the expected shape is a PE
   plan-defect bounce (per `plan.md` §"F0").
-- [ ] T002b Phase 2.5 baseline-tidy commit + re-baseline gates:
+- [X] T002b Phase 2.5 baseline-tidy commit + re-baseline gates:
   after T002a confirms the expected diff shape, commit the
   normalization using the reviewable commit-message shape:
 
