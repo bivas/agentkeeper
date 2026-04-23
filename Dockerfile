@@ -13,7 +13,7 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
     go build -ldflags="-s -w" -o /bin/session-manager ./cmd/session-manager && \
     go build -ldflags="-s -w" -o /bin/secret-broker ./cmd/secret-broker
 
-FROM alpine:3.21 AS runtime
+FROM alpine:3.23 AS runtime
 
 RUN apk add --no-cache ca-certificates tzdata \
     && addgroup -S agentkeeper && adduser -S agentkeeper -G agentkeeper
