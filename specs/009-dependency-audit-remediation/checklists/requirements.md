@@ -80,7 +80,7 @@ set rather than contradicting it.
     code and spec tree, with the T206/T207/T217 speckit-integrity gap
     closed in the same PR.
   - US-3 → Bundle B tripwire (FR-043 / AC-13 in the parent PRD) — CI
-    gate that prevents future `postgres:16` reintroduction in `specs/`.
+    gate that prevents future `postgres`:`16` reintroduction in `specs/`.
 - Scope is strictly F1–F4 per FR-050 / FR-051; F5 and F6 are documented
   as out-of-scope in the dedicated section.
 - FR-041 is explicitly marked retracted by the board to preserve

@@ -31,7 +31,7 @@ commit so the sentinel at `.cache/tools/bin/.tools-ok` reinstalls cleanly.
 # Start PostgreSQL
 docker run -d --name agentkeeper-pg -p 5432:5432 \
   -e POSTGRES_USER=agentkeeper -e POSTGRES_PASSWORD=agentkeeper \
-  -e POSTGRES_DB=agentkeeper postgres:16-alpine
+  -e POSTGRES_DB=agentkeeper postgres:18-alpine
 
 # Start services (each in a separate terminal)
 ./bin/client-auditor --config deploy/config.yaml

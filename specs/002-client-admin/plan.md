@@ -1492,7 +1492,7 @@ config/doc inaccuracies.
 | 9 | Arch | Architecture must be identical to audit service | **P1** | Align router middleware, health handler pattern |
 | 10 | Behavior | Race: active-status guard and mutation are separate calls | **P1** | Atomic check-and-mutate in repository SQL |
 | 11 | Version | PostgreSQL 16 used — should be 18 | **P1** | Update all references and test images |
-| 12 | Version | Testcontainers use `postgres:16-alpine` | **P1** | Update to `postgres:18-alpine` |
+| 12 | Version | Testcontainers use `postgres:18-alpine` | **P1** | Update to `postgres:18-alpine` |
 | 13 | Config | `max_idle_conns` mapped to `pgxpool.MinConns` — semantics mismatch | **P2** | Rename config field to `min_conns` |
 | 14 | Doc | `RunMigrations` doc says returns count but only returns error | **P2** | Fix doc comment |
 | 15 | Doc | Migration uses `gen_random_uuid()` without `pgcrypto` | **P2** | Document: PG13+ core function, no extension needed |
@@ -1818,13 +1818,13 @@ The spec and plan reference PostgreSQL 16+, but the review requires PostgreSQL 1
    - Technical Context: change `PostgreSQL 16+` to `PostgreSQL 18+`
 
 2. Update `specs/002-client-admin/quickstart.md`:
-   - Change `postgres:16` to `postgres:18` in the docker run example
+   - Change `postgres:18` to `postgres:18` in the docker run example
 
 3. Update `internal/admin/postgres/testhelper_test.go`:
-   - Change `"postgres:16-alpine"` to `"postgres:18-alpine"`
+   - Change `"postgres:18-alpine"` to `"postgres:18-alpine"`
 
 4. Update `tests/system/admin_helpers_test.go`:
-   - Change `"postgres:16-alpine"` to `"postgres:18-alpine"`
+   - Change `"postgres:18-alpine"` to `"postgres:18-alpine"`
 
 5. Update `specs/002-client-admin/data-model.md` if it references PG16.
 

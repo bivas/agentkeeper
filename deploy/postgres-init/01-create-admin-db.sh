@@ -3,7 +3,7 @@
 # agentkeeper_admin database alongside the agentkeeper_session
 # database that POSTGRES_DB already created on first boot.
 #
-# The postgres:16 image runs any *.sh / *.sql file under
+# The postgres:18 image runs any *.sh / *.sql file under
 # /docker-entrypoint-initdb.d/ exactly once, before accepting
 # client connections (see
 # https://hub.docker.com/_/postgres — "Initialization scripts").
