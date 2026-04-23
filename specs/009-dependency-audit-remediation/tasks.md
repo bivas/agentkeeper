@@ -43,7 +43,7 @@ Single-module Go repository; four microservice packages share one `go.mod`, one 
 
 **⚠️ CRITICAL**: Every user story below assumes a green baseline. Do not start US-1 implementation until this phase is complete.
 
-- [ ] T002 Baseline green: run `make fmt && make lint && make test-unit && make test-system && make vulncheck` on the unmodified feature branch; confirm every command exits `0` and `make vulncheck` reports zero reachable CVEs (FR-060, constitution Principle I + V baseline; per `plan.md` §Risks & Mitigations row "Developer forgets to run `make vulncheck`"). If any gate fails on the baseline, STOP and escalate — Bundle A / Bundle B regressions must not be masked by pre-existing red.
+- [X] T002 Baseline green: run `make fmt && make lint && make test-unit && make test-system && make vulncheck` on the unmodified feature branch; confirm every command exits `0` and `make vulncheck` reports zero reachable CVEs (FR-060, constitution Principle I + V baseline; per `plan.md` §Risks & Mitigations row "Developer forgets to run `make vulncheck`"). If any gate fails on the baseline, STOP and escalate — Bundle A / Bundle B regressions must not be masked by pre-existing red.
 
 **Checkpoint**: Foundation ready — Bundle A (Phase 3) can begin.
 
