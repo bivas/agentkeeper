@@ -12,9 +12,15 @@ bundles against `main @ ef82327` (post-008-openbao-provider merge):
 - **Bundle A — F1 + F3 (`alpine:3.21 → 3.23`, `golang.org/x/crypto v0.48.0 → ≥ v0.50.0`):**
   a one-line `Dockerfile` edit (`FROM alpine:3.21 AS runtime` →
   `FROM alpine:3.23 AS runtime` at `Dockerfile:16`) plus
-  `go get golang.org/x/crypto@latest && go mod tidy`. Validation is the
-  existing gate (`make fmt lint test test-system vulncheck`); no code-path
-  changes are expected because the repo only uses `bcrypt` and `crypto/ssh`
+  `go get golang.org/x/crypto@latest && go mod tidy`, prefaced on the
+  feature branch by a Phase 2.5 baseline-normalization commit (bare
+  `go mod tidy` only) that resolves latent `go.mod` drift inherited
+  from the 008-openbao-provider merge (see §"F0 — Baseline
+  Normalization (Phase 2.5)" below). Both commits ride inside the
+  single Bundle A rebase-merged PR (FR-051 atomicity is per-PR, not
+  per-commit). Validation is the existing gate
+  (`make fmt lint test test-system vulncheck`); no code-path changes
+  are expected because the repo only uses `bcrypt` and `crypto/ssh`
   wrappers that have been API-stable across v0.48 → v0.50.
 - **Bundle B — F2 + F4 + F4 tripwire (`postgres:16-alpine → 18-alpine`, 18-ref
   spec sweep, `make spec-pg-version-check`):** replace the four active
@@ -45,7 +51,7 @@ artifacts are **not applicable** (stub noted in `data-model.md`).
 ## Technical Context
 
 **Language/Version**: Go 1.26+ (per `go.mod`; latest stable per constitution §Technical Standards).  
-**Primary Dependencies**: no **new** Go deps. `golang.org/x/crypto` direct-dep pinned from `v0.48.0` → `≥ v0.50.0` (FR-030). All other repo deps (`chi`, `viper`, `zap`, `cobra`, OpenTelemetry SDK, `testify`, `Testcontainers-go`, `google/uuid`, `pgx/v5`, `golang-migrate/v4`, `openbao/api/v2`, `golang-jwt/jwt/v5`, `mark3labs/mcp-go`) are untouched. `go mod tidy` MUST run and may bump indirect `go.sum` lines — that churn is in-scope and is the only permitted mod file delta (FR-032).  
+**Primary Dependencies**: no **new** Go deps. `golang.org/x/crypto` direct-dep pinned from `v0.48.0` → `≥ v0.50.0` (FR-030). All other repo deps (`chi`, `viper`, `zap`, `cobra`, OpenTelemetry SDK, `testify`, `Testcontainers-go`, `google/uuid`, `pgx/v5`, `golang-migrate/v4`, `openbao/api/v2`, `golang-jwt/jwt/v5`, `mark3labs/mcp-go`) are untouched. `go mod tidy` MUST run and may bump indirect `go.sum` lines — that churn is in-scope and is the only permitted mod file delta (FR-032). The 008-openbao-provider merge at `ef82327` introduced direct imports of `github.com/openbao/openbao/api/v2` (multiple files under `pkg/openbao/` and `tests/system/`) and `github.com/moby/moby/api` (`tests/system/openbao_helpers_test.go`) without running `go mod tidy`, leaving both modules classified `// indirect` in `go.mod` at the cut baseline `f82a355` (detected at T007 execution — see §"F0 — Baseline Normalization (Phase 2.5)" below). The reclassification to direct `require` is a mechanical `go mod tidy` promotion (no version change, no import-graph change) and is captured in a dedicated Phase 2.5 commit that lands inside the Bundle A rebase-merged PR ahead of the F1/F3 commits, so each commit's `go.mod` delta is self-consistent with FR-032 scope: Phase 2.5 carries only the two promotions + transitive `go.sum` hash additions; the F1/F3 commit carries only the `x/crypto` version bump + transitive `go.sum` churn.  
 **Storage**: PostgreSQL 18 via `postgres:18-alpine` in Testcontainers (F2). Wire-compatible substitution; no schema or driver-version change (spec §"Assumptions"). Runtime services are not containerised against Postgres — pin lives only in the test harness + docs/init-script co-located references.  
 **Testing**: Go `testing` + `testify` + `Testcontainers-go`. Existing hardened `pgcontainer.Start` helper (`internal/testutil/pgcontainer/pgcontainer.go:110` — 90 s startup budget, combined log + listening-port wait, 3-attempt outer retry with narrow substring-matched retry classifier) is unchanged; only its image-tag literal flips to `postgres:18-alpine` (FR-021). No new test harness, no new wait strategy. US-3 adds a Bash+`rg`-based Make target assertion (`make spec-pg-version-check`) that runs in CI via `make lint`; the target's behaviour is covered by a CI-gate system assertion executed on every PR via the existing `make lint` gate (the "equivalent lint/CI layer" path permitted by spec §US-3 "System Test Requirement"). The three acceptance scenarios live in `contracts/spec-pg-version-check.md` §11 (AC-1 clean tree, AC-2 dirty tree, AC-3 PR CI gate); the clean+dirty-tree rehearsal is documented step-by-step in `quickstart.md` Step 7 as the author-time walkthrough, and the same `make lint` invocation runs automatically on every PR (FR-043). No new stored Go or shell test file is introduced — the contract document plus the runbook plus the Makefile target together are the US-3 test artifact.  
 **Target Platform**: Linux containers on Kubernetes; developer loops on macOS/Linux via Docker Desktop. No platform-specific changes.  
@@ -90,8 +96,8 @@ specs/009-dependency-audit-remediation/
 
 ```text
 Dockerfile                                               # FR-010: line 16 — FROM alpine:3.21 → alpine:3.23
-go.mod                                                   # FR-030: direct-dep line 29 — golang.org/x/crypto v0.48.0 → ≥ v0.50.0
-go.sum                                                   # FR-032: churn from `go mod tidy` (indirect — acceptable)
+go.mod                                                   # FR-030: direct-dep line for `golang.org/x/crypto` (v0.48.0 → ≥ v0.50.0). The line number is `:29` on the pre-Phase-2.5 baseline; after the Phase 2.5 normalization commit promotes `github.com/moby/moby/api` and `github.com/openbao/openbao/api/v2` from `// indirect` to the direct `require` block, the `x/crypto` line shifts down by two positions (to `:31` on the post-2.5 baseline). The stable identifier is the module name, not the line number (`plan.md` §"F0 — Baseline Normalization (Phase 2.5)").
+go.sum                                                   # FR-032: churn from `go mod tidy` (indirect — acceptable). Split across two commits inside Bundle A's PR: (1) Phase 2.5 baseline normalization — ~10 hash-line additions for the newly-direct `moby/moby/api` and `openbao/openbao/api/v2` modules and their transitives (`fatih/color`, `go-test/deep`, `hashicorp/go-hclog`, `mattn/go-colorable`, `mattn/go-isatty`); (2) Phase 3 F3 bump — transitive churn on `golang.org/x/sys`, `golang.org/x/term`, `golang.org/x/net`, `golang.org/x/sync`, `golang.org/x/text` driven by the `x/crypto` version bump.
 Makefile                                                 # FR-043: + `spec-pg-version-check` target; + wiring into `lint`
 internal/testutil/pgcontainer/pgcontainer.go             # FR-020: image-tag literal on line 141 → "postgres:18-alpine"; comment lines 2, 22, 110 narrative refresh (PG16 → PG18)
 tests/system/postgres_helpers_test.go                    # FR-020: comment on line 33 narrative refresh (PG16 → PG18)
@@ -137,6 +143,111 @@ allow-list, no `-g '!specs/009-dependency-audit-remediation/**'` carve-out.
 
 This section summarises the Phase 1 outputs (`research.md`, `data-model.md`, `contracts/`, `quickstart.md`). The full rationale lives in the companion artifacts; this section is the plan-level anchor that the LLD audit track uses to cross-check Functional Requirements against the design.
 
+### F0 — Baseline Normalization (Phase 2.5 — pre-Bundle-A hygiene)
+
+This subsection is **not** a new Functional Requirement; it is a
+plan-level refinement that captures latent baseline drift inherited
+from the 008-openbao-provider merge at `ef82327` and surfaces the
+remediation that keeps FR-030 / FR-032 literally satisfiable inside
+Bundle A.
+
+- **Problem.** `go mod tidy` on the cut baseline `f82a355` — before
+  any `x/crypto` bump — produces a deterministic 4-line `go.mod`
+  diff + 10-line `go.sum` diff because two modules are directly
+  imported from the repository but classified `// indirect` in
+  `go.mod`:
+  1. `github.com/openbao/openbao/api/v2 v2.5.1` — directly imported
+     from 12 files under `pkg/openbao/` (e.g.,
+     `pkg/openbao/provider.go:19`, `pkg/openbao/auth.go:13`,
+     `pkg/openbao/token_lifecycle.go:12`) and `tests/system/`
+     (e.g., `tests/system/openbao_helpers_test.go:31`). The module
+     is the product of the 008-openbao-provider PRD; the merge
+     added direct imports but skipped `go mod tidy`, so the
+     classification remained stale.
+  2. `github.com/moby/moby/api v1.54.1` — directly imported from
+     `tests/system/openbao_helpers_test.go:24` (`.../api/types/network`
+     sub-package).
+- **Root cause.** The 008 merge pipeline's baseline-green gate does
+  not invoke `go mod tidy` (`make fmt lint test-unit test-system
+  vulncheck` are the gated commands); the latent classification
+  drift slipped past T002. It was detected at T007 execution during
+  Phase 3 Bundle A — the SE ran `go get golang.org/x/crypto@latest
+  && go mod tidy` and observed a 5-line `go.mod` delta (2
+  indirect→direct promotions + 1 `x/crypto` version bump + 2 block-
+  boundary lines) plus ~20 `go.sum` additions, instead of the
+  1-line `go.mod` delta T007 originally asserted.
+- **Remediation (chosen path — no board ratification, no FR text
+  change).** Insert a Phase 2.5 between Phase 2 (Foundational) and
+  Phase 3 (Bundle A) whose sole deliverable is a **bare `go mod
+  tidy` commit** on the current feature branch. That commit
+  produces exactly the 4-line `go.mod` + 10-line `go.sum` diff
+  demonstrated above — no version changes, no code changes, no
+  Dockerfile touch, no `x/crypto` bump. After Phase 2.5 lands on
+  the feature branch, the Phase 3 T007 `go mod tidy` step against
+  the post-2.5 baseline produces a clean single-direct-dep-line
+  `go.mod` delta (`golang.org/x/crypto v0.48.0` → `≥ v0.50.0`) plus
+  transitive `go.sum` churn on `x/sys`/`x/term`/`x/net`/`x/sync`/
+  `x/text`, which is the shape FR-032 literally envisions.
+- **Alternatives considered (and rejected).**
+  1. **Amend FR-032 scope envelope in `spec.md`** to explicitly
+     permit mechanical `go mod tidy` indirect→direct promotions
+     inside Bundle A. Rejected because (a) FR-032 text is
+     board-pinned inside the CQ-1/CQ-2/CQ-3-amended PRD, (b)
+     widening the scope envelope requires board ratification
+     (Task-Owner-flagged), and (c) the plan-level Phase 2.5
+     mechanism achieves the same correctness without touching
+     spec text or reopening the board-approved FR envelope.
+  2. **Refactor away the direct `pkg/openbao/*` and
+     `tests/system/*` imports of `openbao/openbao/api/v2` and
+     `moby/moby/api`** — e.g., via wrapper abstractions. Rejected
+     as out of scope for a hygiene PRD (FR-050 / FR-051 prohibit
+     unrelated refactors); also a bigger behavioural change than
+     the 4-line tidy it would replace, which violates YAGNI
+     (constitution Principle II).
+- **FR-032 compatibility (per-commit reading).** FR-032 reads
+  literally as "no unrelated `go.mod` modifications may ride
+  along". The Phase 2.5 commit's `go.mod` delta is a mechanical
+  product of `go mod tidy` run on the code tree as it already
+  exists — no module version is changed, no import is added, no
+  import is removed. The promotions are a classification
+  correction that `go mod tidy` mandates based on the actual
+  import graph at `f82a355`. They are therefore *not* "unrelated
+  `go.mod` modifications" — they are the inescapable output of
+  honoring FR-032's own mandate that `go mod tidy` MUST run. The
+  Phase 2.5 commit simply extracts those promotions into a
+  dedicated commit with a self-explanatory message so each
+  commit's per-commit diff is auditable in isolation. The F1/F3
+  commit (Phase 3) then carries only the `x/crypto` bump + its
+  own transitive churn, which is the strict FR-032-literal
+  shape.
+- **PR-atomicity invariant (FR-051, SC-008).** Bundle A's PR is
+  rebase-merged so each commit is preserved in `main` history.
+  The PR still contains exactly ONE "bundle" — the F1/F3
+  remediation — from the board-approved shape perspective
+  (Bundle A and Bundle B are the only two permitted PR shapes —
+  FR-051); Phase 2.5 is *inside* Bundle A, not a third PR. The
+  aggregate Bundle A PR diff on `main @ ef82327 → feature` shows
+  a 5-line `go.mod` (2 promotions + 1 `x/crypto` version bump
+  straddling a require-block boundary) and ~20-30-line `go.sum`
+  (the union of Phase 2.5 and Phase 3 tidy outputs), which
+  reviewers validate against the per-commit split documented
+  here.
+- **Edit surface (2 files, 2 commits).** `go.mod` + `go.sum` only.
+  No Go source files touched; no Dockerfile touched; no Makefile
+  touched. The diff shape is deterministic — see §Project
+  Structure `go.sum` annotation for the five
+  newly-promoted-transitive modules.
+- **Validation.** T002a (diff-shape assertion on bare `go mod
+  tidy` output) + T002b (commit + re-run baseline gates:
+  `make fmt lint test-unit test-system vulncheck` all green on
+  the post-2.5 tree). `make vulncheck` MUST remain zero-CVE after
+  Phase 2.5 (SC-002; the 5 promoted transitives are not
+  CVE-gating — they are pre-existing transitive deps of
+  `openbao/openbao/api/v2` and `moby/moby/api` that were already
+  materially present in the build graph via `go.sum`; the Phase
+  2.5 commit only changes their `// indirect` annotation status
+  in `go.mod`).
+
 ### F1 — Alpine 3.21 → 3.23 (Bundle A)
 
 - **Edit surface (1):** `Dockerfile:16` — `FROM alpine:3.21 AS runtime` → `FROM alpine:3.23 AS runtime`. Board-amended target (CQ-1) is `3.23`; `3.22` MUST NOT appear even as an interim step (FR-010). The builder stage (`golang:1.26-alpine` at `Dockerfile:1`) is deliberately out of scope (FR-012).
@@ -145,7 +256,7 @@ This section summarises the Phase 1 outputs (`research.md`, `data-model.md`, `co
 
 ### F3 — `golang.org/x/crypto v0.48.0 → ≥ v0.50.0` (Bundle A, paired with F1)
 
-- **Edit surface (2):** `go.mod:29` direct-dep line + `go.sum` churn from `go mod tidy`. No source code is touched (spec §"Assumptions"; constitution Principle IV — no new seams).
+- **Edit surface (2):** the direct-dep line for `golang.org/x/crypto` in `go.mod` (line `:29` on the pre-Phase-2.5 baseline; line `:31` on the post-Phase-2.5 baseline that the F3 bump actually operates on — the stable identifier is the module name, not the line number) + transitive `go.sum` churn from `go mod tidy` (`x/sys`, `x/term`, `x/net`, `x/sync`, `x/text` per the upstream `x/crypto` v0.48 → v0.50 module graph). No source code is touched (spec §"Assumptions"; constitution Principle IV — no new seams). The two indirect→direct promotions for `openbao/openbao/api/v2` and `moby/moby/api` are OUT OF SCOPE for this commit — they land in the Phase 2.5 baseline-normalization commit ahead of this one, so Phase 3 T007's `go.mod` diff is confined to the single `golang.org/x/crypto` line (see §"F0 — Baseline Normalization (Phase 2.5)").
 - **Consumer surfaces in the repo (audit-track evidence):**
   - `pkg/session/credentials.go` / `internal/session/credentials/*` consume `golang.org/x/crypto/bcrypt` via the existing session-manager credential-hashing wrapper (see `research.md` R-2).
   - `pkg/jwtissuer/*` consumes `golang.org/x/crypto` indirectly via `golang-jwt/jwt/v5` and directly for PEM key parsing primitives if configured with ED25519 keys (008-openbao-provider surface).
@@ -259,12 +370,12 @@ post-008 state (spec §"Assumptions" bullet 1 — branch cut from
 
 | Principle | Re-check verdict |
 |-----------|------------------|
-| I. Test-First Delivery | PASS — three P1 system tests map to the three P1 user stories; tripwire assertion precedes target implementation in `tasks.md` order. |
-| II. Simple Design | PASS — no new interfaces, no new packages, no speculative abstractions; the tripwire is ~5 lines of Bash. |
-| III. Layer Boundaries | PASS — zero runtime-code touches; all edits are build-time / test-harness / prose. |
-| IV. Interface Composition | PASS — no new seams; `pgcontainer.Start` signature unchanged. |
-| V. Security / Errors / Observability | PASS — net-positive supply-chain posture; tripwire fails loud with file-naming message; `govulncheck` clean baseline preserved. |
-| Toolchain | PASS — one new Make target added, wired into `lint`; no other target modified. |
+| I. Test-First Delivery | PASS — three P1 system tests map to the three P1 user stories; tripwire assertion precedes target implementation in `tasks.md` order; Phase 2.5 baseline normalization is guarded by the same `make fmt lint test-unit test-system vulncheck` gate at T002b. |
+| II. Simple Design | PASS — no new interfaces, no new packages, no speculative abstractions; the tripwire is ~5 lines of Bash. Phase 2.5 adds zero new design surface — the commit is literally `go mod tidy`'s mechanical output on the existing import graph (no wrappers, no shims, no source-code changes; YAGNI upheld). |
+| III. Layer Boundaries | PASS — zero runtime-code touches; all edits are build-time / test-harness / prose. Phase 2.5 touches only `go.mod` + `go.sum`, both build-layer. |
+| IV. Interface Composition | PASS — no new seams; `pgcontainer.Start` signature unchanged; Phase 2.5's indirect→direct promotions are classification corrections, not new seams or wrappers. |
+| V. Security / Errors / Observability | PASS — net-positive supply-chain posture; tripwire fails loud with file-naming message; `govulncheck` clean baseline preserved (Phase 2.5's 5 newly-visible transitive `go.sum` entries — `fatih/color`, `go-test/deep`, `hashicorp/go-hclog`, `mattn/go-colorable`, `mattn/go-isatty` — are pre-existing in the materialized build graph via `openbao/openbao/api/v2` and `moby/moby/api`; `vulncheck` already scans them and remains clean at T002b). |
+| Toolchain | PASS — one new Make target added, wired into `lint`; no other target modified. Phase 2.5 does not alter any `make` target, `golangci-lint` config, or toolchain pin. |
 
 No Complexity Tracking entries required.
 
@@ -275,6 +386,30 @@ No Complexity Tracking entries required.
   feature work, docs churn, or refactors. No PR may touch
   `deploy/kustomize/**` image-tag keys or
   `tests/system/openbao_helpers_test.go` (FR-050).
+- **Bundle A is rebase-merged and consists of two preserved
+  commits** (Phase 2.5 + Phase 3 per §"F0 — Baseline Normalization
+  (Phase 2.5)"):
+  1. **Commit 1 (Phase 2.5, T002a/T002b):** `chore(...): normalize
+     go.mod/go.sum — indirect→direct promotions from 008-openbao-
+     provider merge`. Diff: 4-line `go.mod` (2 promotions of
+     `github.com/openbao/openbao/api/v2` and
+     `github.com/moby/moby/api` from `// indirect` to the direct
+     `require` block + 2 block-boundary lines in the unified diff)
+     + ~10-line `go.sum` (transitive-hash additions for
+     `fatih/color`, `go-test/deep`, `hashicorp/go-hclog`,
+     `mattn/go-colorable`, `mattn/go-isatty`). No version changes,
+     no code changes.
+  2. **Commit 2 (Phase 3, T005–T012):** `feat(...): Bundle A —
+     alpine 3.21 → 3.23 + x/crypto v0.48.0 → v0.50.0`. Diff:
+     1-line `Dockerfile` (FR-010) + 1-line `go.mod` (FR-030 — the
+     `x/crypto` direct-dep line) + transitive `go.sum` churn
+     (FR-032 — `x/sys`, `x/term`, `x/net`, `x/sync`, `x/text`).
+  The aggregate Bundle A PR diff against `main @ ef82327` is
+  therefore ~5-line `go.mod` + ~20-30-line `go.sum` + 1-line
+  `Dockerfile`; the per-commit split is what preserves the literal
+  FR-032-scope reading on the F1/F3 commit. Atomicity is per-PR
+  (FR-051), not per-commit. **Bundle B is a single commit** with
+  the shape documented in `quickstart.md` §Bundle B Step 9.
 - **Sequencing**: Bundle A lands first (mechanically low-risk,
   CISO-pre-approved, leaves only one active delta in flight). Bundle B
   lands second, on top of Bundle A's merged `main` or directly on
@@ -299,9 +434,9 @@ No Complexity Tracking entries required.
 | FR-020 | US-2 | `pgcontainer.go:141` + 3 comment refs + 3 doc/test/init refs | `make test-system` on PG18 | SC-003 (postgres:16 grep returns 0 outside specs/) |
 | FR-021 | US-2 | `pgcontainer.go` wait strategy (unchanged) | `make test-system` on PG18 | SC-001 (F2 RESOLVED) |
 | FR-022 | US-2 | `specs/002-client-admin/tasks.md` T206/T207/T217 | `make test-system` on PG18 (closes evidence gap by landing code) | SC-008 (no evidence-only commit) |
-| FR-030 | US-1 | `go.mod:29` + `go.sum` | `make test-unit` + `make test-system` | SC-004 (no newer minor) |
+| FR-030 | US-1 | `go.mod` direct-dep line for `golang.org/x/crypto` (pre-2.5: `:29`; post-2.5: `:31`) + `go.sum` transitive churn. Prerequisite: Phase 2.5 baseline normalization commit (`plan.md` §"F0 — Baseline Normalization (Phase 2.5)"). | `make test-unit` + `make test-system` | SC-004 (no newer minor) |
 | FR-031 | US-1 | — (procedural escape hatch) | — | spec §US-1 acceptance scenario 4 |
-| FR-032 | US-1 | `go.sum` | `go mod tidy` post-bump | SC-008 (no unrelated mod churn) |
+| FR-032 | US-1 | `go.sum` (Phase 3 transitive churn on `x/sys`/`x/term`/`x/net`/`x/sync`/`x/text`). The two indirect→direct promotions of `openbao/openbao/api/v2` and `moby/moby/api` are handled by the prerequisite Phase 2.5 commit (plan.md §"F0") so the F1/F3 commit's `go.mod` delta is confined to the single `x/crypto` version-bump line — preserving FR-032's literal "no unrelated `go.mod` modifications" reading on a per-commit basis. | `go mod tidy` post-bump (Phase 3) + bare `go mod tidy` baseline hygiene (Phase 2.5) | SC-008 (no unrelated mod churn) |
 | FR-040 | US-2 | **Primary surface — 5 legacy spec files / 18 matches** (`specs/002-client-admin/plan.md` 4, `specs/002-client-admin/tasks.md` 2, `specs/003-session-manager/quickstart.md` 1, `specs/008-openbao-provider/quickstart.md` 5, `specs/008-openbao-provider/tasks.md` 6) — blanket `sed` rewrite | Bundle B PR diff | SC-006 (100% rewritten) |
 | FR-042 | US-2 | **Primary surface — 5 legacy spec files / 18 matches** (same as FR-040, via blanket `sed`) **+ Secondary surface — 6 PRD narrative files under `specs/009-dependency-audit-remediation/`** (`spec.md`, `plan.md`, `research.md`, `quickstart.md`, `contracts/spec-pg-version-check.md`, `checklists/requirements.md`) — narrative-preserving rewrites per `quickstart.md` Step 4 and `research.md` R-5 §"Self-reference handling" | `rg -c 'postgres:16' specs/` == 0 across **all** of `specs/` (i.e., `! rg -q 'postgres:16' specs/`, zero-allow-list posture from `contracts/spec-pg-version-check.md` §5) | SC-003, SC-006 |
 | FR-043 | US-3 | `Makefile` target + `.PHONY` list (`Makefile:19`) + `lint` wiring (`Makefile:150`) + CI gate | `contracts/spec-pg-version-check.md` §11 AC-1/AC-2/AC-3 + `quickstart.md` Step 7 rehearsal + `make lint` on every PR | SC-007 (deliverable in Bundle B) |
@@ -325,10 +460,16 @@ No Complexity Tracking entries required.
 
 - **Upstream merge baseline:** `main @ ef82327` (post-008-openbao-provider).
   This branch is cut from that SHA (spec §"Assumptions" bullet 1).
-- **Hard sequencing:** none within this PRD (Bundle A and Bundle B are
-  independently testable). Bundle A first is a policy preference
-  (lower-risk sweep lands while the dep-currency clock ticks), not a
-  technical gate.
+- **Intra-bundle sequencing:** Phase 2.5 baseline-normalization
+  commit (T002a / T002b, §"F0 — Baseline Normalization (Phase 2.5)")
+  MUST land on the feature branch BEFORE the Phase 3 F1/F3 commit
+  (T005–T012) so Phase 3's T007 `go mod tidy` diff is confined to
+  the single `x/crypto` direct-dep line. Both commits ride in the
+  same Bundle A rebase-merged PR (per-PR atomicity, FR-051).
+- **Inter-bundle sequencing:** none within this PRD (Bundle A and
+  Bundle B are independently testable). Bundle A first is a policy
+  preference (lower-risk sweep lands while the dep-currency clock
+  ticks), not a technical gate.
 - **No cross-PRD dependencies.** F5 / F6 are separately tracked and do
   not gate this PRD.
 

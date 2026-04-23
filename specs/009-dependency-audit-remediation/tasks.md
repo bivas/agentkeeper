@@ -14,7 +14,7 @@ description: "Task list for Dependency Audit Remediation (F1–F4)"
 - **US-2 (F2 + F4 + FR-022)** — existing `make test-system` run via the unchanged hardened `pgcontainer.Start` helper (combined log + listening-port wait, 90 s startup budget, 3-attempt outer retry, narrow `isRetryableStartErr` substring classifier) pulling `postgres:18-alpine`. No new test file; the harness literal changes only.
 - **US-3 (FR-043 tripwire)** — the test artifact is the triple `(Makefile target + contract document + CI gate)` per `contracts/spec-pg-version-check.md` §11 (AC-1 clean tree, AC-2 dirty tree, AC-3 PR CI gate). The AC-1/AC-2 author-time rehearsal lives in `quickstart.md` Step 7; AC-3 runs automatically on every PR because `spec-pg-version-check` is a prerequisite of `lint` (Makefile:150) which is on the PR gate. No new stored Go/shell test file. The rehearsal MUST be executed AND MUST FAIL (target does not yet exist) before the target is implemented, per plan §Constitution Check Principle I "Test creation precedes the tripwire Makefile target (TDD for the single new behaviour)."
 
-**Organization**: Tasks are grouped by user story and mapped to the two board-authorised PR bundles. Bundle A (F1 + F3) is self-contained in Phase 3. Bundle B (F2 + F4 + F4 tripwire) spans Phases 4–6 as a single atomic PR (FR-051, SC-008): the primary sweep (Phase 4), the paired tripwire (Phase 5), and the end-to-end validation + commit (Phase 6) all land in one PR per CQ-3 Option B / FR-043 / SC-007.
+**Organization**: Tasks are grouped by user story and mapped to the two board-authorised PR bundles. Bundle A (F1 + F3) is self-contained across Phase 2.5 (baseline normalization — `plan.md` §"F0 — Baseline Normalization (Phase 2.5)") + Phase 3 (F1/F3 bumps), landing as a single rebase-merged PR with the Phase 2.5 and Phase 3 commits preserved (FR-051 atomicity is per-PR, not per-commit). Bundle B (F2 + F4 + F4 tripwire) spans Phases 4–6 as a single atomic PR (FR-051, SC-008): the primary sweep (Phase 4), the paired tripwire (Phase 5), and the end-to-end validation + commit (Phase 6) all land in one PR per CQ-3 Option B / FR-043 / SC-007.
 
 ## Format: `[ID] [P?] [Story] Description`
 
@@ -45,7 +45,92 @@ Single-module Go repository; four microservice packages share one `go.mod`, one 
 
 - [X] T002 Baseline green: run `make fmt && make lint && make test-unit && make test-system && make vulncheck` on the unmodified feature branch; confirm every command exits `0` and `make vulncheck` reports zero reachable CVEs (FR-060, constitution Principle I + V baseline; per `plan.md` §Risks & Mitigations row "Developer forgets to run `make vulncheck`"). If any gate fails on the baseline, STOP and escalate — Bundle A / Bundle B regressions must not be masked by pre-existing red.
 
-**Checkpoint**: Foundation ready — Bundle A (Phase 3) can begin.
+**Checkpoint**: Baseline green gate satisfied — Phase 2.5 (baseline normalization) can begin.
+
+---
+
+## Phase 2.5: Baseline Normalization (pre-Bundle-A hygiene)
+
+**Purpose**: Resolve the latent `go.mod` drift inherited from the
+008-openbao-provider merge at `ef82327` so Phase 3's T007
+`go mod tidy` step produces a clean single-direct-dep-line `go.mod`
+delta against the current (post-2.5) baseline. Detected at T007
+execution on Phase 3 Bundle A (feature branch HEAD `f82a355`): bare
+`go mod tidy` (no version bumps, no code changes) produces a
+deterministic 4-line `go.mod` diff + ~10-line `go.sum` diff because
+`github.com/openbao/openbao/api/v2` and `github.com/moby/moby/api`
+are classified `// indirect` in `go.mod` at `f82a355` but are
+directly imported from `pkg/openbao/*.go` (12 files, including
+`pkg/openbao/provider.go:19`, `pkg/openbao/auth.go:13`,
+`pkg/openbao/token_lifecycle.go:12`) and `tests/system/*.go` (4
+files, including `tests/system/openbao_helpers_test.go:24, :31`).
+Full rationale, alternatives considered, and FR-032 compatibility
+analysis are in `plan.md` §"F0 — Baseline Normalization (Phase
+2.5)".
+
+**⚠️ CRITICAL**: Phase 2.5 MUST land on the feature branch BEFORE
+Phase 3 begins (see §Dependencies & Execution Order). Phase 2.5 is
+**not** a standalone PR — its commit rides inside the Bundle A
+rebase-merged PR alongside the Phase 3 F1/F3 commit (FR-051 per-PR
+atomicity — see `plan.md` §"Bundle Sequencing & PR Shape"). Bundle
+A and Bundle B remain the only two permitted PR shapes for this PRD.
+
+- [ ] T002a Phase 2.5 baseline-tidy diff-shape assertion: on the
+  unmodified feature branch HEAD (`f82a355` or the current branch
+  HEAD after T002), run `go mod tidy` as the sole command (no `go
+  get`, no version bump). Capture the diff via
+  `git --no-pager diff --stat go.mod go.sum` and
+  `git --no-pager diff go.mod` and confirm the following invariants:
+  (a) the `go.mod` diff contains EXACTLY two additions in the
+  direct `require (` block — `github.com/moby/moby/api v1.54.1` and
+  `github.com/openbao/openbao/api/v2 v2.5.1` — and EXACTLY two
+  removals from the indirect `require (` block for the same two
+  modules (the `// indirect` classifications); (b) NO version
+  numbers change (e.g., `v2.5.1` and `v1.54.1` remain their
+  `f82a355` values; the `x/crypto v0.48.0` line MUST NOT move); (c)
+  NO Go source files show any diff (`git diff --stat` reports only
+  `go.mod` and `go.sum`); (d) the `go.sum` diff consists of mechanical
+  hash-line additions for the newly-visible transitive modules —
+  expected set includes `fatih/color`, `go-test/deep`,
+  `hashicorp/go-hclog`, `mattn/go-colorable`, `mattn/go-isatty` (per
+  `plan.md` §Project Structure `go.sum` annotation and §"F0"
+  analysis) — with no removals; (e) `go build ./...` still succeeds
+  on the post-tidy tree. If ANY invariant fails (e.g., a third
+  module gets promoted, or a version number changes, or a Go file
+  shows a diff), STOP and escalate to the Principal Engineer with
+  the full `git diff` output — Phase 2.5 is expected to be
+  deterministic and any drift from the expected shape is a PE
+  plan-defect bounce (per `plan.md` §"F0").
+- [ ] T002b Phase 2.5 baseline-tidy commit + re-baseline gates:
+  after T002a confirms the expected diff shape, commit the
+  normalization using the reviewable commit-message shape:
+
+  ```
+  chore(009-dependency-audit-remediation): normalize go.mod/go.sum — indirect→direct promotions from 008 merge
+
+  - openbao/openbao/api/v2 v2.5.1: promoted indirect → direct (used from pkg/openbao/*.go and tests/system/*.go).
+  - moby/moby/api v1.54.1: promoted indirect → direct (used from tests/system/openbao_helpers_test.go).
+  - go.sum: transitive hash additions for the newly-visible transitives (fatih/color, go-test/deep, hashicorp/go-hclog, mattn/go-colorable, mattn/go-isatty).
+  - No version changes, no Go source changes, no Dockerfile changes — pure `go mod tidy` classification correction for latent drift inherited from 008-openbao-provider merge at ef82327.
+  - Phase 2.5 hygiene for Bundle A (see specs/009-dependency-audit-remediation/plan.md §"F0 — Baseline Normalization (Phase 2.5)").
+  ```
+
+  Stage ONLY `go.mod` + `go.sum` (`git add go.mod go.sum`; confirm
+  `git status` reports no other staged or unstaged changes before
+  `git commit`). Then re-run the baseline gates:
+  `make fmt && make lint && make test-unit && make test-system && make vulncheck`;
+  every command MUST exit `0` and `make vulncheck` MUST remain
+  zero-CVE (SC-002 preservation — Phase 2.5 exposes 5 transitive
+  `go.sum` entries that were already materially present in the
+  resolved build graph; `vulncheck` already scans them). If any
+  gate fails, escalate to the Principal Engineer (the Phase 2.5
+  normalization is expected to be a no-op on runtime behaviour).
+
+**Checkpoint — Phase 2.5 landed**: post-2.5 baseline is green and
+the feature-branch `go.mod` direct `require (` block now lists
+`openbao/openbao/api/v2` and `moby/moby/api` alongside `x/crypto`;
+Phase 3 Bundle A can begin with T007's 1-line `go.mod` delta
+assertion becoming physically achievable on the post-2.5 baseline.
 
 ---
 
@@ -66,12 +151,12 @@ Single-module Go repository; four microservice packages share one `go.mod`, one 
 
 - [ ] T005 [US1] FR-010: rewrite `Dockerfile:16` — `FROM alpine:3.21 AS runtime` → `FROM alpine:3.23 AS runtime` via the idempotent `sed` in `quickstart.md` §Bundle A Step 1; verify `! git grep -n 'alpine:3\.21\b' Dockerfile` and `! git grep -n 'alpine:3\.22\b' Dockerfile` both exit `0` (board-amended CQ-1 prohibits `3.22` even as an interim target; `plan.md` §Traceability row FR-010).
 - [ ] T006 [US1] FR-011: build all four service images via `make docker-build` (fans to `docker-build-auditor`, `docker-build-admin`, `docker-build-session`, `docker-build-broker`); confirm each resolves the shared `runtime` stage from `alpine:3.23` with no `apk add --no-cache ca-certificates tzdata` failure (`plan.md` §Design Overview F1 "Validation" + §Traceability row FR-011; research.md R-1).
-- [ ] T007 [US1] FR-030 + FR-032: run `go get golang.org/x/crypto@latest && go mod tidy`; verify the `go.mod` delta is confined to the single direct-dep line at `go.mod:29` (`golang.org/x/crypto v0.48.0` → `≥ v0.50.0`); verify `go.sum` churn is mechanical `go mod tidy` output on transitive deps only (e.g., `golang.org/x/sys`, `golang.org/x/term`) — no unrelated module edits (`quickstart.md` §Bundle A Step 2; `plan.md` §Traceability rows FR-030 / FR-032).
+- [ ] T007 [US1] FR-030 + FR-032: on the post-Phase-2.5 baseline (Phase 2.5 T002b commit already landed on the feature branch), run `go get golang.org/x/crypto@latest && go mod tidy`; verify the `go.mod` delta is confined to the single direct-dep line for `golang.org/x/crypto` (expected line `:31` on the post-2.5 baseline; the stable identifier is the module name, not the line number — see `plan.md` §Project Structure `go.mod` annotation) — the change is `golang.org/x/crypto v0.48.0` → `≥ v0.50.0`; NO other `go.mod` line may change (in particular, the two promotions from Phase 2.5 — `github.com/openbao/openbao/api/v2`, `github.com/moby/moby/api` — MUST remain in the direct `require (` block unchanged; the `x/crypto` line MUST be the only delta); verify `go.sum` churn is mechanical `go mod tidy` output on transitive deps driven by the `x/crypto` version bump only (e.g., `golang.org/x/sys`, `golang.org/x/term`, `golang.org/x/net`, `golang.org/x/sync`, `golang.org/x/text`) — no unrelated module edits (`quickstart.md` §Bundle A Step 2; `plan.md` §Traceability rows FR-030 / FR-032; `plan.md` §"F0 — Baseline Normalization (Phase 2.5)"). If T007 produces a `go.mod` delta containing the two Phase-2.5 promotions alongside the `x/crypto` line, Phase 2.5 did not land — STOP and escalate to the Principal Engineer (Phase 2.5 T002b missing from history).
 - [ ] T008 [US1] FR-030 + SC-004 verification: run `go list -m -u golang.org/x/crypto`; confirm the printed version is `≥ v0.50.0` and the `(newer: ...)` annotation is absent (a trailing patch bump is acceptable per FR-031); no silent downgrade (`quickstart.md` §Bundle A Step 2; `plan.md` §Traceability row FR-030).
 - [ ] T009 [US1] FR-060 + FR-061 + SC-002 local gates: run `make fmt && make lint && make test-unit && make test-system && make vulncheck`; confirm each command exits `0`; confirm `make vulncheck` reports zero reachable CVEs against the bumped base + bumped `x/crypto` (spec §US-1 "System Test Requirement"; `quickstart.md` §Bundle A Step 3; plan §Traceability rows FR-060 + FR-061).
 - [ ] T010 [US1] FR-031 escape-hatch branch (conditional — only if T009 fails on the `x/crypto` bump): pin `golang.org/x/crypto` to the nearest green minor (e.g., `go get golang.org/x/crypto@v0.49.0 && go mod tidy`); file a follow-up issue on the CISO audit tracker re-raising F3 for the failing minor (reference [AGE-304](/AGE/issues/AGE-304) and [AGE-407](/AGE/issues/AGE-407)); call out the escape-hatch exercise explicitly in the Bundle A PR body; silent downgrade is prohibited (`quickstart.md` §FR-031 escape hatch; spec §US-1 acceptance scenario 4; `plan.md` §Traceability row FR-031).
 - [ ] T011 [US1] SC-003 post-bump verification for Bundle A: `! git grep -n 'alpine:3\.21' Dockerfile && ! git grep -n 'alpine:3\.22' Dockerfile` — both exit `0` (spec §US-1 "Independent Test"; `quickstart.md` §Bundle A Step 1; `plan.md` §Traceability row FR-010 → SC-003).
-- [ ] T012 [US1] FR-051 + SC-008 atomic-PR commit: stage and commit the Bundle A diff set — `Dockerfile` (1 line), `go.mod` (1 line), `go.sum` (transitive churn only) — with the reviewable commit-message shape in `quickstart.md` §Bundle A Step 4; confirm no unrelated churn, no `deploy/kustomize/**` touches, no `tests/system/openbao_helpers_test.go` touches (FR-050 scope envelope; `plan.md` §Traceability row FR-051).
+- [ ] T012 [US1] FR-051 + SC-008 atomic-PR commit (Phase 3 commit — second commit of the Bundle A rebase-merged PR; the first commit is Phase 2.5 T002b): stage and commit the Phase 3 F1/F3 diff set — `Dockerfile` (1 line at `:16`), `go.mod` (1 line — the `x/crypto` direct-dep line only; the Phase 2.5 promotions MUST already be part of T002b's commit, NOT this one), `go.sum` (transitive churn on `x/sys`/`x/term`/`x/net`/`x/sync`/`x/text` driven by the `x/crypto` bump only) — with the reviewable commit-message shape in `quickstart.md` §Bundle A Step 4; confirm no unrelated churn, no `deploy/kustomize/**` touches, no `tests/system/openbao_helpers_test.go` touches (FR-050 scope envelope; `plan.md` §Traceability row FR-051 / §"Bundle Sequencing & PR Shape" per-commit split). If T012's `go.mod` diff contains the two Phase-2.5 promotions alongside the `x/crypto` line, STOP — Phase 2.5 was not committed separately; reset and re-run Phase 2.5 (T002a/T002b) with the correct commit boundary.
 
 **Checkpoint — Bundle A MVP**: US-1 delivered as a self-contained PR. SC-001 (F1 + F3 RESOLVED) and SC-004 (currency compliance) are satisfied after merge + the next audit sweep. Bundle B can now begin.
 
@@ -161,8 +246,9 @@ Single-module Go repository; four microservice packages share one `go.mod`, one 
 
 - **Setup (Phase 1)** — no dependencies; runs immediately on checkout.
 - **Foundational (Phase 2)** — depends on Setup; BLOCKS every user-story phase because it establishes the baseline-green invariant.
-- **User Story 1 / Bundle A (Phase 3)** — depends on Foundational; self-contained; MVP; commits as a standalone PR at T012.
-- **User Story 2 / Bundle B primary (Phase 4)** — depends on Foundational; runs on a tree that either has Bundle A merged (policy-preferred sequencing per `plan.md` §Bundle Sequencing) or directly on `main` if A has not yet landed (both are independently testable per spec §US-2 "Independent Test").
+- **Baseline Normalization (Phase 2.5)** — depends on Foundational; BLOCKS Phase 3 (Bundle A) because T007's 1-line `go.mod` delta assertion is physically achievable only on the post-2.5 baseline. Phase 2.5's commit rides INSIDE Bundle A's rebase-merged PR (not a separate PR — FR-051 per-PR atomicity preserved). Phase 2.5 does NOT block Phase 4 (Bundle B) because Bundle B's `go.mod` edit-surface is empty (FR-032 prohibits further `go.mod` edits in Bundle B); however, for audit-trail coherence Phase 2.5 lands before any Bundle B work touches the branch.
+- **User Story 1 / Bundle A (Phase 3)** — depends on Phase 2.5; self-contained; MVP; commits as T012 inside the Bundle A rebase-merged PR (which also contains the Phase 2.5 commit T002b).
+- **User Story 2 / Bundle B primary (Phase 4)** — depends on Foundational (Phase 2) and on Phase 2.5 being landed on the feature branch (audit-trail coherence; see above); runs on a tree that either has Bundle A merged (policy-preferred sequencing per `plan.md` §Bundle Sequencing) or directly on `main` if A has not yet landed (both are independently testable per spec §US-2 "Independent Test"). On the policy-preferred path, Phase 4 executes on `main` post-Bundle-A-merge, so the post-2.5 `go.mod` state is already baseline by construction.
 - **User Story 3 / Bundle B tripwire (Phase 5)** — depends on Phase 4 being feature-complete on the feature branch (the tripwire's clean-tree AC-1 assertion requires the post-sweep tree from Phase 4 to have `rg -c 'postgres:16' specs/` == 0 before T030 passes); TDD: T025/T026/T027 rehearsals run BEFORE T028/T029 target implementation.
 - **Bundle B final validation + commit (Phase 6)** — depends on Phase 4 AND Phase 5; single atomic PR per FR-051 + SC-008 + CQ-3 Option B + SC-007.
 - **Polish (Phase 7)** — depends on both Bundle A and Bundle B commits (T012 + T035); partially depends on post-merge audit-pipeline output (T036).
@@ -175,7 +261,7 @@ Single-module Go repository; four microservice packages share one `go.mod`, one 
 
 ### Within Each User Story
 
-- US-1: existing-test rehearsals (T003/T004) → Dockerfile bump (T005/T006) → `x/crypto` bump (T007/T008) → local gates (T009, escape-hatch T010) → SC-003 grep verify (T011) → atomic commit (T012).
+- US-1: Phase 2.5 baseline-tidy assertion (T002a) → Phase 2.5 commit + post-tidy gates (T002b) → existing-test rehearsals (T003/T004) → Dockerfile bump (T005/T006) → `x/crypto` bump on the post-2.5 baseline (T007/T008) → local gates (T009, escape-hatch T010) → SC-003 grep verify (T011) → atomic Bundle A commit (T012). Bundle A's rebase-merged PR preserves BOTH the Phase 2.5 commit (T002b) and the Phase 3 commit (T012); per-PR atomicity is honored by FR-051.
 - US-2: harness-preservation assertion (T013) + baseline system-test rehearsal (T014) → pin-flip (T015/T016/T017) → outside-`specs/` grep verify (T018) → PG18 system-test matrix (T019, surfacing-risk branch T020) → spec-tree sweep primary (T021) → self-reference rewrite (T022) → zero-allow-list grep verify (T023) → FR-022 evidence alignment (T024).
 - US-3: rehearsals FAIL before target implementation (T025/T026/T027) → target implementation (T028) → lint wiring (T029) → rehearsals PASS after implementation (T030).
 
@@ -215,18 +301,20 @@ Task: "AC-1 clean-tree PASS rehearsal (T027)"
 
 1. Complete Phase 1: Setup (T001).
 2. Complete Phase 2: Foundational baseline-green (T002).
-3. Complete Phase 3: US-1 / Bundle A (T003–T012) — single atomic PR.
-4. **STOP and VALIDATE**: CI green on Bundle A; CISO audit-sweep marks F1 + F3 RESOLVED on the next post-merge run.
-5. Deploy / ship Bundle A as the MVP. Currency-clock on F3 is stopped; EOL-clock on F1 is stopped.
+3. Complete Phase 2.5: Baseline Normalization (T002a / T002b).
+4. Complete Phase 3: US-1 / Bundle A (T003–T012) — single atomic PR that rebase-merges preserving BOTH the Phase 2.5 (T002b) and Phase 3 (T012) commits.
+5. **STOP and VALIDATE**: CI green on Bundle A; CISO audit-sweep marks F1 + F3 RESOLVED on the next post-merge run.
+6. Deploy / ship Bundle A as the MVP. Currency-clock on F3 is stopped; EOL-clock on F1 is stopped.
 
 ### Incremental Delivery (Bundle A → Bundle B)
 
 1. Setup + Foundational (Phases 1–2) — feature-branch green.
-2. Bundle A (Phase 3) — commit T012, open PR, merge; audit-sweep verifies SC-001 for F1 + F3.
-3. Bundle B primary (Phase 4) — on post-merge `main` (or directly on the feature branch), complete T013–T024.
-4. Bundle B tripwire (Phase 5) — TDD: T025/T026/T027 FAIL, T028/T029 land, T030 PASS.
-5. Bundle B final validation + commit (Phase 6) — T031–T035; single atomic PR opened and merged.
-6. Polish (Phase 7) — T036–T038; audit-sweep verifies SC-001 for F2 + F4; retrospective confirms SC-008 atomic-PR posture.
+2. Baseline Normalization (Phase 2.5) — T002a / T002b; feature-branch `go.mod` direct `require (` block now lists `openbao/openbao/api/v2` and `moby/moby/api` alongside `x/crypto`.
+3. Bundle A (Phase 3) — commit T012, open PR, merge; audit-sweep verifies SC-001 for F1 + F3. PR contains the Phase 2.5 commit (T002b) + the Phase 3 commit (T012), rebase-merged.
+4. Bundle B primary (Phase 4) — on post-merge `main` (or directly on the feature branch), complete T013–T024.
+5. Bundle B tripwire (Phase 5) — TDD: T025/T026/T027 FAIL, T028/T029 land, T030 PASS.
+6. Bundle B final validation + commit (Phase 6) — T031–T035; single atomic PR opened and merged.
+7. Polish (Phase 7) — T036–T038; audit-sweep verifies SC-001 for F2 + F4; retrospective confirms SC-008 atomic-PR posture.
 
 ### Parallel Team Strategy
 
@@ -240,7 +328,7 @@ This PRD is structured for a single Software Engineer executing phases sequentia
 - `[Story]` labels (`US1`/`US2`/`US3`) map to spec.md user-story priorities — all three are P1 in this PRD.
 - Every file-path reference in every task is cross-validated against `plan.md` §Project Structure (lines 91–107) and `plan.md` §Design Overview (lines 141–181). If a subsequent edit reveals a line-number drift (e.g., `Dockerfile:16` is not `FROM alpine:3.21 …`), the PE owns the re-plan per the Task Owner's re-plan ledger policy; the SE MUST bounce back to the PE rather than "guess and fix" the location.
 - The FR-031 escape hatch (T010) and the FR-021 surfacing-risk branch (T020) are conditional — they execute only on failure of the preceding gate. Unconditional execution of the escape-hatch path would violate the "silent downgrade prohibited" clause.
-- Commit after each completed phase at the Software Engineer's discretion OR accumulate Phase 4 + Phase 5 edits on the feature branch and commit them together in T035; the FR-051 / SC-008 atomicity invariant is enforced at PR-merge time (one PR per bundle), not at per-commit granularity.
+- Commit after each completed phase at the Software Engineer's discretion OR accumulate Phase 4 + Phase 5 edits on the feature branch and commit them together in T035; the FR-051 / SC-008 atomicity invariant is enforced at PR-merge time (one PR per bundle), not at per-commit granularity. **Exception for Phase 2.5 ↔ Phase 3**: Phase 2.5 (T002b) MUST be committed as a standalone commit BEFORE Phase 3 begins; Phase 3 (T012) MUST be a separate commit that does NOT include the Phase 2.5 promotions. Both commits ride inside the Bundle A rebase-merged PR. This commit boundary is what preserves FR-032's literal "single-direct-dep-line `go.mod` delta" reading on the F1/F3 commit.
 - Neither bundle introduces runtime telemetry, new interfaces, new packages, new CLI flags, new HTTP endpoints, new MCP tools, or schema changes. Any task touching those surfaces is out of scope and bounces back to the PE as a plan defect.
 
 *End of tasks.*

@@ -56,16 +56,38 @@ Expected: all four images (`client-auditor`, `client-admin`,
 
 ### Step 2: `golang.org/x/crypto` bump (FR-030, FR-032)
 
+> **Prerequisite — Phase 2.5 baseline normalization**: Before Step 2
+> runs, the feature branch MUST already contain the Phase 2.5 bare
+> `go mod tidy` commit (tasks.md T002b) that resolves the latent
+> `go.mod` classification drift inherited from the 008-openbao-
+> provider merge at `ef82327`. On that post-2.5 baseline, the direct
+> `require (` block in `go.mod` lists `github.com/moby/moby/api`,
+> `github.com/openbao/openbao/api/v2`, and `golang.org/x/crypto`
+> together (among others); the `x/crypto` line is at position `:31`
+> instead of the pre-2.5 `:29`. If your tree is missing the Phase
+> 2.5 commit, Step 2 will produce a multi-line `go.mod` delta (the
+> two promotions + the `x/crypto` bump) and T007's one-line
+> assertion will fail — STOP and run Phase 2.5 per tasks.md T002a /
+> T002b before retrying Step 2. Rationale and commit-boundary
+> invariant are in `plan.md` §"F0 — Baseline Normalization (Phase
+> 2.5)" and §"Bundle Sequencing & PR Shape".
+
 ```bash
 go get golang.org/x/crypto@latest
 go mod tidy
 git diff go.mod go.sum
 ```
 
-Expected `go.mod` change: the `golang.org/x/crypto v0.48.0` direct-dep
-line is replaced with the resolved version (`≥ v0.50.0`). `go.sum`
-churn on transitive deps (`golang.org/x/sys`, `golang.org/x/term`) is
-expected and in-scope. No other `go.mod` line may change.
+Expected `go.mod` change: exactly one line — the
+`golang.org/x/crypto v0.48.0` direct-dep line is replaced with the
+resolved version (`≥ v0.50.0`). The Phase 2.5 promotions
+(`openbao/openbao/api/v2`, `moby/moby/api`) MUST remain unchanged
+in this diff (they were already in the direct block from T002b's
+commit). `go.sum` churn on transitive deps driven by the `x/crypto`
+version bump — `golang.org/x/sys`, `golang.org/x/term`,
+`golang.org/x/net`, `golang.org/x/sync`, `golang.org/x/text` — is
+expected and in-scope. No other `go.mod` line may change in this
+commit.
 
 Verify the bump is policy-compliant:
 
@@ -111,25 +133,41 @@ quirk):
 
 ### Step 4: Commit and open Bundle A PR
 
-Bundle A diff set (expected):
+Bundle A PR diff set (expected — aggregate of the Phase 2.5 commit
+and the Phase 3 commit, both preserved by rebase-merge):
 
-- `Dockerfile`: 1 line.
-- `go.mod`: 1 line.
-- `go.sum`: transitive churn (unbounded, but MUST be mechanical
-  `go mod tidy` output — no unrelated module edits).
+- `Dockerfile`: 1 line (Phase 3 commit only).
+- `go.mod`: ~5 lines aggregate across the 2 commits (2 promotions
+  in Phase 2.5 commit T002b + 2 block-boundary lines + 1
+  `x/crypto` version line in Phase 3 commit T012).
+- `go.sum`: ~20-30 lines aggregate across the 2 commits — Phase
+  2.5 adds hash lines for `fatih/color`, `go-test/deep`,
+  `hashicorp/go-hclog`, `mattn/go-colorable`, `mattn/go-isatty`;
+  Phase 3 adds/updates hash lines for `x/sys`, `x/term`, `x/net`,
+  `x/sync`, `x/text` (all mechanical `go mod tidy` output — no
+  unrelated module edits).
 
-Commit message shape (reviewable — not normative):
+Commit message shape (Phase 3 commit — T012 — reviewable, not
+normative; the Phase 2.5 commit T002b has its own message per
+tasks.md T002b):
 
 ```
 feat(009-dependency-audit-remediation): Bundle A — alpine 3.21 → 3.23 + x/crypto v0.48.0 → v0.50.0
 
 - FR-010: Dockerfile runtime base → alpine:3.23 (board CQ-1).
 - FR-030: golang.org/x/crypto direct dep → v0.50.0+.
-- FR-032: go mod tidy churn on transitive deps (x/sys, x/term).
+- FR-032: go mod tidy churn on transitive deps (x/sys, x/term, x/net, x/sync, x/text).
+- Phase 2.5 indirect→direct promotions landed separately in the prior commit (chore: normalize go.mod/go.sum — indirect→direct promotions from 008 merge).
 - All gates green: fmt, lint, test-unit, test-system, vulncheck.
 - Closes F1 (CISO Dependency Audit).
 - Closes F3 (CISO Dependency Audit).
 ```
+
+Open the PR with rebase-merge configured (so both commits are
+preserved in `main` history per `plan.md` §"Bundle Sequencing & PR
+Shape"). The PR description MUST explicitly reference the
+Phase 2.5 commit and explain the latent 008 drift so reviewers can
+reason about the per-commit `go.mod` split.
 
 ---
 
@@ -433,8 +471,18 @@ The Bundle A and Bundle B PR diffs MUST NOT include:
 - Any edit under `deploy/kustomize/**` (F5 out-of-scope).
 - Any edit to `tests/system/openbao_helpers_test.go` (F6
   out-of-scope).
-- Any edit to `go.mod` beyond the single `golang.org/x/crypto` line
-  (FR-032).
+- Any edit to `go.mod` beyond (a) the single `golang.org/x/crypto`
+  version-bump line in the Phase 3 commit (FR-032 literal reading)
+  and (b) the two mechanical indirect→direct promotions in the
+  Phase 2.5 commit (`github.com/openbao/openbao/api/v2` and
+  `github.com/moby/moby/api`, captured as the standalone
+  baseline-normalization commit T002b per `plan.md` §"F0 —
+  Baseline Normalization (Phase 2.5)"). Any *other* `go.mod` edit
+  — including but not limited to new direct deps, version changes
+  on any module other than `x/crypto`, or manual
+  `// indirect` ↔ direct flips that diverge from bare `go mod
+  tidy` output — is out-of-scope and must be rejected at code
+  review.
 - Any toolchain bump (e.g., `golang:1.26-alpine` → later; FR-012
   carve-out).
 - Any docs churn, refactor, or feature work unrelated to F1–F4
