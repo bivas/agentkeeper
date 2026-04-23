@@ -33,7 +33,7 @@ Single-module Go repository; four microservice packages share one `go.mod`, one 
 
 **Purpose**: Pre-flight checks so the Bundle A and Bundle B runbooks in `quickstart.md` can proceed without environment drift.
 
-- [ ] T001 Pre-flight check: confirm HEAD is on branch `009-dependency-audit-remediation` cut from `main @ ef82327` with a clean working tree; confirm pinned toolchain installed via `make tools` (populates `.cache/tools/bin/` with `goimports`, `golangci-lint`, `govulncheck`, `kustomize`); confirm `rg` (ripgrep) is on `$PATH` (required by FR-042 verification and the FR-043 tripwire per `contracts/spec-pg-version-check.md` §2); confirm Docker daemon is reachable for `docker build` and Testcontainers (per `quickstart.md` §Prerequisites).
+- [X] T001 Pre-flight check: confirm HEAD is on branch `009-dependency-audit-remediation` cut from `main @ ef82327` with a clean working tree; confirm pinned toolchain installed via `make tools` (populates `.cache/tools/bin/` with `goimports`, `golangci-lint`, `govulncheck`, `kustomize`); confirm `rg` (ripgrep) is on `$PATH` (required by FR-042 verification and the FR-043 tripwire per `contracts/spec-pg-version-check.md` §2); confirm Docker daemon is reachable for `docker build` and Testcontainers (per `quickstart.md` §Prerequisites).
 
 ---
 
