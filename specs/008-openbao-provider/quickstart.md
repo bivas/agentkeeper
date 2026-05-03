@@ -31,7 +31,7 @@ The broker is the **last** service in the dependency chain: it calls
 `session-manager` (token → client identity), `client-admin` (path-rule
 RBAC), and OpenBao (secret retrieval) on every request. Before running
 `./bin/secret-broker` you need all three upstreams reachable, plus the
-Postgres 16 instance that `session-manager` and `client-admin` use for
+Postgres 18 instance that `session-manager` and `client-admin` use for
 their schemas (each service owns its own logical database — see §0(a)).
 The recommended dev topology below mirrors what the system tests boot
 (see `tests/system/us_openbao_broker_boundary_test.go` and
@@ -53,7 +53,7 @@ walkthrough. Alternate deployments are fine so long as:
 - OpenBao is reachable on `http://127.0.0.1:8200` with a token that
   can write under the `secret/` KV v2 mount.
 
-#### (a) Postgres 16
+#### (a) Postgres 18
 
 Both `session-manager` and `client-admin` auto-migrate their schemas
 on startup (see `migrate_on_start: true` in
