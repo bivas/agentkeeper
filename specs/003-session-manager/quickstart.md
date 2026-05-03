@@ -5,7 +5,7 @@
 ## Prerequisites
 
 - Go 1.26+ installed
-- PostgreSQL 16+ running (local or container)
+- PostgreSQL 18+ running (local or container)
 - `golangci-lint` installed
 - `goimports` installed
 - `govulncheck` installed
