@@ -220,7 +220,7 @@ HTTP timeout (`SessionManagerConfig.Timeout`).
 1. Reads `${PROVIDER:-file}`.
 2. If `file`, returns 0 silently.
 3. If `openbao`, prints `>> ERROR: PROVIDER=openbao is reserved for
-   the in-cluster OpenBao bring-up tracked under issue AGE-10
+   the in-cluster OpenBao bring-up tracked under issue AGE-7
    (FR-082). Set PROVIDER=file (default) for this feature's in-scope
    file-provider path.` to stderr and exits 1.
 4. Any other value: prints an "invalid PROVIDER" diagnostic listing
@@ -388,17 +388,21 @@ namespace exists immediately after cluster create, via
 `kubectl --context kind-${KIND_CLUSTER_NAME} create namespace
 agentkeeper --dry-run=client -o yaml | kubectl apply -f -`. Every
 service base also pins `namespace: agentkeeper` in its
-`kustomization.yaml`, AND the new top-level
-`deploy/kustomize/agentkeeper/` kustomization root explicitly lists
-a `namespace.yaml` resource so a `kubectl apply -k
-deploy/kustomize/agentkeeper` from a non-Kind context still
-provisions the namespace.
+`kustomization.yaml`, AND the Kind aggregation overlay
+`deploy/kustomize/dev/kind/kustomization.yaml` pins
+`namespace: agentkeeper` at the overlay level (per
+`contracts/kustomize-layout.md` §4) so a `kubectl apply -k
+deploy/kustomize/dev/kind/` (or `make kind-deploy-stack`) carries
+the namespace pin into every composed resource. No separate
+`deploy/kustomize/agentkeeper/` aggregation root is introduced —
+the `dev/kind/` overlay is the single Kind aggregation entry point
+(LLD-1 reconciliation per Track B Finding 3).
 
 **Rationale**: Belt-and-braces — the namespace is created both
 imperatively (via `kind-create`) and declaratively (via the
-top-level kustomization). Either mechanism alone would be brittle:
-imperative-only fails for non-Kind contexts; declarative-only races
-the apply on a fresh cluster.
+overlay's `namespace:` pin). Either mechanism alone would be
+brittle: imperative-only fails for non-Kind contexts; declarative-
+only races the apply on a fresh cluster.
 
 **Alternatives considered**:
 

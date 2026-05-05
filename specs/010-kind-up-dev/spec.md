@@ -48,7 +48,7 @@ Board approval `71d6ab1a-bf66-4898-9ebe-ae21542a0307`
   - US-1 / US-2 / US-4 / US-5 / US-6 are in scope as P1/P2/P3.
   - US-3 (OpenBao end-to-end) is OUT OF SCOPE per Q3=B; it is preserved
     as a "phased follow-up" reference but does NOT contribute a story
-    here. The follow-up issue (FR-G2 / AGE-10) will own its own user
+    here. The follow-up issue (FR-G2 / AGE-7) will own its own user
     story when picked up.
 -->
 
@@ -508,7 +508,7 @@ Additional edge cases:
 - **FR-080**: The `PROVIDER` Make variable MUST exist from day one of
   this feature. Setting `PROVIDER=file` (the default) MUST execute
   the in-scope bring-up. Setting `PROVIDER=openbao` MUST exit with
-  a clear diagnostic pointing at the follow-up issue (FR-G2 / AGE-10),
+  a clear diagnostic pointing at the follow-up issue (FR-G2 / AGE-7),
   not silently fall back to `PROVIDER=file`.
 - **FR-081**: A follow-up issue MUST be opened (per FR-G1 of the PRD)
   to track the long-term `agentkeeper` operator that will eventually
