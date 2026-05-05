@@ -31,9 +31,15 @@ binaries + `rg` on `$PATH`).
 ## 3. Inputs
 
 - **Scan root**: `specs/` (relative to repository root).
-- **Pattern**: the literal string `postgres`:`16` (no regex
-  metacharacters). This matches both the bare `postgres`:`16` tag and
-  the `postgres`:`16-alpine` tag via the shared `postgres`:`16` prefix.
+- **Pattern**: the **11-byte contiguous string `postgres`:`16`** (no
+  regex metacharacters; the byte-count and "contiguous" qualifier
+  are inline so a reviewer cannot interpret the surrounding markdown
+  backticks as part of the pattern). The markdown backticks rendering
+  this token throughout the contract document are NOT part of the
+  literal — the tripwire scans for the 11-byte byte-sequence `p`,
+  `o`, `s`, `t`, `g`, `r`, `e`, `s`, `:`, `1`, `6` only. The pattern
+  matches both the bare `postgres`:`16` tag and the
+  `postgres`:`16-alpine` tag via the shared 11-byte prefix.
 - **Exclusion at launch**: none. The target starts with zero
   allow-list entries per SC-006.
 - **Future allow-list entries**: MAY be added narrowly as
@@ -116,7 +122,9 @@ path (including the failure path). No side effects are permitted.
 ## 9. Error handling
 
 - **Raw `rg` exit-code semantics** (the target MUST treat these
-  literally, NOT the reverse):
+  literally, NOT the reverse). All three branches dispatch on the
+  raw exit code returned by `rg` when it scans `specs/` for the
+  **11-byte contiguous string `postgres`:`16`** defined in §3:
   - `0` — one or more matches found in the scanned tree.
   - `1` — no match in the scanned tree (clean tree).
   - `>1` (typically `2`) — `rg` internal error (permission denied on
@@ -124,11 +132,24 @@ path (including the failure path). No side effects are permitted.
     symlink target, etc.).
 - The target MUST distinguish all three cases and MUST NOT collapse
   the `>1` error branch into the "clean tree" branch. The naïve
-  `if rg -l 'postgres`:`16' specs/; then FAIL; fi` pattern is
+  `if rg -l <pattern> specs/; then FAIL; fi` pattern is
   **prohibited** for this target: it treats `rg` exits `1` AND `>1`
   uniformly as the shell-false branch, so an `rg` internal error
   falls through as if the tree were clean. The canonical recipe MUST
-  instead capture `rg`'s exit code and dispatch on it, e.g.:
+  instead capture `rg`'s exit code and dispatch on it. The
+  illustrative recipe block below shows the dispatch shape — note
+  that within the markdown source the pattern is rendered with the
+  backtick-split form (`` `postgres`:`16` ``) so the contract
+  document itself does not contain the contiguous 11-byte literal
+  (FR-042 / SC-006); the actual `Makefile` recipe at `Makefile:168`
+  uses the **11-byte contiguous string `postgres`:`16`** defined in §3,
+  not the backtick-split rendering shown here:
+
+  <!-- NOTE: backticks in the example below are markdown rendering,
+  not part of the literal pattern. The actual Makefile recipe scans
+  for the 11-byte byte-sequence p, o, s, t, g, r, e, s, :, 1, 6 per
+  §3; this example uses backtick-split form so the contract file
+  itself stays FR-042-clean. -->
 
   ```bash
   rg -l 'postgres`:`16' specs/; rc=$?

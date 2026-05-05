@@ -375,10 +375,15 @@ make spec-pg-version-check
 echo "exit=$?"    # expect: exit=0
 ```
 
-Dirty-tree assertion (temporarily add a bogus reference and revert):
+Dirty-tree assertion (temporarily add a bogus reference and revert).
+The `printf` builds the contiguous 11-byte `postgres`:`16` literal at
+runtime — splitting the format string across the format and the
+argument keeps this `quickstart.md` source FR-042-clean while still
+appending the byte sequence the tripwire searches for, so the
+rehearsal observably trips the gate (Q-002 fix; Re-Plan Cycle 1):
 
 ```bash
-echo 'postgres`:`16-alpine' >> specs/002-client-admin/plan.md
+printf 'postgres%s\n' ':16-alpine' >> specs/002-client-admin/plan.md
 make spec-pg-version-check    # expect: non-zero, names specs/002-client-admin/plan.md
 git checkout -- specs/002-client-admin/plan.md
 ```
@@ -404,13 +409,20 @@ Expected: all five exit 0.
 Verify the success criteria:
 
 ```bash
-# SC-003 — negative greps
-! git grep -n 'alpine:3\.21' Dockerfile
-! git grep -n 'alpine:3\.22' Dockerfile
-! git grep -n 'postgres`:`16' internal/ tests/ deploy/ docs/
-! rg -q 'postgres`:`16' specs/    # After Step 4 lands, the PRD's own narrative
-                                # references are rewritten; this matches the
-                                # tripwire's own posture (zero allow-list).
+# SC-003 — negative greps. Q-003 (Re-Plan Cycle 1) replaces the prior
+# backtick-split shell-quoted forms ('postgres`:`16') with a regex
+# form whose runtime-evaluated pattern equals the 11-byte literal
+# `postgres`:`16` (the character-class `[6]` matches just the byte
+# `6`, so the pattern matches `postgres`:`16` exactly and catches
+# `postgres`:`16-alpine` via prefix). The markdown source bytes here
+# (`postgres:1[6]`) do NOT contain the contiguous 11-byte literal,
+# so this verification block does not itself trip the tripwire on
+# `quickstart.md`. See `plan.md` §"Cycle 1 SE deviation note" for
+# the full rationale (the originally-proposed literal form
+# `'postgres`:`16'` was rejected because it would re-introduce the
+# contiguous literal under `specs/`, violating FR-042 / SC-006).
+! git grep -nE 'postgres:1[6]' internal/ tests/ deploy/ docs/
+! rg -nq 'postgres:1[6]' specs/
 
 # SC-004 — x/crypto currency
 go list -m -u golang.org/x/crypto
