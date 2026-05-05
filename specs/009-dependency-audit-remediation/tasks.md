@@ -5,6 +5,26 @@ description: "Task list for Dependency Audit Remediation (F1–F4)"
 
 # Tasks: Dependency Audit Remediation (F1–F4)
 
+> **Cycle 2 amendment — 2026-05-05 (post-PR-20 review).** Per direct
+> human direction, the **F4 CI tripwire (`make spec-pg-version-check`)
+> and US-3 are WITHDRAWN**. All tasks tagged `US3` (FR-043 tripwire
+> deliverables — Phase 4 T013–T021 contract, Phase 5 T022–T031 Makefile
+> target + lint wiring, and Phase 8 Cycle 1 V1 stored system test
+> T039–T043 / T046–T049 / T052) are marked **WITHDRAWN** and considered
+> non-deliverables for the post-Cycle-2 PR. Their original entries are
+> preserved below as historical record. The Cycle 2 deliverable surface
+> on this branch is:
+>
+> - **Removed** the `Makefile` `spec-pg-version-check` target and its
+>   `lint` prerequisite.
+> - **Deleted** `tests/system/spec_pg_version_check_test.go`.
+> - **Deleted** `contracts/spec-pg-version-check.md`.
+>
+> The post-Cycle-2 verification gate is the FR-060 canonical literal
+> `make fmt && make lint && make test && make vulncheck`, all exit 0.
+> F1, F2, F3, and the F4 prescriptive 18-ref spec sweep + FR-022
+> evidence closure remain landed and unchanged.
+
 **Input**: Design documents from `/specs/009-dependency-audit-remediation/`
 **Prerequisites**: `plan.md` (required), `spec.md` (required for user stories), `research.md`, `data-model.md` (stub — hygiene PRD, no new entities), `contracts/spec-pg-version-check.md`, `quickstart.md`
 

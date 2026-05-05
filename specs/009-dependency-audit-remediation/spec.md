@@ -1,5 +1,27 @@
 # Feature Specification: Dependency Audit Remediation (F1–F4)
 
+> **Cycle 2 amendment — 2026-05-05 (post-PR-20 review).** Per direct human
+> direction, the **F4 CI tripwire (`make spec-pg-version-check`) and US-3
+> are WITHDRAWN** from this PRD. Codex review on PR #20 flagged a
+> soundness gap in the `rg`-based scan (default `rg` skips hidden /
+> ignored files, allowing fixture placement to bypass the gate); rather
+> than harden the target, the human chose to remove it entirely. The
+> withdrawal is surgical:
+>
+> - **FR-043** is withdrawn — see `~~FR-043~~` strike below.
+> - **US-3** is withdrawn — see `~~### User Story 3~~` strike below.
+> - **SC-005** US-3 sub-clause is withdrawn; F1/F2 (US-1/US-2) Testcontainers coverage is preserved.
+> - **SC-007** is withdrawn (no tripwire deliverable to enforce).
+> - **Key Entities** "Repository `Makefile` + CI gate wiring" entry is withdrawn.
+> - The Cycle 1 V1 stored Go system test (`tests/system/spec_pg_version_check_test.go`) and the `contracts/spec-pg-version-check.md` contract are removed.
+> - F1, F2, F3, F4 (the prescriptive 18-ref spec sweep) and the
+>   speckit-integrity gap closure (FR-022) all remain in scope and
+>   unchanged.
+>
+> Cycle 1 prose below that references the tripwire is preserved as a
+> historical record; the canonical scope envelope for the
+> post-Cycle-2 PRD is this amendment block.
+
 **Feature Branch**: `009-dependency-audit-remediation`
 **Created**: 2026-04-21
 **Status**: Draft
@@ -157,7 +179,11 @@ as exercised by `deploy/postgres-init/01-create-admin-db.sh`).
 
 ---
 
-### User Story 3 — Future PG16 re-introductions in `specs/` fail CI loud (Priority: P1)
+### ~~User Story 3 — Future PG16 re-introductions in `specs/` fail CI loud~~ *(WITHDRAWN — Cycle 2)*
+
+*Withdrawn per direct human direction post-PR-20 review. Original story preserved below as historical record; not part of the post-Cycle-2 scope envelope.*
+
+### ~~User Story 3 — Future PG16 re-introductions in `specs/` fail CI loud~~ (Priority: P1)
 
 A future Spec Writer drafting `specs/NNN-…` reaches for a `postgres`:`16`
 image tag out of muscle memory or copy-paste from a historical branch.
@@ -296,7 +322,7 @@ structural guarantee, not just the Makefile target.
 - **FR-042**: After the sweep, `rg -c 'postgres`:`16' specs/` MUST return
   **zero**. There is no permitted historical-narrative exception
   (board-amended CQ-2).
-- **FR-043**: A CI tripwire `make spec-pg-version-check` MUST be added
+- ~~**FR-043**~~ *(WITHDRAWN — Cycle 2 — see top-of-file amendment block)*: A CI tripwire `make spec-pg-version-check` MUST be added
   in the same PR as the Bundle B sweep (board-amended CQ-3 Option B).
   The target MUST fail non-zero with a human-readable message when
   `rg 'postgres`:`16' specs/` matches (raw `rg` exit `0`); it MUST also
@@ -363,7 +389,7 @@ new persistent records. The artifacts modified are purely build-time
   `specs/008-openbao-provider/tasks.md`,
   `specs/008-openbao-provider/quickstart.md`)** — 5 files / 18 refs;
   sole surface for F4 prescriptive sweep.
-- **Repository `Makefile` + CI gate wiring** — new
+- ~~**Repository `Makefile` + CI gate wiring**~~ *(WITHDRAWN — Cycle 2)*: new
   `spec-pg-version-check` target and its wiring into `make lint` (or an
   equivalent blocking CI gate); sole surface for FR-043 (CQ-3 Option B).
 
@@ -386,17 +412,17 @@ new persistent records. The artifacts modified are purely build-time
   `go list -m -u golang.org/x/crypto` reports no newer minor update
   available (or, under the FR-031 escape hatch, reports only a patch
   bump and references the filed follow-up issue).
-- **SC-005**: Each of the three user stories has at least one
-  passing end-to-end system test using Testcontainers on the feature
-  branch (per constitution Principle I): US-1 and US-2 are covered by
-  the existing Testcontainers suites running against the bumped
-  Alpine / PG18 bases; US-3 is covered by a repository-level CI
-  assertion that the `make spec-pg-version-check` target blocks a
-  deliberately-introduced `postgres`:`16` reference.
+- **SC-005** *(amended — Cycle 2)*: Each of the **two** in-scope user
+  stories (US-1, US-2) has at least one passing end-to-end system test
+  using Testcontainers on the feature branch (per constitution
+  Principle I); US-1 and US-2 are covered by the existing
+  Testcontainers suites running against the bumped Alpine / PG18
+  bases. The original US-3 sub-clause is **withdrawn** along with US-3
+  itself (see top-of-file amendment block).
 - **SC-006**: 100 % of the 18 `postgres`:`16` references in the five
   spec files are rewritten by the Bundle B sweep. No historical-narrative
   exception is preserved; no allow-list entry is added.
-- **SC-007**: The Bundle B PR contains the `make spec-pg-version-check`
+- ~~**SC-007**~~ *(WITHDRAWN — Cycle 2)*: The Bundle B PR contains the `make spec-pg-version-check`
   deliverable (Makefile target + CI gate wiring) — there is no separate
   follow-up sub-issue for the tripwire. [AGE-410](/AGE/issues/AGE-410)
   remains `cancelled` as superseded by CQ-3 Option B.

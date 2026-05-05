@@ -1,5 +1,32 @@
 # Implementation Plan: Dependency Audit Remediation (F1–F4)
 
+> **Cycle 2 amendment — 2026-05-05 (post-PR-20 review).** Per direct
+> human direction, the **F4 CI tripwire (`make spec-pg-version-check`)
+> and US-3 are WITHDRAWN** from this plan. Codex review on PR #20
+> flagged a soundness gap in the `rg`-based scan (default `rg` skips
+> hidden / ignored files, allowing fixture placement to bypass the
+> gate); rather than harden the target, the human chose to remove it
+> entirely. Withdrawal scope:
+>
+> - The `Makefile` `spec-pg-version-check` target is removed and its
+>   `lint` prerequisite is removed.
+> - `tests/system/spec_pg_version_check_test.go` (Cycle 1 V1 stored
+>   system test) is deleted.
+> - `contracts/spec-pg-version-check.md` is deleted.
+> - All Phase 4 (T013–T021) and Phase 5 (T022–T031) tasks tied solely
+>   to the tripwire are marked **WITHDRAWN** in `tasks.md`.
+> - Bundle B's atomic envelope shrinks to F2 + F4 spec sweep +
+>   FR-022 evidence closure only (no tripwire); `pgcontainer.go` PG18
+>   pin and the 18-ref blanket sweep remain landed.
+> - F1 (Bundle A — alpine 3.21→3.23) and F3 (`x/crypto` v0.50.0) are
+>   untouched.
+> - `make fmt && make lint && make test && make vulncheck` (FR-060
+>   canonical literal) MUST still pass on the post-Cycle-2 tree.
+>
+> Cycle 1 prose below referencing the tripwire is preserved as
+> historical record; the canonical scope envelope post-Cycle-2 is this
+> amendment block.
+
 <!-- pe-cycle-1-sentinel: 2026-05-04T13:58Z -->
 
 
