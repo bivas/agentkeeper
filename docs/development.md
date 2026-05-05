@@ -52,7 +52,7 @@ kind load docker-image client-auditor:latest client-admin:latest \
   session-manager:latest secret-broker:latest --name agentkeeper
 
 # Apply manifests
-kubectl apply -k deploy/kustomize/base                 # client-auditor
+kubectl apply -k deploy/kustomize/client-auditor/base  # client-auditor
 kubectl apply -k deploy/kustomize/client-admin/base    # client-admin
 kubectl apply -k deploy/kustomize/session-manager/base # session-manager
 kubectl apply -k deploy/kustomize/secret-broker/base   # secret-broker
