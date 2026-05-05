@@ -51,17 +51,17 @@ artifact (Track B Finding 4); no board approval is created here.
 
 **F-T5A (Track A · MEDIUM) and B-1 (Track B · HIGH) — Phase 1 contracts listing and on-disk contract set.** The on-disk contract set is now exactly `audit-http-sink.md`, `kustomize-layout.md`, `make-target-contract.md` (the speculative `contracts/make-targets.md` and `contracts/service-config.md` files are no longer present in the working tree). `plan.md` §Documentation block + §Phase 1 Contracts subsection now list those three contracts and ONLY those three; `kustomize-layout.md` is now explicitly enumerated as the authoritative reference for FR-020…FR-027 and FR-040…FR-043. The per-service `auditor.*` config block (FR-060) is authoritatively documented in `audit-http-sink.md` §5 (the package that owns the wire format also owns the configuration surface) — no separate `service-config.md` exists.
 
-**F-T6A (Track A · MEDIUM) — Test file names pinned to the contract set.** Plan and research now use the canonical names from `contracts/make-target-contract.md` §"Test mapping" and `contracts/audit-http-sink.md` §8:
+**F-T6A (Track A · MEDIUM) — Test file names pinned across plan, research, contracts, and data-model.** LLD-0 had a name drift: the plan's `tests/system/kind/` block used the longer, narrative names `us3_kind_wait_recovery_test.go` / `us4_kind_down_idempotent_test.go` / `us5_manifest_regression_matrix_test.go` while `contracts/make-target-contract.md` and `contracts/kustomize-layout.md` used the shorter `us3_wait_diagnostics_test.go` / `us4_idempotent_down_test.go` / `us5_manifest_regression_test.go`; `data-model.md` followed the contract names. LLD-1 chose the **plan's narrative names** as canonical (they are more descriptive of what each test asserts and the `_matrix_` suffix on US-5 is informative for a six-row regression fixture) and reconciled the contracts + data-model **up** to that choice:
 
-| Story | Canonical name |
-|-------|----------------|
-| US-1 | `tests/system/kind/us1_kind_up_smoke_test.go` |
-| US-2 | `tests/system/us2_audit_http_sink_test.go` (`//go:build system`, default gate — see F-T1A) |
-| US-3 | `tests/system/kind/us3_kind_wait_recovery_test.go` (was `us3_wait_diagnostics_test.go` in LLD-0) |
-| US-4 | `tests/system/kind/us4_kind_down_idempotent_test.go` (was `us4_idempotent_down_test.go` in LLD-0) |
-| US-5 | `tests/system/kind/us5_manifest_regression_matrix_test.go` (was `us5_manifest_regression_test.go` in LLD-0) |
+| Story | Canonical name (LLD-1) | LLD-0 sources of drift |
+|-------|------------------------|------------------------|
+| US-1 | `tests/system/kind/us1_kind_up_smoke_test.go` | (no drift — both plan + contracts agreed) |
+| US-2 | `tests/system/us2_audit_http_sink_test.go` (`//go:build system`, default gate — see F-T1A) | plan + data-model said `tests/system/us2_audit_http_sink_test.go`; `contracts/audit-http-sink.md` §8 said `tests/system/kind/us2_demo_flow_audit_test.go` (rejected — see F-T1A) |
+| US-3 | `tests/system/kind/us3_kind_wait_recovery_test.go` | plan said `us3_kind_wait_recovery_test.go`; contracts said `us3_wait_diagnostics_test.go` |
+| US-4 | `tests/system/kind/us4_kind_down_idempotent_test.go` | plan said `us4_kind_down_idempotent_test.go`; contracts said `us4_idempotent_down_test.go` |
+| US-5 | `tests/system/kind/us5_manifest_regression_matrix_test.go` | plan said `us5_manifest_regression_matrix_test.go`; contracts + data-model said `us5_manifest_regression_test.go` |
 
-Updated artefacts: `plan.md` (§Project Structure `tests/system/kind/` block); `research.md` (§R7 diagnostic table footer).
+Updated artefacts in this cycle: `contracts/make-target-contract.md` (Diagnostic Format footer + Cross-target invariants + Test mapping table — all LLD-0 short names → canonical long names), `contracts/kustomize-layout.md` §9 (US-5 row), `data-model.md` §Validation rules (US-5 reference). `plan.md` §Project Structure and `research.md` §R7 are already canonical from LLD-0.
 
 **F-T7A (Track A · LOW/MEDIUM) — `kind-deploy-stack` effect.** Pinned to a single `kubectl apply -k deploy/kustomize/dev/kind/` against the aggregation overlay (which composes `postgres/base` + four service bases + `dev/db-secrets/base` via `resources:`). This is the single canonical shape across `plan.md` §Decision 1 + §Project Structure narrative and `contracts/make-target-contract.md` §`kind-deploy-stack`. The earlier-drafted multi-apply variant was dropped together with the speculative `agentkeeper/` aggregation root.
 
