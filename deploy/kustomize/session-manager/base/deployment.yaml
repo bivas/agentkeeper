@@ -13,6 +13,8 @@ spec:
     metadata:
       labels:
         app: session-manager
+        role: broker-client
+        agentkeeper.io/role: internal-service
     spec:
       securityContext:
         runAsNonRoot: true
@@ -22,6 +24,7 @@ spec:
       containers:
         - name: session-manager
           image: session-manager:latest
+          imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

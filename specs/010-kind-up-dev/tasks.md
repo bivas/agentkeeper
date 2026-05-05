@@ -108,7 +108,7 @@ returns 2xx within 1 s (SC-002).
 
 > **Write the failing system test first; verify FAIL before implementation.**
 
-- [ ] T010 [P] [US1] Add failing system test
+- [X] T010 [P] [US1] Add failing system test
   `tests/system/kind/us1_kind_up_smoke_test.go` (`//go:build kind`)
   asserting: (a) `make kind-up` from a clean Kind cluster state exits 0;
   (b) `kubectl --context kind-agentkeeper -n agentkeeper get pods`
@@ -125,24 +125,24 @@ returns 2xx within 1 s (SC-002).
 
 #### Make / Kind contract layer (FR-A; `make-target-contract.md`)
 
-- [ ] T011 [US1] Create `kind/cluster.yaml` — Kind v1alpha4
+- [X] T011 [US1] Create `kind/cluster.yaml` — Kind v1alpha4
   single-node cluster spec, no extra mounts, no extra port mappings
   (the file-provider path needs no host-port maps; ports come from
   `make kind-port-forward`) (FR-001; R1).
-- [ ] T012 [P] [US1] Create `kind/scripts/lib.sh` — shared bash helpers:
+- [X] T012 [P] [US1] Create `kind/scripts/lib.sh` — shared bash helpers:
   `kubectl_wrap` (auto-injects `--context kind-${KIND_CLUSTER_NAME}` +
   `-n ${KB_NAMESPACE}`), `ensure_namespace`, `assert_provider()` (R6 —
   silent return for `PROVIDER=file`, exit 1 with the literal AGE-7 /
   FR-082 diagnostic for `PROVIDER=openbao`, exit 64 for any other
   value), and `parse_duration` (R7 millisecond-format helper). All
   functions `set -euo pipefail`-safe.
-- [ ] T013 [P] [US1] Create `kind/scripts/preflight.sh` — verify
+- [X] T013 [P] [US1] Create `kind/scripts/preflight.sh` — verify
   `docker` ≥ 20.10, `kind` ≥ 0.20, `kubectl` ≥ 1.29, `bash` ≥ 4,
   `make` present; exit non-zero with a one-line diagnostic naming
   the missing tool when any check fails (`make-target-contract.md`
   Global preconditions). Sourced (or `bash`-invoked) by every kind
   Make target.
-- [ ] T014 [P] [US1] Create `kind/scripts/wait.sh` — ordered readiness
+- [X] T014 [P] [US1] Create `kind/scripts/wait.sh` — ordered readiness
   loop `postgres → client-admin → session-manager → secret-broker →
   client-auditor`, per-step `kubectl rollout status` (StatefulSet for
   postgres, Deployments for the rest), per-milestone progress line
@@ -152,7 +152,7 @@ returns 2xx within 1 s (SC-002).
   naming the failing resource (FR-007 / R7;
   `make-target-contract.md` §kind-wait + Diagnostic Format).
   Standalone-runnable (FR-007).
-- [ ] T015 [P] [US1] Create `kind/scripts/diagnose.sh` — pod-state →
+- [X] T015 [P] [US1] Create `kind/scripts/diagnose.sh` — pod-state →
   root-cause-class table covering ALL seven classes from
   `make-target-contract.md` Diagnostic Format
   (`image-pull-backoff`, `pending-pvc`, `missing-secret`,
@@ -161,24 +161,24 @@ returns 2xx within 1 s (SC-002).
   (`<kind>/<name> failed reason: <class> next: <command>`).
   This script is the source of truth that US-3 and US-5 system
   tests regex-assert against.
-- [ ] T016 [P] [US1] Create `kind/scripts/status.sh` — one-shot
+- [X] T016 [P] [US1] Create `kind/scripts/status.sh` — one-shot
   Deployments / StatefulSets / PVCs / Services health table for
   `${KB_NAMESPACE}`; exit 0 only when every Deployment is
   `Available`, every StatefulSet has `readyReplicas == replicas`,
   every PVC `Bound`, every Service has ≥ 1 Endpoint (FR-009;
   `make-target-contract.md` §kind-status).
-- [ ] T017 [P] [US1] Create `kind/scripts/port-forward.sh` — four
+- [X] T017 [P] [US1] Create `kind/scripts/port-forward.sh` — four
   background `kubectl port-forward` children for broker:8080,
   admin:8081, session:8082, auditor:8088, with SIGINT / SIGTERM
   trap that kills the entire process group (no orphaned forwards
   on Ctrl-C) (FR-010; R10; `make-target-contract.md`
   §kind-port-forward).
-- [ ] T018 [P] [US1] Create `kind/scripts/deploy-stack.sh` —
+- [X] T018 [P] [US1] Create `kind/scripts/deploy-stack.sh` —
   `assert_provider`, `ensure_namespace`, then
   `kubectl apply -k deploy/kustomize/dev/kind/`. Surface the raw
   `kubectl` error verbatim on failure (`make-target-contract.md`
   §kind-deploy-stack).
-- [ ] T019 [US1] Edit `Makefile` — add the twelve `kind-*` targets +
+- [X] T019 [US1] Edit `Makefile` — add the twelve `kind-*` targets +
   the opt-in `test-kind` target (FR-002 / FR-003 / FR-006 / FR-008
   / FR-009 / FR-010 / R1):
   - `kind-create` — calls `kind/scripts/preflight.sh` + `kind create
@@ -216,38 +216,38 @@ returns 2xx within 1 s (SC-002).
 
 #### Manifest correctness fixes (FR-B; `kustomize-layout.md` §1–§3)
 
-- [ ] T020 [P] [US1] Edit `deploy/kustomize/client-auditor/base/deployment.yaml`
+- [X] T020 [P] [US1] Edit `deploy/kustomize/client-auditor/base/deployment.yaml`
   — set `image: client-auditor:latest` (FR-020) and
   `imagePullPolicy: IfNotPresent` (FR-021).
-- [ ] T021 [P] [US1] Edit `deploy/kustomize/client-auditor/base/kustomization.yaml`
+- [X] T021 [P] [US1] Edit `deploy/kustomize/client-auditor/base/kustomization.yaml`
   — pin `namespace: agentkeeper` (FR-024).
-- [ ] T022 [P] [US1] Edit `deploy/kustomize/client-admin/base/deployment.yaml`
+- [X] T022 [P] [US1] Edit `deploy/kustomize/client-admin/base/deployment.yaml`
   — set `image: client-admin:latest` (FR-020),
   `imagePullPolicy: IfNotPresent` (FR-021); add to
   `spec.template.metadata.labels` the keys
   `role: broker-client` and `agentkeeper.io/role: internal-service`
   (FR-026 / Q1=A; `kustomize-layout.md` §3).
-- [ ] T023 [P] [US1] Edit `deploy/kustomize/client-admin/base/kustomization.yaml`
+- [X] T023 [P] [US1] Edit `deploy/kustomize/client-admin/base/kustomization.yaml`
   — pin `namespace: agentkeeper` (FR-024).
-- [ ] T024 [P] [US1] Edit `deploy/kustomize/session-manager/base/deployment.yaml`
+- [X] T024 [P] [US1] Edit `deploy/kustomize/session-manager/base/deployment.yaml`
   — `imagePullPolicy: IfNotPresent` (FR-021); add the two FR-026 pod
   labels. (Image is already `session-manager:latest` per the existing
   manifest; verify and leave alone.)
-- [ ] T025 [P] [US1] Edit `deploy/kustomize/session-manager/base/kustomization.yaml`
+- [X] T025 [P] [US1] Edit `deploy/kustomize/session-manager/base/kustomization.yaml`
   — pin `namespace: agentkeeper` (FR-024).
-- [ ] T026 [P] [US1] Edit `deploy/kustomize/secret-broker/base/deployment.yaml`
+- [X] T026 [P] [US1] Edit `deploy/kustomize/secret-broker/base/deployment.yaml`
   — switch `readinessProbe.httpGet.path` to `/readyz` (FR-025) while
   preserving `livenessProbe.httpGet.path = /healthz`;
   `imagePullPolicy: IfNotPresent` (FR-021); add the two FR-026 pod
   labels. (Image is already `secret-broker:latest`; verify.)
-- [ ] T027 [P] [US1] Create `deploy/kustomize/secret-broker/base/pvc-audit.yaml`
+- [X] T027 [P] [US1] Create `deploy/kustomize/secret-broker/base/pvc-audit.yaml`
   — `secret-broker-audit` PVC manifest (FR-023; `kustomize-layout.md`
   §1 / §2.4). Use the same access modes / storage size as the
   existing in-tree PVC manifest (preserve current spec; only the
   resource-list addition is the substantive change).
-- [ ] T028 [P] [US1] Create `deploy/kustomize/secret-broker/base/pvc-secrets.yaml`
+- [X] T028 [P] [US1] Create `deploy/kustomize/secret-broker/base/pvc-secrets.yaml`
   — `secret-broker-secrets` PVC (FR-023).
-- [ ] T029 [P] [US1] Create `deploy/kustomize/secret-broker/base/secret-encryption-key.yaml`
+- [X] T029 [P] [US1] Create `deploy/kustomize/secret-broker/base/secret-encryption-key.yaml`
   — DEV-only `secret-broker-encryption-key` Secret stub with
   `agentkeeper.io/dev-only: "true"` label and a top-of-file
   `# DEV-ONLY — do not apply to production` comment header
@@ -256,14 +256,14 @@ returns 2xx within 1 s (SC-002).
   `data.encryption.key`. Production overlays replace the value via
   overlay layering — the label + header comment are the static
   signal for FR-042 separation.
-- [ ] T030 [US1] Edit `deploy/kustomize/secret-broker/base/kustomization.yaml`
+- [X] T030 [US1] Edit `deploy/kustomize/secret-broker/base/kustomization.yaml`
   — pin `namespace: agentkeeper` (FR-024); extend `resources:` to
   include `pvc-audit.yaml`, `pvc-secrets.yaml`,
   `secret-encryption-key.yaml` (FR-023; `kustomize-layout.md` §2.4).
 
 #### Kind-only Postgres data plane (FR-C / FR-040; `kustomize-layout.md` §6)
 
-- [ ] T031 [P] [US1] Create `deploy/kustomize/postgres/base/statefulset.yaml`
+- [X] T031 [P] [US1] Create `deploy/kustomize/postgres/base/statefulset.yaml`
   — single-replica StatefulSet, image `postgres:18-alpine` (matches
   the Testcontainers pin in `internal/testutil/pgcontainer/pgcontainer.go:141`
   per 009-dependency-audit-remediation), `serviceName: postgres`,
@@ -272,45 +272,45 @@ returns 2xx within 1 s (SC-002).
   Kind's default `standard`), `envFrom: [secretRef: postgres-credentials]`,
   initdb mount at `/docker-entrypoint-initdb.d` (FR-040;
   `kustomize-layout.md` §6).
-- [ ] T032 [P] [US1] Create `deploy/kustomize/postgres/base/service.yaml`
+- [X] T032 [P] [US1] Create `deploy/kustomize/postgres/base/service.yaml`
   — ClusterIP `postgres` Service on port 5432.
-- [ ] T033 [P] [US1] Create `deploy/kustomize/postgres/base/initdb-configmap.yaml`
+- [X] T033 [P] [US1] Create `deploy/kustomize/postgres/base/initdb-configmap.yaml`
   — `postgres-initdb` ConfigMap mounting `01-create-admin-db.sh`
   whose body mirrors the existing `deploy/postgres-init/01-create-admin-db.sh`
   (creates `agentkeeper_admin` DB on first boot;
   `agentkeeper_session` is the StatefulSet's `POSTGRES_DB` so the
   postgres image creates it natively) (FR-040; `kustomize-layout.md`
   §6).
-- [ ] T034 [P] [US1] Create `deploy/kustomize/postgres/base/secret-credentials.yaml`
+- [X] T034 [P] [US1] Create `deploy/kustomize/postgres/base/secret-credentials.yaml`
   — DEV-only `postgres-credentials` Secret with
   `agentkeeper.io/dev-only: "true"` label, `# DEV-ONLY` header
   comment, and `stringData` keys `POSTGRES_USER=agentkeeper`,
   `POSTGRES_PASSWORD=agentkeeper-dev-only`,
   `POSTGRES_DB=agentkeeper_session` (FR-042;
   `kustomize-layout.md` §6 / §8).
-- [ ] T035 [US1] Create `deploy/kustomize/postgres/base/kustomization.yaml`
+- [X] T035 [US1] Create `deploy/kustomize/postgres/base/kustomization.yaml`
   — `namespace: agentkeeper`, `commonLabels: agentkeeper.io/dev-only: "true"`,
   `resources: [statefulset.yaml, service.yaml, initdb-configmap.yaml, secret-credentials.yaml]`
   (FR-040; `kustomize-layout.md` §6).
 
 #### DEV-only DB-credential Secrets (FR-C / FR-041; `kustomize-layout.md` §7)
 
-- [ ] T036 [P] [US1] Create `deploy/kustomize/dev/db-secrets/base/client-admin-db.yaml`
+- [X] T036 [P] [US1] Create `deploy/kustomize/dev/db-secrets/base/client-admin-db.yaml`
   — DEV-only `client-admin-db` Secret with `# DEV-ONLY` header,
   `agentkeeper.io/dev-only: "true"` label, and `stringData.url`
   → `postgres://agentkeeper:agentkeeper-dev-only@postgres.agentkeeper.svc.cluster.local:5432/agentkeeper_admin?sslmode=disable`
   (FR-041 / FR-042; `kustomize-layout.md` §7).
-- [ ] T037 [P] [US1] Create `deploy/kustomize/dev/db-secrets/base/session-manager-db.yaml`
+- [X] T037 [P] [US1] Create `deploy/kustomize/dev/db-secrets/base/session-manager-db.yaml`
   — DEV-only `session-manager-db` Secret, same shape as T036, URL
   pointing at `agentkeeper_session` (FR-041 / FR-042).
-- [ ] T038 [US1] Create `deploy/kustomize/dev/db-secrets/base/kustomization.yaml`
+- [X] T038 [US1] Create `deploy/kustomize/dev/db-secrets/base/kustomization.yaml`
   — `commonLabels: agentkeeper.io/dev-only: "true"`,
   `resources: [client-admin-db.yaml, session-manager-db.yaml]`
   (`kustomize-layout.md` §7).
 
 #### Kind aggregation overlay (FR-A / FR-060; `kustomize-layout.md` §4)
 
-- [ ] T039 [US1] Create `deploy/kustomize/dev/kind/auditor-config-patch.yaml`
+- [X] T039 [US1] Create `deploy/kustomize/dev/kind/auditor-config-patch.yaml`
   AND any per-base `configmap.yaml` stub edits required to make the
   patch applicable. Implementer chooses between (a) one
   strategic-merge patch per calling-service ConfigMap with the full
@@ -323,7 +323,7 @@ returns 2xx within 1 s (SC-002).
   `client-admin`, `session-manager`, and `secret-broker` ConfigMaps
   (FR-060; `audit-http-sink.md` §5). The US-1 system test (T010)
   asserts the post-render shape, so the choice is verifiable.
-- [ ] T040 [US1] Create `deploy/kustomize/dev/kind/kustomization.yaml`
+- [X] T040 [US1] Create `deploy/kustomize/dev/kind/kustomization.yaml`
   — `namespace: agentkeeper`, `commonLabels: agentkeeper.io/dev-only: "true"`,
   `resources: [../../postgres/base, ../../client-auditor/base,
   ../../client-admin/base, ../../session-manager/base,
@@ -333,7 +333,7 @@ returns 2xx within 1 s (SC-002).
 
 #### OpenBao overlay golden regeneration (FR-027; `kustomize-layout.md` §5)
 
-- [ ] T041 [US1] Run `make kustomize-regenerate` and commit the
+- [X] T041 [US1] Run `make kustomize-regenerate` and commit the
   regenerated
   `deploy/kustomize/secret-broker/overlays/openbao/overlay-rendered.golden.yaml`
   (FR-027 / R9). The golden delta MUST reflect the FR-022 rename
@@ -344,7 +344,7 @@ returns 2xx within 1 s (SC-002).
 
 #### Documentation (FR-F; `quickstart.md`)
 
-- [ ] T042 [P] [US1] Create `docs/kind.md` (FR-100). Sections, in
+- [X] T042 [P] [US1] Create `docs/kind.md` (FR-100). Sections, in
   order, mirror `quickstart.md`: Prerequisites (host tools + minimum
   versions + resource budget), 60-second smoke test, port-forward
   table, full HTTP demo flow (US-2 walk), debugging loop (US-3),
@@ -355,13 +355,13 @@ returns 2xx within 1 s (SC-002).
   the static signal), Make-target reference (cross-link to
   `contracts/make-target-contract.md`), and "Where to file
   follow-ups" (AGE-7, AGE-10).
-- [ ] T043 [P] [US1] Edit `docs/development.md` — add a one-paragraph
+- [X] T043 [P] [US1] Edit `docs/development.md` — add a one-paragraph
   pointer to `docs/kind.md` near the existing local-dev section
   (FR-101). The path-rename touches were already done in T004.
 
 #### US-1 system test implementation
 
-- [ ] T044 [US1] Implement the body of
+- [X] T044 [US1] Implement the body of
   `tests/system/kind/us1_kind_up_smoke_test.go` against the now-shipped
   Make targets and manifests; ensure T010's assertions all pass against
   a clean Kind cluster (`kind delete cluster --name agentkeeper-test-us1`

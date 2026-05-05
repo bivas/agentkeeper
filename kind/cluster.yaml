@@ -1,0 +1,15 @@
+# Kind cluster spec for the agentkeeper file-provider stack.
+#
+# Single-node, no extra mounts, no extra port maps. The host port
+# surface is provided by `make kind-port-forward` (see
+# kind/scripts/port-forward.sh) — pinning host ports here would clash
+# with any contributor running multiple Kind clusters or with the
+# documented ad-hoc port-forward defaults.
+#
+# OpenBao path (FR-082 / AGE-7) will need an extraMounts block for
+# Reloader + cert-manager bootstrapping; that lands in the follow-up
+# feature, not here.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane

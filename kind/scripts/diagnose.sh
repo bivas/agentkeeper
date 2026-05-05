@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# kind/scripts/diagnose.sh — pod-state -> root-cause-class mapper.
+#
+# Source of truth for the seven canonical diagnostic classes
+# enumerated in make-target-contract.md "Diagnostic Format":
+#
+#   image-pull-backoff   pod Waiting reason ImagePullBackOff/ErrImagePull
+#   pending-pvc          pod Pending with unbound PVC volume
+#   missing-secret       pod Pending with MountVolume.SetUp failed for ... no such Secret
+#   crashloop            pod Waiting reason CrashLoopBackOff
+#   image-name-mismatch  image tag does not match make kind-build output
+#   networkpolicy-drop   pod Ready but no Endpoints OR peer pod cannot reach
+#                        (heuristic — NetworkPolicy reconciliation failure)
+#   unknown              none of the above
+#
+# Output (3-line block on stderr, machine-parseable):
+#
+#   kind-wait: <kind>/<name> failed readiness in namespace <namespace>
+#              reason: <root-cause-class>
+#              next:   <suggested kubectl command>
+#
+# The block shape is regex-asserted by US-3 + US-5 system tests; the
+# format MUST NOT change without updating those tests.
+set -euo pipefail
+
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+# diagnose_pod inspects the named pod and emits the 3-line diagnostic
+# block on stderr. Always prints exactly 3 lines for one pod.
+#
+# Args:
+#   $1 = pod name
+diagnose_pod() {
+    local pod_name="$1"
+    local context="kind-${KIND_CLUSTER_NAME}"
+    local namespace="${KB_NAMESPACE}"
+
+    local class="unknown"
+    local kind_str="pod"
+    local next_cmd="kubectl --context ${context} -n ${namespace} describe pod ${pod_name}"
+
+    # Pull the pod JSON once; subsequent jq calls operate on the cached blob.
+    local pod_json
+    if ! pod_json=$(kubectl --context "${context}" -n "${namespace}" \
+            get pod "${pod_name}" -o json 2>/dev/null); then
+        echo "kind-wait: ${kind_str}/${pod_name} failed readiness in namespace ${namespace}" >&2
+        echo "           reason: unknown" >&2
+        echo "           next:   ${next_cmd}" >&2
+        return 0
+    fi
+
+    # 1. CrashLoopBackOff (highest specificity — outranks "Waiting").
+    if echo "${pod_json}" | grep -q 'CrashLoopBackOff'; then
+        class="crashloop"
+        next_cmd="kubectl --context ${context} -n ${namespace} logs ${pod_name} --previous"
+    # 2. Image-pull failures.
+    elif echo "${pod_json}" | grep -Eq 'ImagePullBackOff|ErrImagePull'; then
+        class="image-pull-backoff"
+        # Heuristic — if the image tag is the legacy `agentkeeper:latest`,
+        # surface as image-name-mismatch (per FR-020 regression guard).
+        if echo "${pod_json}" | grep -q '"image": *"agentkeeper:latest"'; then
+            class="image-name-mismatch"
+            next_cmd="make kind-build && make kind-load"
+        else
+            next_cmd="kubectl --context ${context} -n ${namespace} describe pod ${pod_name}"
+        fi
+    # 3. Pending state — narrow further into pending-pvc / missing-secret.
+    elif echo "${pod_json}" | grep -q '"phase": *"Pending"'; then
+        local events
+        events=$(kubectl --context "${context}" -n "${namespace}" \
+            describe pod "${pod_name}" 2>/dev/null || true)
+        if echo "${events}" | grep -Eq 'no such Secret|MountVolume\.SetUp failed.*Secret'; then
+            class="missing-secret"
+            local secret
+            secret=$(echo "${events}" | grep -Eo 'secret "[^"]+"' | head -1 | sed 's/secret "\(.*\)"/\1/')
+            if [[ -n "${secret}" ]]; then
+                next_cmd="kubectl --context ${context} -n ${namespace} get secret ${secret}"
+            else
+                next_cmd="kubectl --context ${context} -n ${namespace} get secret"
+            fi
+        elif echo "${events}" | grep -Eq 'persistentvolumeclaim|unbound immediate PersistentVolumeClaims|no PersistentVolumes'; then
+            class="pending-pvc"
+            next_cmd="kubectl --context ${context} -n ${namespace} get pvc"
+        else
+            class="unknown"
+            next_cmd="kubectl --context ${context} -n ${namespace} describe pod ${pod_name}"
+        fi
+    # 4. Ready but no endpoints — networkpolicy-drop heuristic.
+    elif echo "${pod_json}" | grep -q '"phase": *"Running"'; then
+        local app_label
+        app_label=$(echo "${pod_json}" | awk -F'"' '/"app":/{print $4; exit}')
+        if [[ -n "${app_label}" ]]; then
+            local endpoints
+            endpoints=$(kubectl --context "${context}" -n "${namespace}" \
+                get endpoints "${app_label}" -o jsonpath='{.subsets}' 2>/dev/null || true)
+            if [[ -z "${endpoints}" || "${endpoints}" == "[]" ]]; then
+                class="networkpolicy-drop"
+                next_cmd="kubectl --context ${context} -n ${namespace} get netpol -o yaml"
+            fi
+        fi
+    fi
+
+    echo "kind-wait: ${kind_str}/${pod_name} failed readiness in namespace ${namespace}" >&2
+    echo "           reason: ${class}" >&2
+    echo "           next:   ${next_cmd}" >&2
+}
+
+# diagnose_label inspects every pod matching `app=<label>` and emits a
+# 3-line block per pod. Used by wait.sh when a `kubectl wait` returns
+# non-zero.
+diagnose_label() {
+    local app="$1"
+    local context="kind-${KIND_CLUSTER_NAME}"
+    local namespace="${KB_NAMESPACE}"
+    local pods
+    pods=$(kubectl --context "${context}" -n "${namespace}" \
+        get pods -l "app=${app}" -o jsonpath='{.items[*].metadata.name}' 2>/dev/null || true)
+    if [[ -z "${pods}" ]]; then
+        echo "kind-wait: pod/${app} failed readiness in namespace ${namespace}" >&2
+        echo "           reason: unknown" >&2
+        echo "           next:   kubectl --context ${context} -n ${namespace} get pods" >&2
+        return 0
+    fi
+    for pod in ${pods}; do
+        diagnose_pod "${pod}"
+    done
+}
+
+# Allow standalone invocation: `kind/scripts/diagnose.sh <app-label>`.
+# Useful for ad-hoc debugging.
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    if [[ $# -lt 1 ]]; then
+        echo "usage: diagnose.sh <app-label>" >&2
+        exit 64
+    fi
+    diagnose_label "$1"
+fi

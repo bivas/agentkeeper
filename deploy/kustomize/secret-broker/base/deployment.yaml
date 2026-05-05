@@ -13,6 +13,8 @@ spec:
     metadata:
       labels:
         app: secret-broker
+        role: broker-client
+        agentkeeper.io/role: internal-service
     spec:
       securityContext:
         runAsNonRoot: true
@@ -22,6 +24,7 @@ spec:
       containers:
         - name: secret-broker
           image: secret-broker:latest
+          imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -47,7 +50,7 @@ spec:
             periodSeconds: 15
           readinessProbe:
             httpGet:
-              path: /healthz
+              path: /readyz
               port: http
             initialDelaySeconds: 3
             periodSeconds: 10

@@ -1,0 +1,20 @@
+# DEV-ONLY — do not apply to production.
+#
+# DB connection URL for session-manager pointing at the in-cluster
+# postgres StatefulSet's `agentkeeper_session` logical database. The
+# `url` key matches the `secretKeyRef` in
+# deploy/kustomize/session-manager/base/deployment.yaml.
+#
+# Production overlays MUST replace this Secret with a KMS-rooted
+# credential. The `agentkeeper.io/dev-only: "true"` label is the
+# static separation signal (FR-042; kustomize-layout.md §8).
+apiVersion: v1
+kind: Secret
+metadata:
+  name: session-manager-db
+  labels:
+    app: session-manager
+    agentkeeper.io/dev-only: "true"
+type: Opaque
+stringData:
+  url: postgres://agentkeeper:agentkeeper-dev-only@postgres.agentkeeper.svc.cluster.local:5432/agentkeeper_session?sslmode=disable

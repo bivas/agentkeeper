@@ -1,0 +1,38 @@
+# DEV-ONLY — Kind aggregation overlay (010-kind-up-dev / kustomize-layout.md §4).
+#
+# Composes the four service bases + postgres data plane + per-service
+# DB-credential Secrets and injects the FR-060 auditor.base_url block
+# into the three calling services' ConfigMaps. Production paths MUST
+# NOT consume this overlay — the `agentkeeper.io/dev-only: "true"`
+# label below is the static separation signal (FR-042).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: agentkeeper
+
+# `labels` (Kustomize v5) replaces the deprecated `commonLabels`. The
+# `pairs` list applies to every emitted resource AND its selectors;
+# `includeSelectors: false` would scope it to metadata only — for the
+# DEV-only signal we want it on metadata only so selector behaviour
+# stays untouched.
+labels:
+  - includeSelectors: false
+    pairs:
+      agentkeeper.io/dev-only: "true"
+
+resources:
+  - ../../postgres/base
+  - ../../client-auditor/base
+  - ../../client-admin/base
+  - ../../session-manager/base
+  - ../../secret-broker/base
+  - ../db-secrets/base
+
+# One patches: entry pointing at a multi-document strategic-merge
+# patch file (auditor-config-patch.yaml). Kustomize auto-targets each
+# document by its own metadata.name + kind when no target: selector
+# is present — see the file header for the per-document shape. This
+# keeps the auditor stanza single-sourced so it cannot drift between
+# the three calling services.
+patches:
+  - path: auditor-config-patch.yaml

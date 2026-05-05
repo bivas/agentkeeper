@@ -18,8 +18,11 @@ LDFLAGS := -s -w
 
 .PHONY: all build build-auditor build-admin build-session build-broker \
         docker-build docker-build-auditor docker-build-admin docker-build-session docker-build-broker \
-        test test-unit test-system test-unit-session test-system-session \
-        lint fmt vulncheck clean tools kustomize-check kustomize-regenerate
+        test test-unit test-system test-unit-session test-system-session test-kind \
+        lint fmt vulncheck clean tools kustomize-check kustomize-regenerate \
+        kind-create kind-build kind-load kind-load-infra kind-deploy-platform \
+        kind-deploy-stack kind-up-kustomize kind-wait kind-up kind-down \
+        kind-status kind-port-forward
 
 # --- Pinned dev tools (R4 / T126 — workspace-local self-bootstrap) -------
 # Pinned so every reviewer / CI runtime resolves the identical binary.
@@ -162,3 +165,140 @@ vulncheck: $(TOOL_SENTINEL)
 
 clean:
 	rm -rf $(BUILD_DIR) coverage.out coverage.html .cache
+
+# --- Kind contributor surface (010-kind-up-dev) ---------------------------
+# Twelve kind-* targets implementing the FR-002 contributor API. Tested
+# by tests/system/kind/us{1,3,4,5}_*_test.go (//go:build kind, gated by
+# `make test-kind`). Detailed contract — inputs / exit codes / progress
+# lines — lives in specs/010-kind-up-dev/contracts/make-target-contract.md.
+KIND_CLUSTER_NAME    ?= agentkeeper
+KIND_CLUSTER_CONFIG  ?= kind/cluster.yaml
+KB_NAMESPACE         ?= agentkeeper
+PROVIDER             ?= file
+KIND_TIMEOUT         ?= 5m
+KIND_PORT_BROKER     ?= 8080
+KIND_PORT_ADMIN      ?= 8081
+KIND_PORT_SESSION    ?= 8082
+KIND_PORT_AUDITOR    ?= 8088
+
+KIND_ENV := \
+    KIND_CLUSTER_NAME=$(KIND_CLUSTER_NAME) \
+    KIND_CLUSTER_CONFIG=$(KIND_CLUSTER_CONFIG) \
+    KB_NAMESPACE=$(KB_NAMESPACE) \
+    PROVIDER=$(PROVIDER) \
+    KIND_TIMEOUT=$(KIND_TIMEOUT) \
+    KIND_PORT_BROKER=$(KIND_PORT_BROKER) \
+    KIND_PORT_ADMIN=$(KIND_PORT_ADMIN) \
+    KIND_PORT_SESSION=$(KIND_PORT_SESSION) \
+    KIND_PORT_AUDITOR=$(KIND_PORT_AUDITOR)
+
+# Idempotent — `kind get clusters` check skips creation if the cluster
+# of that name already exists. Uses bash for the conditional rather
+# than a sub-make to keep error semantics straightforward.
+kind-create:
+	@bash kind/scripts/preflight.sh
+	@if kind get clusters 2>/dev/null | grep -qx "$(KIND_CLUSTER_NAME)"; then \
+		echo "kind-create: cluster '$(KIND_CLUSTER_NAME)' already exists, skipping"; \
+	else \
+		echo "kind-create: creating cluster '$(KIND_CLUSTER_NAME)' from $(KIND_CLUSTER_CONFIG)"; \
+		kind create cluster --name "$(KIND_CLUSTER_NAME)" --config "$(KIND_CLUSTER_CONFIG)"; \
+		echo "kind-create: cluster '$(KIND_CLUSTER_NAME)' Ready"; \
+	fi
+	@$(KIND_ENV) bash -c 'source kind/scripts/lib.sh && ensure_namespace'
+
+kind-build:
+	@echo "kind-build: building client-auditor:latest"
+	@$(MAKE) docker-build-auditor
+	@echo "kind-build: building client-admin:latest"
+	@$(MAKE) docker-build-admin
+	@echo "kind-build: building session-manager:latest"
+	@$(MAKE) docker-build-session
+	@echo "kind-build: building secret-broker:latest"
+	@$(MAKE) docker-build-broker
+
+kind-load:
+	@echo "kind-load: loading client-auditor:latest into $(KIND_CLUSTER_NAME)"
+	kind load docker-image client-auditor:latest --name $(KIND_CLUSTER_NAME)
+	@echo "kind-load: loading client-admin:latest into $(KIND_CLUSTER_NAME)"
+	kind load docker-image client-admin:latest --name $(KIND_CLUSTER_NAME)
+	@echo "kind-load: loading session-manager:latest into $(KIND_CLUSTER_NAME)"
+	kind load docker-image session-manager:latest --name $(KIND_CLUSTER_NAME)
+	@echo "kind-load: loading secret-broker:latest into $(KIND_CLUSTER_NAME)"
+	kind load docker-image secret-broker:latest --name $(KIND_CLUSTER_NAME)
+
+kind-load-infra:
+	@$(KIND_ENV) bash -c 'source kind/scripts/lib.sh && assert_provider'
+	@echo "kind-load-infra: skipped (PROVIDER=$(PROVIDER))"
+
+kind-deploy-platform:
+	@$(KIND_ENV) bash -c 'source kind/scripts/lib.sh && assert_provider'
+	@echo "kind-deploy-platform: skipped (PROVIDER=$(PROVIDER))"
+
+kind-deploy-stack:
+	@$(KIND_ENV) bash kind/scripts/deploy-stack.sh
+
+kind-up-kustomize: kind-deploy-stack
+
+kind-wait:
+	@$(KIND_ENV) bash kind/scripts/wait.sh
+
+# KIND_MAKE_VARS forwards the contributor-overridable variables to
+# sub-make invocations so env / `make VAR=...` overrides propagate
+# through the kind-up orchestration. Distinct from KIND_ENV (which is
+# space-joined VAR=value pairs for shell prefixing) because $(MAKE)
+# parses VAR=value tokens as variable overrides whereas a shell
+# command-prefix treats them as environment exports.
+KIND_MAKE_VARS := \
+    KIND_CLUSTER_NAME=$(KIND_CLUSTER_NAME) \
+    KIND_CLUSTER_CONFIG=$(KIND_CLUSTER_CONFIG) \
+    KB_NAMESPACE=$(KB_NAMESPACE) \
+    PROVIDER=$(PROVIDER) \
+    KIND_TIMEOUT=$(KIND_TIMEOUT) \
+    KIND_PORT_BROKER=$(KIND_PORT_BROKER) \
+    KIND_PORT_ADMIN=$(KIND_PORT_ADMIN) \
+    KIND_PORT_SESSION=$(KIND_PORT_SESSION) \
+    KIND_PORT_AUDITOR=$(KIND_PORT_AUDITOR)
+
+# kind-up — orchestrates the seven sub-targets per FR-006. Header
+# lines (▶/✓/✗) document the per-step transition; system tests
+# regex-assert the per-target progress lines emitted by each step.
+kind-up:
+	@$(KIND_ENV) bash -c 'source kind/scripts/lib.sh && assert_provider'
+	@echo "kind-up: ▶ kind-create"
+	@$(MAKE) $(KIND_MAKE_VARS) kind-create && echo "kind-up: ✓ kind-create" || (echo "kind-up: ✗ kind-create" >&2; exit 1)
+	@echo "kind-up: ▶ kind-build"
+	@$(MAKE) $(KIND_MAKE_VARS) kind-build && echo "kind-up: ✓ kind-build" || (echo "kind-up: ✗ kind-build" >&2; exit 1)
+	@echo "kind-up: ▶ kind-load"
+	@$(MAKE) $(KIND_MAKE_VARS) kind-load && echo "kind-up: ✓ kind-load" || (echo "kind-up: ✗ kind-load" >&2; exit 1)
+	@echo "kind-up: ▶ kind-load-infra"
+	@$(MAKE) $(KIND_MAKE_VARS) kind-load-infra && echo "kind-up: ✓ kind-load-infra" || (echo "kind-up: ✗ kind-load-infra" >&2; exit 1)
+	@echo "kind-up: ▶ kind-deploy-platform"
+	@$(MAKE) $(KIND_MAKE_VARS) kind-deploy-platform && echo "kind-up: ✓ kind-deploy-platform" || (echo "kind-up: ✗ kind-deploy-platform" >&2; exit 1)
+	@echo "kind-up: ▶ kind-deploy-stack"
+	@$(MAKE) $(KIND_MAKE_VARS) kind-deploy-stack && echo "kind-up: ✓ kind-deploy-stack" || (echo "kind-up: ✗ kind-deploy-stack" >&2; exit 1)
+	@echo "kind-up: ▶ kind-wait"
+	@$(MAKE) $(KIND_MAKE_VARS) kind-wait && echo "kind-up: ✓ kind-wait" || (echo "kind-up: ✗ kind-wait" >&2; exit 1)
+
+# kind-down — idempotent. `kind delete cluster` is non-zero when the
+# cluster is absent; we filter that case to "no-op success" per FR-008.
+kind-down:
+	@if kind get clusters 2>/dev/null | grep -qx "$(KIND_CLUSTER_NAME)"; then \
+		echo "kind-down: deleting cluster '$(KIND_CLUSTER_NAME)'"; \
+		kind delete cluster --name "$(KIND_CLUSTER_NAME)"; \
+	else \
+		echo "kind-down: cluster '$(KIND_CLUSTER_NAME)' absent, no-op"; \
+	fi
+
+kind-status:
+	@$(KIND_ENV) bash kind/scripts/status.sh
+
+kind-port-forward:
+	@$(KIND_ENV) bash kind/scripts/port-forward.sh
+
+# test-kind — opt-in gate for tests/system/kind/*_test.go (//go:build kind).
+# NOT wired into `make test` or `make test-system`; contributor calls it
+# explicitly when iterating on the kind toolchain. Timeout matches the
+# kind-up wall-clock budget plus headroom for the four kind-tagged
+# system tests in this feature.
+test-kind: $(TOOL_SENTINEL)
+	$(GO) test $(GOFLAGS) -count=1 -tags=kind -timeout=20m ./tests/system/kind/...

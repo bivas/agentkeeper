@@ -21,7 +21,8 @@ spec:
         fsGroup: 65534
       containers:
         - name: client-auditor
-          image: agentkeeper:latest
+          image: client-auditor:latest
+          imagePullPolicy: IfNotPresent
           command: ["client-auditor"]
           args: ["--config", "/etc/agentkeeper/config.yaml"]
           securityContext:
