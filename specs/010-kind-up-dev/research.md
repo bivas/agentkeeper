@@ -77,32 +77,44 @@ local registry container.
 
 ## R3 — Audit HTTP sink design (FR-061 / FR-202 / Q2=A)
 
+> **Source of truth.** The HTTP shape, retry policy, public Go API,
+> fan-out semantics, observability surface, and unit-test contract are
+> pinned in `contracts/audit-http-sink.md` (§§1–8). This research note
+> summarises the design choices the contract encodes.
+
 **Decision**: Two new files under `pkg/audit`:
 
 1. **`http_sink.go`** — `HTTPSink struct` implementing
-   `audit.Auditor`. Constructor
-   `NewHTTPSink(cfg HTTPSinkConfig, logger *zap.Logger) (*HTTPSink, error)`.
-   `Write(ctx, event)` runs `audit.Validate` + `audit.Sanitize`,
-   assigns `event.ID` (uuidv4) + `event.Timestamp` (matching
-   `FileWriter`'s shape), then POSTs the JSON body to
-   `{BaseURL}/v1/events` with bounded exponential backoff (5
-   attempts, 100 ms initial, 1.6 s cap, full jitter). On final
-   failure logs at `Error` and bumps
-   `audit_http_emit_total{status="dropped"}`. Returns the same
-   `WriteResult{ID, Timestamp}` shape `FileWriter` returns.
-2. **`multi.go`** — `MultiAuditor struct` with `sinks []Auditor`.
-   `Write` iterates sinks in order; if the **first sink (FileWriter)**
-   fails, the error is returned immediately and the HTTP sink is NOT
-   called (the file sink is the durable record). Otherwise the HTTP
-   sink's error is logged + counter-bumped but does NOT fail the
-   call (the file sink already persisted the event, so the caller
-   succeeds). `WriteBatch` / `Close` / `Health` follow the same
-   fan-out semantics.
+   `audit.Auditor`. Public constructor (per contract §3):
+   `NewHTTPAuditor(cfg HTTPConfig, logger *zap.Logger) (Auditor, error)`.
+   `HTTPConfig` carries `BaseURL`, `Timeout` (per-attempt; default
+   `5s`), `MaxAttempts` (default `4`), `Backoffs []time.Duration`
+   (default `[100ms, 500ms, 2s]`; `len(Backoffs) == MaxAttempts-1`),
+   and an optional `HTTPClient *http.Client` override for tests.
+   `Write(ctx, event)` runs the existing `audit.Validate` +
+   `audit.Sanitize`, sends the body byte-identical to `audit.Event`
+   JSON serialisation (ID empty, Timestamp zero — auditor populates
+   them server-side per contract §1), POSTs to `{BaseURL}/v1/events`,
+   retries on the contract §1 retry-eligible status set with `±20%`
+   symmetric jitter applied at sleep time, and returns the sentinel
+   errors `ErrAuditorRejected` (4xx terminal) or `ErrEmissionFailed`
+   (bounded retries exhausted). The metric on exhaustion is
+   `audit_http_emit_total{status="failure"}` (contract §6).
+2. **`multi.go`** — `MultiAuditor struct`. Public constructor (per
+   contract §3): `NewMultiAuditor(logger *zap.Logger, sinks ...Auditor) (Auditor, error)`.
+   The first sink (index 0) MUST be the durable sink (typically
+   `FileWriter`); errors from sinks at index ≥ 1 are logged + counted
+   via `audit_multi_sink_failures_total{sink_index, error_kind}` but
+   NOT returned to the caller. `Close` is **LIFO** (reverse
+   declaration order) and returns the first non-nil error.
 
-A new exported constructor
-`audit.NewAuditor(cfg Config, httpCfg HTTPSinkConfig, logger *zap.Logger) (Auditor, error)`
-returns a `MultiAuditor{File, HTTP}` when `httpCfg.BaseURL != ""`;
-otherwise it returns the existing `FileWriter` alone.
+There is **no** new top-level `audit.NewAuditor(...)` constructor.
+Per contract §5, each calling service's `cmd/<service>/main.go`
+defines a private `newAuditor(cfg, logger)` helper that builds the
+`FileWriter`, branches on `cfg.Auditor.BaseURL == ""`, and (when
+populated) wraps `[file, http]` in a `MultiAuditor`. The per-service
+`AuditorConfig{BaseURL, Timeout, MaxAttempts}` block is added to
+each of `cmd/{client-admin, session-manager, secret-broker}/config.go`.
 
 **Rationale**:
 
@@ -137,26 +149,34 @@ otherwise it returns the existing `FileWriter` alone.
 
 ## R4 — Bounded backoff parameters (FR-062)
 
-**Decision**: 5 attempts total (1 initial + 4 retries), exponential
-`100 ms · 2^n` with full jitter, capped at 1.6 s. Worst-case budget
-≈ 100+200+400+800+1600 = 3.1 s plus jitter. Retry on:
+> **Source of truth.** `contracts/audit-http-sink.md` §2.
 
-- `http.StatusServiceUnavailable` (503)
-- `http.StatusTooManyRequests` (429)
-- `http.StatusRequestTimeout` (408)
-- 5xx responses other than 501 (501 means the auditor has no
-  `/v1/events` route, which is a configuration error, not a
-  transient failure)
-- `net.Error` connection / timeout / DNS errors
+**Decision**: `MaxAttempts = 4` (1 initial + 3 retries) with the
+explicit backoff schedule `Backoffs = [100 ms, 500 ms, 2 s]` and
+`±20%` symmetric jitter applied independently at each sleep. Per-
+attempt `HTTPTimeout = 5 s`. Cumulative pure-backoff budget
+≈ `(100 ms + 500 ms + 2 s) × 1.2 = 3.12 s`; worst-case end-to-end
+budget ≈ `4 × 5 s + 3.12 s = 23.1 s`. The sink MUST respect
+`ctx.Done()` between attempts (the calling goroutine's context bounds
+real-world wall time well below the worst case). Retry on:
 
-Not retried: 4xx other than 408 / 429 (caller errors — no retry will
-help) and any explicit `context.Cancelled` or
-`context.DeadlineExceeded`.
+- `http.StatusRequestTimeout` (408) — transient.
+- `http.StatusTooManyRequests` (429) — transient. Honour `Retry-After`
+  header if present, clamp to ≤ next scheduled backoff.
+- `http.StatusServiceUnavailable` (503) — transient.
+- All other 5xx (the contract narrows the retry-eligible 5xx set in §1).
+- `net.Error` connection / timeout / DNS errors — transient.
 
-**Rationale**: 5 attempts at this backoff cover a single auditor pod
-restart (~3–5 s `kubectl rollout restart` window). Any longer budget
-would block the calling goroutine more than the broker's 5 s default
-HTTP timeout (`SessionManagerConfig.Timeout`).
+Not retried: 4xx other than 408 / 429 (caller errors — terminal
+`ErrAuditorRejected`); `context.Cancelled` /
+`context.DeadlineExceeded`; 501 (auditor lacks `/v1/events` route — a
+configuration error, not a transient failure).
+
+**Rationale**: 4 attempts at this schedule cover a single auditor pod
+restart (~3–5 s `kubectl rollout restart` window) within the caller's
+typical HTTP timeout. The explicit `Backoffs` slice (vs an
+`Initial`/`Max` exponential generator) is easier to reason about in
+code review and matches how the contract pins the schedule.
 
 **Alternatives considered**:
 
@@ -165,10 +185,18 @@ HTTP timeout (`SessionManagerConfig.Timeout`).
   violates SC-002.
 - **No retry, fail-fast on first error** — rejected. Loses transient
   auditor-restart events and would degrade SC-003.
+- **5-attempt exponential `100 ms · 2^n` schedule with `1.6 s` cap**
+  — initial LLD-0 design; rejected at LLD-2 in favour of the explicit
+  4-attempt `[100 ms, 500 ms, 2 s]` schedule pinned in the contract.
 
 ---
 
 ## R5 — Kind-only Postgres + DB Secrets (FR-040 / FR-041 / FR-042)
+
+> **Source of truth for placement.** `contracts/kustomize-layout.md`
+> §1 (top-level layout), §6 (postgres base), §7 (dev/db-secrets
+> base), §4 (dev/kind aggregation overlay), §2.4 (broker base
+> resource list).
 
 **Decision**:
 
@@ -177,26 +205,48 @@ HTTP timeout (`SessionManagerConfig.Timeout`).
   `internal/testutil/pgcontainer/pgcontainer.go:141` per
   009-dependency-audit-remediation), one `volumeClaimTemplates` PVC
   on the default `standard` StorageClass, ClusterIP `Service` on
-  port 5432, and an `initdb` ConfigMap mounted at
-  `/docker-entrypoint-initdb.d/01-create-admin-db.sh` whose body is
-  a copy of the existing `deploy/postgres-init/01-create-admin-db.sh`.
-- Two DB-credential `Secret`s (`client-admin-db`,
-  `session-manager-db`) and the broker encryption-key `Secret`
-  (`secret-broker-encryption-key`) live under
-  `deploy/kustomize/dev/` (a new DEV-only kustomization root). All
-  three carry `agentkeeper.io/dev-only: "true"` AND a
+  port 5432, an `initdb` ConfigMap mounted at
+  `/docker-entrypoint-initdb.d/01-create-admin-db.sh` (body is a
+  copy of `deploy/postgres-init/01-create-admin-db.sh`), and a
+  `postgres-credentials` Secret carrying
+  `agentkeeper.io/dev-only: "true"`.
+- The two DB-credential `Secret`s (`client-admin-db`,
+  `session-manager-db`) live under
+  `deploy/kustomize/dev/db-secrets/base/` (a new DEV-only base; per
+  contract §7). Both carry `agentkeeper.io/dev-only: "true"` (also
+  via the base's `commonLabels`) AND a
   `# DEV-ONLY — do not apply to production` comment at the top of
-  each manifest (FR-042). DB-Secret URLs point at
-  `postgres://agentkeeper:agentkeeper@postgres.agentkeeper.svc.cluster.local:5432/<db>`.
+  each manifest (FR-042). DB-Secret URLs resolve to
+  `postgres://agentkeeper:agentkeeper-dev-only@postgres.agentkeeper.svc.cluster.local:5432/<db>?sslmode=disable`.
+- The broker encryption-key `Secret`
+  (`secret-broker-encryption-key`) lives under
+  `deploy/kustomize/secret-broker/base/secret-encryption-key.yaml`
+  (per contract §1 + §2.4) so the broker base remains in-base
+  resolvable for `make kustomize-check`. The DEV stub carries the
+  `agentkeeper.io/dev-only: "true"` label + a `# DEV-ONLY` header
+  comment; production overlays replace the Secret value.
+- A single Kind aggregation overlay
+  `deploy/kustomize/dev/kind/` (per contract §4) composes the
+  postgres base + the four service bases + the dev/db-secrets base
+  via `resources:` and propagates `agentkeeper.io/dev-only: "true"`
+  via `commonLabels`. `make kind-deploy-stack` applies this
+  overlay only (single `kubectl apply -k deploy/kustomize/dev/kind/`).
 
 **Rationale**:
 
-- A separate kustomization root (`deploy/kustomize/dev/`) makes the
-  production / dev boundary physically obvious and enforced by
-  Kustomize composition rather than by overlay convention. A
-  reviewer can grep for `deploy/kustomize/dev/` to find every
-  DEV-only artifact in one place — this satisfies FR-042 in a way
-  that's loud at code-review time.
+- The two DEV-only sub-bases (`postgres/base/` and
+  `dev/db-secrets/base/`) plus the `dev/kind/` aggregation overlay
+  let a reviewer grep for `agentkeeper.io/dev-only: "true"` (or for
+  the `deploy/kustomize/dev/` and `deploy/kustomize/postgres/`
+  directories) to find every DEV-only artifact in one sweep. The
+  separation is enforced by Kustomize composition, not by overlay
+  convention.
+- Keeping `secret-broker-encryption-key` inside the broker base (not
+  under `dev/`) preserves the "in-base resolvability" invariant
+  the broker's existing `secretRef` requires; the OpenBao overlay
+  golden is regenerated against the broker base alone. The DEV-only
+  label keeps FR-042's production / dev separation grep-visible
+  even with the in-base placement.
 - StatefulSet (vs Deployment) gives the in-cluster Postgres stable
   network identity (`postgres-0.postgres`) and ensures the PVC stays
   bound across pod restarts — a debugging aid for US-2 + US-3.
@@ -279,7 +329,9 @@ matrix) and trivialises the contributor's debugging loop. The same
 table is the source of the substring assertions in
 `tests/system/kind/us3_kind_wait_recovery_test.go` and
 `tests/system/kind/us5_manifest_regression_matrix_test.go` so any
-future change to the table is caught loudly by US-3 + US-5.
+future change to the table is caught loudly by US-3 + US-5. (Test
+filenames pinned by `contracts/make-target-contract.md` §"Test
+mapping".)
 
 **Alternatives considered**:
 

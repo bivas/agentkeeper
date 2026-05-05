@@ -8,7 +8,64 @@
 | Cycle | Date | Trigger | HEAD | Summary |
 |------:|------|---------|------|---------|
 | LLD-0 | 2026-05-05 | Initial LLD authoring under `/speckit-plan` (PE post-PRD board approval `71d6ab1a-bf66-4898-9ebe-ae21542a0307`). | `e8a705183be7299be953b4827b826acd09dcbf4b` | Three-layer LLD landed (Make/Kind contract + 6 manifest fixes + audit `MultiAuditor` + HTTP sink); Track A (PO) and Track B (Codex LLD Reviewer) fanned out in same batch (AGE-12 / AGE-13). |
-| LLD-1 | 2026-05-05 | **Track B return — FAIL** with 4 cross-artifact consistency findings (Codex LLD Reviewer comment on AGE-13 at 2026-05-05T16:03:06Z). | _this cycle_ | Re-plan in place per PE AGENTS.md §3 (LLD-stage Track B return — NOT counted against the 5-cycle post-implementation cap; no `re-plan-ledger` append per Policy 9). Remediations: (a) **Finding 1 / Consistency — duplicate make-target contract** — the duplicate `contracts/make-targets.md` file is gone from disk (only `contracts/make-target-contract.md` remains as the single canonical Make-target contract); `plan.md` references updated from the speculative `make-targets.md` to the actual on-disk `make-target-contract.md`. The speculative `contracts/service-config.md` is also gone from disk; the per-service `auditor.*` config block (FR-060) is authoritatively documented in `contracts/audit-http-sink.md` §5 (Per-service config block — YAML, Go struct, defaults, env var bindings, constructor wiring), so no separate service-config file is needed. (b) **Finding 2 / Traceability — AGE-7 vs AGE-10 for the OpenBao follow-up** — verified against the Paperclip API: **AGE-7** is the actual issue tracking the OpenBao bring-up ("AGE-1.D: PROVIDER=openbao path — cert-manager + Stakater Reloader + agentkeeper-ca + in-cluster OpenBao"); AGE-10 is a placeholder reference for the future `agentkeeper` operator (FR-081, no Paperclip issue exists yet). All FR-082 / FR-080 / FR-G2 OpenBao references in `plan.md` (Summary, Constraints, Decision 6 diagnostic body), `data-model.md` (Entity 8 PROVIDER switch table), `research.md` (Decision R6 diagnostic body), and `spec.md` (US-3 OOS comment, FR-080) standardised to **AGE-7**. AGE-10 references for the FR-081 operator (`quickstart.md` §9 / §11 and `kustomize-layout.md` §8) are unchanged. (c) **Finding 3 / Consistency — kustomize-layout vs plan/data-model layout drift** — `plan.md` §Project Structure reconciled to match `contracts/kustomize-layout.md` as the authoritative manifest contract: `secret-broker/base/` now lists `pvc-audit.yaml` + `pvc-secrets.yaml` + `secret-encryption-key.yaml` (three files per `kustomize-layout.md` §1/§2.4, replacing the previous combined `pvc.yaml` + `encryption-key-secret.yaml`); the DEV-only overlay root is split into `dev/db-secrets/base/{client-admin-db.yaml,session-manager-db.yaml,kustomization.yaml}` (per kustomize-layout.md §7) + `dev/kind/{kustomization.yaml,auditor-config-patch.yaml}` (per kustomize-layout.md §4); the speculative `deploy/kustomize/agentkeeper/` aggregation root is removed in favour of the single `dev/kind/` aggregation overlay (one Kustomize root per Kind apply, matching the Make-target-contract `kind-deploy-stack` recipe). The Constitution Check II + V rationale, Constraints, and Scale/Scope blocks are updated to match. `data-model.md` already follows the canonical layout (Entities 2.b/2.c/2.d/2.e), so only `plan.md` required reconciliation. (d) **Finding 4 / Hygiene — Revision History + closure addendum** — this LLD-1 row is the Revision History entry; the trailing **Track B Closure Scope addendum** at the end of this file is the bidirectional linkage to the AGE-13 audit and the gating policy. |
+| LLD-1 | 2026-05-05 | **Both LLD review tracks returned FAIL in the same heartbeat.** Track A (Product Owner) on `AGE-12` posted FAIL with 7 findings (1 CRITICAL, 3 HIGH, 2 MEDIUM, 1 LOW) at 2026-05-05T16:08:23Z. Track B (Codex LLD Reviewer) on `AGE-13` posted FAIL with 4 findings (3 HIGH, 1 MEDIUM) at 2026-05-05T16:03:06Z. The two finding sets overlap on F-T2A↔B-2 (FR-080 AGE-7/AGE-10 traceability), F-T4A↔B-3 (kustomize-layout vs plan layout drift), and F-T5A↔B-1 (duplicate make-target contracts) but Track A added a CRITICAL US-2 test-gating drift (F-T1A) and reconciliation requirements on the audit pipeline design surface (F-T3A) + test file names (F-T6A) + kind-deploy-stack effect (F-T7A) that Track B did not separately call out. | _this cycle_ | Single consolidated re-plan addressing the union of both tracks' findings. Per PE AGENTS.md §3 + LLD REVIEW POLICY (Policy 9): LLD-stage re-plans on either track do NOT consume the post-implementation 5-cycle re-plan ledger cap and require no `re-plan-ledger` append. The per-finding remediation tables follow the Revision History (see "LLD-1 remediations" below); the closure addendum at the end of this file (renamed "LLD Closure Scope & Gating Policy") provides bidirectional linkage to BOTH `AGE-12` (Track A) and `AGE-13` (Track B). |
+
+### LLD-1 remediations (per finding)
+
+The following changes were applied in this single LLD-1 commit. Per
+the PE Approval Creation Policy this addendum is the closure-hygiene
+artifact (Track B Finding 4); no board approval is created here.
+
+**F-T1A (Track A · CRITICAL · SC-005 / Constitution Principle I drift on US-2 test gating).** US-2 system test placement reconciled to the default `make test-system` Testcontainers gate across all artefacts, satisfying SC-005 + Principle I literal compliance:
+
+- `plan.md` Project Structure (`tests/system/` block): `tests/system/us2_audit_http_sink_test.go` (`//go:build system`) — already correct in LLD-0; preserved.
+- `plan.md` Constitution Check Principle I rationale: preserved.
+- `data-model.md` Cross-Entity Invariant 4: preserved (already specifies "a Testcontainers test in the existing system suite — NOT in `tests/system/kind/`").
+- `contracts/audit-http-sink.md` §8 — REWRITTEN: replaced the §8 "System (in `tests/system/kind/`)" block (which named `tests/system/kind/us2_demo_flow_audit_test.go` under the opt-in `make test-kind` gate) with a §8 "System (default `make test-system` Testcontainers gate)" block specifying `tests/system/us2_audit_http_sink_test.go` (`//go:build system`) and the full Testcontainers fixture (postgres + auditor + broker, demo-flow + counter + JSONL assertions + restart-safety case via container teardown).
+
+**F-T2A (Track A · HIGH) and B-2 (Track B · HIGH) — FR-080 `PROVIDER=openbao` follow-up issue ID standardised to AGE-7.** Per the Paperclip issue map verified by both reviewers (`AGE-7` = `AGE-1.D: PROVIDER=openbao path` = FR-082 OpenBao bring-up; `AGE-10` = `AGE-1.G: Follow-up issue creation — operator (long-term)` = FR-081 operator follow-up), `AGE-7` is the canonical FR-082 / FR-G2 citation. PE took the spec correction in this cycle (it is unambiguously a typo, not a PRD scope change) so all five LLD artefacts now agree:
+
+- `spec.md`: lines 51 (US-3 OOS comment) and 511 (FR-080 normative text) updated AGE-10 → AGE-7.
+- `plan.md`: §Summary, §Constraints (Q3=B scope envelope), §Decision 6 (literal diagnostic text), §Constitution Check (post-design) Principle V rationale all carry AGE-7.
+- `research.md`: §R6 literal diagnostic text carries AGE-7.
+- `quickstart.md`: §Header note + §8 (Provider switch) + §11 carry AGE-7 for the OpenBao follow-up; AGE-10 references for the FR-081 operator (§9 / §11) and `kustomize-layout.md` §8 are unchanged.
+- `data-model.md`: no AGE-7/AGE-10 references in this file (the PROVIDER switch entity was a notional reference; nothing to update here).
+
+**F-T3A (Track A · HIGH) — Audit pipeline design surface reconciled DOWN to `contracts/audit-http-sink.md` (the contract is the explicit "Source of truth" per its preamble).** The plan and research are now conformed to the contract on:
+
+- **Public Go API** (contract §3): the new exports are `audit.NewHTTPAuditor(cfg HTTPConfig, logger *zap.Logger) (Auditor, error)` and `audit.NewMultiAuditor(logger *zap.Logger, sinks ...Auditor) (Auditor, error)`. The `audit.Auditor` interface is unchanged. The earlier-drafted `audit.NewAuditor(cfg Config, httpCfg HTTPSinkConfig, logger) (Auditor, error)` top-level constructor is dropped — each calling service's `cmd/<service>/main.go` instead defines a small private `newAuditor(cfg, logger)` helper that branches on `cfg.Auditor.BaseURL == ""` (per contract §5).
+- **Config struct** (contract §3 + §5): `audit.HTTPConfig{BaseURL, Timeout, MaxAttempts, Backoffs []time.Duration, HTTPClient *http.Client}` (5 fields including the optional test override). Per-service `AuditorConfig{BaseURL, Timeout, MaxAttempts}` (3 fields). The earlier-drafted `BackoffInitial`/`BackoffMax` knobs are dropped in favour of the explicit `Backoffs []time.Duration` slice.
+- **Retry policy** (contract §2): `MaxAttempts = 4` (1 initial + 3 retries — was 5 in LLD-0 plan/research), `Backoffs = [100 ms, 500 ms, 2 s]` with `±20%` symmetric jitter (was exponential `100 ms · 2^n` capped at `1.6 s` with full jitter), per-attempt `HTTPTimeout = 5 s` (was `2 s`).
+- **OTel surface** (contract §6): metric `audit_http_emit_total` carries `status ∈ {success, retry, failure, rejected}` (LLD-0 plan said `accepted/failed/retried/dropped`); `audit_http_emit_duration_seconds` is labelled by `status` (LLD-0 plan said unlabelled); `audit_http_emit_attempts` histogram is added (LLD-0 plan had `audit_http_retry_attempts_total` counter); `audit_multi_sink_failures_total{sink_index, error_kind}` is the multi-auditor failure counter (LLD-0 plan had no equivalent); the `audit_http_sink_healthy` gauge is dropped (LLD-0 plan had it; the contract uses `MultiAuditor.Health()` composition instead).
+- **Sentinel errors** (contract §3): `pkg/audit/errors.go` gains `ErrAuditorRejected` (4xx terminal) and `ErrEmissionFailed` (bounded retries exhausted). The plan's project-structure tree updated to list `errors.go` as EDIT.
+- Updated artefacts: `plan.md` (§Performance Goals, §Constraints, §Constitution Check row V rationale, §Project Structure `pkg/audit/` and `cmd/*/` blocks, §Decision 3, §Decision 4) and `research.md` (§R3, §R4).
+
+**F-T4A (Track A · HIGH) and B-3 (Track B · HIGH) — `deploy/kustomize/dev/` shape pinned to the subdirectory layout.** The canonical layout (per `contracts/kustomize-layout.md` §1 + §6 + §7 + §4) is now consistently described across `plan.md` / `data-model.md` / `kustomize-layout.md` / `quickstart.md`:
+
+- DB-credential Secrets live under `deploy/kustomize/dev/db-secrets/base/{client-admin-db.yaml, session-manager-db.yaml}` + `kustomization.yaml` (NOT directly under `dev/`).
+- Postgres credentials Secret lives under `deploy/kustomize/postgres/base/secret-credentials.yaml` (the postgres base owns its own credentials, not the `dev/` tree).
+- Broker encryption-key Secret stub lives under `deploy/kustomize/secret-broker/base/secret-encryption-key.yaml` — kept inside the broker base so the broker Deployment's `secretRef` resolves in-base for `make kustomize-check` / OpenBao golden regeneration. The `agentkeeper.io/dev-only: "true"` label + `# DEV-ONLY` header keep FR-042's production-vs-DEV separation grep-visible.
+- Single Kind aggregation overlay `deploy/kustomize/dev/kind/{kustomization.yaml, auditor-config-patch.yaml}` composes `postgres/base` + the four service bases + `dev/db-secrets/base` via `resources:` and propagates `agentkeeper.io/dev-only: "true"` via `commonLabels`. `make kind-deploy-stack` applies this single overlay (`kubectl apply -k deploy/kustomize/dev/kind/`).
+- No separate `deploy/kustomize/agentkeeper/` aggregation root is introduced — the `dev/kind/` overlay is the SINGLE Kind aggregation root.
+- Updated artefacts: `plan.md` (§Project Structure, §Decision 5, §Constitution Check II rationale, §Structure Decision narrative, §Constraints "No production-path regressions" bullet, §Entities list); `research.md` (§R5).
+
+**F-T5A (Track A · MEDIUM) and B-1 (Track B · HIGH) — Phase 1 contracts listing and on-disk contract set.** The on-disk contract set is now exactly `audit-http-sink.md`, `kustomize-layout.md`, `make-target-contract.md` (the speculative `contracts/make-targets.md` and `contracts/service-config.md` files are no longer present in the working tree). `plan.md` §Documentation block + §Phase 1 Contracts subsection now list those three contracts and ONLY those three; `kustomize-layout.md` is now explicitly enumerated as the authoritative reference for FR-020…FR-027 and FR-040…FR-043. The per-service `auditor.*` config block (FR-060) is authoritatively documented in `audit-http-sink.md` §5 (the package that owns the wire format also owns the configuration surface) — no separate `service-config.md` exists.
+
+**F-T6A (Track A · MEDIUM) — Test file names pinned to the contract set.** Plan and research now use the canonical names from `contracts/make-target-contract.md` §"Test mapping" and `contracts/audit-http-sink.md` §8:
+
+| Story | Canonical name |
+|-------|----------------|
+| US-1 | `tests/system/kind/us1_kind_up_smoke_test.go` |
+| US-2 | `tests/system/us2_audit_http_sink_test.go` (`//go:build system`, default gate — see F-T1A) |
+| US-3 | `tests/system/kind/us3_kind_wait_recovery_test.go` (was `us3_wait_diagnostics_test.go` in LLD-0) |
+| US-4 | `tests/system/kind/us4_kind_down_idempotent_test.go` (was `us4_idempotent_down_test.go` in LLD-0) |
+| US-5 | `tests/system/kind/us5_manifest_regression_matrix_test.go` (was `us5_manifest_regression_test.go` in LLD-0) |
+
+Updated artefacts: `plan.md` (§Project Structure `tests/system/kind/` block); `research.md` (§R7 diagnostic table footer).
+
+**F-T7A (Track A · LOW/MEDIUM) — `kind-deploy-stack` effect.** Pinned to a single `kubectl apply -k deploy/kustomize/dev/kind/` against the aggregation overlay (which composes `postgres/base` + four service bases + `dev/db-secrets/base` via `resources:`). This is the single canonical shape across `plan.md` §Decision 1 + §Project Structure narrative and `contracts/make-target-contract.md` §`kind-deploy-stack`. The earlier-drafted multi-apply variant was dropped together with the speculative `agentkeeper/` aggregation root.
+
+**B-4 (Track B · MEDIUM) — Closure addendum / Revision History hygiene.** This Revision History section + the per-finding remediation tables above + the "LLD Closure Scope & Gating Policy" addendum at the bottom of this file (which now references both AGE-12 and AGE-13) are jointly the closure-hygiene artifact Track B Finding 4 asked for. No board approval is created here per the PE Approval Creation Policy.
 
 ## Summary
 
@@ -217,7 +274,7 @@ service binary is introduced.
 | **I. Test-First Delivery** | PASS | Each of US-1…US-5 has at least one stored end-to-end system test. **US-2 (audit pipeline)** is fully Testcontainers-based at `tests/system/us2_audit_http_sink_test.go` (`//go:build system`, runs inside `make test-system`) — Postgres + the `client-auditor` binary + the new HTTP sink end-to-end. **US-1 / US-3 / US-4 / US-5** are stored Go tests at `tests/system/kind/` (`//go:build kind`, gated by the new `make test-kind` opt-in target) that invoke the real host `make kind-*` targets via `os/exec` against a real Kind cluster — Testcontainers-style discipline (stored Go test, realistic dependency, asserts behavioural outcome) but with the host's `kind` binary as the dependency rather than a Testcontainers container, because Kind itself *is* a Docker-in-Docker tool and standing it up inside another Testcontainer is materially more complex without changing the test signal (see Complexity Tracking row 1). TDD ordering: every new file is preceded by a failing unit test (HTTP sink, multi-auditor, `auditor.base_url` parsing on each service config), and each Kind-host system test lands as a failing skeleton before its underlying Make target / manifest fix is implemented (Phase 4 §Tasks ordering). |
 | **II. Simple, Production-Grade Design** | PASS | No new packages or interfaces are introduced beyond the minimum needed to satisfy FR-061 + FR-202. The audit HTTP sink is a single Go file (`pkg/audit/http_sink.go`) implementing the existing `audit.Auditor` interface; the `MultiAuditor` (`pkg/audit/multi.go`) is a 30-line composer that fans `Write` / `WriteBatch` / `Close` / `Health` to an ordered `[]Auditor`. Two simpler alternatives considered and rejected: (a) **Wrap `FileWriter` directly with HTTP-emit-on-write** — rejected because it forces every consumer to take the HTTP behaviour and breaks the "additive when configured" semantics in FR-061; (b) **Add a separate goroutine pump that tails the JSONL file** — rejected because it adds a fan-out asynchrony layer (channel + buffer + worker) and would lose the synchronous "events arrive at the auditor in the same order they're recorded locally" property that SC-003 leans on. The Make/Kind contract is twelve thin recipes that delegate to single-responsibility Bash helpers under `kind/scripts/` — no Go orchestrator, no operator, no Helm chart. The kind-only Postgres set is a single `StatefulSet` + `Service` + `initdb` ConfigMap (no operator, no high-availability, no chart). |
 | **III. Explicit Layer Boundaries** | PASS | The audit HTTP sink is sited in `pkg/audit` (infrastructure layer). Service business logic (`internal/admin/...`, `internal/session/...`, `internal/broker/...`) consumes the existing `audit.Auditor` interface only; no new HTTP client is acquired in any business package (FR-202 asserted by a `golangci-lint` `forbidigo` rule documented in `contracts/audit-http-sink.md` §6). The Kind manifests live entirely under `deploy/kustomize/**` and `kind/`; no Go code references manifest paths or assumes Kind-vs-production execution context. The `PROVIDER` switch is a Make-level binary (`PROVIDER=file` vs `PROVIDER=openbao`); the value is read by `kind/scripts/lib.sh` only — no runtime Go code branches on it. |
-| **IV. Interface-Driven Composition** | PASS | The single new seam is at `pkg/audit/auditor.go`'s `Auditor` interface, which already exists; the HTTP sink and the `MultiAuditor` both implement it. No speculative interface is introduced in `cmd/*` — service-side wiring is a single concrete `audit.NewAuditor(cfg, logger)` constructor call. The `PROVIDER` knob is a Make-level switch backed by helper-script branching, not a Go interface seam (the `openbao` follow-up will plug in at the manifest layer, not at any Go interface). |
+| **IV. Interface-Driven Composition** | PASS | The single new seam is at `pkg/audit/auditor.go`'s `Auditor` interface, which already exists; the HTTP sink and the `MultiAuditor` both implement it. No speculative interface is introduced in `cmd/*` — service-side wiring is a per-service private `newAuditor(cfg, logger)` helper that builds `audit.NewFileAuditor(...)` and (when `cfg.Auditor.BaseURL` is set) wraps it with `audit.NewHTTPAuditor(...)` via `audit.NewMultiAuditor(...)`. There is **no** new top-level `audit.NewAuditor(...)` constructor — see `contracts/audit-http-sink.md` §3 + §5 for the canonical Go API. The `PROVIDER` knob is a Make-level switch backed by helper-script branching, not a Go interface seam (the `openbao` follow-up will plug in at the manifest layer, not at any Go interface). |
 | **V. Security, Errors, and Observability** | PASS | **Security**: kind-only DB-credential Secrets (under `deploy/kustomize/dev/db-secrets/base/`), the kind-only Postgres credentials Secret (under `deploy/kustomize/postgres/base/`), and the broker-base DEV-only encryption-key Secret all carry the `agentkeeper.io/dev-only: "true"` label so production overlays cannot consume them by accident (FR-042). NetworkPolicies are reconciled (FR-026 / Q1=A) instead of dropped on Kind — strict broker + auditor ingress rules are exercised. The HTTP sink rejects non-2xx responses and never silently drops events without an Error log + counter bump. **Errors**: every Make target has an explicit non-zero exit + a one-line diagnostic naming the failing resource (FR-007, FR-200). The `PROVIDER=openbao` path exits with a clear pointer at the follow-up issue (FR-080) — no silent fallback. **Observability** (per `contracts/audit-http-sink.md` §6 — single source of truth): the HTTP sink emits `audit_http_emit_total{status=success\|retry\|failure\|rejected}` counter, `audit_http_emit_duration_seconds` histogram (labelled by `status` ∈ {`success`, `failure`, `rejected`}), `audit_http_emit_attempts` histogram (no labels — distribution of attempts per Write), and `audit_multi_sink_failures_total{sink_index, error_kind}` counter on the composing `MultiAuditor`. Structured Zap logs use the keys `audit.http.emit` (Info), `audit.http.retry` (Warn), `audit.http.failed` (Error), `audit.http.rejected` (Warn), and `audit.multi.sink_failure` (Warn). Span names: `audit.HTTPSink.Write` and `audit.MultiAuditor.Write`. The `client-auditor`'s existing `/healthz` and emitted-events counter are unchanged. |
 | **Toolchain (Technical Standards)** | PASS | Required Make targets unchanged (`build`, `test`, `test-unit`, `test-system`, `lint`, `fmt`, `vulncheck`, `all`, `kustomize-check`, `kustomize-regenerate`). New targets are *additive*: `kind-create`, `kind-build`, `kind-load`, `kind-load-infra`, `kind-deploy-platform`, `kind-deploy-stack`, `kind-up-kustomize`, `kind-wait`, `kind-up`, `kind-down`, `kind-status`, `kind-port-forward`, plus the opt-in `test-kind`. `cobra`, `viper`, `zap`, OpenTelemetry, `testify`, `golangci-lint`, `gofmt`, `goimports` are all already wired and unchanged. |
 
@@ -351,12 +408,14 @@ docs/kind.md                                             # NEW — prerequisites
 docs/development.md                                      # EDIT (FR-101) — fix stale references to deploy/kustomize/base/ → deploy/kustomize/client-auditor/base/; add a one-paragraph pointer to docs/kind.md
 
 # --- System tests (Constitution Principle I + SC-005) ---
-tests/system/us2_audit_http_sink_test.go                 # NEW (//go:build system) — US-2 audit-pipeline Testcontainers test (postgres + client-auditor + broker, end-to-end)
-tests/system/kind/                                       # NEW dir (//go:build kind) — gated by new `make test-kind`
-├── us1_kind_up_smoke_test.go                            # NEW — assert `make kind-up` exits 0 on a clean cluster, four /healthz return 2xx
-├── us3_kind_wait_recovery_test.go                       # NEW — assert `make kind-wait` exits 0 after `kubectl delete pod` and non-zero with diagnostic on a deliberate ImagePullBackOff fixture
-├── us4_kind_down_idempotent_test.go                     # NEW — assert `make kind-down` followed by re-run both exit 0 and leave no residue
-└── us5_manifest_regression_matrix_test.go               # NEW — six-row regression matrix, each row deliberately regresses one of the FR-B / FR-C gaps and asserts non-zero exit + diagnostic substring
+# Per contracts/audit-http-sink.md §8 + contracts/make-target-contract.md
+# §"Test mapping" — single canonical filename per user story.
+tests/system/us2_audit_http_sink_test.go                 # NEW (//go:build system) — US-2 audit-pipeline Testcontainers test (postgres + client-auditor + broker, end-to-end); runs in default `make test-system`
+tests/system/kind/                                       # NEW dir (//go:build kind) — gated by new opt-in `make test-kind`
+├── us1_kind_up_smoke_test.go                            # NEW — assert `make kind-up` exits 0 on a clean cluster, four /healthz return 2xx, dev/kind/ overlay applies cleanly
+├── us3_kind_wait_recovery_test.go                       # NEW — assert `make kind-wait` exits 0 after `kubectl delete pod` and non-zero with per-class diagnostic block on the four root-cause classes (image-pull-backoff, pending-pvc, missing-secret, crashloop) per make-target-contract.md §"Diagnostic Format"
+├── us4_kind_down_idempotent_test.go                     # NEW — assert `make kind-down` followed by re-run both exit 0 and leave no residue (FR-008)
+└── us5_manifest_regression_matrix_test.go               # NEW — six-row regression matrix; each row deliberately regresses one of the FR-B / FR-C gaps (image name, namespace, /readyz, broker PVC + Secret listing, FR-026 labels, OpenBao golden) and asserts non-zero exit + per-class diagnostic substring
 
 internal/testutil/auditorcontainer/                      # NEW dir — Testcontainers helper for client-auditor binary
 ├── auditorcontainer.go                                  # NEW — mirrors pgcontainer shape; Start(ctx) returns *AuditorContainer with HostPort + JSONLDir methods
@@ -397,10 +456,17 @@ This feature *extends* that layout in three places:
    `contracts/kustomize-layout.md`.
 3. `pkg/audit` is extended with two small files (`http_sink.go`,
    `multi.go`) that satisfy FR-061 + FR-202 without touching service
-   business logic. The service `cmd/*/main.go` files swap their
-   single existing `audit.NewFileAuditor(...)` call for the new
-   `audit.NewAuditor(...)` constructor — this is the only Go-source
-   touch outside `pkg/audit` itself.
+   business logic. The new public Go API surface is exactly two
+   constructors per `contracts/audit-http-sink.md` §3 —
+   `audit.NewHTTPAuditor(HTTPConfig, *zap.Logger) (Auditor, error)`
+   and `audit.NewMultiAuditor(*zap.Logger, ...Auditor) (Auditor, error)`.
+   There is **no** new top-level `audit.NewAuditor(...)` constructor;
+   each calling service's `cmd/<service>/main.go` instead defines a
+   private `newAuditor(cfg, logger)` helper (per
+   `contracts/audit-http-sink.md` §5) that builds `FileWriter` first
+   and wraps it with `HTTPAuditor` via `MultiAuditor` only when
+   `cfg.Auditor.BaseURL != ""`. This is the only Go-source touch
+   outside `pkg/audit` itself.
 
 The `tests/system/kind/` subdirectory and the new `//go:build kind`
 build tag isolate Kind-host tests from the default
@@ -464,31 +530,79 @@ topology for no benefit on a single-node dev cluster.
 
 ### Decision 3 — Audit HTTP sink design (FR-061 / FR-202 / Q2=A)
 
+> **Source of truth.** The HTTP request shape, retry policy, public
+> Go API, fan-out semantics, observability surface, forbidden patterns,
+> and unit-test contract are pinned in
+> `contracts/audit-http-sink.md` (§§1–8). This decision summarises;
+> the contract governs.
+
 **Decision**: Two new files under `pkg/audit`:
 
 1. **`http_sink.go`** — a `HTTPSink struct` implementing `audit.Auditor`.
-   Constructor `NewHTTPSink(cfg HTTPSinkConfig, logger *zap.Logger) (*HTTPSink, error)`.
-   `Write(ctx, event)` validates + sanitises (re-using `audit.Validate`
-   + `audit.Sanitize`), assigns the same `event.ID` (uuidv4) +
-   `event.Timestamp` the FileWriter would, then POSTs the JSON body to
-   `{BaseURL}/v1/events` with bounded exponential backoff
-   (configurable, default 5 attempts, 100 ms initial, 1.6 s cap).
-   On final failure logs at `Error` and bumps
-   `audit_http_emit_total{status="dropped"}`. Returns the same
-   `WriteResult{ID, Timestamp}` shape FileWriter returns.
-2. **`multi.go`** — a `MultiAuditor struct` with `sinks []Auditor`.
-   `Write(ctx, event)` iterates the sinks in order; if the first sink
-   (FileWriter) fails, the error is returned immediately and the HTTP
-   sink is *not* called (the file sink is the durable record);
-   otherwise the HTTP sink's error is logged + counter-bumped but does
-   NOT fail the call (the file sink already persisted the event, so
-   the caller succeeds). `WriteBatch` / `Close` / `Health` follow the
-   same fan-out semantics.
+   Public constructor (per contract §3):
 
-The exported constructor `audit.NewAuditor(cfg Config, httpCfg HTTPSinkConfig, logger *zap.Logger) (Auditor, error)` returns a
-`MultiAuditor{File, HTTP}` when `httpCfg.BaseURL != ""`; otherwise it
-returns the existing `FileWriter` alone (FR-061 — additive when
-configured, file-sink behaviour preserved otherwise).
+   ```go
+   func NewHTTPAuditor(cfg HTTPConfig, logger *zap.Logger) (Auditor, error)
+   ```
+
+   `HTTPConfig` carries `BaseURL`, `Timeout` (per-attempt; default
+   `5s`), `MaxAttempts` (default `4`), `Backoffs []time.Duration`
+   (default `[100ms, 500ms, 2s]`; `len(Backoffs)` MUST equal
+   `MaxAttempts-1`), and an optional `HTTPClient *http.Client`
+   override for tests. `Write(ctx, event)` runs the existing
+   `audit.Validate` + `audit.Sanitize`, sends the body byte-identical
+   to `audit.Event` JSON serialisation (ID empty, Timestamp zero —
+   the auditor populates them server-side per contract §1),
+   POSTs to `{BaseURL}/v1/events`, retries on the contract §1
+   retry-eligible status set with `±20%` symmetric jitter applied at
+   sleep time, returns sentinel errors `ErrAuditorRejected` (4xx
+   terminal) or `ErrEmissionFailed` (bounded retries exhausted).
+2. **`multi.go`** — a `MultiAuditor struct` with `sinks []Auditor`.
+   Public constructor (per contract §3):
+
+   ```go
+   func NewMultiAuditor(logger *zap.Logger, sinks ...Auditor) (Auditor, error)
+   ```
+
+   The first sink (index 0) MUST be the durable sink (typically
+   `FileWriter`); errors from sinks at index ≥ 1 are logged +
+   counted via `audit_multi_sink_failures_total{sink_index, error_kind}`
+   but NOT returned to the caller. Errors from index 0 propagate.
+   `Close` is **LIFO** (reverse declaration order — HTTP first, file
+   last) and returns the first non-nil error.
+
+There is **no** new top-level `audit.NewAuditor(...)` constructor.
+Per contract §5, each calling service's `cmd/<service>/main.go`
+defines a small private helper:
+
+```go
+func newAuditor(cfg *AppConfig, logger *zap.Logger) (audit.Auditor, error) {
+    file, err := audit.NewFileAuditor(cfg.Audit.Config, logger)
+    if err != nil {
+        return nil, fmt.Errorf("audit file sink: %w", err)
+    }
+    if cfg.Auditor.BaseURL == "" {
+        return file, nil
+    }
+    httpAud, err := audit.NewHTTPAuditor(audit.HTTPConfig{
+        BaseURL:     cfg.Auditor.BaseURL,
+        Timeout:     cfg.Auditor.Timeout,
+        MaxAttempts: cfg.Auditor.MaxAttempts,
+    }, logger)
+    if err != nil {
+        _ = file.Close(context.Background())
+        return nil, fmt.Errorf("audit http sink: %w", err)
+    }
+    return audit.NewMultiAuditor(logger, file, httpAud)
+}
+```
+
+This satisfies FR-061: when `auditor.base_url` is unset the existing
+`FileWriter` behaviour is bit-identical (no `MultiAuditor` wrap, no
+HTTP client construction). The per-service `AuditorConfig{BaseURL,
+Timeout, MaxAttempts}` block is added to each of `cmd/{client-admin,
+session-manager, secret-broker}/config.go` (the `client-auditor`
+service does NOT add this block — it IS the central auditor).
 
 **Rationale**:
 
@@ -522,24 +636,41 @@ configured, file-sink behaviour preserved otherwise).
 
 ### Decision 4 — Bounded backoff parameters
 
-**Decision**: 5 attempts total (1 initial + 4 retries), exponential
-`100 ms · 2^n` with full jitter, capped at 1.6 s. Total worst-case
-budget ≈ 100+200+400+800+1600 = 3.1 s plus jitter. Retry on:
+> **Source of truth.** The retry policy table lives in
+> `contracts/audit-http-sink.md` §2; this decision restates it for
+> the LLD reviewers' convenience.
 
-- `http.StatusServiceUnavailable` (503)
-- `http.StatusTooManyRequests` (429)
-- `http.StatusRequestTimeout` (408)
-- 5xx responses other than 501 (a 501 means the auditor has no `/v1/events` route, which is a configuration error not a transient failure)
-- `net.Error` connection / timeout / DNS errors
+**Decision**: `MaxAttempts = 4` (1 initial + 3 retries) with the
+explicit backoff schedule `Backoffs = [100 ms, 500 ms, 2 s]` and
+`±20%` symmetric jitter applied independently at each sleep. Per-
+attempt `HTTPTimeout = 5 s`. The cumulative pure-backoff budget is
+`(100 ms + 500 ms + 2 s) × 1.2` ≈ `3.12 s` worst case; the worst-case
+end-to-end budget (including all 4 attempts at the per-attempt
+timeout) is ≈ `4 × 5 s + 3.12 s = 23.1 s`. The sink MUST respect
+`ctx.Done()` between attempts and MUST NOT sleep past `ctx` deadline,
+so the caller's `ctx` (typically 5–10 s on broker / session-manager
+request paths) is the operational ceiling. Retry is enabled on:
 
-NOT retried: `4xx` other than 408 / 429 (those are caller errors —
-event was rejected, no retry will help) and any explicit `context`
-cancellation.
+- `http.StatusRequestTimeout` (408) — transient.
+- `http.StatusTooManyRequests` (429) — transient. Honour
+  `Retry-After` header when present, clamped to ≤ next scheduled
+  backoff so the bounded budget still applies.
+- `http.StatusServiceUnavailable` (503) — transient.
+- All other 5xx — transient (the contract narrows the retry-eligible
+  5xx set in §1).
+- `net.Error` connection / timeout / DNS errors — transient.
 
-**Rationale**: 5 attempts at this backoff covers a single auditor
-restart (~3–5 s `kubectl rollout restart` window). Any longer budget
-would block the calling goroutine more than the broker's 5 s default
-HTTP timeout (`SessionManagerConfig.Timeout`).
+NOT retried: 4xx other than 408 / 429 (caller errors — return
+`ErrAuditorRejected`); `context.Cancelled` /
+`context.DeadlineExceeded`; 5xx responses the contract explicitly
+excludes (e.g., 501 — the auditor lacks `/v1/events`, a configuration
+error not a transient failure).
+
+**Rationale**: 4 attempts at this schedule covers a single auditor
+pod restart (~3–5 s `kubectl rollout restart` window) within the
+caller's typical HTTP timeout. The explicit `Backoffs []time.Duration`
+shape (vs `BackoffInitial`/`BackoffMax`) lets reviewers and operators
+read the schedule directly off the `HTTPConfig` instance.
 
 **Alternatives considered**:
 
@@ -549,6 +680,12 @@ HTTP timeout (`SessionManagerConfig.Timeout`).
   restart.
 - *No retry, fail-fast on first error* — rejected. Loses transient
   auditor restart events and would degrade SC-003.
+- *5-attempt exponential `100 ms · 2^n` schedule with `1.6 s` cap*
+  — initial LLD-0 design; rejected at LLD-2 in favour of the
+  explicit 4-attempt `[100 ms, 500 ms, 2 s]` schedule pinned in
+  the contract because (a) the explicit slice is easier to reason
+  about in code review than a generator function and (b) the
+  contract owns the wire-level retry shape, not the plan.
 
 ### Decision 5 — Kind-only Postgres + DB Secrets (FR-040 / FR-041 / FR-042)
 
@@ -563,26 +700,59 @@ HTTP timeout (`SessionManagerConfig.Timeout`).
   `/docker-entrypoint-initdb.d/01-create-admin-db.sh` whose body is
   a copy of the existing `deploy/postgres-init/01-create-admin-db.sh`.
 - The two DB-credential `Secret`s (`client-admin-db`,
-  `session-manager-db`) live under `deploy/kustomize/dev/` (the new
-  DEV-only kustomization root), not under any service's `base/`. They
-  carry the `agentkeeper.io/dev-only: "true"` label AND a
-  `# DEV-ONLY` comment at the top of each manifest (FR-042). Their
-  `url` keys point at
-  `postgres://agentkeeper:agentkeeper@postgres.agentkeeper.svc.cluster.local:5432/<db>`.
+  `session-manager-db`) live under
+  **`deploy/kustomize/dev/db-secrets/base/`** (per
+  `contracts/kustomize-layout.md` §1 + §7), NOT directly under
+  `deploy/kustomize/dev/` and NOT under any service's `base/`. Both
+  carry the `agentkeeper.io/dev-only: "true"` label (also propagated
+  via the base's `commonLabels`) AND a `# DEV-ONLY` header comment at
+  the top of each manifest (FR-042). Their `url` keys resolve to
+  `postgres://agentkeeper:agentkeeper-dev-only@postgres.agentkeeper.svc.cluster.local:5432/<db>?sslmode=disable`.
 - The kind-only encryption-key `Secret` for the broker
-  (`secret-broker-encryption-key`) is the third resource under
-  `deploy/kustomize/dev/`, also DEV-only-labelled. The 32-byte AES
-  value is a fixed documented constant (DEV ONLY — production uses
+  (`secret-broker-encryption-key`) lives under
+  **`deploy/kustomize/secret-broker/base/secret-encryption-key.yaml`**
+  (per `contracts/kustomize-layout.md` §1 + §2.4) — alongside the
+  broker's `pvc-audit.yaml` and `pvc-secrets.yaml`. The base lists it
+  so the broker base remains in-base resolvable; production overlays
+  override the Secret value through their own overlay layer (the DEV
+  stub carries the `agentkeeper.io/dev-only: "true"` label + a
+  `# DEV-ONLY` header so a misapply is grep-visible). The 32-byte AES
+  DEV value is a fixed documented constant (production uses
   cert-manager + a real KMS).
+- The kind-only Postgres credentials Secret
+  (`postgres-credentials`) lives under
+  **`deploy/kustomize/postgres/base/secret-credentials.yaml`** (per
+  `contracts/kustomize-layout.md` §6) and carries the same DEV-only
+  label.
+- The single Kind aggregation overlay
+  **`deploy/kustomize/dev/kind/`** (per
+  `contracts/kustomize-layout.md` §4) composes the
+  `postgres/base` + the four service bases + the `dev/db-secrets/base`
+  via `resources:` and propagates `agentkeeper.io/dev-only: "true"`
+  via `commonLabels`. It is the SINGLE Kustomize root
+  `make kind-deploy-stack` applies (`kubectl apply -k
+  deploy/kustomize/dev/kind/`).
 
 **Rationale**:
 
-- Putting the DEV-only Secrets and the kind-only Postgres under a
-  separate kustomization root (`deploy/kustomize/dev/`) makes the
-  production / dev boundary physically obvious and enforced by
-  Kustomization composition, not by overlay convention. A reviewer
-  can grep for `deploy/kustomize/dev/` to find every DEV-only
-  artifact in one place.
+- Putting the DEV-only DB-Secrets in their own
+  `dev/db-secrets/base/`, the kind-only Postgres credentials Secret
+  inside `postgres/base/`, and aggregating both via the
+  `dev/kind/` overlay makes the production / dev boundary physically
+  obvious and enforced by Kustomization composition, not by overlay
+  convention. A reviewer can grep for
+  `agentkeeper.io/dev-only: "true"` (or for any path under
+  `deploy/kustomize/dev/` plus `deploy/kustomize/postgres/`) to find
+  every DEV-only artifact in one sweep.
+- The broker's `secret-encryption-key` lives in the broker base (not
+  in `dev/`) because the broker Deployment's `secretRef` MUST resolve
+  in the base for `make kustomize-check` to pass (the OpenBao overlay
+  golden is generated against the broker base alone, with no `dev/`
+  composition). Keeping a labelled DEV-only stub in the base satisfies
+  the "in-base resolvability" invariant from
+  `contracts/kustomize-layout.md` §2.4 while preserving FR-042's
+  production-vs-DEV separation through the explicit
+  `agentkeeper.io/dev-only: "true"` label and header comment.
 - StatefulSet (vs Deployment) gives the in-cluster Postgres stable
   network identity (`postgres-0.postgres`) and ensures the PVC stays
   bound across pod restarts.
@@ -739,8 +909,18 @@ phase: `data-model.md`, `contracts/make-target-contract.md`,
   the right endpoint).
 - **In-cluster Postgres (DEV-only)** — kind-only StatefulSet +
   Service + initdb ConfigMap + volumeClaimTemplate.
-- **DB-credential Secrets (DEV-only)** — `client-admin-db`,
-  `session-manager-db`, `secret-broker-encryption-key`.
+- **DEV-only DB-credential Secrets** — `client-admin-db` and
+  `session-manager-db` under
+  `deploy/kustomize/dev/db-secrets/base/` (per
+  `contracts/kustomize-layout.md` §7).
+- **DEV-only Postgres credentials Secret** —
+  `postgres-credentials` under `deploy/kustomize/postgres/base/`
+  (per `contracts/kustomize-layout.md` §6).
+- **DEV-only broker encryption-key Secret stub** —
+  `secret-broker-encryption-key` under
+  `deploy/kustomize/secret-broker/base/secret-encryption-key.yaml`
+  (per `contracts/kustomize-layout.md` §1 + §2.4); production
+  overlays replace the value via overlay layering.
 - **Audit pipeline** — per-service `audit.MultiAuditor`
   (FileWriter + HTTPSink), `auditor.base_url` ConfigMap key, central
   `client-auditor` Deployment + PVC, NetworkPolicies that permit
@@ -841,28 +1021,35 @@ same rationale as the pre-research check:
 
 ---
 
-## Track B Closure Scope & Gating Policy (addendum, LLD-1)
+## LLD Closure Scope & Gating Policy (addendum, LLD-1)
 
-This addendum is the bidirectional linkage required by the Track B
-audit checklist (`Hygiene` checks 3 + 11 — see CTO AGENTS.md §10 and
-PE AGENTS.md §3 + §LLD REVIEW POLICY) and is the closure-scope
-companion to the Revision History row LLD-1 above. It is intentionally
-sited at the bottom of `plan.md` so the file's first table (Revision
-History) and its last section (this addendum) bracket the LLD with a
-discoverable cycle ledger.
+This addendum is the bidirectional linkage required by the LLD
+review-hygiene gates (Track B `Hygiene` checks 3 + 11 — see CTO
+AGENTS.md §10 and PE AGENTS.md §3 + §LLD REVIEW POLICY) and is the
+closure-scope companion to the Revision History row LLD-1 + the
+per-finding remediation tables above. It is intentionally sited at the
+bottom of `plan.md` so the file's first table (Revision History) and
+its last section (this addendum) bracket the LLD with a discoverable
+cycle ledger.
+
+LLD-1 is a **consolidated re-plan addressing the union of Track A
+(`AGE-12`, Product Owner — 7 findings) and Track B (`AGE-13`, Codex
+LLD Reviewer — 4 findings) returns** in a single commit. The
+remediation tables above name the per-finding artefact deltas; the
+on-disk diff is the durable record.
 
 ### Closure-scope artifacts on this branch (`010-kind-up-dev`)
 
 | Artifact | Role | Status at LLD-1 |
 |----------|------|-----------------|
-| `plan.md` (this file) | Phase 2 LLD — entry point | LLD-1 (Track B re-plan) — see Revision History above |
-| `spec.md` | Phase 0 spec (PRD-aligned) | Cycle 1 — AGE-7/AGE-10 traceability sweep applied |
-| `research.md` | Phase 0 research log (R1…R9 decisions) | Cycle 1 — AGE-7/AGE-10 traceability sweep applied (R6) |
-| `data-model.md` | Phase 1 entities | Cycle 1 — already canonical against `kustomize-layout.md`; AGE-7/AGE-10 traceability sweep applied |
-| `quickstart.md` | Phase 1 contributor run sheet | Authoritative for the AGE-7 OpenBao reference and the AGE-10 operator reference (no edit required this cycle) |
-| `contracts/make-target-contract.md` | Phase 1 — sole canonical Make-target contract | Unchanged this cycle |
-| `contracts/audit-http-sink.md` | Phase 1 — HTTP sink + per-service config block (FR-060 §5) | Unchanged this cycle |
-| `contracts/kustomize-layout.md` | Phase 1 — sole canonical manifest layout contract (`dev/kind/` aggregation, per-base resource lists, FR-026 label matrix) | Unchanged this cycle |
+| `plan.md` (this file) | Phase 2 LLD — entry point | LLD-1 (Track A + Track B consolidated re-plan) — see Revision History above |
+| `spec.md` | Phase 0 spec (PRD-aligned) | Updated this cycle — F-T2A FR-080 / FR-G2 typo fix (AGE-10 → AGE-7); no scope change |
+| `research.md` | Phase 0 research log (R1…R9 decisions) | Updated this cycle — F-T3A audit pipeline reconciliation (R3 + R4 conformed to `contracts/audit-http-sink.md`); F-T4A layout reconciliation (R5 conformed to `contracts/kustomize-layout.md`); F-T6A test name reconciliation (R7 footer); F-T2A AGE-10 → AGE-7 (R6 diagnostic body) |
+| `data-model.md` | Phase 1 entities | Already canonical against `contracts/kustomize-layout.md` (Entities 2.b/2.c/2.d/2.e); already correct on F-T1A US-2 default-gate placement (Cross-Entity Invariant 4); no edit required this cycle |
+| `quickstart.md` | Phase 1 contributor run sheet | Already authoritative for AGE-7 OpenBao + AGE-10 operator + subdirectory layout + `make kind-deploy-stack` shape from LLD-0; no edit required this cycle |
+| `contracts/make-target-contract.md` | Phase 1 — sole canonical Make-target contract | Unchanged this cycle (F-T6A test names + F-T7A `kind-deploy-stack` effect already authoritative here) |
+| `contracts/audit-http-sink.md` | Phase 1 — HTTP sink + per-service config block (FR-060 §5) | Updated this cycle — §8 rewritten to land US-2 in default `make test-system` Testcontainers gate (F-T1A) |
+| `contracts/kustomize-layout.md` | Phase 1 — sole canonical manifest layout contract | Unchanged this cycle (F-T4A layout already authoritative here) |
 | `tasks.md` | Phase 2 task breakdown — generated by `/speckit-tasks` AFTER board LLD approval | NOT YET CREATED (gated by Track A PASS + Track B PASS + board LLD approval, per LLD REVIEW POLICY) |
 
 ### Gating policy reaffirmed (PE AGENTS.md §LLD REVIEW POLICY)
@@ -871,14 +1058,14 @@ This LLD is gated on **parallel two-track review followed by board
 approval**. The PE may not hand off to Task Owner or run
 `/speckit-tasks` until **all three** of the following are true:
 
-1. **Track A — Product Owner** (`AGE-12 — LLD Review: kind-up-dev`) has
-   posted PASS with zero findings against this `plan.md` HEAD.
+1. **Track A — Product Owner** (`AGE-12 — LLD Review: kind-up-dev`)
+   has posted PASS with zero findings against this `plan.md` HEAD.
 2. **Track B — Codex LLD Reviewer** (`AGE-13 — LLD Audit: kind-up-dev`)
    has posted PASS with zero findings against this `plan.md` HEAD.
-3. **Board LLD approval** has been GRANTED (CTO is the only agent
-   authorised to file `POST /api/companies/{companyId}/approvals`
-   for the LLD gate; PE files only the readiness comment + reassigns
-   the parent PRD to the CTO).
+3. **Board LLD approval** has been GRANTED. CTO is the only agent
+   authorised to file `POST /api/companies/{companyId}/approvals` for
+   the LLD gate; PE files only the readiness comment + reassigns the
+   parent PRD to the CTO.
 
 LLD-stage re-plans on either track (this LLD-1 entry is one such
 cycle) are **NOT** counted against the 5-cycle post-implementation
@@ -888,17 +1075,21 @@ post-implementation four-reviewer finding, not on LLD-stage cycles).
 
 ### Track linkage
 
-| Track | Sub-issue | Audit checklist | Gate |
-|-------|-----------|-----------------|------|
-| A | [`AGE-12 — LLD Review: kind-up-dev`](/AGE/issues/AGE-12) | PRD/PO alignment vs. spec.md FR/SC matrix | Product Owner returns PASS or comments |
-| B | [`AGE-13 — LLD Audit: kind-up-dev`](/AGE/issues/AGE-13) | 11-item engineering-rigor audit (Traceability + Consistency + Test Coverage + Scope Discipline + Hygiene) vs. `.specify/memory/constitution.md` + `.specify/templates/plan-template.md` | Codex LLD Reviewer returns PASS or NEEDS RE-PLANNING |
+| Track | Sub-issue | Audit checklist | First verdict | Gate |
+|-------|-----------|-----------------|---------------|------|
+| A | [`AGE-12 — LLD Review: kind-up-dev`](/AGE/issues/AGE-12) | PRD/PO alignment vs. spec.md FR/SC matrix and the spec→plan story coverage | FAIL · 7 findings (1 CRITICAL, 3 HIGH, 2 MEDIUM, 1 LOW) at 2026-05-05T16:08:23Z | Product Owner returns PASS or comments |
+| B | [`AGE-13 — LLD Audit: kind-up-dev`](/AGE/issues/AGE-13) | 11-item engineering-rigor audit (Traceability + Consistency + Test Coverage + Scope Discipline + Hygiene) vs. `.specify/memory/constitution.md` + `.specify/templates/plan-template.md` | FAIL · 4 findings (3 HIGH, 1 MEDIUM) at 2026-05-05T16:03:06Z | Codex LLD Reviewer returns PASS or NEEDS RE-PLANNING |
+| Parent PRD | [`AGE-1` — `feat(dev): make kind-up`](/AGE/issues/AGE-1) — board approval `71d6ab1a-bf66-4898-9ebe-ae21542a0307` GRANTED 2026-05-05 | n/a | n/a | n/a |
+| LLD authoring | [`AGE-11` — `LLD: kind-up-dev`](/AGE/issues/AGE-11) | n/a | n/a | n/a |
 
 ### Re-request cadence
 
-Each LLD-1 commit on this branch (Track B remediations) will be
-followed by a single PE-authored comment on `AGE-13` re-requesting the
-audit at the new HEAD. Track A is independently in flight on `AGE-12`
-and is not blocked by Track B re-cycles (and vice versa).
+The LLD-1 commit on this branch will be followed by two PE-authored
+comments — one on `AGE-12` re-requesting Track A review, one on
+`AGE-13` re-requesting the Track B audit — both pointing at the same
+new HEAD. The two tracks remain independent: a single-track PASS does
+not advance the LLD gate; Track A and Track B may report PASS in any
+order.
 
 ---
 

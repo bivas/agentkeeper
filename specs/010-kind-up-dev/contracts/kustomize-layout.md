@@ -439,5 +439,5 @@ section.
 |------|-----------------|-------|
 | `make kustomize-check` | OpenBao overlay golden re-passes after rename + namespace pin + labels | existing CI gate, regenerated in same commit (FR-027) |
 | `tests/system/kind/us1_kind_up_smoke_test.go` | Final `dev/kind/` overlay applies cleanly; auditor.base_url ConfigMap patches landed | new test |
-| `tests/system/kind/us5_manifest_regression_test.go` | Six manifest gap categories each fail loudly with named root cause | new test |
+| `tests/system/kind/us5_manifest_regression_matrix_test.go` | Six manifest gap categories each fail loudly with named root cause | new test |
 | Manual deploy-PR review | All four service deployments use the per-service `<service>:latest` tag (FR-020) and carry the FR-026 labels | reviewer eyeball, gated by Code Reviewer + Quality Reviewer |
