@@ -50,7 +50,7 @@ feature land into. The Go module, `Makefile`, and existing
 `deploy/kustomize/` tree are already in place — Phase 1 is intentionally
 small.
 
-- [ ] T001 Create the new top-level / sub directories used by this
+- [X] T001 Create the new top-level / sub directories used by this
   feature: `kind/`, `kind/scripts/`, `deploy/kustomize/postgres/base/`,
   `deploy/kustomize/dev/db-secrets/base/`, `deploy/kustomize/dev/kind/`,
   `tests/system/kind/`, `internal/testutil/auditorcontainer/` (empty
