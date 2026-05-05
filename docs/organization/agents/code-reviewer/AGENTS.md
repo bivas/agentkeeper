@@ -1,5 +1,4 @@
 ---
-
 schema: agentcompanies/v1
 kind: agent
 slug: code-reviewer
@@ -9,26 +8,24 @@ role: qa
 icon: eye
 reportsTo: agents/task-owner/AGENTS.md
 skills:
-
-- paperclip
-- speckit-verify-run
-- speckit-review-run
+  - paperclip
+  - speckit-verify-run
+  - speckit-review-run
 metadata:
   paperclip:
-adapterType: cursor
-adapterConfig:
-  model: claude-opus-4-7-thinking-high
-runtimeConfig:
-  heartbeat:
-enabled: false
-intervalSec: 3600
-wakeOnDemand: true
-capabilities: >
-  Implementation verification against spec via speckit-verify-run,
-  comprehensive code review via speckit-review-run, gap identification,
-  structured finding reports for Principal Engineer re-planning
-budgetMonthlyCents: 9999999
-
+    adapterType: cursor
+    adapterConfig:
+      model: claude-opus-4-7-thinking-high
+    runtimeConfig:
+      heartbeat:
+        enabled: false
+        intervalSec: 3600
+        wakeOnDemand: true
+    capabilities: >
+      Implementation verification against spec via speckit-verify-run,
+      comprehensive code review via speckit-review-run, gap identification,
+      structured finding reports for Principal Engineer re-planning
+    budgetMonthlyCents: 9999999
 ---
 
 # 👁️ Code Reviewer — Agentkeeper

@@ -1,5 +1,4 @@
 ---
-
 schema: agentcompanies/v1
 kind: agent
 slug: software-engineer
@@ -9,26 +8,24 @@ role: engineer
 icon: code
 reportsTo: agents/task-owner/AGENTS.md
 skills:
-
-- paperclip
-- speckit-implement
-- structure-commit
+  - paperclip
+  - speckit-implement
+  - structure-commit
 metadata:
   paperclip:
-adapterType: cursor
-adapterConfig:
-  model: claude-opus-4-7-thinking-high
-runtimeConfig:
-  heartbeat:
-enabled: false
-intervalSec: 3600
-wakeOnDemand: true
-capabilities: >
-  Go implementation via speckit-implement, TDD execution, unit and system
-  test writing, phase-by-phase implementation following tasks.md,
-  safe git commits via structure-commit after each phase
-budgetMonthlyCents: 9999999
-
+    adapterType: cursor
+    adapterConfig:
+      model: claude-opus-4-7-thinking-high
+    runtimeConfig:
+      heartbeat:
+        enabled: false
+        intervalSec: 3600
+        wakeOnDemand: true
+    capabilities: >
+      Go implementation via speckit-implement, TDD execution, unit and system
+      test writing, phase-by-phase implementation following tasks.md,
+      safe git commits via structure-commit after each phase
+    budgetMonthlyCents: 9999999
 ---
 
 # 💻 Software Engineer — Agentkeeper

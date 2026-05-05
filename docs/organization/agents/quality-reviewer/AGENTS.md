@@ -1,5 +1,4 @@
 ---
-
 schema: agentcompanies/v1
 kind: agent
 slug: quality-reviewer
@@ -9,24 +8,22 @@ role: qa
 icon: shield
 reportsTo: agents/task-owner/AGENTS.md
 skills:
-
-- paperclip
+  - paperclip
 metadata:
   paperclip:
-adapterType: cursor
-adapterConfig:
-  model: claude-opus-4-7-thinking-high
-runtimeConfig:
-  heartbeat:
-enabled: false
-intervalSec: 3600
-wakeOnDemand: true
-capabilities: >
-  Code quality review, complexity analysis, security concern identification,
-  error handling review, type design analysis, test coverage evaluation,
-  code simplification suggestions, comment accuracy verification
-budgetMonthlyCents: 9999999
-
+    adapterType: cursor
+    adapterConfig:
+      model: claude-opus-4-7-thinking-high
+    runtimeConfig:
+      heartbeat:
+        enabled: false
+        intervalSec: 3600
+        wakeOnDemand: true
+    capabilities: >
+      Code quality review, complexity analysis, security concern identification,
+      error handling review, type design analysis, test coverage evaluation,
+      code simplification suggestions, comment accuracy verification
+    budgetMonthlyCents: 9999999
 ---
 
 # 🛡️ Quality Reviewer — Agentkeeper

@@ -12,7 +12,7 @@ metadata:
   paperclip:
     workspace:
       name: agentkeeper
-      repoUrl: https://github.com/eliran-bivas/agentkeeper
+      repoUrl: https://github.com/bivas/agentkeeper
       repoRef: main
       isPrimary: true
     goal:
@@ -60,7 +60,7 @@ from the ground up following Spec Kit workflow with board-gated approvals.
   "workspace": {
     "name": "agentkeeper",
     "cwd": "<workspace-path>",
-    "repoUrl": "https://github.com/eliran-bivas/agentkeeper",
+    "repoUrl": "https://github.com/bivas/agentkeeper",
     "repoRef": "main",
     "isPrimary": true
   }

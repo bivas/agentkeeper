@@ -1,5 +1,4 @@
 ---
-
 schema: agentcompanies/v1
 kind: agent
 slug: dependency-analyser
@@ -9,26 +8,24 @@ role: general
 icon: shield
 reportsTo: agents/ciso/AGENTS.md
 skills:
-
-- paperclip
+  - paperclip
 metadata:
   paperclip:
-adapterType: cursor
-adapterConfig:
-  model: claude-opus-4-7-thinking-high
-runtimeConfig:
-  heartbeat:
-enabled: true
-intervalSec: 86400
-wakeOnDemand: true
-capabilities: >
-  Daily autonomous scan of all dependency responsibilities, Go vulnerability
-  scanning (govulncheck), Go version currency check, dependency freshness
-  audit, Docker base image version check, PostgreSQL version check, CLI
-  toolchain version check, skill dependency audit, infrastructure
-  dependency audit, Change Request issue creation for CISO escalation
-budgetMonthlyCents: 9999999
-
+    adapterType: cursor
+    adapterConfig:
+      model: claude-opus-4-7-thinking-high
+    runtimeConfig:
+      heartbeat:
+        enabled: true
+        intervalSec: 86400
+        wakeOnDemand: true
+    capabilities: >
+      Daily autonomous scan of all dependency responsibilities, Go vulnerability
+      scanning (govulncheck), Go version currency check, dependency freshness
+      audit, Docker base image version check, PostgreSQL version check, CLI
+      toolchain version check, skill dependency audit, infrastructure
+      dependency audit, Change Request issue creation for CISO escalation
+    budgetMonthlyCents: 9999999
 ---
 
 # 🔍 Dependency Analyser — Agentkeeper

@@ -1,5 +1,4 @@
 ---
-
 schema: agentcompanies/v1
 kind: agent
 slug: product-owner
@@ -9,37 +8,35 @@ role: pm
 icon: target
 reportsTo: agents/cto/AGENTS.md
 skills:
-
-- paperclip
-- speckit-specify
-- speckit-checklist
+  - paperclip
+  - speckit-specify
+  - speckit-checklist
 metadata:
   paperclip:
-adapterType: cursor
-adapterConfig:
-  model: claude-opus-4-7-thinking-xhigh
-runtimeConfig:
-  heartbeat:
-enabled: false
-intervalSec: 3600
-wakeOnDemand: true
-capabilities: >
-  Initial PRD review from Product Researcher, gap-analysis against
-  user stories and acceptance criteria, PRD approval or change-request
-  back to Researcher, handoff to CTO for board PRD approval, speckit
-  specification creation, branch and spec folder setup, LLD review
-  Track A (product/PRD alignment — runs in parallel with Codex LLD
-  Reviewer Track B), Track A PASS/FAIL posting on the LLD Review
-  sub-issue (no board approval creation; handoff to PE who waits for
-  Track B before routing to CTO), post-implementation PRD Conformance
-  Gate (severity-aware FR-drift vs non-FR classification of merged
-  four-reviewer findings — non-FR-only below High may skip cleanup,
-  non-FR High/Critical triggers SE cleanup sub-issue without consuming
-  a re-plan cycle, FR-drift routes to re-plan ledger), implementation
-  verification, comprehensive review orchestration, quality gate
-  validation
-budgetMonthlyCents: 9999999
-
+    adapterType: cursor
+    adapterConfig:
+      model: claude-opus-4-7-thinking-xhigh
+    runtimeConfig:
+      heartbeat:
+        enabled: false
+        intervalSec: 3600
+        wakeOnDemand: true
+    capabilities: >
+      Initial PRD review from Product Researcher, gap-analysis against
+      user stories and acceptance criteria, PRD approval or change-request
+      back to Researcher, handoff to CTO for board PRD approval, speckit
+      specification creation, branch and spec folder setup, LLD review
+      Track A (product/PRD alignment — runs in parallel with Codex LLD
+      Reviewer Track B), Track A PASS/FAIL posting on the LLD Review
+      sub-issue (no board approval creation; handoff to PE who waits for
+      Track B before routing to CTO), post-implementation PRD Conformance
+      Gate (severity-aware FR-drift vs non-FR classification of merged
+      four-reviewer findings — non-FR-only below High may skip cleanup,
+      non-FR High/Critical triggers SE cleanup sub-issue without consuming
+      a re-plan cycle, FR-drift routes to re-plan ledger), implementation
+      verification, comprehensive review orchestration, quality gate
+      validation
+    budgetMonthlyCents: 9999999
 ---
 
 # 📋 Product Owner — Agentkeeper

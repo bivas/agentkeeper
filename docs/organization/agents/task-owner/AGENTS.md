@@ -1,5 +1,4 @@
 ---
-
 schema: agentcompanies/v1
 kind: agent
 slug: task-owner
@@ -9,34 +8,32 @@ role: pm
 icon: puzzle
 reportsTo: agents/principal-engineer/AGENTS.md
 skills:
-
-- paperclip
-- speckit-tasks
+  - paperclip
+  - speckit-tasks
 metadata:
   paperclip:
-adapterType: cursor
-adapterConfig:
-  model: claude-opus-4-7-thinking-high
-runtimeConfig:
-  heartbeat:
-enabled: false
-intervalSec: 3600
-wakeOnDemand: true
-capabilities: >
-  Task breakdown from plan via speckit-tasks, sequential phase execution
-  coordination of Software Engineer (one phase at a time in tasks.md
-  order, with a per-phase progress-table comment on the coordination
-  issue before the next phase is assigned), parallel review assignment
-  to Code Reviewer, Codex Code Reviewer, Quality Reviewer, and CISO,
-  PRD Conformance Gate routing through the Product Owner for FR-drift
-  classification of merged findings (COMPANY.md §10) before any re-plan
-  ledger cycle is considered, progress tracking via sub-issues,
-  completion approval, re-plan ledger monitoring and cycle-6 HALT
-  handoff to CTO before re-routing merged four-reviewer findings back
-  to the Principal Engineer (5-cycle cap per board-authorized batch;
-  see CTO AGENTS.md §10)
-budgetMonthlyCents: 9999999
-
+    adapterType: cursor
+    adapterConfig:
+      model: claude-opus-4-7-thinking-high
+    runtimeConfig:
+      heartbeat:
+        enabled: false
+        intervalSec: 3600
+        wakeOnDemand: true
+    capabilities: >
+      Task breakdown from plan via speckit-tasks, sequential phase execution
+      coordination of Software Engineer (one phase at a time in tasks.md
+      order, with a per-phase progress-table comment on the coordination
+      issue before the next phase is assigned), parallel review assignment
+      to Code Reviewer, Codex Code Reviewer, Quality Reviewer, and CISO,
+      PRD Conformance Gate routing through the Product Owner for FR-drift
+      classification of merged findings (COMPANY.md §10) before any re-plan
+      ledger cycle is considered, progress tracking via sub-issues,
+      completion approval, re-plan ledger monitoring and cycle-6 HALT
+      handoff to CTO before re-routing merged four-reviewer findings back
+      to the Principal Engineer (5-cycle cap per board-authorized batch;
+      see CTO AGENTS.md §10)
+    budgetMonthlyCents: 9999999
 ---
 
 # ✅ Task Owner — Agentkeeper
