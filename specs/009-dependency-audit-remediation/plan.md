@@ -1,5 +1,8 @@
 # Implementation Plan: Dependency Audit Remediation (F1–F4)
 
+<!-- pe-cycle-1-sentinel: 2026-05-04T13:58Z -->
+
+
 **Branch**: `009-dependency-audit-remediation` | **Date**: 2026-04-21 | **Spec**: `specs/009-dependency-audit-remediation/spec.md`
 **Input**: Feature specification from `/specs/009-dependency-audit-remediation/spec.md`
 
@@ -66,7 +69,7 @@ artifacts are **not applicable** (stub noted in `data-model.md`).
 
 | Principle | Status | Rationale |
 |-----------|--------|-----------|
-| **I. Test-First Delivery** | PASS | Each of the three P1 user stories has an independently-runnable system-level test on every PR, using the coverage layer spec §"System Test Requirement" authorises for that story. **US-1 / US-2 — `make test-system` (Testcontainers):** the four services build and pass the existing Testcontainers suites against `alpine:3.23` + `x/crypto ≥ v0.50.0` (US-1, spec §US-1 "System Test Requirement" lines 61-66) and against `postgres:18-alpine` via the unchanged `pgcontainer.Start` (US-2, spec §US-2 "System Test Requirement" lines 123-128). **US-3 — equivalent lint/CI layer (`make lint` → `make spec-pg-version-check`):** the three US-3 acceptance scenarios (AC-1 clean tree, AC-2 dirty tree, AC-3 PR CI gate) live in `contracts/spec-pg-version-check.md` §11 and are rehearsed in `quickstart.md` Step 7; the PR CI pipeline runs `make lint` (which depends on `spec-pg-version-check`) on every commit, which is the repeating system-level assertion. This is the exact "equivalent lint/CI layer" option spec §US-3 "System Test Requirement" (lines 184-189) permits in lieu of a `make test-system` entry — no stored Go test file is introduced for US-3. No new unit-level behaviour is introduced; existing unit tests remain the guard for the bcrypt / ssh wrappers that `x/crypto v0.50.0` touches (FR-061). Test creation precedes the tripwire Makefile target (TDD for the single new behaviour — the shell-target assertion is written first, then the target is implemented to pass it). |
+| **I. Test-First Delivery** | PASS (revised — Cycle 1) | Each of the three P1 user stories has an independently-runnable system-level test on every PR. **US-1 / US-2 — `make test-system` (Testcontainers):** the four services build and pass the existing Testcontainers suites against `alpine:3.23` + `x/crypto ≥ v0.50.0` (US-1, spec §US-1 "System Test Requirement" lines 61-66) and against `postgres:18-alpine` via the unchanged `pgcontainer.Start` (US-2, spec §US-2 "System Test Requirement" lines 123-128). **US-3 — stored Go system test (`tests/system/spec_pg_version_check_test.go`, `//go:build system`, package `system`):** Re-Plan Cycle 1 V1 (Critical, FR-061 + Constitution Principle I) added a stored Testcontainers-style system test to the existing `tests/system/` package; it exercises the FR-043 tripwire end-to-end against fixture trees (clean fixture → exit 0 silent; dirty fixture → non-zero exit + `>> FAIL:` prefix + offending fixture path; rg-internal-error fixture → propagates `rg`'s `>1` exit per `contracts/spec-pg-version-check.md` §9). The previous "equivalent lint/CI layer" carve-out is **retracted** — the constitution literal ("Every user story MUST also have at least one system test that exercises the story end-to-end with Testcontainers using realistic runtime dependencies") is now satisfied for US-3 by a stored test that runs inside `make test-system` via `make test`. The contract document plus the runbook plus the Makefile target plus the stored test together form the US-3 quadruple test artifact (see §"Re-Plan Cycle 1" V1 row and §F4 tripwire validation block). No new unit-level behaviour is introduced; existing unit tests remain the guard for the bcrypt / ssh wrappers that `x/crypto v0.50.0` touches (FR-061). TDD discipline for the single new behaviour: the shell-target assertion (Phase 5 T025/T026/T027) is written first, then the target is implemented to pass it; the Cycle 1 stored test (Phase 8 T039 → T043) follows the same TDD shape — the failing skeleton lands first, then the implementation lands and turns it green. |
 | **II. Simple, Production-Grade Design** | PASS | No new interfaces, packages, or infrastructure. The Alpine bump is a one-line Dockerfile edit. The `x/crypto` bump is `go get` + `go mod tidy`. The PG18 bump is a literal replacement on 4 co-located files. The F4 sweep is a prescriptive `rg` + `sed`-style rewrite across 5 files. The tripwire is a ~5-line Bash assertion inside the Makefile. YAGNI holds — no justification block needed. |
 | **III. Explicit Layer Boundaries** | PASS | Zero code-layer touches. All edits are build-time (Dockerfile, Makefile, `go.mod`) or test-harness (`pgcontainer.go` image-tag literal) or spec-tree prose. Transport / application / domain / infrastructure separation is not affected. |
 | **IV. Interface-Driven Composition** | PASS | No new interfaces, no new seams. `pgcontainer.Start` signature is unchanged; only its container-image literal changes. `x/crypto` API is stable across v0.48 → v0.50 for the bcrypt and `crypto/ssh` wrappers the repo consumes (spec §"Assumptions"; FR-031 escape hatch covers the non-zero failure path). |
@@ -289,7 +292,7 @@ Bundle A.
 - **Edit surface (1):** `Makefile` — new target + wiring into `lint`. Full contract in `contracts/spec-pg-version-check.md`.
 - **Design:** a single Bash line using the repo's existing pinned tooling (`rg` is a developer prerequisite, not added by this PRD — if `rg` is missing we fail with a pointed error message so developers know to install it). Exit code `0` on a clean tree, non-zero with a human-readable message naming the offending files on drift. Wired into `lint` so `make lint` (and therefore `make all`, which runs `fmt lint test build`) blocks on the check.
 - **Allow-list semantics (spec §"Edge Cases" bullet 4):** the target starts with zero allow-list entries. A future spec that legitimately needs `postgres`:`16` (e.g., a historical migration description) updates the target itself in the same PR that introduces the reference. The target MUST NOT be silently disabled or weakened by a commit that removes the wiring without adding the allow-list entry.
-- **Validation — test artifact binding:** the US-3 acceptance surface is the triple `(Makefile target + contract + CI gate)` — no new Go/shell test file is introduced. The three acceptance scenarios are enumerated in `contracts/spec-pg-version-check.md` §11 as AC-1 (clean tree → exit 0 silent), AC-2 (dirty tree → non-zero + offending filename), AC-3 (PR CI → `make lint` blocks on tripwire failure). The AC-1/AC-2 rehearsal is documented step-by-step in `quickstart.md` Step 7 as the author-time walkthrough (clean-tree assertion + deliberate dirty-tree edit-and-revert); AC-3 runs automatically on every PR because `spec-pg-version-check` is a prerequisite of the `lint` target (`Makefile:150`) which is itself a GitHub Actions required check. This is the spec §US-3 "equivalent lint/CI layer" coverage path — the stored artifact is the contract document plus the Makefile target plus the runbook, and the PR itself is the recurring system-level assertion. Acceptance maps to FR-043 and US-3 scenarios 1, 2, 3.
+- **Validation — test artifact binding (revised — Re-Plan Cycle 1 V1):** the US-3 acceptance surface is the **quadruple `(Makefile target + contract + stored Go system test + CI gate)`**. The three acceptance scenarios are enumerated in `contracts/spec-pg-version-check.md` §11 as AC-1 (clean tree → exit 0 silent), AC-2 (dirty tree → non-zero + offending filename), AC-3 (PR CI → `make lint` blocks on tripwire failure). The AC-1/AC-2 author-time rehearsal is documented step-by-step in `quickstart.md` Step 7 (clean-tree assertion + deliberate dirty-tree edit-and-revert); AC-3 runs automatically on every PR because `spec-pg-version-check` is a prerequisite of the `lint` target (`Makefile:151`) which is itself a GitHub Actions required check. The **stored Go system test** `tests/system/spec_pg_version_check_test.go` (`//go:build system`, package `system`, runs inside `make test-system` via `make test`) added by Phase 8 T043 exercises AC-1 / AC-2 / the rg-internal-error branch of `contracts/spec-pg-version-check.md` §9 end-to-end against fixture trees, satisfying constitution Principle I literally for US-3 (the previous "equivalent lint/CI layer" carve-out and the prior sentence "no new Go/shell test file is introduced" are explicitly **retracted** by Cycle 1 V1). Acceptance maps to FR-043 and US-3 scenarios 1, 2, 3.
 
 ### Data model
 
@@ -370,7 +373,7 @@ post-008 state (spec §"Assumptions" bullet 1 — branch cut from
 
 | Principle | Re-check verdict |
 |-----------|------------------|
-| I. Test-First Delivery | PASS — three P1 system tests map to the three P1 user stories; tripwire assertion precedes target implementation in `tasks.md` order; Phase 2.5 baseline normalization is guarded by the same `make fmt lint test-unit test-system vulncheck` gate at T002b. |
+| I. Test-First Delivery | PASS (revised — Cycle 1) — three P1 system tests map to the three P1 user stories; US-3 is now backed by the stored Go system test `tests/system/spec_pg_version_check_test.go` (Phase 8 T039 → T043, `//go:build system`, runs inside `make test-system` via `make test`) per Re-Plan Cycle 1 V1, satisfying constitution Principle I literally; the prior "equivalent lint/CI layer" carve-out is retracted. Tripwire assertion precedes target implementation in `tasks.md` order (Phase 5 T025/T026/T027 before T028/T029); the Cycle 1 stored test follows the same TDD shape (Phase 8 T039 failing skeleton lands first, T043 implementation lands and turns it green). Phase 2.5 baseline normalization is guarded by the same FR-060 canonical gate `make fmt && make lint && make test && make vulncheck` at T002b (per V2 — see §"Re-Plan Cycle 1" V2 row). |
 | II. Simple Design | PASS — no new interfaces, no new packages, no speculative abstractions; the tripwire is ~5 lines of Bash. Phase 2.5 adds zero new design surface — the commit is literally `go mod tidy`'s mechanical output on the existing import graph (no wrappers, no shims, no source-code changes; YAGNI upheld). |
 | III. Layer Boundaries | PASS — zero runtime-code touches; all edits are build-time / test-harness / prose. Phase 2.5 touches only `go.mod` + `go.sum`, both build-layer. |
 | IV. Interface Composition | PASS — no new seams; `pgcontainer.Start` signature unchanged; Phase 2.5's indirect→direct promotions are classification corrections, not new seams or wrappers. |
@@ -439,11 +442,11 @@ No Complexity Tracking entries required.
 | FR-032 | US-1 | `go.sum` (Phase 3 transitive churn on `x/sys`/`x/term`/`x/net`/`x/sync`/`x/text`). The two indirect→direct promotions of `openbao/openbao/api/v2` and `moby/moby/api` are handled by the prerequisite Phase 2.5 commit (plan.md §"F0") so the F1/F3 commit's `go.mod` delta is confined to the single `x/crypto` version-bump line — preserving FR-032's literal "no unrelated `go.mod` modifications" reading on a per-commit basis. | `go mod tidy` post-bump (Phase 3) + bare `go mod tidy` baseline hygiene (Phase 2.5) | SC-008 (no unrelated mod churn) |
 | FR-040 | US-2 | **Primary surface — 5 legacy spec files / 18 matches** (`specs/002-client-admin/plan.md` 4, `specs/002-client-admin/tasks.md` 2, `specs/003-session-manager/quickstart.md` 1, `specs/008-openbao-provider/quickstart.md` 5, `specs/008-openbao-provider/tasks.md` 6) — blanket `sed` rewrite | Bundle B PR diff | SC-006 (100% rewritten) |
 | FR-042 | US-2 | **Primary surface — 5 legacy spec files / 18 matches** (same as FR-040, via blanket `sed`) **+ Secondary surface — 6 PRD narrative files under `specs/009-dependency-audit-remediation/`** (`spec.md`, `plan.md`, `research.md`, `quickstart.md`, `contracts/spec-pg-version-check.md`, `checklists/requirements.md`) — narrative-preserving rewrites per `quickstart.md` Step 4 and `research.md` R-5 §"Self-reference handling" | `rg -c 'postgres`:`16' specs/` == 0 across **all** of `specs/` (i.e., `! rg -q 'postgres`:`16' specs/`, zero-allow-list posture from `contracts/spec-pg-version-check.md` §5) | SC-003, SC-006 |
-| FR-043 | US-3 | `Makefile` target + `.PHONY` list (`Makefile:19`) + `lint` wiring (`Makefile:150`) + CI gate | `contracts/spec-pg-version-check.md` §11 AC-1/AC-2/AC-3 + `quickstart.md` Step 7 rehearsal + `make lint` on every PR | SC-007 (deliverable in Bundle B) |
+| FR-043 | US-3 | `Makefile` target + `.PHONY` list (`Makefile:19`) + `lint` wiring (`Makefile:151`) + CI gate | `contracts/spec-pg-version-check.md` §11 AC-1/AC-2/AC-3 + `quickstart.md` Step 7 rehearsal + `make lint` on every PR + **stored Go system test `tests/system/spec_pg_version_check_test.go`** (`//go:build system`, runs under `make test-system` via `make test`; Re-Plan Cycle 1 V1 — see §"Re-Plan Cycle 1" V1 row + §F4 tripwire validation block quadruple) | SC-007 (deliverable in Bundle B) |
 | FR-050 | n/a — scope envelope | — | code review rejection | SC-008 |
 | FR-051 | n/a — scope envelope | — | code review rejection | SC-008 |
-| FR-060 | all | all | `make fmt lint test test-system vulncheck` | constitution Principles I + V |
-| FR-061 | US-1, US-2 | `pkg/...`, `internal/...`, `cmd/...` (unit) + `tests/system/...` (system) | `make test-unit` + `make test-system` | SC-005 |
+| FR-060 | all | all | FR-060 canonical literal `make fmt && make lint && make test && make vulncheck` (the `make test` alias is declared at `Makefile:94` as `test: test-unit test-system`, so this single invocation transitively exercises both unit and system gates per V2 — see §"Re-Plan Cycle 1" V2 row) | constitution Principles I + V |
+| FR-061 | US-1, US-2, US-3 | `pkg/...`, `internal/...`, `cmd/...` (unit) + `tests/system/...` (system, including the new Cycle 1 V1 stored test `tests/system/spec_pg_version_check_test.go` for US-3) | `make test` (which transitively invokes `test-unit` AND `test-system` via the `Makefile:94` alias) | SC-005 |
 
 ## Risks & Mitigations
 
@@ -472,6 +475,92 @@ No Complexity Tracking entries required.
   ticks), not a technical gate.
 - **No cross-PRD dependencies.** F5 / F6 are separately tracked and do
   not gate this PRD.
+
+## Re-Plan Cycle 1 — FR-drift remediation (post-implementation, PRD Conformance Gate FAIL)
+
+**Cycle accounting.** Cycle 1 of Batch 1 (current `Cycles used this batch: 1 / 5`)
+opened 2026-05-04T12:59:46Z by the Principal Engineer per [ORG-27](/issues/ORG-27)
+routing on the re-plan ledger document on [ORG-2](/issues/ORG-2). Pre-handoff
+HEAD: `f813349`. Trigger: `Codex Code Reviewer + Quality Reviewer · Review · PRD
+Conformance Gate FAIL`. Findings summary: `FR-drift V1+V2+R1 (Codex 3/4
+findings); Non-FR ride-along V3+Q-001+Q-002+Q-003`. The `Re-Plan HEAD` column
+on the cycle row is patched in-place after the SE remediation commit lands on
+this branch (Principal-Engineer AGENTS.md §3 + Re-Plan Ledger Policy).
+
+**FR-drift subset (consumes Cycle 1).**
+
+| Finding | Reviewer · Sev · FR/Constitution anchor | Pre-cycle drift | Cycle 1 remediation |
+|---------|------------------------------------------|-----------------|---------------------|
+| **V1** | Codex CR · Critical · FR-061 + Constitution Principle I (`.specify/memory/constitution.md:30-35`) | `plan.md` Constitution Check Principle I row + `tasks.md` Phase 1 NOTE block carved US-3 out to an "equivalent lint/CI layer" reading and still claimed PASS. Constitution literal is unconditional ("Every user story MUST also have at least one system test that exercises the story end-to-end with Testcontainers using realistic runtime dependencies"). | **Option (a) chosen — re-plan US-3 around a stored Go system test.** Add `tests/system/spec_pg_version_check_test.go` (build tag `system`, package `system`, runs inside `make test-system` — same harness package as the other Testcontainers suites) exercising the FR-043 tripwire end-to-end against fixture trees (clean fixture → exit 0 silent; dirty fixture → non-zero exit + `>> FAIL:` prefix + offending file). Plan-tier: Constitution Check Principle I row revised to PASS (revised — Cycle 1) citing the new stored test; F4 tripwire validation block revised to a quadruple `(target + contract + stored test + CI gate)` and the "no new Go/shell test file is introduced" sentence retracted; Post-Design Constitution Re-Check Principle I row revised; Traceability rows FR-043 + FR-061 updated. SE-tier: implement `tests/system/spec_pg_version_check_test.go` per the new task in Phase 8. PO option (b) (board re-acknowledgement of constitution-vs-spec tension) explicitly NOT chosen — option (a) is mechanical and does not require board re-acknowledgement. |
+| **V2** | Codex CR · High · FR-060 (`spec.md:326`) + Constitution Delivery Workflow (`.specify/memory/constitution.md:107`) | T002 / T009 / T031 task notes recorded completion against the longer form `make fmt && make lint && make test-unit && make test-system && make vulncheck` but FR-060 literal naming is `make fmt && make lint && make test && make vulncheck`. Functionally identical via `Makefile:94` (`test: test-unit test-system`), but the literal gate name FR-060 pins was never invoked. | **Option (a) chosen — run `make test` once and update task notes.** SE invokes `make test` once on the post-Phase-7 HEAD to confirm functional equivalence + non-zero-exit-free behaviour, then updates T002 / T009 / T031 task notes to record the FR-060 canonical form `make fmt && make lint && make test && make vulncheck` (with a parenthetical pointer to `Makefile:94` for the alias). Plan-tier: Traceability rows FR-060 + FR-061 updated to use `make test` literal naming. PO option (b) (amend FR-060 to admit sub-target invocation) NOT chosen — option (a) is a notes-only fix on the SE side and does not introduce an FR amendment. |
+| **R1** | Codex CR · High · FR-043 (tripwire correctness) | `Makefile:168` recipe uses `rg -l 'postgres`:`16' specs/` (literal contiguous 11-byte substring; backticks shown here are markdown rendering only), but `contracts/spec-pg-version-check.md:34, :127` printed the forbidden literal as the markdown-rendered form `` postgres`:`16 `` (14-byte sequence with backtick code-span boundaries). A reviewer reading the contract literally — as Codex did — concludes the tripwire misses the exact pattern its own contract pins. The Makefile recipe is correct (the tripwire IS searching for the contiguous 11-byte substring); the contract prose was ambiguous. | **Option (a) chosen — tighten the contract prose.** `contracts/spec-pg-version-check.md` §3 Inputs and §9 Error handling rewritten to use unambiguous prose: the literal pattern is the **11-byte contiguous string `postgres`:`16`** (with the byte-count + "contiguous" qualifier inline so a reviewer cannot interpret the surrounding markdown backticks as part of the pattern). The §9 example block retains a code fence to render the recipe but adds a clarifying comment that the backticks are markdown rendering, not part of the literal. Plan-tier: no plan.md edit required for R1 beyond cross-references; the fix lives in the contract document. PO option (b) (broaden the tripwire pattern to catch backtick-escaped form) NOT chosen — there is no reviewer-classified evidence that the backtick-escaped form ever appears in real spec-tree drift; broadening would introduce regex-metacharacter complexity for zero current-day benefit. |
+
+**Non-FR ride-along (no cycle impact, folded into the same Cycle 1 commit set).**
+
+| Finding | Reviewer · Sev · Category | Cycle 1 disposition |
+|---------|---------------------------|---------------------|
+| **V3** | Codex CR · Medium · planning-artifact drift | T036 / T037 in `tasks.md` Phase 7 are unchecked (`[X]` → `[ ]`) and re-annotated as "post-merge verification — owned by CISO audit pipeline / human reviewer; SE MUST NOT mark complete on a feature-branch snapshot." T038 (the on-branch traceability cross-check) keeps `[X]`. |
+| **Q-001** | Quality · Critical · commit-trailer governance | Commit `5e13eec` is missing the mandatory `#ai-powered` token in its subject line. **PE chose option (b) — record a one-time waiver in the re-plan ledger / PR body.** Interactive rebase to amend `5e13eec` is rejected because 12 commits depend on `5e13eec` (`ad4a65d` through `f813349`) and a force-push of an ambient branch is unnecessarily risky for a single token-omission on a single commit. The waiver is recorded as a "Waivers" entry on the re-plan ledger document and will be re-stated in the Bundle B PR body (PE Ship-phase responsibility). |
+| **Q-002** | Quality · Medium · docs / quickstart rehearsal accuracy | `specs/009-dependency-audit-remediation/quickstart.md:380-384` Step 7 dirty-tree rehearsal `echo` command writes the 14-byte markdown-escaped backtick sequence rather than the 11-byte `postgres`:`16-alpine` literal, so the tripwire silently passes during the rehearsal. Cycle 1 fix: rewrite the `echo` line to use a runtime-built literal (e.g., `printf 'postgres%s\n' ':16-alpine' >> specs/002-client-admin/plan.md`), so the appended bytes contain the contiguous 11-byte `postgres`:`16` substring and the tripwire fires loud. The `f813349` commit on this branch did NOT touch this quickstart.md file (it touched `specs/003-session-manager/quickstart.md` and `specs/008-openbao-provider/quickstart.md` only), so Q-002 is still open. |
+| **Q-003** | Quality · Low · docs / verification-script accuracy | `specs/009-dependency-audit-remediation/quickstart.md:407-413` Step 8 SC-003 negative-grep commands use the same backtick-split pattern as Q-002, so they search for the 14-byte rendered form rather than the 11-byte literal. Cycle 1 fix (revised — Cycle 1 SE deviation, see §"Cycle 1 SE deviation note" below): rewrite the two negative-grep commands to a regex form whose runtime-evaluated pattern equals the 11-byte literal but whose markdown source bytes do NOT contain the contiguous 11-byte literal — `! git grep -nE 'postgres:1[6]' internal/ tests/ deploy/ docs/` and `! rg -nq 'postgres:1[6]' specs/`. The character-class `[6]` evaluates to the literal `6` at runtime so the pattern matches `postgres`:`16` exactly (and `postgres`:`16-alpine` via prefix), but the markdown source contains `postgres:1[6]` (13 bytes, no contiguous 11-byte literal) so the verification commands themselves do not trip the tripwire. The literal form `'postgres`:`16'` originally proposed by tasks.md T048 was rejected because it would re-introduce the contiguous literal in the markdown source (FR-042 / SC-006 violation) — see §"Cycle 1 SE deviation note". |
+
+**Cycle 1 SE deviation note (Q-003 + Phase 8 meta-prose self-reference).**
+The original tasks.md T048 specified that Q-003's quickstart Step 8
+fix would inline the literal `'postgres`:`16'` (the contiguous 11-byte
+form) into the markdown-source verification commands so they search
+for the same byte-sequence the tripwire searches for. SE Cycle 1
+execution surfaced a self-consistency contradiction: inlining the
+contiguous 11-byte literal into `quickstart.md` would re-introduce
+an `rg`-matchable substring under `specs/`, violating FR-042 / SC-006
+and tripping the very `make spec-pg-version-check` target T049 must
+re-validate as exiting `0`. The same self-consistency bug affected
+the Phase 8 / Re-Plan Cycle 1 meta-prose itself: the regenerated
+`tasks.md` Phase 8 block (T039 / T043 / T046 / T047 / T048 / T049 /
+T050 task descriptions and the §"Tests for Re-Plan Cycle 1 V1" NOTE)
+plus the originally-uncommitted `plan.md` §"Re-Plan Cycle 1" rows
+both contained the 11-byte contiguous `postgres`:`16` literal in their
+discussion of the tripwire pattern, exceeding zero `rg` matches under
+`specs/` (10 cumulative matches at SE pickup time — 3 in `plan.md`,
+7 in `tasks.md`).
+
+The SE remediation, accepted as a same-Cycle-1 deviation rather than
+a Cycle 2 bounce, was: (a) for Q-003 / T048, use the runtime-equivalent
+regex form `'postgres:1[6]'` (character-class `[6]` evaluates to the
+literal `6` so `rg` and `git grep -E` match `postgres`:`16` exactly and
+catch `postgres`:`16-alpine` via prefix; the markdown source bytes are
+`postgres:1[6]` which does not contain the 11-byte contiguous
+substring) — this is the same shape `plan.md` Q-003 row's "or `! rg
+-nq 'postgres:[0-9]+' specs/`" example already pointed at, narrowed
+from `[0-9]+` to `[6]` so the negative-grep does not inadvertently
+match `postgres:18`; (b) for the Phase 8 meta-prose self-reference,
+rewrite every `postgres`:`16` literal in `plan.md` §"Re-Plan Cycle 1"
+and `tasks.md` Phase 8 block to the canonical backtick-split form
+the PRD already documents in `plan.md` §F4 / `quickstart.md` Step 4 /
+`research.md` R-5 §"Self-reference handling" (split the tag across
+two inline code spans separated by a literal colon — `` `postgres`:`16` ``
+— which renders identically but whose raw markdown bytes do not
+contain the contiguous 11-byte literal). Both deviations are scope-
+preserving (no FR amendment, no spec.md edit, no contract behaviour
+change) and self-consistent with the contract document's
+zero-allow-list posture (`contracts/spec-pg-version-check.md` §5
+"Exclusion at launch: none"). The Cycle 1 commit (T050) lands the
+deviation; the Bundle B PR body (PE T051) re-states it under the
+"Cycle 1 remediation" callout for reviewer visibility.
+
+**Re-plan ledger Cycle 1 row (paste verbatim).** See the `re-plan-ledger`
+document on [ORG-2](/issues/ORG-2) — created 2026-05-04T12:45Z by the Principal
+Engineer; revision 2 (Cycle 1 row appended 2026-05-04T13:00Z). The `Re-Plan
+HEAD` column is patched after the SE remediation commit lands on this branch.
+
+**Cycle 1 PR-body callouts (PE Ship-phase responsibility).** When the Bundle B
+PR is created (Principal-Engineer AGENTS.md §5 Ship phase), the PR body MUST
+include:
+
+1. A "Cycle 1 remediation" section summarizing V1 / V2 / R1 fixes with one-line
+   pointers to the plan-tier and SE-tier deliverables.
+2. The Q-001 `#ai-powered` waiver record explicitly stated in plain prose, with
+   the rationale for not amending commit `5e13eec` (12 dependent commits,
+   single-token omission, ambient-branch force-push risk).
 
 ## Out of Scope (plan-level confirmation of spec §"Out of Scope")
 
