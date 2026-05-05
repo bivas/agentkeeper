@@ -113,7 +113,7 @@ func TestUS8_DeploymentHealthProbes(t *testing.T) {
 
 	readiness := container["readinessProbe"].(map[string]interface{})
 	readinessHTTP := readiness["httpGet"].(map[string]interface{})
-	assert.Equal(t, "/healthz", readinessHTTP["path"])
+	assert.Equal(t, "/readyz", readinessHTTP["path"], "FR-025: secret-broker readinessProbe must target /readyz")
 }
 
 func TestUS8_ConfigMapContainsRequiredKeys(t *testing.T) {

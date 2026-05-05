@@ -42,6 +42,24 @@ docker run -d --name agentkeeper-pg -p 5432:5432 \
 
 ## Kubernetes Deployment
 
+For a one-command bring-up of the full file-provider stack on Kind
+(Postgres + four services + DEV-only secrets, with the central auditor
+HTTP sink wired in), use `make kind-up`. See [`kind.md`](./kind.md)
+for the full contributor walkthrough — prerequisites, port-forward
+table, debugging loop, troubleshooting matrix, and teardown.
+
+```bash
+# One command — builds images, creates Kind, loads images, deploys
+# everything, waits for ordered readiness:
+make kind-up
+make kind-status        # at-a-glance health table
+make kind-port-forward  # foreground; Ctrl+C to stop
+```
+
+The lower-level kubectl recipe below is preserved for contributors
+who need to drive a custom cluster (e.g. multi-node, alternative
+overlays, or partial deployments):
+
 ```bash
 # Create kind cluster
 kind create cluster --name agentkeeper

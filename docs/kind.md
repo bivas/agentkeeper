@@ -1,0 +1,313 @@
+# `make kind-up` — Contributor Walkthrough
+
+The agentkeeper repo ships a one-command Kind bring-up for the
+**file-provider** stack so a contributor can clone, run two
+commands, and have a healthy local cluster in under ten minutes.
+
+The OpenBao path (`PROVIDER=openbao`) is **out of scope** of this
+contributor surface — invoking it exits with a diagnostic pointing at
+the AGE-7 follow-up issue. See `specs/010-kind-up-dev/research.md`
+Decision 6 for the rationale.
+
+This document is the operator-facing companion to the spec
+[`specs/010-kind-up-dev/quickstart.md`](../specs/010-kind-up-dev/quickstart.md);
+that file is the authoritative source for any version-controlled
+contract change.
+
+---
+
+## 1. Prerequisites
+
+| Tool | Minimum version | Install reference |
+|------|-----------------|-------------------|
+| Docker (daemon running) | Engine ≥ 20.10 | <https://docs.docker.com/get-docker/> |
+| `kind` | ≥ v0.20 | <https://kind.sigs.k8s.io/docs/user/quick-start/#installation> |
+| `kubectl` | ≥ v1.29 | <https://kubernetes.io/docs/tasks/tools/> |
+| `bash` | ≥ 4 | macOS users: `brew install bash` |
+| `make` | any GNU make | preinstalled on macOS / most Linux |
+| Go | ≥ 1.26 | <https://go.dev/dl/> — needed for `make tools` and tests |
+
+Host **resource budget** (file-provider path):
+
+| Resource | Budget | Notes |
+|----------|--------|-------|
+| RAM | 4 GiB free | Postgres + four services + Kind control plane |
+| Disk | 10 GiB free | Docker images (~2 GiB) + Kind node + audit PVC + postgres data |
+| CPU | 2 cores recommended | Single-core works but `kind-up` may approach the 5 min `KIND_TIMEOUT` |
+
+If the host falls below the RAM/disk budget, `kind-wait` will fail
+with a `pending-pvc` or `crashloop` diagnostic naming the resource
+pressure (see §6 Troubleshooting).
+
+`make kind-up` runs `kind/scripts/preflight.sh` first; any missing
+or below-version tool surfaces as a one-line diagnostic and exits
+non-zero before touching cluster state.
+
+---
+
+## 2. Sixty-second smoke test
+
+```bash
+# One-time — install pinned dev tools (goimports, golangci-lint,
+# govulncheck, kustomize) into .cache/tools/bin/.
+make tools
+
+# One command — builds images, creates the Kind cluster, loads images
+# into the node, applies the dev overlay, waits for ordered readiness.
+make kind-up
+```
+
+Typical wall clock on a clean machine: **5–8 minutes** (SC-001 budget
+is 10 minutes). When the command exits 0, confirm with:
+
+```bash
+make kind-status
+```
+
+Expected output (abridged):
+
+```text
+=== Deployments ===
+client-auditor    1/1   1   OK
+client-admin      1/1   1   OK
+session-manager   1/1   1   OK
+secret-broker     1/1   1   OK
+
+=== StatefulSets ===
+postgres          1/1       OK
+
+=== PersistentVolumeClaims ===
+client-auditor-data     Bound    pvc-...
+data-postgres-0         Bound    pvc-...
+secret-broker-audit     Bound    pvc-...
+secret-broker-secrets   Bound    pvc-...
+
+=== Services ===
+client-auditor    ClusterIP  10.x.x.x  1   OK
+client-admin      ClusterIP  10.x.x.x  1   OK
+session-manager   ClusterIP  10.x.x.x  1   OK
+secret-broker     ClusterIP  10.x.x.x  1   OK
+postgres          ClusterIP  10.x.x.x  1   OK
+```
+
+Exit 0 means every Deployment is `Available`, every StatefulSet has
+`readyReplicas == replicas`, every PVC is `Bound`, and every Service
+has at least one Endpoint.
+
+---
+
+## 3. Port-forward to localhost
+
+In a second terminal:
+
+```bash
+make kind-port-forward
+```
+
+Default forwards (override via `make kind-port-forward
+KIND_PORT_BROKER=18080 ...`):
+
+| Host port | → | In-cluster Service:port |
+|-----------|---|--------------------------|
+| `localhost:8080` | → | `secret-broker:8080` |
+| `localhost:8081` | → | `client-admin:8081` |
+| `localhost:8082` | → | `session-manager:8082` |
+| `localhost:8088` | → | `client-auditor:8088` |
+
+`Ctrl+C` cleanly tears down all four forwards (no orphan
+`kubectl port-forward` children left bound).
+
+Smoke check the four `/healthz` endpoints — each MUST return 2xx
+within 1 s (SC-002):
+
+```bash
+for port in 8080 8081 8082 8088; do
+  curl -fsS -o /dev/null -w "localhost:$port → %{http_code}\n" \
+    "http://localhost:$port/healthz"
+done
+```
+
+---
+
+## 4. Walk the full HTTP demo
+
+With `make kind-port-forward` running, the demo flow from
+[`docs/development.md`](./development.md) works against Kind. Each
+step MUST return 2xx; the central auditor receives an event from each
+calling service via the FR-060 HTTP sink wired in by the dev/kind
+overlay.
+
+```bash
+# 1. Register a client
+client_id=$(curl -fsS -X POST http://localhost:8081/v1/clients \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"demo"}' | jq -r .id)
+
+# 2. Create a role
+role_id=$(curl -fsS -X POST http://localhost:8081/v1/roles \
+  -H 'Content-Type: application/json' \
+  -d "{\"name\":\"reader\",\"client_id\":\"$client_id\"}" | jq -r .id)
+
+# 3. Add a path-rule
+curl -fsS -X POST http://localhost:8081/v1/path-rules \
+  -H 'Content-Type: application/json' \
+  -d "{\"role_id\":\"$role_id\",\"path\":\"/demo/*\",\"verbs\":[\"read\"]}"
+
+# 4. Create credentials
+secret_id=$(curl -fsS -X POST http://localhost:8081/v1/clients/$client_id/credentials \
+  | jq -r .secret)
+
+# 5. Open a session
+token=$(curl -fsS -X POST http://localhost:8082/v1/sessions \
+  -u "$client_id:$secret_id" | jq -r .token)
+
+# 6. Read a secret through the broker
+curl -fsS -H "Authorization: Bearer $token" \
+  http://localhost:8080/v1/secrets/demo/example
+```
+
+After the flow completes, query the central auditor — events from
+all three calling services should be visible (US-2 acceptance
+scenario; FR-063 audit-restart-safety):
+
+```bash
+curl -fsS "http://localhost:8088/v1/events?session_id=$token" | jq .
+```
+
+---
+
+## 5. Debugging loop
+
+If `make kind-up` failed mid-way, or you've manually deleted a pod
+and want to re-check ordered readiness without re-running the whole
+bring-up:
+
+```bash
+make kind-wait     # blocks until ordered readiness; prints per-step
+                   # progress lines; emits the 3-line diagnostic
+                   # block on failure (see §6).
+make kind-status   # at-a-glance health table for the agentkeeper
+                   # namespace.
+```
+
+Both targets are pure-read on the cluster — they do not re-build
+images, re-create the cluster, or re-apply manifests. They are the
+inner debugging loop.
+
+---
+
+## 6. Troubleshooting matrix
+
+When `make kind-up` (or `make kind-wait`) fails, the diagnostic
+follows the format pinned in
+`specs/010-kind-up-dev/contracts/make-target-contract.md` §
+Diagnostic Format:
+
+```text
+kind-wait: <kind>/<name> failed readiness in namespace <namespace>
+           reason: <root-cause-class>
+           next:   <suggested kubectl command>
+```
+
+| `reason` | Cause | First step |
+|----------|-------|------------|
+| `image-pull-backoff` | A Deployment's `image:` tag does not match anything loaded into Kind. Most often caused by `make kind-build` not running before `make kind-load`, or a manifest regression that reverted to `agentkeeper:latest`. | `make kind-build && make kind-load` then `make kind-wait`. |
+| `pending-pvc` | A pod is waiting on a PVC that never bound. Usually means the host is out of disk OR the cluster has no default StorageClass (Kind ships one — `standard`). | `kubectl --context kind-agentkeeper -n agentkeeper get pvc` and check the STATUS column. |
+| `missing-secret` | A pod's `envFrom`/`secretRef` references a Secret that does not exist. On Kind this typically means the dev/db-secrets overlay was not applied (e.g., you ran `kubectl apply -k deploy/kustomize/<service>/base` directly instead of `make kind-deploy-stack`). | `make kind-deploy-stack` to re-apply the full Kind overlay. |
+| `crashloop` | The container started but exited non-zero. | `kubectl --context kind-agentkeeper -n agentkeeper logs <pod> --previous`. Most common cause: the service's config could not connect to Postgres (Postgres still booting; re-run `make kind-wait`). |
+| `image-name-mismatch` | A Deployment's `image:` tag does not match what `make kind-build` produced. Indicates a manifest gap (FR-020 regression) or a per-service Dockerfile target rename. | Cross-check the failing Deployment's `image:` value against `Makefile` `docker-build-*` targets. |
+| `networkpolicy-drop` | The pod is Ready but cannot reach a peer (or the peer cannot reach it). Caused by a peer pod template missing the FR-026 label (`role: broker-client` for broker callers; `agentkeeper.io/role: internal-service` for auditor emitters). | `kubectl --context kind-agentkeeper -n agentkeeper get netpol -o yaml` and cross-check `spec.ingress[].from[].podSelector.matchLabels` against the suspected source pod's `spec.template.metadata.labels`. |
+| `unknown` | None of the above heuristics matched. | `kubectl --context kind-agentkeeper -n agentkeeper describe pod <pod>` and inspect the Events list. |
+
+---
+
+## 7. Teardown
+
+```bash
+make kind-down
+```
+
+Deletes the `agentkeeper` Kind cluster and releases its Docker
+container state. Idempotent — running it a second time when no
+cluster exists exits 0 with a `cluster '<name>' absent, no-op` line.
+
+To verify:
+
+```bash
+kind get clusters | grep -qx agentkeeper && echo "STILL THERE" || echo "GONE"
+docker ps -a --filter name=agentkeeper-control-plane
+```
+
+---
+
+## 8. `PROVIDER` switch
+
+The `PROVIDER` Make variable exists from day one of this feature so
+the in-cluster OpenBao bring-up follow-up (AGE-7) is a drop-in delta:
+
+```bash
+make kind-up                # PROVIDER=file (default) — works
+PROVIDER=openbao make kind-up
+# →  exits 64 with:
+#    make kind-up: PROVIDER=openbao is out of scope for this feature.
+#                  See AGE-7 / FR-082 for the in-cluster OpenBao bring-up
+#                  follow-up issue.
+```
+
+This is the documented behaviour (FR-080); there is **no** silent
+fallback to `PROVIDER=file`.
+
+---
+
+## 9. Production-vs-DEV separation
+
+Every Kind-only manifest set carries the label
+`agentkeeper.io/dev-only: "true"`:
+
+- `deploy/kustomize/postgres/base/` — the in-cluster Postgres data plane
+- `deploy/kustomize/dev/db-secrets/` — DB-credential Secrets
+- `deploy/kustomize/dev/kind/` — the Kind aggregation overlay
+  (via the modern `labels:` directive with `includeSelectors: false`)
+- `deploy/kustomize/secret-broker/base/secret-encryption-key.yaml`
+  — the DEV-only AES key stub
+
+Production deployments MUST NOT consume any of these resources. The
+follow-up `agentkeeper` operator (FR-081 / AGE-10) will add a
+deploy-time admission gate; in this feature the label is the static
+signal contributors and CISO can grep for. Production overlays
+override the encryption-key Secret with a real KMS-rooted value.
+
+---
+
+## 10. Make-target reference
+
+The full twelve-target contract — inputs, outputs, exit codes, and
+idempotency properties — is in
+[`specs/010-kind-up-dev/contracts/make-target-contract.md`](../specs/010-kind-up-dev/contracts/make-target-contract.md).
+
+The seven targets a contributor calls daily:
+
+| Target | What it does | Idempotent? |
+|--------|--------------|-------------|
+| `make kind-up` | Composes `kind-create` → `kind-build` → `kind-load` → `kind-load-infra` → `kind-deploy-platform` → `kind-deploy-stack` → `kind-wait`. | Yes |
+| `make kind-down` | Deletes the cluster (no-op if absent). | Yes |
+| `make kind-status` | At-a-glance health table; non-zero on any unready row. | Yes (pure-read) |
+| `make kind-wait` | Ordered readiness loop with per-step progress lines. | Yes (pure-read) |
+| `make kind-port-forward` | Foreground supervisor for four `kubectl port-forward` children; `Ctrl+C` for clean teardown. | No (long-running) |
+| `make kind-deploy-stack` | Re-applies the dev/kind overlay against an existing cluster. | Yes |
+| `make test-kind` | Runs `tests/system/kind/*_test.go` (`//go:build kind`). Opt-in — NOT wired into `make test` or `make test-system`. | No (long-running) |
+
+The other five (`kind-build`, `kind-load`, `kind-load-infra`,
+`kind-deploy-platform`, `kind-up-kustomize`) are composed by `kind-up`
+and rarely called directly outside debugging.
+
+---
+
+## 11. Where to file follow-ups
+
+- **`PROVIDER=openbao` end-to-end**: comment on AGE-7.
+- **`agentkeeper` operator** (Helm replacement, admission gate for
+  the `dev-only` label): comment on AGE-10.
+- **Multi-node Kind**: open a new issue tagged `kind-followup`.
+- **GitHub Actions Kind smoke**: comment on AGE-10.
+- **Anything else**: open a new issue and link this guide.

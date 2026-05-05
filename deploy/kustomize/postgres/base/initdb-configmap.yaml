@@ -1,0 +1,31 @@
+# DEV-ONLY — do not apply to production.
+#
+# Postgres initdb hook for the Kind path. Mirrors
+# deploy/postgres-init/01-create-admin-db.sh (single source of truth
+# for "what databases exist on first boot of the postgres pod").
+#
+# `POSTGRES_DB=agentkeeper_session` (set in the postgres-credentials
+# Secret) creates the session DB natively via the postgres image's
+# entrypoint. The script below adds the second logical DB
+# (`agentkeeper_admin`) so client-admin and session-manager can keep
+# their schema_migrations tables independent.
+#
+# The postgres:18 image runs every *.sh / *.sql under
+# /docker-entrypoint-initdb.d/ exactly once before accepting client
+# connections.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-initdb
+  labels:
+    app: postgres
+    agentkeeper.io/dev-only: "true"
+data:
+  01-create-admin-db.sh: |
+    #!/usr/bin/env bash
+    set -euo pipefail
+    psql -v ON_ERROR_STOP=1 \
+        --username "${POSTGRES_USER}" \
+        --dbname "${POSTGRES_DB}" <<-EOSQL
+        CREATE DATABASE agentkeeper_admin OWNER ${POSTGRES_USER};
+    EOSQL

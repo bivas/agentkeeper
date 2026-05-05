@@ -68,6 +68,19 @@ metadata:
   labels:
     app: secret-broker
   name: secret-broker-config
+  namespace: agentkeeper
+---
+apiVersion: v1
+data:
+  encryption.key: YWdlbnRrZWVwZXItZGV2LW9ubHktYWVzLTI1Ni1rZXk=
+kind: Secret
+metadata:
+  labels:
+    agentkeeper.io/dev-only: "true"
+    app: secret-broker
+  name: secret-broker-encryption-key
+  namespace: agentkeeper
+type: Opaque
 ---
 apiVersion: v1
 kind: Service
@@ -75,6 +88,7 @@ metadata:
   labels:
     app: secret-broker
   name: secret-broker
+  namespace: agentkeeper
 spec:
   ports:
   - name: http
@@ -85,12 +99,41 @@ spec:
     app: secret-broker
   type: ClusterIP
 ---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  labels:
+    app: secret-broker
+  name: secret-broker-audit
+  namespace: agentkeeper
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  labels:
+    app: secret-broker
+  name: secret-broker-secrets
+  namespace: agentkeeper
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   labels:
     app: secret-broker
   name: secret-broker
+  namespace: agentkeeper
 spec:
   replicas: 1
   selector:
@@ -101,7 +144,9 @@ spec:
       annotations:
         reloader.stakater.com/auto: "true"
       labels:
+        agentkeeper.io/role: internal-service
         app: secret-broker
+        role: broker-client
     spec:
       containers:
       - env:
@@ -112,6 +157,7 @@ spec:
               name: secret-broker-caller-identity
               optional: true
         image: secret-broker:latest
+        imagePullPolicy: IfNotPresent
         livenessProbe:
           httpGet:
             path: /healthz
@@ -125,7 +171,7 @@ spec:
           protocol: TCP
         readinessProbe:
           httpGet:
-            path: /healthz
+            path: /readyz
             port: http
           initialDelaySeconds: 3
           periodSeconds: 10
@@ -232,6 +278,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: secret-broker
+  namespace: agentkeeper
 spec:
   egress:
   - ports:

@@ -13,6 +13,8 @@ spec:
     metadata:
       labels:
         app: client-admin
+        role: broker-client
+        agentkeeper.io/role: internal-service
     spec:
       securityContext:
         runAsNonRoot: true
@@ -21,7 +23,8 @@ spec:
         fsGroup: 65534
       containers:
         - name: client-admin
-          image: agentkeeper:latest
+          image: client-admin:latest
+          imagePullPolicy: IfNotPresent
           command: ["client-admin"]
           args: ["--config", "/etc/agentkeeper/config.yaml"]
           securityContext:
