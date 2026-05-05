@@ -13,7 +13,7 @@ metadata:
   paperclip:
     adapterType: cursor
     adapterConfig:
-      model: gpt-5.4-xhigh
+      model: gpt-5.5-high
     runtimeConfig:
       heartbeat:
         enabled: true

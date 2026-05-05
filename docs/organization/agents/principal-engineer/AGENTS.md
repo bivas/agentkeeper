@@ -14,7 +14,7 @@ metadata:
   paperclip:
     adapterType: cursor
     adapterConfig:
-      model: claude-opus-4-7-thinking-max
+      model: claude-opus-4-7-thinking-xhigh
     runtimeConfig:
       heartbeat:
         enabled: false
