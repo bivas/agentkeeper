@@ -1,18 +1,23 @@
 version: "2"
 
+# Phase 2 (010-kind-up-dev) note: this file uses the golangci-lint v2
+# schema (`version: "2"`). The pre-existing `linters-settings:` and
+# `formatters-settings:` top-level keys (plus `issues.exclude-use-default`)
+# were v1 forms that golangci-lint v2 silently ignored — verifiable via
+# `golangci-lint config verify`. They are removed here so the FR-202
+# `forbidigo` settings under `linters.settings.forbidigo` actually take
+# effect (verified via the Phase 2 smoke test in
+# `internal/broker/`). The v1 → v2 settings migration for the OTHER
+# linters (`govet.enable-all: true`, `goimports.local-prefixes`,
+# `revive.rules`, `exhaustive.default-signifies-exhaustive`) is left to
+# a follow-up because surfacing them cleanly produces ~130 unrelated
+# findings outside Phase 2 scope. Status quo (effective behaviour) is
+# preserved — those settings were already inert.
+
 run:
   timeout: 5m
 
 linters:
-  exclusions:
-    rules:
-      - path: "internal/admin/transport/http/"
-        linters:
-          - revive
-        text: "var-naming: avoid package names"
-      - path: "_test\\.go$"
-        linters:
-          - noctx
   enable:
     - errcheck
     - govet
@@ -26,40 +31,63 @@ linters:
     - bodyclose
     - noctx
     - exhaustive
+    - forbidigo
+  settings:
+    # FR-202 (010-kind-up-dev): forbid direct net/http request construction
+    # targeting the central auditor in the three caller services
+    # (`internal/{admin,session,broker}/...`). The `auditor.base_url`
+    # config block + `pkg/audit` HTTPSink (`audit.NewHTTPAuditor` /
+    # `audit.NewMultiAuditor`) are the ONLY supported emission path.
+    # Path-scoping lives in `linters.exclusions.rules` below
+    # (`path-except` + per-file exemptions). Pattern set mirrors
+    # `specs/010-kind-up-dev/contracts/audit-http-sink.md` §7 forbidden
+    # pattern 1; the identifier-match catches every direct `net/http`
+    # callsite — `forbidigo` cannot AST-match argument values, so the
+    # path-scope plus explicit per-file exemption list is the enforcement
+    # mechanism for the "targeting the auditor" semantic.
+    forbidigo:
+      forbid:
+        - pattern: '^http\.(NewRequest|NewRequestWithContext|Get|Post|PostForm)$'
+          msg: "FR-202 (010-kind-up-dev): direct net/http construction is forbidden under internal/{admin,session,broker}/. Audit emission to the central auditor MUST go through pkg/audit (audit.NewHTTPAuditor / audit.NewMultiAuditor); see specs/010-kind-up-dev/contracts/audit-http-sink.md §7."
+      exclude-godoc-examples: true
+  exclusions:
+    rules:
+      - path: "internal/admin/transport/http/"
+        linters:
+          - revive
+        text: "var-naming: avoid package names"
+      - path: "_test\\.go$"
+        linters:
+          - noctx
+          - forbidigo
+      # FR-202 (010-kind-up-dev): the forbidigo guard against direct
+      # net/http construction targeting the central auditor is scoped to
+      # the three caller services only. Restrict the rule to
+      # internal/{admin,session,broker} by excluding it everywhere else
+      # (pkg/audit owns the audit HTTP sink; cmd/ and tests are out of
+      # scope; internal/auditor IS the auditor and is therefore exempt).
+      # See specs/010-kind-up-dev/contracts/audit-http-sink.md §7.
+      - path-except: "^internal/(admin|session|broker)/"
+        linters:
+          - forbidigo
+      # Pre-existing legitimate non-auditor HTTP clients in the protected
+      # paths (broker→session-manager, broker→client-admin, session→admin
+      # registry). These predate FR-202 and target service-to-service
+      # endpoints, NOT the central auditor. Adding any new file to this
+      # exemption list MUST be reviewed against FR-202 +
+      # audit-http-sink.md §7 forbidden patterns 1–5.
+      - path: "internal/broker/client/(session|admin)/client\\.go$"
+        linters:
+          - forbidigo
+      - path: "internal/session/registry/client\\.go$"
+        linters:
+          - forbidigo
 
 formatters:
   enable:
     - gofmt
     - goimports
 
-linters-settings:
-  govet:
-    enable-all: true
-  revive:
-    rules:
-      - name: blank-imports
-      - name: context-as-argument
-      - name: dot-imports
-      - name: error-return
-      - name: error-strings
-      - name: exported
-      - name: increment-decrement
-      - name: var-naming
-      - name: range
-      - name: receiver-naming
-      - name: time-naming
-      - name: unexported-return
-      - name: indent-error-flow
-      - name: errorf
-  exhaustive:
-    default-signifies-exhaustive: true
-
-formatters-settings:
-  goimports:
-    local-prefixes:
-      - github.com/bivas/agentkeeper
-
 issues:
-  exclude-use-default: false
   max-issues-per-linter: 0
   max-same-issues: 0

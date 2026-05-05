@@ -67,20 +67,20 @@ keep the `forbidigo` gate enforceable from the first commit.
 
 **⚠️ CRITICAL**: No user-story phase may start until Phase 2 completes.
 
-- [ ] T002 Rename `deploy/kustomize/base/` → `deploy/kustomize/client-auditor/base/`
+- [X] T002 Rename `deploy/kustomize/base/` → `deploy/kustomize/client-auditor/base/`
   using `git mv` to preserve history (FR-022; `kustomize-layout.md` §1).
   No file content changes in this task — pure rename.
-- [ ] T003 [P] Update `deploy/kustomize/secret-broker/overlays/openbao/README.md`
+- [X] T003 [P] Update `deploy/kustomize/secret-broker/overlays/openbao/README.md`
   path references for the FR-022 rename (any literal mentions of
   `deploy/kustomize/base/` → `deploy/kustomize/client-auditor/base/`).
   The overlay's own `kustomization.yaml` already resolves through
   `../../base` to `secret-broker/base/` and does NOT need editing
   (`data-model.md` Entity 2e).
-- [ ] T004 [P] Update `docs/development.md` references from
+- [X] T004 [P] Update `docs/development.md` references from
   `deploy/kustomize/base/` → `deploy/kustomize/client-auditor/base/`
   (FR-101). Do NOT add the `docs/kind.md` cross-link yet — that lands
   in T046 alongside the new `docs/kind.md` file.
-- [ ] T005 [P] Add a `forbidigo` rule to `.golangci.yml` denying direct
+- [X] T005 [P] Add a `forbidigo` rule to `.golangci.yml` denying direct
   `net/http` request construction targeting the central auditor under
   `internal/admin/...`, `internal/session/...`, `internal/broker/...`
   (FR-202; `audit-http-sink.md` §7 forbidden patterns 1–5). The exact

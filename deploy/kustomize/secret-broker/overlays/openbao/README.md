@@ -1,7 +1,7 @@
 # Secret-Broker OpenBao Overlay
 
 Kustomize overlay that deploys `secret-broker` with the OpenBao secret
-provider enabled. Layered on top of `deploy/kustomize/base`.
+provider enabled. Layered on top of `deploy/kustomize/secret-broker/base`.
 
 This overlay is the canonical production manifest for the OpenBao
 provider. The dev walkthrough in
