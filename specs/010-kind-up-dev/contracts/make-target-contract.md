@@ -169,9 +169,9 @@ Root-cause classes:
 | `networkpolicy-drop` | pod Ready but no Endpoints, or peer pods cannot reach (heuristic — NetworkPolicy reconciliation failure per Q1=A) | `kubectl --context kind-<cluster> -n <ns> get netpol -o yaml` |
 | `unknown` | none of the above | `kubectl --context kind-<cluster> -n <ns> describe pod <pod>` |
 
-Tests in `tests/system/kind/us3_wait_diagnostics_test.go` and
-`us5_manifest_regression_test.go` MUST regex-match the diagnostic
-block and the named root-cause class for each fixture.
+Tests in `tests/system/kind/us3_kind_wait_recovery_test.go` and
+`us5_manifest_regression_matrix_test.go` MUST regex-match the
+diagnostic block and the named root-cause class for each fixture.
 
 ---
 
@@ -236,8 +236,8 @@ The orchestration MUST short-circuit on `PROVIDER=openbao` per Decision
    rule (US-3 acceptance scenario 1).
 2. **Every non-zero exit MUST be paired with a diagnostic on stderr**
    that names the failing artefact (pod, secret, image, file, port,
-   variable). This is gated by `tests/system/kind/us3_wait_diagnostics_test.go`
-   and `us5_manifest_regression_test.go`.
+   variable). This is gated by `tests/system/kind/us3_kind_wait_recovery_test.go`
+   and `us5_manifest_regression_matrix_test.go`.
 3. **Diagnostics MUST be machine-parseable** — the
    `<kind>/<name> failed reason: <class> next: <command>` shape is
    regex-asserted by tests; deviating from the shape is a contract
@@ -253,9 +253,9 @@ The orchestration MUST short-circuit on `PROVIDER=openbao` per Decision
 | `kind-build` | `us1_kind_up_smoke_test.go` | Four images present in `docker images`. |
 | `kind-load` | `us1_kind_up_smoke_test.go` | Four images present in node containerd (`docker exec <node> ctr -n k8s.io images list`). |
 | `kind-deploy-stack` | `us1_kind_up_smoke_test.go` | Five workloads created in `agentkeeper` namespace. |
-| `kind-wait` | `us1_kind_up_smoke_test.go`, `us3_wait_diagnostics_test.go` | Ordered milestones; per-class diagnostic on failure. |
+| `kind-wait` | `us1_kind_up_smoke_test.go`, `us3_kind_wait_recovery_test.go` | Ordered milestones; per-class diagnostic on failure. |
 | `kind-up` | `us1_kind_up_smoke_test.go` | Composite exit 0; `/healthz` × 4 returns 2xx via port-forward; PROVIDER=openbao early-exit (Decision 6). |
-| `kind-down` | `us4_idempotent_down_test.go` | Cluster absent after run; second run exits 0. |
-| `kind-status` | `us3_wait_diagnostics_test.go` | Healthy cluster table covers all 5 workloads + PVCs + Services. |
+| `kind-down` | `us4_kind_down_idempotent_test.go` | Cluster absent after run; second run exits 0. |
+| `kind-status` | `us3_kind_wait_recovery_test.go` | Healthy cluster table covers all 5 workloads + PVCs + Services. |
 | `kind-port-forward` | `us1_kind_up_smoke_test.go` (helpers) | Four ports respond to `/healthz` 2xx within 1 s of start (SC-002). |
-| `kind-up` (manifest regression) | `us5_manifest_regression_test.go` | The four documented gap categories each fail loudly with the expected root-cause class. |
+| `kind-up` (manifest regression) | `us5_manifest_regression_matrix_test.go` | The six documented FR-B / FR-C gap categories each fail loudly with the expected root-cause class. |

@@ -191,7 +191,7 @@ label additions).
   any `NetworkPolicy.spec.ingress[].from[].podSelector.matchLabels` in
   the same Kustomization MUST be present on the targeted Deployment
   template (a Kustomize-time invariant; tested by
-  `tests/system/kind/us5_manifest_regression_test.go`).
+  `tests/system/kind/us5_manifest_regression_matrix_test.go`).
 - Every `Deployment.spec.template.spec.volumes[].persistentVolumeClaim.
   claimName` MUST refer to a PVC declared in the same Kustomization
   `resources:` list (the broker-base manifest gap that this feature
