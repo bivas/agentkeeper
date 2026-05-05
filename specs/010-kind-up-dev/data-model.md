@@ -217,7 +217,7 @@ shutdown.
 type MultiAuditor struct {
     sinks   []Auditor    // ordered; index 0 is the durable file sink
     logger  *zap.Logger
-    failures metric.Int64Counter // audit_multi_sink_failures_total{sink=...}
+    failures metric.Int64Counter // audit_multi_sink_failures_total{sink_index, error_kind}
 }
 ```
 
@@ -318,8 +318,8 @@ the **per-Write retry loop** inside `HTTPSink.Write`:
 
 `exhausted` returns a non-nil error from `HTTPSink.Write` but the
 parent `MultiAuditor.Write` **swallows** it (per Decision 5) — counts a
-`audit_multi_sink_failures_total{sink=http}` metric and logs a `WARN`
-line with the event ID.
+`audit_multi_sink_failures_total{sink_index, error_kind}` metric and
+logs a `WARN` line with the event ID.
 
 ### Observability surface
 
@@ -327,7 +327,8 @@ line with the event ID.
   Counter (FR-062).
 - `audit_http_emit_duration_seconds` — Histogram of total time per
   Write call (including retries).
-- `audit_multi_sink_failures_total{sink=http}` — Counter (Decision 5).
+- `audit_multi_sink_failures_total{sink_index, error_kind}` — Counter
+  (per `contracts/audit-http-sink.md` §6).
 - Span name `audit.HTTPSink.Write` with attributes
   `auditor.base_url`, `event.id`, `attempts`, `status`.
 - `zap` log keys: `audit.http.emit`, `audit.http.retry`,
