@@ -1,5 +1,16 @@
 # Quickstart: Dependency Audit Remediation (F1–F4)
 
+> **Cycle 2 amendment — 2026-05-05 (post-PR-20 review).** The
+> `make spec-pg-version-check` tripwire and US-3 are **WITHDRAWN** per
+> direct human direction. Skip every step below that references
+> `spec-pg-version-check`, `tripwire`, or `tests/system/spec_pg_version_check_test.go`
+> — those deliverables are removed from the branch. The remaining
+> Bundle A (F1 + F3) and Bundle B (F2 + F4 spec sweep + FR-022 evidence
+> closure) steps are unchanged. Final verification is the FR-060
+> canonical literal `make fmt && make lint && make test && make vulncheck`,
+> all exit 0. See `spec.md` / `plan.md` / `tasks.md` top-of-file Cycle
+> 2 amendment blocks for the canonical scope envelope.
+
 **Branch**: `009-dependency-audit-remediation` | **Date**: 2026-04-21
 
 Two atomic PR bundles, each landed as a single PR against

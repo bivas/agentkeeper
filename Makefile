@@ -19,8 +19,7 @@ LDFLAGS := -s -w
 .PHONY: all build build-auditor build-admin build-session build-broker \
         docker-build docker-build-auditor docker-build-admin docker-build-session docker-build-broker \
         test test-unit test-system test-unit-session test-system-session \
-        lint fmt vulncheck clean tools kustomize-check kustomize-regenerate \
-        spec-pg-version-check
+        lint fmt vulncheck clean tools kustomize-check kustomize-regenerate
 
 # --- Pinned dev tools (R4 / T126 — workspace-local self-bootstrap) -------
 # Pinned so every reviewer / CI runtime resolves the identical binary.
@@ -148,29 +147,9 @@ test-system-session:
 # T127: fmt / lint / vulncheck recipes invoke pinned tools via explicit
 # $(TOOL_BIN)/<tool> paths (no PATH propagation) and declare
 # $(TOOL_SENTINEL) as a prerequisite so a fresh checkout auto-bootstraps.
-lint: spec-pg-version-check $(TOOL_SENTINEL)
+lint: $(TOOL_SENTINEL)
 	@test -x $(TOOL_BIN)/golangci-lint || { echo ">> ERROR: $(TOOL_BIN)/golangci-lint missing after 'make tools' — check $(TOOL_BIN) permissions and re-run 'make tools'"; exit 1; }
 	$(TOOL_BIN)/golangci-lint run ./...
-
-# FR-043 tripwire (PRD 009 / Bundle B): fail the repo-level CI gate loudly
-# when any `postgres:16` reference is re-introduced under specs/. Contract:
-# specs/009-dependency-audit-remediation/contracts/spec-pg-version-check.md.
-# Dispatches on `rg`'s raw exit code (0=match / 1=no-match / >1=rg error)
-# so an internal `rg` failure propagates non-zero instead of collapsing
-# into the clean branch — the naïve `if rg -l …; then FAIL; fi` pattern
-# is prohibited (contract §9). `rg`'s stderr is NOT redirected so the
-# internal-error path surfaces the underlying diagnostic verbatim.
-spec-pg-version-check:
-	@if ! command -v rg >/dev/null 2>&1; then \
-	  echo ">> ERROR: rg (ripgrep) is required for spec-pg-version-check; install ripgrep (https://github.com/BurntSushi/ripgrep)." >&2; \
-	  exit 1; \
-	fi
-	@rg -l 'postgres:16' specs/; rc=$$?; \
-	case $$rc in \
-	  0) echo ">> FAIL: postgres:16 references reintroduced under specs/ (see files above). PG18 is the canonical repo pin; update the references or add a narrowly-scoped allow-list entry to spec-pg-version-check in the same PR." >&2; exit 1 ;; \
-	  1) exit 0 ;; \
-	  *) echo ">> ERROR: rg exited $$rc while scanning specs/; see rg stderr above." >&2; exit $$rc ;; \
-	esac
 
 fmt: $(TOOL_SENTINEL)
 	@test -x $(TOOL_BIN)/goimports || { echo ">> ERROR: $(TOOL_BIN)/goimports missing after 'make tools' — check $(TOOL_BIN) permissions and re-run 'make tools'"; exit 1; }
