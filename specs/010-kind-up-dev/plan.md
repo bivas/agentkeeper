@@ -3,6 +3,13 @@
 **Branch**: `010-kind-up-dev` | **Date**: 2026-05-05 | **Spec**: `specs/010-kind-up-dev/spec.md`
 **Input**: Feature specification from `/specs/010-kind-up-dev/spec.md`
 
+## Revision History
+
+| Cycle | Date | Trigger | HEAD | Summary |
+|------:|------|---------|------|---------|
+| LLD-0 | 2026-05-05 | Initial LLD authoring under `/speckit-plan` (PE post-PRD board approval `71d6ab1a-bf66-4898-9ebe-ae21542a0307`). | `e8a705183be7299be953b4827b826acd09dcbf4b` | Three-layer LLD landed (Make/Kind contract + 6 manifest fixes + audit `MultiAuditor` + HTTP sink); Track A (PO) and Track B (Codex LLD Reviewer) fanned out in same batch (AGE-12 / AGE-13). |
+| LLD-1 | 2026-05-05 | **Track B return — FAIL** with 4 cross-artifact consistency findings (Codex LLD Reviewer comment on AGE-13 at 2026-05-05T16:03:06Z). | _this cycle_ | Re-plan in place per PE AGENTS.md §3 (LLD-stage Track B return — NOT counted against the 5-cycle post-implementation cap; no `re-plan-ledger` append per Policy 9). Remediations: (a) **Finding 1 / Consistency — duplicate make-target contract** — the duplicate `contracts/make-targets.md` file is gone from disk (only `contracts/make-target-contract.md` remains as the single canonical Make-target contract); `plan.md` references updated from the speculative `make-targets.md` to the actual on-disk `make-target-contract.md`. The speculative `contracts/service-config.md` is also gone from disk; the per-service `auditor.*` config block (FR-060) is authoritatively documented in `contracts/audit-http-sink.md` §5 (Per-service config block — YAML, Go struct, defaults, env var bindings, constructor wiring), so no separate service-config file is needed. (b) **Finding 2 / Traceability — AGE-7 vs AGE-10 for the OpenBao follow-up** — verified against the Paperclip API: **AGE-7** is the actual issue tracking the OpenBao bring-up ("AGE-1.D: PROVIDER=openbao path — cert-manager + Stakater Reloader + agentkeeper-ca + in-cluster OpenBao"); AGE-10 is a placeholder reference for the future `agentkeeper` operator (FR-081, no Paperclip issue exists yet). All FR-082 / FR-080 / FR-G2 OpenBao references in `plan.md` (Summary, Constraints, Decision 6 diagnostic body), `data-model.md` (Entity 8 PROVIDER switch table), `research.md` (Decision R6 diagnostic body), and `spec.md` (US-3 OOS comment, FR-080) standardised to **AGE-7**. AGE-10 references for the FR-081 operator (`quickstart.md` §9 / §11 and `kustomize-layout.md` §8) are unchanged. (c) **Finding 3 / Consistency — kustomize-layout vs plan/data-model layout drift** — `plan.md` §Project Structure reconciled to match `contracts/kustomize-layout.md` as the authoritative manifest contract: `secret-broker/base/` now lists `pvc-audit.yaml` + `pvc-secrets.yaml` + `secret-encryption-key.yaml` (three files per `kustomize-layout.md` §1/§2.4, replacing the previous combined `pvc.yaml` + `encryption-key-secret.yaml`); the DEV-only overlay root is split into `dev/db-secrets/base/{client-admin-db.yaml,session-manager-db.yaml,kustomization.yaml}` (per kustomize-layout.md §7) + `dev/kind/{kustomization.yaml,auditor-config-patch.yaml}` (per kustomize-layout.md §4); the speculative `deploy/kustomize/agentkeeper/` aggregation root is removed in favour of the single `dev/kind/` aggregation overlay (one Kustomize root per Kind apply, matching the Make-target-contract `kind-deploy-stack` recipe). The Constitution Check II + V rationale, Constraints, and Scale/Scope blocks are updated to match. `data-model.md` already follows the canonical layout (Entities 2.b/2.c/2.d/2.e), so only `plan.md` required reconciliation. (d) **Finding 4 / Hygiene — Revision History + closure addendum** — this LLD-1 row is the Revision History entry; the trailing **Track B Closure Scope addendum** at the end of this file is the bidirectional linkage to the AGE-13 audit and the gating policy. |
+
 ## Summary
 
 Ship a single-command Kind bring-up of the Agentkeeper file-provider stack
@@ -43,7 +50,7 @@ that contributors can run from a clean machine in under 10 minutes
 
 `PROVIDER=file` is the only path that lands in this feature (Q3=B);
 `PROVIDER=openbao` exits with a clear diagnostic pointing at the
-follow-up issue (FR-082 / AGE-10). The `PROVIDER` knob exists in the
+follow-up issue (FR-082 / AGE-7). The `PROVIDER` knob exists in the
 Make contract from day one so the follow-up is a drop-in delta. The
 OpenBao overlay golden file (FR-027) is regenerated in the same change
 so `make kustomize-check` stays green after the rename, the namespace
@@ -137,8 +144,14 @@ service binary is introduced.
   `make kind-port-forward` after `kind-up` returns 0.
 - HTTP-sink emission latency: p99 < 50 ms steady-state when the
   auditor is co-located in the same cluster. Bounded retry budget
-  caps end-to-end emission at < 5 s on transient failure (5 attempts,
-  exponential 100ms…1.6s backoff).
+  caps end-to-end emission per the contract in
+  `contracts/audit-http-sink.md` §2: **MaxAttempts = 4** (1 initial +
+  3 retries), explicit backoff schedule **[100 ms, 500 ms, 2 s]** with
+  ±20 % symmetric jitter, per-attempt **HTTP timeout 5 s**. Worst-case
+  total ≈ 4 × 5 s + (100 ms + 500 ms + 2 s) × 1.2 ≈ 23.1 s, but the
+  sink MUST respect `ctx.Done()` between attempts so the calling
+  goroutine's context (typically 5–10 s for broker / session-manager
+  request paths) bounds wall time well below the worst case.
 
 **Constraints**:
 
@@ -151,9 +164,9 @@ service binary is introduced.
   HTTP sink, the Make-target diagnostics (`kind-wait`, `kind-up`),
   and the `PROVIDER=openbao` exit path all fail loudly with an
   actionable diagnostic line. The HTTP sink's "drop after retry
-  exhaustion" is logged at `Error` level and bumps the
-  `audit_http_emit_total{status="dropped"}` counter — drop is loud,
-  not silent.
+  exhaustion" is logged at `Error` level (`audit.http.failed`) and
+  bumps the `audit_http_emit_total{status="failure"}` counter
+  (per contract §6) — drop is loud, not silent.
 - **Existing `make kustomize-check` stays green (FR-027 / SC-006)**
   — the OpenBao overlay golden file is regenerated in the same
   change. Any future LLD review or implementation must run
@@ -162,15 +175,20 @@ service binary is introduced.
 - **Q3=B scope envelope** — no cert-manager, no Stakater Reloader,
   no `agentkeeper-ca` ClusterIssuer, no in-cluster OpenBao
   Deployment, no KV-v2 / JWT-auth bootstrap. Those are explicitly
-  the FR-082 / AGE-10 follow-up.
+  the FR-082 / AGE-7 follow-up.
 - **No production-path regressions** — the kind-only Postgres
-  StatefulSet, the kind-only DB-credential Secrets, and the
-  kind-only encryption-key Secret carry the
+  StatefulSet + its `postgres-credentials` Secret, the two
+  DEV-only DB-credential Secrets (`client-admin-db`,
+  `session-manager-db`), and the broker-base
+  `secret-broker-encryption-key` DEV stub all carry the
   `agentkeeper.io/dev-only: "true"` label AND a top-of-file
   `# DEV-ONLY — do not apply to production` comment in every
-  manifest (FR-042). They live under `deploy/kustomize/dev/` (a new
-  kustomization root) so production overlays are physically
-  separated from them.
+  manifest (FR-042). The DEV-only Secrets and Postgres live under
+  `deploy/kustomize/postgres/base/` and
+  `deploy/kustomize/dev/db-secrets/base/`; the `dev/kind/`
+  aggregation overlay propagates the dev-only label via
+  `commonLabels` so production overlays remain physically separated
+  (per `contracts/kustomize-layout.md` §8).
 
 **Scale/Scope**:
 
@@ -178,7 +196,8 @@ service binary is introduced.
 - 1 new top-level `kind/` directory (1 cluster spec + 6 helper
   scripts).
 - 6 manifest gaps closed across 4 service bases + 1 new
-  `postgres/base/` + 1 new `dev/` overlay root.
+  `postgres/base/` + 1 new `dev/db-secrets/base/` + 1 new
+  `dev/kind/` aggregation overlay.
 - ~150 LOC of new Go production code split across `pkg/audit`
   (HTTP sink + multi-auditor + constructor) and `cmd/{client-admin,
   session-manager, secret-broker}` (config-loading wiring for the
@@ -216,9 +235,9 @@ specs/010-kind-up-dev/
 ├── data-model.md        # Phase 1 output — entities (kind cluster, manifest set, audit pipeline, etc.)
 ├── quickstart.md        # Phase 1 output — contributor-facing run sheet (the runnable §6 of FR-100)
 ├── contracts/
-│   ├── make-targets.md          # Phase 1 output — twelve Make targets: inputs, outputs, exit codes, idempotency
-│   ├── audit-http-sink.md       # Phase 1 output — HTTP sink contract (POST /v1/events, retry, metrics)
-│   └── service-config.md        # Phase 1 output — `auditor.base_url` config block per service
+│   ├── make-target-contract.md  # Phase 1 output — twelve Make targets: inputs, outputs, exit codes, idempotency, diagnostic format, test mapping
+│   ├── audit-http-sink.md       # Phase 1 output — HTTP sink contract (POST /v1/events, retry, metrics) + per-service `auditor.*` config block (§5)
+│   └── kustomize-layout.md      # Phase 1 output — post-feature `deploy/kustomize/` layout, per-base resource lists, FR-026 label matrix, `dev/kind/` aggregation overlay, postgres + dev/db-secrets bases
 ├── checklists/
 │   └── requirements.md          # Created at /speckit-specify time (PO phase)
 └── tasks.md             # Phase 2 output (NOT created by /speckit-plan — generated by /speckit-tasks after board LLD approval)
@@ -258,34 +277,46 @@ deploy/kustomize/session-manager/base/
 └── kustomization.yaml                                   # EDIT (FR-024 — namespace: agentkeeper)
 
 deploy/kustomize/secret-broker/base/
-├── deployment.yaml                                      # EDIT (FR-025 — readinessProbe → /readyz; FR-026 — pod-template labels role: broker-client + agentkeeper.io/role: internal-service; new env AGENTKEEPER_AUDIT_BASE_URL via configmap)
-├── configmap.yaml                                       # EDIT (FR-060 — auditor.base_url config key)
-├── networkpolicy.yaml                                   # EDIT (FR-064 — egress to client-auditor:8088 + dev egress to postgres:5432 in dev overlay)
-├── pvc.yaml                                             # NEW (FR-023 — secret-broker-audit + secret-broker-secrets PVCs)
-├── encryption-key-secret.yaml                           # NEW for production overlay path it's a Secret reference; for dev/file path see deploy/kustomize/dev/ below — broker base lists this as a `Secret` resource that *must* be supplied by an overlay
-└── kustomization.yaml                                   # EDIT (FR-023 — list pvc.yaml; FR-024 — namespace: agentkeeper)
+├── deployment.yaml                                      # EDIT (FR-025 — readinessProbe → /readyz; FR-026 — pod-template labels role: broker-client + agentkeeper.io/role: internal-service; new env AGENTKEEPER_AUDITOR_BASE_URL via configmap)
+├── configmap.yaml                                       # EDIT (FR-060 — auditor.base_url config key; final value injected by the dev/kind/ overlay's auditor-config-patch.yaml)
+├── networkpolicy.yaml                                   # EDIT (FR-064 — egress to client-auditor:8088; dev/kind/ overlay adds egress to postgres:5432)
+├── pvc-audit.yaml                                       # NEW (FR-023 — secret-broker-audit PVC; per kustomize-layout.md §1)
+├── pvc-secrets.yaml                                     # NEW (FR-023 — secret-broker-secrets PVC; per kustomize-layout.md §1)
+├── secret-encryption-key.yaml                           # NEW (FR-023 — secret-broker-encryption-key DEV-only stub; satisfies the in-base resolvability invariant from kustomize-layout.md §2.4; production overlays replace this Secret value)
+└── kustomization.yaml                                   # EDIT (FR-023 — list pvc-audit.yaml + pvc-secrets.yaml + secret-encryption-key.yaml; FR-024 — namespace: agentkeeper)
 
 deploy/kustomize/secret-broker/overlays/openbao/
 ├── overlay-rendered.golden.yaml                        # REGENERATED (FR-027 — `make kustomize-regenerate` after rename + namespace pin + label additions)
 └── README.md                                           # EDIT — update path references after FR-022 rename
 
-# --- New kind-only Postgres + DEV overlay (FR-C) ---
-deploy/kustomize/postgres/base/                          # NEW dir (FR-040 — kind-only StatefulSet)
-├── statefulset.yaml                                     # NEW — postgres:18-alpine StatefulSet, 1 PVC via volumeClaimTemplates, env POSTGRES_USER=agentkeeper, POSTGRES_PASSWORD from Secret, POSTGRES_DB=agentkeeper_session
+# --- New kind-only Postgres base (FR-C / FR-040) ---
+# Per contracts/kustomize-layout.md §6.
+deploy/kustomize/postgres/base/                          # NEW dir (DEV-only)
+├── statefulset.yaml                                     # NEW — postgres:18-alpine StatefulSet, 1 PVC via volumeClaimTemplates, envFrom postgres-credentials Secret (POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB)
 ├── service.yaml                                         # NEW — ClusterIP postgres:5432
 ├── initdb-configmap.yaml                                # NEW — CREATE DATABASE agentkeeper_admin (mirrors deploy/postgres-init/01-create-admin-db.sh)
-├── postgres-credentials-secret.yaml                     # NEW (DEV-ONLY) — POSTGRES_PASSWORD value
-└── kustomization.yaml                                   # NEW — namespace: agentkeeper, agentkeeper.io/dev-only label
+├── secret-credentials.yaml                              # NEW (DEV-ONLY) — postgres-credentials Secret (POSTGRES_USER/PASSWORD/DB)
+└── kustomization.yaml                                   # NEW — namespace: agentkeeper, commonLabels: agentkeeper.io/dev-only: "true"
 
-deploy/kustomize/dev/                                    # NEW kustomization root (DEV-only, never consumed by production)
-├── kustomization.yaml                                   # NEW — composes postgres + dev-secrets; agentkeeper.io/dev-only label
-├── client-admin-db-secret.yaml                          # NEW (FR-041, DEV-ONLY) — url postgres://agentkeeper:agentkeeper@postgres.agentkeeper.svc.cluster.local:5432/agentkeeper_admin
-├── session-manager-db-secret.yaml                       # NEW (FR-041, DEV-ONLY) — url postgres://agentkeeper:agentkeeper@postgres.agentkeeper.svc.cluster.local:5432/agentkeeper_session
-└── secret-broker-encryption-key-secret.yaml             # NEW (DEV-ONLY) — 32-byte AES key, fixed value documented in dev runbook
+# --- New DEV-only DB-credential Secrets (FR-C / FR-041) ---
+# Per contracts/kustomize-layout.md §7. Lives under dev/db-secrets/base/
+# (NOT under each service's base/) so production overlays cannot consume
+# DEV credentials by accident (FR-042).
+deploy/kustomize/dev/db-secrets/base/                    # NEW dir (DEV-only)
+├── client-admin-db.yaml                                 # NEW (FR-041, DEV-ONLY) — Secret client-admin-db, key url → postgres://…/agentkeeper_admin
+├── session-manager-db.yaml                              # NEW (FR-041, DEV-ONLY) — Secret session-manager-db, key url → postgres://…/agentkeeper_session
+└── kustomization.yaml                                   # NEW — commonLabels: agentkeeper.io/dev-only: "true"
 
-deploy/kustomize/agentkeeper/                            # NEW kustomization root (composes all four service bases + namespace)
-├── kustomization.yaml                                   # NEW — resources: namespace.yaml + four service bases; commonLabels agentkeeper.io/managed-by: kustomize
-└── namespace.yaml                                       # NEW — Namespace agentkeeper
+# --- New Kind aggregation overlay (FR-A / FR-060) ---
+# Per contracts/kustomize-layout.md §4. This is the SINGLE Kustomize root
+# `make kind-deploy-stack` applies (`kubectl apply -k deploy/kustomize/dev/kind/`).
+# It composes the postgres base + the four service bases + the dev/db-secrets
+# base, AND patches each calling service's ConfigMap to inject auditor.base_url.
+# No separate `deploy/kustomize/agentkeeper/` aggregation root is introduced;
+# the dev/kind/ overlay is the contributor-facing entry point for Kind.
+deploy/kustomize/dev/kind/                               # NEW dir (DEV-only Kind aggregation)
+├── kustomization.yaml                                   # NEW — namespace: agentkeeper; commonLabels: agentkeeper.io/dev-only: "true"; resources: ../../postgres/base + ../../{client-auditor,client-admin,session-manager,secret-broker}/base + ../db-secrets/base; patches: auditor-config-patch.yaml
+└── auditor-config-patch.yaml                            # NEW (FR-060) — strategic-merge patch (or configMapGenerator behavior: merge) injecting auditor.base_url=http://client-auditor.agentkeeper.svc.cluster.local:8088 into each calling service's ConfigMap
 
 # --- Audit pipeline (FR-D) ---
 pkg/audit/
@@ -342,10 +373,21 @@ This feature *extends* that layout in three places:
 2. The Kustomize tree is normalised to a uniform
    `deploy/kustomize/<service>/base/` shape (FR-022 rename), gains a
    new `postgres/base/` service-shaped manifest set (DEV-only,
-   FR-040), and gains a new top-level `dev/` and `agentkeeper/`
-   kustomization roots so contributors can `kubectl apply -k
-   deploy/kustomize/dev` and `kubectl apply -k deploy/kustomize/agentkeeper`
-   from a single command.
+   FR-040), a new `dev/db-secrets/base/` (DEV-only DB-credential
+   Secrets, FR-041), and a single new Kind aggregation overlay
+   `dev/kind/` that composes the four service bases + the postgres
+   base + the dev/db-secrets base AND injects the per-service
+   `auditor.base_url` ConfigMap patch (FR-060). Contributors run
+   `kubectl apply -k deploy/kustomize/dev/kind/` (or, equivalently,
+   `make kind-deploy-stack`) to bring up the entire Kind topology
+   from a single command. No separate `deploy/kustomize/agentkeeper/`
+   aggregation root is introduced — the `dev/kind/` overlay is the
+   one and only Kind aggregation root, and the `agentkeeper.io/dev-only`
+   commonLabel on it is the static signal that production overlays
+   MUST NOT consume the DEV-only Postgres / Secrets / patches
+   (FR-042). The full layout, per-base resource lists, and the
+   FR-026 label matrix are pinned authoritatively in
+   `contracts/kustomize-layout.md`.
 3. `pkg/audit` is extended with two small files (`http_sink.go`,
    `multi.go`) that satisfy FR-061 + FR-202 without touching service
    business logic. The service `cmd/*/main.go` files swap their
@@ -557,7 +599,7 @@ HTTP timeout (`SessionManagerConfig.Timeout`).
 2. If `file`, returns 0 silently.
 3. If `openbao`, prints `>> ERROR: PROVIDER=openbao is reserved for
    the in-cluster OpenBao bring-up tracked under issue
-   AGE-10 (FR-082). Set PROVIDER=file (default) for this feature's
+   AGE-7 (FR-082). Set PROVIDER=file (default) for this feature's
    in-scope file-provider path.` to stderr and exits 1.
 4. Any other value: prints an "invalid PROVIDER" diagnostic listing
    the valid values, exits 1.
@@ -674,8 +716,8 @@ touch closes the loop loudly.
 ## Phase 1: Design & Contracts
 
 **Prerequisites:** Phase 0 (`research.md`) complete. Outputs of this
-phase: `data-model.md`, `contracts/make-targets.md`,
-`contracts/audit-http-sink.md`, `contracts/service-config.md`,
+phase: `data-model.md`, `contracts/make-target-contract.md`,
+`contracts/audit-http-sink.md`, `contracts/kustomize-layout.md`,
 `quickstart.md`, plus the agent-context update.
 
 ### Entities (full detail in `data-model.md`)
@@ -704,19 +746,33 @@ phase: `data-model.md`, `contracts/make-targets.md`,
 
 ### Contracts (full detail under `contracts/`)
 
-- **`contracts/make-targets.md`** — twelve Make targets with
+- **`contracts/make-target-contract.md`** — twelve Make targets with
   inputs (env vars), outputs (stdout/stderr shape, exit codes),
-  idempotency properties, and helper-script delegation. This is the
-  authoritative reference for FR-002.
+  idempotency properties, helper-script delegation, the shared
+  diagnostic format (root-cause classes for `kind-wait`), and the
+  per-target test-mapping table. This is the authoritative reference
+  for FR-002, FR-007, and SC-004. **Single canonical contract** for
+  the Make-target surface — no other `make-targets*.md` exists.
 - **`contracts/audit-http-sink.md`** — `HTTPSink` JSON contract
   (POST `/v1/events` body shape, response codes, retry-eligible
   status set, OTel metric names + units, the `forbidigo` lint rule
-  that enforces FR-202).
-- **`contracts/service-config.md`** — the `auditor.base_url` /
-  `auditor.timeout` / `auditor.max_retries` /
-  `auditor.backoff_initial` / `auditor.backoff_max` ConfigMap +
-  env-var bindings on each of the three calling services. This is
-  the authoritative reference for FR-060.
+  that enforces FR-202). **§5 of this contract** is also the
+  authoritative reference for FR-060: the per-service
+  `auditor.base_url` / `auditor.timeout` / `auditor.max_attempts`
+  ConfigMap + env-var bindings on each of the three calling services
+  (no separate `service-config.md` is shipped — the per-service
+  config block lives inside the audit-http-sink contract because
+  `Auditor` is the package that owns the wire-format AND the
+  configuration shape).
+- **`contracts/kustomize-layout.md`** — post-feature
+  `deploy/kustomize/` layout (per-service `<service>/base/` shape,
+  the new `postgres/base/`, the new `dev/db-secrets/base/`, and the
+  new `dev/kind/` aggregation overlay), per-base required-resource
+  lists (FR-023), the FR-026 pod-template label matrix (Q1=A), the
+  Kind aggregation overlay's `auditor-config-patch.yaml` shape
+  (FR-060), the OpenBao golden regeneration cadence (FR-027), and
+  the production-vs-DEV separation invariant (FR-042). This is the
+  authoritative reference for FR-020…FR-027 and FR-040…FR-043.
 
 ### Re-Plan Ledger Hook
 
@@ -740,11 +796,15 @@ same rationale as the pre-research check:
   unit test in the tasks ordering.
 - **II. Simple, Production-Grade Design** — PASS. Two new Go files
   in `pkg/audit`, six new Bash helpers in `kind/scripts/`, twelve
-  new Make targets, two new kustomization roots
-  (`deploy/kustomize/postgres/base/` + `deploy/kustomize/dev/`), one
-  new top-level kustomization root (`deploy/kustomize/agentkeeper/`).
-  No new operator, no new chart, no new Go package, no new external
-  Go dependency.
+  new Make targets, three new Kustomize bases
+  (`deploy/kustomize/postgres/base/`,
+  `deploy/kustomize/dev/db-secrets/base/`,
+  `deploy/kustomize/dev/kind/` aggregation overlay). The
+  `dev/kind/` overlay is the single Kustomize root contributors
+  apply for the Kind path; no separate
+  `deploy/kustomize/agentkeeper/` aggregation root is introduced
+  (one fewer layer, per kustomize-layout.md). No new operator, no
+  new chart, no new Go package, no new external Go dependency.
 - **III. Explicit Layer Boundaries** — PASS. The audit HTTP sink
   is sited in `pkg/audit` (infrastructure layer); a `forbidigo`
   rule enforces that `internal/{admin,session,broker}` cannot
@@ -753,11 +813,17 @@ same rationale as the pre-research check:
   the existing `audit.Auditor` interface. The new `MultiAuditor`
   composes ordered `[]Auditor` and is the simplest fan-out.
 - **V. Security, Errors, and Observability** — PASS. DEV-only
-  Secrets are physically separated under `deploy/kustomize/dev/`,
-  carry the dev-only label, and never reach production overlays.
+  Secrets are physically separated under
+  `deploy/kustomize/dev/db-secrets/base/` (and the postgres
+  credentials Secret under `deploy/kustomize/postgres/base/`),
+  every DEV manifest carries the `agentkeeper.io/dev-only: "true"`
+  label, and the `dev/kind/` aggregation overlay propagates the
+  same label via `commonLabels` so production overlays never
+  consume any of these resources by accident (FR-042).
   NetworkPolicies are reconciled (Q1=A). HTTP sink emits four OTel
   signals + structured Zap logs at three levels. `PROVIDER=openbao`
-  exits with a loud, named-issue diagnostic (FR-080).
+  exits with a loud, named-issue diagnostic naming AGE-7 / FR-082
+  (FR-080).
 
 ## Complexity Tracking
 
@@ -765,6 +831,67 @@ same rationale as the pre-research check:
 |-----------|------------|--------------------------------------|
 | US-1 / US-3 / US-4 / US-5 system tests are stored Go tests with `//go:build kind` rather than Testcontainers-resident (Constitution Principle I literal) | Kind itself is a host-Docker tool (containerd-in-Docker); Testcontainers spawns a containerized test fixture, so making US-1's `make kind-up` smoke run inside Testcontainers requires Docker-in-Docker via `kindest/node` plus a privileged container, which is materially more complex than running the same Go test against the host `kind` binary. The spec acknowledges this tension explicitly in §Out of Scope: "The Testcontainers gates remain authoritative for system test coverage; the Kind path is a contributor-experience layer, not a CI substitute." The Kind-host tests preserve the same Test-First discipline (failing test before implementation, realistic dependency) and are gated by an opt-in `make test-kind` so the default `make test-system` runtime is unaffected. | (a) **Skip Kind tests entirely** — rejected: violates Constitution Principle I and SC-005. (b) **Docker-in-Docker via `kindest/node` + Testcontainers** — rejected: requires privileged container + bind-mounting `/var/run/docker.sock` or nested-DinD, both of which complicate the harness, increase test runtime, and depend on host kernel features. (c) **Manual contributor verification only** — rejected: violates SC-005's "passing end-to-end system test" requirement. |
 | **US-2 audit-pipeline test introduces a new `internal/testutil/auditorcontainer/` helper** | The existing `tests/system/` suite has no helper for spinning up the `client-auditor` binary as a Testcontainer. The US-2 test needs the auditor *and* Postgres *and* the broker wired together against the new HTTP sink — a non-trivial fixture that deserves a small reusable helper rather than an inline `exec.Command` in the test file. The helper mirrors the existing `internal/testutil/pgcontainer/` shape so the addition is symmetric. | (a) **Inline `exec.Command` for the auditor in the test file** — rejected: makes the test file ~100 LOC longer and cannot be re-used by future audit-pipeline tests. (b) **Use httptest.Server in-process for the auditor** — rejected: skips the JSONL persistence path that SC-003 ("audit history survives individual service-pod restarts") leans on; an in-process auditor cannot be restarted to verify durability. |
+
+---
+
+## Track B Closure Scope & Gating Policy (addendum, LLD-1)
+
+This addendum is the bidirectional linkage required by the Track B
+audit checklist (`Hygiene` checks 3 + 11 — see CTO AGENTS.md §10 and
+PE AGENTS.md §3 + §LLD REVIEW POLICY) and is the closure-scope
+companion to the Revision History row LLD-1 above. It is intentionally
+sited at the bottom of `plan.md` so the file's first table (Revision
+History) and its last section (this addendum) bracket the LLD with a
+discoverable cycle ledger.
+
+### Closure-scope artifacts on this branch (`010-kind-up-dev`)
+
+| Artifact | Role | Status at LLD-1 |
+|----------|------|-----------------|
+| `plan.md` (this file) | Phase 2 LLD — entry point | LLD-1 (Track B re-plan) — see Revision History above |
+| `spec.md` | Phase 0 spec (PRD-aligned) | Cycle 1 — AGE-7/AGE-10 traceability sweep applied |
+| `research.md` | Phase 0 research log (R1…R9 decisions) | Cycle 1 — AGE-7/AGE-10 traceability sweep applied (R6) |
+| `data-model.md` | Phase 1 entities | Cycle 1 — already canonical against `kustomize-layout.md`; AGE-7/AGE-10 traceability sweep applied |
+| `quickstart.md` | Phase 1 contributor run sheet | Authoritative for the AGE-7 OpenBao reference and the AGE-10 operator reference (no edit required this cycle) |
+| `contracts/make-target-contract.md` | Phase 1 — sole canonical Make-target contract | Unchanged this cycle |
+| `contracts/audit-http-sink.md` | Phase 1 — HTTP sink + per-service config block (FR-060 §5) | Unchanged this cycle |
+| `contracts/kustomize-layout.md` | Phase 1 — sole canonical manifest layout contract (`dev/kind/` aggregation, per-base resource lists, FR-026 label matrix) | Unchanged this cycle |
+| `tasks.md` | Phase 2 task breakdown — generated by `/speckit-tasks` AFTER board LLD approval | NOT YET CREATED (gated by Track A PASS + Track B PASS + board LLD approval, per LLD REVIEW POLICY) |
+
+### Gating policy reaffirmed (PE AGENTS.md §LLD REVIEW POLICY)
+
+This LLD is gated on **parallel two-track review followed by board
+approval**. The PE may not hand off to Task Owner or run
+`/speckit-tasks` until **all three** of the following are true:
+
+1. **Track A — Product Owner** (`AGE-12 — LLD Review: kind-up-dev`) has
+   posted PASS with zero findings against this `plan.md` HEAD.
+2. **Track B — Codex LLD Reviewer** (`AGE-13 — LLD Audit: kind-up-dev`)
+   has posted PASS with zero findings against this `plan.md` HEAD.
+3. **Board LLD approval** has been GRANTED (CTO is the only agent
+   authorised to file `POST /api/companies/{companyId}/approvals`
+   for the LLD gate; PE files only the readiness comment + reassigns
+   the parent PRD to the CTO).
+
+LLD-stage re-plans on either track (this LLD-1 entry is one such
+cycle) are **NOT** counted against the 5-cycle post-implementation
+re-plan cap (PE AGENTS.md §3 — Policy 9 governs the LLD gate; the
+`re-plan-ledger` document is created on the first
+post-implementation four-reviewer finding, not on LLD-stage cycles).
+
+### Track linkage
+
+| Track | Sub-issue | Audit checklist | Gate |
+|-------|-----------|-----------------|------|
+| A | [`AGE-12 — LLD Review: kind-up-dev`](/AGE/issues/AGE-12) | PRD/PO alignment vs. spec.md FR/SC matrix | Product Owner returns PASS or comments |
+| B | [`AGE-13 — LLD Audit: kind-up-dev`](/AGE/issues/AGE-13) | 11-item engineering-rigor audit (Traceability + Consistency + Test Coverage + Scope Discipline + Hygiene) vs. `.specify/memory/constitution.md` + `.specify/templates/plan-template.md` | Codex LLD Reviewer returns PASS or NEEDS RE-PLANNING |
+
+### Re-request cadence
+
+Each LLD-1 commit on this branch (Track B remediations) will be
+followed by a single PE-authored comment on `AGE-13` re-requesting the
+audit at the new HEAD. Track A is independently in flight on `AGE-12`
+and is not blocked by Track B re-cycles (and vice versa).
 
 ---
 

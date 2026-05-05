@@ -321,17 +321,46 @@ These patterns MUST NOT appear in implementer code; reviewers reject on sight:
 | `TestMultiAuditor_FirstSinkMustBeFile_Init` | Constructor accepts variadic; tests assert callers always place file at index 0. |
 | `TestMultiAuditor_CloseLIFO` | Close order is reverse of construction; first error propagated. |
 
-### System (in `tests/system/kind/`)
+### System (default `make test-system` Testcontainers gate)
 
-`tests/system/kind/us2_demo_flow_audit_test.go` exercises the live HTTP
-sink end-to-end against the in-cluster auditor. Specifically:
+`tests/system/us2_audit_http_sink_test.go` (`//go:build system`)
+exercises the live HTTP sink end-to-end through the default
+`make test-system` gate. Per Constitution Principle I and SC-005, US-2
+MUST land in the default Testcontainers gate (not the opt-in
+`make test-kind` gate) so a "passing end-to-end system test" exists for
+US-2 in the standard CI run. The test fixture composes:
 
-- After the demo flow, query auditor `/v1/events?session_id=<demo>` and
-  assert ≥ 1 event from each of `client-admin`, `session-manager`,
-  `secret-broker`.
-- Restart the broker pod (`kubectl delete pod -l app=secret-broker`),
-  wait for Ready, re-run a single demo step, query the auditor, assert
-  the new event is present (FR-063 restart-safety).
+- `postgres:18-alpine` via the existing `internal/testutil/pgcontainer/`
+  helper.
+- The `client-auditor` binary via a new
+  `internal/testutil/auditorcontainer/` helper (mirrors `pgcontainer`'s
+  shape; ships in this feature).
+- An in-process `secret-broker` (or the broker binary, decided in
+  tasks) configured with the auditor's ephemeral host port via the
+  per-service `auditor.base_url` config block (this contract §5).
 
-The Multi-sink unit tests are the contract gate; the Kind system tests
-are the production-realism gate. Both MUST pass before Ship.
+The test walks the FR-061 demo flow against this Testcontainers
+topology and asserts:
+
+- The auditor's `audit_http_emit_total{status="success"}` counter
+  increments once per emitted event from each of the calling services.
+- The auditor's persisted JSONL file (under its PVC mount) contains
+  the expected events after the flow completes.
+- Restart-safety (SC-003): tear down and re-create the broker
+  Testcontainer mid-flow, replay one event, then assert the auditor's
+  JSONL file contains both the pre-restart and post-restart events
+  (the file sink's durability backstop satisfies FR-063 even when the
+  HTTP retry budget is exhausted).
+
+This Testcontainers-resident placement is what the plan's Constitution
+Check Principle I PASS rationale rests on (`plan.md` §Constitution
+Check, row I) and is what `data-model.md` Cross-Entity Invariant 4
+asserts ("a Testcontainers test in the existing system suite — NOT in
+`tests/system/kind/`"). The four Kind-host stories (US-1 / US-3 / US-4
+/ US-5) live in `tests/system/kind/` under the opt-in
+`make test-kind` gate; US-2 is the only story that ships in the
+default `make test-system` gate.
+
+The Multi-sink unit tests are the contract gate; the
+Testcontainers-resident US-2 system test is the production-realism
+gate. Both MUST pass before Ship.
