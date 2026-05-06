@@ -205,8 +205,11 @@ returns 2xx within 1 s (SC-002).
     treats "cluster not found" as success (idempotent, FR-008).
   - `kind-status` — delegates to `kind/scripts/status.sh`.
   - `kind-port-forward` — delegates to `kind/scripts/port-forward.sh`.
-  - `test-kind: $(TOOL_SENTINEL); $(GO) test $(GOFLAGS) -count=1 -tags=kind -timeout=20m ./tests/system/kind/...`
-    (R8 / Decision 8).
+  - `test-kind: $(TOOL_SENTINEL); $(GO) test $(GOFLAGS) -count=1 -tags=kind -timeout=40m ./tests/system/kind/...`
+    (R8 / Decision 8 — `40m` matches the shipped Makefile and the
+    typical ~510 s wall-clock + headroom for slower CI hardware;
+    reconciled DOWN from the LLD-1 `20m` placeholder in Post-Impl
+    Cycle 1 / Finding 11).
   Add the documented variable defaults — `KIND_CLUSTER_NAME?=agentkeeper`,
   `KIND_CLUSTER_CONFIG?=kind/cluster.yaml`, `KB_NAMESPACE?=agentkeeper`,
   `PROVIDER?=file`, `KIND_TIMEOUT?=5m`,
@@ -392,7 +395,7 @@ re-walk the demo; the new run's events also persist (SC-003).
 
 > **Write the failing tests first; verify FAIL before implementation.**
 
-- [ ] T050 [P] [US2] Add failing unit tests in `pkg/audit/http_sink_test.go`
+- [X] T050 [P] [US2] Add failing unit tests in `pkg/audit/http_sink_test.go`
   covering the eight scenarios pinned in `audit-http-sink.md` §8 unit
   table: `TestHTTPSink_SuccessOnFirstAttempt`,
   `TestHTTPSink_RetryOn5xxThenSuccess`,
@@ -404,7 +407,7 @@ re-walk the demo; the new run's events also persist (SC-003).
   `TestHTTPSink_RetryOn408`. Use `httptest.Server` for the auditor
   fixture; counter assertions go through the existing OTel manual
   reader pattern in `pkg/audit/`.
-- [ ] T051 [P] [US2] Add failing unit tests in `pkg/audit/multi_test.go`
+- [X] T051 [P] [US2] Add failing unit tests in `pkg/audit/multi_test.go`
   covering: `TestMultiAuditor_PrimaryFailurePropagates`,
   `TestMultiAuditor_SecondaryFailureSwallowed`,
   `TestMultiAuditor_FirstSinkMustBeFile_Init`,
@@ -412,18 +415,18 @@ re-walk the demo; the new run's events also persist (SC-003).
   `TestMultiAuditor_HealthIsLogicalAnd`
   (`audit-http-sink.md` §4 + §8; `data-model.md` Cross-Entity
   Invariant 3).
-- [ ] T052 [P] [US2] Extend `cmd/secret-broker/config_test.go` with
+- [X] T052 [P] [US2] Extend `cmd/secret-broker/config_test.go` with
   failing cases asserting (a) default `auditor.base_url == ""`
   preserves file-only mode, (b) `auditor.timeout` defaults to `5s`,
   (c) `auditor.max_attempts` defaults to `4`, (d) env vars
   `AGENTKEEPER_AUDITOR_BASE_URL` / `_TIMEOUT` / `_MAX_ATTEMPTS`
   override yaml values via the existing `SetEnvKeyReplacer` pattern
   (`audit-http-sink.md` §5).
-- [ ] T053 [P] [US2] Extend `cmd/client-admin/config_test.go` —
+- [X] T053 [P] [US2] Extend `cmd/client-admin/config_test.go` —
   identical assertions for the `client-admin` config surface.
-- [ ] T054 [P] [US2] Extend `cmd/session-manager/config_test.go` —
+- [X] T054 [P] [US2] Extend `cmd/session-manager/config_test.go` —
   identical assertions for the `session-manager` config surface.
-- [ ] T055 [P] [US2] Add failing system test
+- [X] T055 [P] [US2] Add failing system test
   `tests/system/us2_audit_http_sink_test.go` (`//go:build system`,
   default `make test-system` gate) per `audit-http-sink.md` §8
   System: composes Testcontainers `postgres:18-alpine` (via the
@@ -439,7 +442,7 @@ re-walk the demo; the new run's events also persist (SC-003).
   — tear down the broker container mid-flow, replay one event, then
   assert the auditor's JSONL contains both the pre-restart and
   post-restart events.
-- [ ] T056 [P] [US2] Add failing sanity test
+- [X] T056 [P] [US2] Add failing sanity test
   `internal/testutil/auditorcontainer/auditorcontainer_test.go` —
   `Start(ctx)` returns a healthy container; `HostPort()` is reachable;
   `Close()` is clean. Mirrors the shape of
@@ -449,7 +452,7 @@ re-walk the demo; the new run's events also persist (SC-003).
 
 #### `pkg/audit` extensions
 
-- [ ] T057 [US2] Edit `pkg/audit/auditor.go` — add (per
+- [X] T057 [US2] Edit `pkg/audit/auditor.go` — add (per
   `audit-http-sink.md` §3): the `HTTPConfig` struct (fields
   `BaseURL`, `Timeout time.Duration`, `MaxAttempts int`,
   `Backoffs []time.Duration`, `HTTPClient *http.Client`) with
@@ -459,11 +462,11 @@ re-walk the demo; the new run's events also persist (SC-003).
   `NewMultiAuditor(logger *zap.Logger, sinks ...Auditor) (Auditor, error)`.
   The existing `Auditor` interface and existing exports MUST remain
   unchanged.
-- [ ] T058 [P] [US2] Edit `pkg/audit/errors.go` — add the sentinel
+- [X] T058 [P] [US2] Edit `pkg/audit/errors.go` — add the sentinel
   errors `ErrAuditorRejected = errors.New("auditor rejected event (4xx)")`
   and `ErrEmissionFailed = errors.New("audit HTTP emission failed after retries")`
   (`audit-http-sink.md` §3).
-- [ ] T059 [US2] Implement `pkg/audit/http_sink.go` — the `HTTPSink`
+- [X] T059 [US2] Implement `pkg/audit/http_sink.go` — the `HTTPSink`
   struct, `Write(ctx, event)`, `WriteBatch`, `Close`, `Health` methods,
   the retry loop with the explicit `Backoffs = [100ms, 500ms, 2s]`
   schedule + `±20%` symmetric jitter applied at sleep time, the
@@ -485,7 +488,7 @@ re-walk the demo; the new run's events also persist (SC-003).
   `ctx.Done()` between attempts; never sleep past `ctx` deadline.
   Swap `*http.Client` via `cfg.HTTPClient` when set (test-only
   override).
-- [ ] T060 [US2] Implement `pkg/audit/multi.go` — the `MultiAuditor`
+- [X] T060 [US2] Implement `pkg/audit/multi.go` — the `MultiAuditor`
   struct (sinks ordered, file at index 0; primary err propagates;
   index ≥ 1 errors are logged via `audit.multi.sink_failure` Warn +
   counted via `audit_multi_sink_failures_total{sink_index, error_kind}`
@@ -493,7 +496,7 @@ re-walk the demo; the new run's events also persist (SC-003).
   with first-error-wins; `Health` as logical-AND of primary +
   best-effort secondary (`audit-http-sink.md` §4 + §6;
   `data-model.md` Cross-Entity Invariant 3).
-- [ ] T061 [US2] Implement
+- [X] T061 [US2] Implement
   `internal/testutil/auditorcontainer/auditorcontainer.go` — a
   Testcontainers helper modelled on
   `internal/testutil/pgcontainer/pgcontainer.go`. `Start(ctx)`
@@ -506,7 +509,7 @@ re-walk the demo; the new run's events also persist (SC-003).
 
 #### Per-service config wiring (`audit-http-sink.md` §5)
 
-- [ ] T062 [P] [US2] Edit `cmd/secret-broker/config.go` — add the
+- [X] T062 [P] [US2] Edit `cmd/secret-broker/config.go` — add the
   `AuditorConfig{BaseURL, Timeout, MaxAttempts}` block to
   `AppConfig` with mapstructure tags, viper defaults
   (`v.SetDefault("auditor.base_url", "")`, `"auditor.timeout", "5s"`,
@@ -514,11 +517,11 @@ re-walk the demo; the new run's events also persist (SC-003).
   (`AGENTKEEPER_AUDITOR_BASE_URL` / `_TIMEOUT` / `_MAX_ATTEMPTS` via
   the existing `SetEnvKeyReplacer(".", "_")` convention)
   (`audit-http-sink.md` §5).
-- [ ] T063 [P] [US2] Edit `cmd/client-admin/config.go` — same
+- [X] T063 [P] [US2] Edit `cmd/client-admin/config.go` — same
   `AuditorConfig` block.
-- [ ] T064 [P] [US2] Edit `cmd/session-manager/config.go` — same
+- [X] T064 [P] [US2] Edit `cmd/session-manager/config.go` — same
   `AuditorConfig` block.
-- [ ] T065 [P] [US2] Edit `cmd/secret-broker/main.go` — extract a
+- [X] T065 [P] [US2] Edit `cmd/secret-broker/main.go` — extract a
   private `newAuditor(cfg *AppConfig, logger *zap.Logger) (audit.Auditor, error)`
   helper that builds `audit.NewFileAuditor(cfg.Audit.Config, logger)`,
   returns it alone when `cfg.Auditor.BaseURL == ""`, and otherwise
@@ -526,19 +529,19 @@ re-walk the demo; the new run's events also persist (SC-003).
   constructed from `audit.NewHTTPAuditor(audit.HTTPConfig{...})`
   (`audit-http-sink.md` §5 verbatim). On `NewHTTPAuditor` error,
   `Close` the file sink before returning the error.
-- [ ] T066 [P] [US2] Edit `cmd/client-admin/main.go` — identical
+- [X] T066 [P] [US2] Edit `cmd/client-admin/main.go` — identical
   `newAuditor` helper.
-- [ ] T067 [P] [US2] Edit `cmd/session-manager/main.go` — identical
+- [X] T067 [P] [US2] Edit `cmd/session-manager/main.go` — identical
   `newAuditor` helper.
 
 #### Docker-compose / yaml config drift (FR-061 docs hygiene)
 
-- [ ] T068 [P] [US2] Edit `deploy/client-admin-config.yaml` — add a
+- [X] T068 [P] [US2] Edit `deploy/client-admin-config.yaml` — add a
   commented `auditor:` block (default OFF for the existing
   docker-compose path) so contributors discover the knob without
   having to read the contract.
-- [ ] T069 [P] [US2] Edit `deploy/session-manager-config.yaml` — same.
-- [ ] T070 [P] [US2] Edit `deploy/config.yaml` (broker) — same.
+- [X] T069 [P] [US2] Edit `deploy/session-manager-config.yaml` — same.
+- [X] T070 [P] [US2] Edit `deploy/config.yaml` (broker) — same.
 
 **Checkpoint**: User Stories 1 AND 2 both work independently. The
 default `make test-system` runs the US-2 Testcontainers system test
@@ -571,7 +574,7 @@ four root-cause classes named in spec §SC-004.
 
 ### Tests for User Story 3 ⚠️
 
-- [ ] T080 [P] [US3] Add failing system test
+- [X] T080 [P] [US3] Add failing system test
   `tests/system/kind/us3_kind_wait_recovery_test.go`
   (`//go:build kind`) covering both US-3 acceptance scenarios:
   (a) recovery — bring the cluster up, `kubectl delete pod -l
@@ -588,7 +591,7 @@ four root-cause classes named in spec §SC-004.
 
 ### Implementation for User Story 3
 
-- [ ] T081 [US3] Run T080 against the wait + diagnose scripts shipped
+- [X] T081 [US3] Run T080 against the wait + diagnose scripts shipped
   in T014 + T015 (Phase 3). For any class the test fails to detect,
   iterate on `kind/scripts/diagnose.sh` until the regex matches.
   Capture any new heuristics in `docs/kind.md` §Troubleshooting
@@ -819,6 +822,280 @@ gate matrix, and confirm constitution compliance across all stories.
 
 ---
 
+## Phase 9: Post-Impl Cycle 1 — FR-drift remediation + Non-FR ride-along
+
+**Trigger**: Product Owner PRD Conformance Gate FAIL on
+[AGE-48](/AGE/issues/AGE-48) (verdict comment `d3017ae5`,
+2026-05-06T05:26:16Z) — dedup'd from the four-reviewer fan-out
+(Code · Codex · Quality · CISO). Routed by Task Owner via
+[AGE-50](/AGE/issues/AGE-50). 4 FR-drift items drive the cycle;
+13 Non-FR items ride along in the same commit set per AGE-50 routing
++ PE AGENTS.md §3 (RE-PLAN LEDGER POLICY).
+
+**Ledger gate**: `re-plan-ledger` on AGE-1, Batch 1, cycle
+**1 / 5** appended at 2026-05-06T05:35:00Z (revision 2,
+`fbbcbb34-1d51-4ec9-af53-3e38a94f6b18`); HEAD column patched after
+the SE pushes the remediation commit set. See `plan.md`
+"Post-Impl Cycle 1 remediations" for the per-finding rationale and
+corrective-action design.
+
+**⚠️ TDD ordering**: Catching tests (T136-T138) MUST land FAILING
+before their corresponding fix tasks. Per Constitution Principle I
+the JIT catching test surface is the regression-detection floor for
+every Cycle 1 fix.
+
+**⚠️ Sequencing notes**:
+
+- T120 + T122 (FR-061 fix) MUST land BEFORE T136 (X-Agentkeeper-Request-Id
+  catching test) so the catching test transitions red → green on the
+  fix commit (constitution Principle I — TDD evidence).
+- T127 (`configMapGenerator + behavior: merge` refactor) MUST land
+  BEFORE T126 (broker→auditor egress NetworkPolicy) is regenerated
+  via `make kustomize-regenerate` so the OpenBao golden delta is one
+  cohesive commit (T139).
+- T140 (tasks.md hygiene) is a Phase-9 self-contained chore; it
+  ticks the orphan T050-T070 + T080-T081 checkboxes that this Phase 9
+  also references — Cycle 1 does NOT re-execute those tasks.
+
+### `pkg/audit` corrections (4 FR-drift Findings 1, 4 + Non-FR Findings 13, 14)
+
+- [ ] T120 Edit `pkg/audit/http_sink.go` `Write` (lines 213-249) —
+  capture inbound `event.ID` into a local `capturedID` variable BEFORE
+  the existing `event.ID = ""` reset on line 218; thread `capturedID`
+  through the retry loop and into `doAttempt(ctx, endpoint, body,
+  capturedID)` (line 246) and `recordSuccess`/`recordRejected`/
+  `recordFailure` (lines 249/253/277). The wire-body invariant from
+  `audit-http-sink.md §1 Body` (id empty + timestamp zero — auditor
+  populates server-side) is preserved; the `X-Agentkeeper-Request-Id`
+  header invariant from §1 Headers is restored. (FR-061; Finding 1a.)
+- [ ] T121 Edit `pkg/audit/multi.go` `Write` (lines 80-93) — after
+  `primary, err := m.sinks[0].Write(ctx, e)` succeeds, set
+  `e.ID = primary.ID` BEFORE the `for i := 1; ...` secondary fan-out
+  loop. Today the FileWriter primary mutates a copy of `Event` and
+  the original `e` reaches secondaries with `ID == ""`, so even after
+  T120 lands the HTTP secondary still emits a missing
+  `X-Agentkeeper-Request-Id` header. The `e.ID = primary.ID`
+  backfill closes the loop. (FR-061; Finding 1b.)
+- [ ] T122 Edit `pkg/audit/multi.go` `Health` (lines 140-154) — replace
+  the AND-composed `WriterReady` shape with primary-gating per
+  `audit-http-sink.md §4 Health`: return `m.sinks[0].Health()`
+  verbatim; iterate secondaries only to log
+  `audit.multi.secondary_unhealthy` (Warn) on degradation. The
+  `audit_multi_sink_failures_total` counter remains the metrics
+  surface for secondary degradation. (FR-061; Finding 4 / QR-L1.)
+- [ ] T123 Edit `pkg/audit/multi.go` `WriteBatch` (lines 102-113) —
+  add an `audit.MultiAuditor.WriteBatch` span symmetric with `Write`
+  (line 75): `tracer.Start(ctx, "audit.MultiAuditor.WriteBatch",
+  trace.WithAttributes(attribute.Int("sinks_count", len(m.sinks)),
+  attribute.Int("batch_size", len(events))))`. (Non-FR Finding 13 /
+  QR-L2 — observability parity.)
+- [ ] T124 [P] Edit `pkg/audit/http_sink.go` (lines 256-273) — add a
+  one-line clarifying comment above the bare `break` inside the
+  `switch` nested in `for` explaining that the bare `break` exits the
+  switch; the surrounding `for` terminates on the next iteration's
+  `attempt == s.cfg.MaxAttempts` check (the `goto exhausted` on line
+  271 is the actual loop-exit path). Implementer MAY refactor to a
+  second `goto exhausted` for symmetry — both satisfy the gate.
+  (Non-FR Finding 14 / QR-L3 — readability.)
+
+### Bash + manifest corrections (3 FR-drift + 4 Non-FR Findings 2, 3, 7, 15, 17 + 6, 9, 10)
+
+- [ ] T125 Edit `kind/scripts/deploy-stack.sh` (lines 33-38) — replace
+  the `if ! ... ; then local rc=$?` shape (where `$?` always reads 0
+  inside the negated-test then-branch) with the `|| rc=$?` capture
+  shape:
+  ```bash
+  local rc=0
+  kubectl --context "kind-${KIND_CLUSTER_NAME}" apply -k "${OVERLAY}" || rc=$?
+  if [[ ${rc} -ne 0 ]]; then
+      echo "kind-deploy-stack: kubectl apply -k failed (exit ${rc})" >&2
+      exit "${rc}"
+  fi
+  ```
+  The `|| rc=$?` form survives `set -euo pipefail` because the `||`
+  short-circuit treats failure as handled. (FR-006 + FR-200; Finding 2.)
+- [ ] T126 Edit `deploy/kustomize/secret-broker/base/networkpolicy.yaml`
+  — append a fourth egress rule after the DNS rule (lines 35-46) that
+  selects `app: client-auditor` on TCP `:8088`:
+  ```yaml
+      - to:
+          - podSelector:
+              matchLabels:
+                app: client-auditor
+        ports:
+          - protocol: TCP
+            port: 8088
+  ```
+  The auditor's existing ingress rule (admits
+  `agentkeeper.io/role: internal-service`) symmetrically permits this
+  flow once the egress rule lands; the broker pod template already
+  carries the matching label from T026 (Phase 3). After this manifest
+  change T139 (`make kustomize-regenerate`) MUST run and the
+  regenerated golden MUST be committed. (FR-064; Finding 3 / CISO-M1.)
+- [ ] T127 Refactor `deploy/kustomize/dev/kind/auditor-config-patch.yaml`
+  + `deploy/kustomize/dev/kind/kustomization.yaml` to the
+  `configMapGenerator + behavior: merge` shape preferred by
+  `kustomize-layout.md §4 Note`:
+  - `kustomization.yaml`: add three `configMapGenerator` entries
+    (`client-admin-config`, `session-manager-config`,
+    `secret-broker-config`) each with `behavior: merge` and a small
+    `literals: ["config.yaml=auditor:\n  base_url: ...\n  timeout: 5s\n
+    max_attempts: 4\n"]` (or `files:` if cleaner — implementer
+    chooses; both satisfy the contract).
+  - Delete `deploy/kustomize/dev/kind/auditor-config-patch.yaml` and
+    remove the `patches:` entry from `kustomization.yaml`.
+  - The US-1 system test (`tests/system/kind/us1_kind_up_smoke_test.go`)
+    assertion on the post-render ConfigMap shape MUST continue to
+    pass; if any literal-vs-file difference flips the assertion shape
+    update T010's expectation to match the generator output.
+  (Non-FR Finding 7 / CR-M1 — maintainability hygiene.)
+- [ ] T128 Edit `deploy/kustomize/postgres/base/initdb-configmap.yaml`
+  (lines 24-31) — quote the heredoc terminator (`<<-EOSQL` →
+  `<<-'EOSQL'`) AND switch the `${POSTGRES_USER}` body reference to
+  psql's `:USER` substitution via `psql -v USER="${POSTGRES_USER}"`.
+  Defensive cleanup — the controlled DEV-only Secret means the
+  original shape is not exploitable, but the quoted form removes a
+  future foot-gun. (Non-FR Finding 17 / QR-L6.)
+- [ ] T129 [P] Edit `deploy/kustomize/postgres/base/statefulset.yaml`
+  (lines 14-18) — add a one-line YAML comment above the `spec.template`
+  block explaining why pod-level `runAsNonRoot` / `runAsUser` /
+  `runAsGroup` are not set: the `postgres:18-alpine` image's initdb
+  step needs to chown the data directory before dropping privilege;
+  hardening to `runAsNonRoot=true` at the pod level breaks the
+  init flow. The DEV-only label + the `# DEV-ONLY` header comment
+  remain the static signal that production paths MUST NOT consume
+  this manifest. (Non-FR Finding 15 / QR-L4 — review-clarity comment.)
+- [ ] T130 [P] Edit `deploy/kustomize/secret-broker/overlays/openbao/README.md`
+  — add a paragraph flagging that the inherited DEV-only
+  `secret-broker-encryption-key` Secret is a placeholder for the
+  FR-081 operator gate and that production overlays MUST replace it
+  via cert-manager + a real KMS. The optional `delete` patch on the
+  Secret in the overlay is deferred to FR-081 (out of this PRD's
+  scope). (Non-FR Finding 6 / QR-H1 — documentation note.)
+
+### Contract reconciliations (4 Non-FR Findings 8, 9, 10, 12)
+
+- [ ] T131 [P] Edit `specs/010-kind-up-dev/contracts/audit-http-sink.md`
+  §3 — add the `Service` and `Version` fields to the `HTTPConfig`
+  struct documentation (5 → 7 fields) with their semantics: each
+  populates a segment of the contract §1 `User-Agent` header
+  (`agentkeeper-audit/<service>/<version>`). Update §5
+  (per-service config block) if the helper signature changes; the
+  default per-service `AuditorConfig{BaseURL, Timeout, MaxAttempts}`
+  shape is unchanged — `Service` and `Version` are populated from
+  build-time constants in each `cmd/<service>/main.go`. (Non-FR
+  Finding 8 / CR-L1 — contract-text alignment to shipped code.)
+- [ ] T132 [P] Edit `specs/010-kind-up-dev/contracts/kustomize-layout.md`
+  §4 + §6 + §7 — replace `commonLabels:` with the modern Kustomize-v5
+  `labels:` form (an array of `{pairs: {...}, includeSelectors: true|false}`
+  maps). Match the shape used in the shipped
+  `deploy/kustomize/dev/kind/kustomization.yaml` and
+  `deploy/kustomize/postgres/base/kustomization.yaml` so reviewers
+  don't flag a false drift on follow-up work. (Non-FR Finding 9 /
+  CR-L2 — contract-text modernisation.)
+- [ ] T133 [P] Edit `specs/010-kind-up-dev/contracts/kustomize-layout.md`
+  §4 — explicitly call out that the modern `patches:` + `target:`
+  selector shape (already documented at lines 208-213) is the
+  canonical form; remove any residual `patchesStrategicMerge:` legacy
+  hints from the surrounding narrative and the §4 Note's "explicit"
+  alternative. (Non-FR Finding 10 / CR-L3 — contract-text alignment.)
+- [ ] T134 [P] Edit `specs/010-kind-up-dev/contracts/make-target-contract.md`
+  Global variables block (lines 40-41) — change "MUST surface as exit
+  64 (`EX_USAGE`)" to "MUST surface as exit 1 with a diagnostic that
+  names the offending variable AND its accepted shape" to match the
+  shipped `kind/scripts/lib.sh` `assert_provider()` semantics
+  (FR-080 only requires "clear diagnostic" — exit code is unrestricted).
+  Update any per-target Failure exits row that cites 64 for the
+  `PROVIDER` mode to cite 1. (Non-FR Finding 12 / CR-L5 —
+  contract-text alignment to shipped code.)
+
+### Catching tests (4 — JIT regression-detection floor)
+
+- [ ] T135 Add failing unit test `pkg/audit/multi_test.go`
+  `TestMultiAuditor_PrimaryIDPropagatesToSecondaries` — assert that
+  after the primary FileWriter assigns `primary.ID`, every secondary
+  sink's `Write(ctx, e)` receives an `e.ID` equal to `primary.ID`.
+  Use a stub secondary that captures the inbound `Event` and
+  exposes the captured `ID` for assertion. The test MUST be written
+  to FAIL against the pre-T121 code (where the secondary receives
+  `Event{ID: ""}`) and PASS after T121 lands. (Catching test for
+  FR-061 / Finding 1b.)
+- [ ] T136 Extend `tests/system/us2_audit_http_sink_test.go` with a
+  sub-test asserting the `X-Agentkeeper-Request-Id` round-trip:
+  capture incoming request headers on the auditor side (the
+  `auditorcontainer` fixture exposes the `client-auditor` binary;
+  the test SHOULD wrap the auditor's `/v1/events` ingress to capture
+  headers, OR introspect the auditor's persisted JSONL for the same
+  ID) and assert the captured `X-Agentkeeper-Request-Id` matches the
+  FileWriter-assigned ID stored in the auditor's persisted JSONL for
+  the same `event.action`. The test MUST FAIL against pre-T120/T121
+  code and PASS after both fixes land. (Catching test for FR-061 /
+  Finding 1 — natural companion to QR-L5 / Finding 16.)
+- [ ] T137 [P] Add failing unit test `pkg/audit/multi_test.go`
+  `TestMultiAuditor_HealthGatesOnPrimary` — construct a
+  `MultiAuditor` with a healthy stub primary + an unhealthy stub
+  secondary; assert `multi.Health().Healthy == true` AND
+  `multi.Health().WriterReady == true` (primary-gating per
+  `audit-http-sink.md §4 Health`). The test MUST FAIL against the
+  pre-T122 AND-composed shape and PASS after T122 lands. (Catching
+  test for FR-061 / Finding 4 / QR-L1.)
+- [ ] T138 [P] Add failing unit test `pkg/audit/multi_test.go`
+  `TestMultiAuditor_WriteBatchEmitsSpan` — use the existing OTel
+  in-memory tracer test fixture; call `multi.WriteBatch(ctx,
+  []Event{...})` and assert exactly one span named
+  `audit.MultiAuditor.WriteBatch` with attribute keys
+  `{sinks_count, batch_size}` was recorded. The test MUST FAIL
+  against the pre-T123 code and PASS after T123 lands. (Catching
+  test for Non-FR Finding 13 / QR-L2.)
+
+### Validation gate (1)
+
+- [ ] T139 Run `make kustomize-regenerate` after T126 + T127 + T129
+  land — commit the regenerated
+  `deploy/kustomize/secret-broker/overlays/openbao/overlay-rendered.golden.yaml`
+  alongside the source change. Assert `make kustomize-check` exits
+  0 in the same commit (FR-027 / R9 / Decision 9 cadence). The
+  golden delta MUST reflect ONLY (a) the new broker→auditor egress
+  NetworkPolicy rule (T126), (b) the configMapGenerator refactor's
+  effect on the broker overlay rendering (T127), and (c) the
+  StatefulSet comment (T129) — any other delta is a missed touch.
+
+### Bookkeeping (1 — closes Finding 5 / CR-H1)
+
+- [ ] T140 [P] **Already executed in this Phase 9 commit set.**
+  Phase 4 (T050-T070) and Phase 5 (T080-T081) checkboxes were
+  flipped from `[ ]` to `[X]` in the Cycle 1 plan/tasks edit
+  alongside the Phase 9 addition (HEAD `088632a` already shipped
+  the underlying implementation per commits `bf63721 implement
+  phase 4 - US-2` and `34a47b9 implement phase 5 - US-3`).
+  This task is the audit-trail anchor for Finding 5 — no separate
+  commit needed; the same `chore(specs)` commit that lands Phase 9
+  also lands the bookkeeping flip.
+
+### Re-fan four-reviewer + PRD Conformance gates (Task Owner — out of Phase 9 scope, listed for handoff clarity only)
+
+- [ ] T141 [Task Owner] After T120-T140 land in one commit set on
+  `010-kind-up-dev` and the PE patches the `re-plan-ledger` HEAD
+  column with the actual SHA, re-fan the parallel four-reviewer gate
+  (Code Reviewer · Codex Code Reviewer · Quality Reviewer · CISO) on
+  the SAME assignment batch (per CTO AGENTS.md §5 Sub-Issue Hierarchy
+  Enforcement + PE AGENTS.md CLEAN PR REQUIREMENT). After ALL FOUR
+  PASS with zero findings, fan out a fresh `PRD Conformance Review`
+  sub-issue to the Product Owner. The PO PRD-conformance PASS is the
+  gate to PE Ship phase entry. If any reviewer returns findings, the
+  PE checks the `re-plan-ledger` (cycle 2 / 5) BEFORE editing
+  `plan.md` / `tasks.md` again. **This task is owned by the Task
+  Owner, not the Software Engineer** — listed here for cross-phase
+  handoff clarity.
+
+**Checkpoint**: Post-Impl Cycle 1 is independently testable through
+T120-T139. T140 is a tasks.md hygiene chore. T141 is the cross-phase
+handoff back to the Task Owner. After T141 PASSes through the
+re-fanned four-reviewer gate + PRD Conformance Gate the PE enters
+the Ship phase per PE AGENTS.md §5.
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
@@ -842,6 +1119,13 @@ gate matrix, and confirm constitution compliance across all stories.
   (uses the full manifest set + `kind-up` regression surface from
   Phase 3).
 - **Polish (Phase 8)**: depends on every user story being `done`.
+- **Post-Impl Cycle 1 (Phase 9)**: depends on Phase 8 having
+  completed (HEAD `088632a` is the Phase 8 closure SHA the four
+  reviewers attested against). Cycle 1 is a re-plan, not a new
+  user story — it consumes 1 / 5 of Batch 1 on the
+  `re-plan-ledger`. No subsequent phase is gated on Cycle 1; the
+  re-fanned four-reviewer gate + PO PRD Conformance Gate (T141 /
+  Task Owner-owned) is the next gate after the SE pushes T120-T140.
 
 ### User Story Dependencies (within the sequential phase plan)
 
@@ -892,6 +1176,14 @@ gate matrix, and confirm constitution compliance across all stories.
   serial implementation/iteration task.
 - Phase 8: most polish tasks `[P]` (verifications and grep
   sanity); T112 + T117 are the validation gates.
+- Phase 9: T120-T123 are serial (all touch `pkg/audit/multi.go` or
+  `pkg/audit/http_sink.go`); T124 is `[P]` after T120; T125 is
+  `[P]` (touches `kind/scripts/deploy-stack.sh` only); T126 + T127
+  + T128 + T129 + T130 are file-disjoint and `[P]`; T131-T134 are
+  contract-text edits and all `[P]`; T135-T138 are the catching
+  tests, written FAILING before T120-T123 land per Constitution
+  Principle I; T139 (`make kustomize-regenerate`) is serial after
+  T126 + T127 + T129; T140 is bookkeeping (Phase 9-self-contained).
 
 ### Polish Phase Parallel Notes
 
