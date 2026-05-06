@@ -123,8 +123,19 @@ func (m *MultiAuditor) WriteBatch(ctx context.Context, events []Event) ([]BatchR
 	if err != nil {
 		return nil, err
 	}
+
+	// FR-061 / Finding 1b — mirror Write's primary-ID backfill for
+	// batched secondaries without mutating the caller-owned events slice.
+	backfilled := make([]Event, len(events))
+	copy(backfilled, events)
+	for i := range backfilled {
+		if i < len(primary) && primary[i].Accepted && primary[i].ID != "" {
+			backfilled[i].ID = primary[i].ID
+		}
+	}
+
 	for i := 1; i < len(m.sinks); i++ {
-		if _, sinkErr := m.sinks[i].WriteBatch(ctx, events); sinkErr != nil {
+		if _, sinkErr := m.sinks[i].WriteBatch(ctx, backfilled); sinkErr != nil {
 			m.recordSecondaryFailure(ctx, i, "", sinkErr)
 		}
 	}

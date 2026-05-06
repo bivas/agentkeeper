@@ -23,14 +23,15 @@ import (
 // independently. Counts Write / Close calls so the LIFO and propagation
 // invariants in audit-http-sink.md §4 can be asserted directly.
 type stubAuditor struct {
-	name       string
-	writeFn    func(ctx context.Context, e Event) (WriteResult, error)
-	closeFn    func(ctx context.Context) error
-	healthFn   func() HealthStatus
-	closeOrder *atomic.Int32
-	closeIndex atomic.Int32 // 1-based "I was the Nth Close call"
-	writeCalls atomic.Int32
-	closeCalls atomic.Int32
+	name         string
+	writeFn      func(ctx context.Context, e Event) (WriteResult, error)
+	writeBatchFn func(ctx context.Context, events []Event) ([]BatchResult, error)
+	closeFn      func(ctx context.Context) error
+	healthFn     func() HealthStatus
+	closeOrder   *atomic.Int32
+	closeIndex   atomic.Int32 // 1-based "I was the Nth Close call"
+	writeCalls   atomic.Int32
+	closeCalls   atomic.Int32
 }
 
 func (s *stubAuditor) Write(ctx context.Context, e Event) (WriteResult, error) {
@@ -42,6 +43,9 @@ func (s *stubAuditor) Write(ctx context.Context, e Event) (WriteResult, error) {
 }
 
 func (s *stubAuditor) WriteBatch(ctx context.Context, events []Event) ([]BatchResult, error) {
+	if s.writeBatchFn != nil {
+		return s.writeBatchFn(ctx, events)
+	}
 	results := make([]BatchResult, len(events))
 	for i := range events {
 		results[i].Index = i
@@ -319,6 +323,46 @@ func TestMultiAuditor_PrimaryIDPropagatesToSecondaries(t *testing.T) {
 
 	assert.Equal(t, wr.ID, got,
 		"secondary MUST receive Event.ID == primary.WriteResult.ID (FR-061 / X-Agentkeeper-Request-Id round-trip)")
+}
+
+// TestMultiAuditor_WriteBatch_BackfillsPrimaryIDsToSecondaries guards the
+// batched symmetry of FR-061 / Finding 1b: the primary FileWriter assigns
+// IDs while handling copies of each Event, and secondaries need those IDs
+// to emit X-Agentkeeper-Request-Id for batched audit emissions.
+func TestMultiAuditor_WriteBatch_BackfillsPrimaryIDsToSecondaries(t *testing.T) {
+	primary := newPrimaryFileWriter(t)
+
+	var observed []Event
+	secondary := &stubAuditor{
+		name: "http",
+		writeBatchFn: func(_ context.Context, events []Event) ([]BatchResult, error) {
+			observed = append([]Event(nil), events...)
+
+			results := make([]BatchResult, len(events))
+			for i := range events {
+				results[i] = BatchResult{Index: i, Accepted: true}
+			}
+			return results, nil
+		},
+	}
+
+	m, err := newMultiAuditor(zap.NewNop(), primary, secondary)
+	require.NoError(t, err)
+
+	events := []Event{validHTTPSinkEvent(), validHTTPSinkEvent()}
+	results, err := m.WriteBatch(context.Background(), events)
+	require.NoError(t, err)
+	require.Len(t, results, len(events))
+	require.Len(t, observed, len(events), "secondary MUST receive the full accepted batch")
+
+	for i := range results {
+		require.True(t, results[i].Accepted, "primary entry %d MUST be accepted", i)
+		require.NotEmpty(t, results[i].ID, "primary entry %d MUST receive a FileWriter ID", i)
+		assert.Equal(t, results[i].ID, observed[i].ID,
+			"secondary entry %d MUST receive Event.ID == primary BatchResult.ID", i)
+		assert.Empty(t, events[i].ID,
+			"caller-supplied events slice MUST NOT be mutated in place")
+	}
 }
 
 // TestMultiAuditor_HealthGatesOnPrimary — T137 catching test for
