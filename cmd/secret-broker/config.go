@@ -36,6 +36,15 @@ type AuditConfig struct {
 	audit.Config `mapstructure:",squash"`
 }
 
+// AuditorConfig holds optional central-auditor HTTP-sink settings. When
+// BaseURL is empty the broker keeps the file-only audit path (FR-061
+// preserved). Per audit-http-sink.md §5 (010-kind-up-dev).
+type AuditorConfig struct {
+	BaseURL     string        `mapstructure:"base_url"`
+	Timeout     time.Duration `mapstructure:"timeout"`      // default 5s
+	MaxAttempts int           `mapstructure:"max_attempts"` // default 4
+}
+
 // ServerConfig holds HTTP server settings.
 type ServerConfig struct {
 	Address         string        `mapstructure:"address"`
@@ -73,6 +82,7 @@ type AppConfig struct {
 	ClientAdmin    ClientAdminConfig    `mapstructure:"client_admin"`
 	Provider       ProviderConfig       `mapstructure:"provider"`
 	Audit          AuditConfig          `mapstructure:"audit"`
+	Auditor        AuditorConfig        `mapstructure:"auditor"`
 	Server         ServerConfig         `mapstructure:"server"`
 	Log            LogConfig            `mapstructure:"log"`
 	OTel           OTelConfig           `mapstructure:"otel"`
@@ -209,6 +219,14 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("audit.rotate_day_boundary", true)
 	v.SetDefault("audit.fsync_per_event", true)
 	v.SetDefault("audit.drain_timeout", "30s")
+
+	// auditor.* — central client-auditor HTTP sink (010-kind-up-dev /
+	// FR-060 / audit-http-sink.md §5). Empty BaseURL preserves the
+	// pre-feature file-only behaviour (FR-061); non-empty wires the
+	// MultiAuditor[file, http] composition in main.go's newAuditor.
+	v.SetDefault("auditor.base_url", "")
+	v.SetDefault("auditor.timeout", "5s")
+	v.SetDefault("auditor.max_attempts", 4)
 
 	v.SetDefault("server.address", ":8080")
 	v.SetDefault("server.read_timeout", "10s")

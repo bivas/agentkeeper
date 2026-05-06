@@ -13,6 +13,18 @@ var (
 
 	// ErrWriterUnavailable is returned when the writer cannot accept events (e.g. disk full).
 	ErrWriterUnavailable = errors.New("writer unavailable")
+
+	// ErrAuditorRejected is returned by the HTTP sink when the central auditor
+	// rejects an event with a 4xx response (other than 408 / 429). Terminal —
+	// callers MUST NOT retry. Per
+	// specs/010-kind-up-dev/contracts/audit-http-sink.md §1 + §3.
+	ErrAuditorRejected = errors.New("auditor rejected event (4xx)")
+
+	// ErrEmissionFailed is returned by the HTTP sink when the bounded retry
+	// schedule has been exhausted without a successful 2xx response (or the
+	// caller's context cancelled mid-flight). Per
+	// specs/010-kind-up-dev/contracts/audit-http-sink.md §2 + §3.
+	ErrEmissionFailed = errors.New("audit HTTP emission failed after retries")
 )
 
 // FieldError describes a validation failure on a single field.
