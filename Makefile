@@ -127,6 +127,14 @@ kustomize-regenerate: $(TOOL_SENTINEL)
 	$(TOOL_BIN)/kustomize build deploy/kustomize/secret-broker/overlays/openbao > deploy/kustomize/secret-broker/overlays/openbao/overlay-rendered.golden.yaml
 	@echo ">> regenerated deploy/kustomize/secret-broker/overlays/openbao/overlay-rendered.golden.yaml"
 
+# Runtime envelope: the full Testcontainers system suite is intentionally
+# large. At aa6dc21 (Cycle 1 PRD Conformance Gate PASS path (b), Codex
+# CXR-Env1) reviewers observed a completed run at ~550s with 885 PASS /
+# 1 SKIP / 0 FAIL, while shorter heartbeat sandboxes could be terminated
+# externally before completion. If that happens, `make test-unit` is the
+# documented partial-coverage fallback for pkg/audit and related package
+# behavior; it is not a substitute for a full `make test-system` run in
+# a runtime with enough wall-clock budget.
 # Timeout raised from the implicit 10m default by Phase
 # 19b-bis (AGE-379 / AGE-381 / C1) because suite-time growth
 # across Phase 19a + 19c + 19i + 19j + 19k under -race
