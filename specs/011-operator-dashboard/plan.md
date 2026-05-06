@@ -1,0 +1,783 @@
+# Implementation Plan: Operator Dashboard for Agentkeeper
+
+**Branch**: `011-operator-dashboard` | **Date**: 2026-05-06 | **Spec**: `specs/011-operator-dashboard/spec.md`
+**Input**: Feature specification from `/specs/011-operator-dashboard/spec.md`
+
+**Parent PRD**: [AGE-1](https://github.com/bivas/agentkeeper/issues/16) ·
+GH #16 · Board approval `dfc73d08-dd01-4920-a6ad-c8bd74a6b86b`
+(`approve_ceo_strategy`, GRANTED 2026-05-06).
+
+## Revision History
+
+| Cycle | Date | Trigger | HEAD | Summary |
+|------:|------|---------|------|---------|
+| LLD-0 | 2026-05-06 | Initial LLD authoring under `/speckit-plan` (PE post-PRD board approval `dfc73d08-dd01-4920-a6ad-c8bd74a6b86b`). | _initial commit_ | Three-layer LLD: (1) new `dashboard-api` BFF binary at `cmd/dashboard-api/` with `internal/dashboard/{transport,service,downstream,identity,operatorintent}` packages; (2) additive endpoints on `client-admin` (`GET /v1/clients`), `session-manager` (`GET /v1/sessions`, `DELETE /v1/sessions/{id}`) and `client-auditor` (`GET /v1/events`, `GET /v1/events/export`, retention worker); (3) React 19 + TypeScript 5.9 + Vite 7 + Mantine v8 + Tailwind v4 + SWR + Zod v4 + Vitest 4 + ESLint 9 + Prettier 3 SPA at `web/dashboard/`, served by an `nginx` static container; (4) `deploy/kustomize/dashboard/base/` overlay with NetworkPolicy ingress/egress restrictions. Track A (PO) and Track B (Codex LLD Reviewer) to be fanned out in same batch (sub-issues created concurrently with this commit). |
+
+## Summary
+
+Replace `curl`-driven operator administration with a single web dashboard that fans
+three workflows — **client lifecycle management** (US-1 / US-4 / FR-030..FR-042),
+**live session observability** (US-2 / FR-050..FR-059), and
+**audit-trail exploration** (US-3 / FR-070..FR-089) — over the existing four-service
+Agentkeeper backend, with a thin Backend-for-Frontend (BFF) sitting between the
+SPA and the three service surfaces it composes.
+
+Concretely the plan delivers four layers, partitioned to mirror the PRD §7 chunk
+graph (so `/speckit-tasks` can serialise and parallelise independently):
+
+1. **Backend additions on existing services (FR-120..FR-128, FR-140..FR-145)** —
+   five additive HTTP endpoints (`client-admin` `GET /v1/clients`,
+   `session-manager` `GET /v1/sessions` and `DELETE /v1/sessions/{sessionId}`,
+   `client-auditor` `GET /v1/events` and `GET /v1/events/export`) plus the
+   `client-auditor` retention worker (FR-140..FR-145), plus an operator-identity
+   header read on every existing service mutation handler so service-primitive
+   audit events attribute correctly (FR-014, FR-107). All additions are
+   strictly additive — no existing endpoint contract changes.
+2. **`dashboard-api` Go BFF (FR-001, FR-004, FR-007..FR-017, FR-100..FR-108,
+   FR-150..FR-152)** — a new fifth service binary at `cmd/dashboard-api/` (the
+   first new service binary since `secret-broker`) with internals namespaced
+   under `internal/dashboard/`. It owns operator-identity extraction from
+   `X-Forwarded-User` / `X-Forwarded-Email` (FR-010, FR-011) with a
+   `--dev-operator=<name>` localhost mode (FR-012), correlation-id propagation
+   into downstream calls (FR-101), the two-event operator-intent audit pattern
+   (FR-100..FR-104), the FR-108 secret-redaction discipline on the API-key and
+   credentials endpoints, and the per-endpoint OTel telemetry (FR-150, FR-151).
+   Audit egress reuses the `pkg/audit` HTTP-sink pipeline shipped in
+   010-kind-up-dev (no second copy of the HTTP/retry surface).
+3. **Frontend SPA (FR-002, FR-003, FR-013, FR-020..FR-029)** — a new
+   self-contained React 19 + TypeScript ~5.9 + Vite 7 + Mantine v8 + Tailwind
+   CSS v4 project at `web/dashboard/`, served by an `nginx:alpine` container
+   that reverse-proxies `/api/*` to the BFF (FR-003) and forwards
+   `X-Forwarded-*` headers from the upstream proxy (FR-013). The three tabs
+   (Users / Sessions / Audit), the typed-confirmation modal pattern, the
+   one-time secret-display modal, and the URL-synced filter state on
+   Sessions+Audit (FR-026, FR-072) all land here. SWR + Zod is the
+   fetcher+validator boundary on every BFF response (FR-027, FR-028).
+4. **Kustomize overlay + system tests + Make targets (FR-005, FR-006, FR-153,
+   FR-154, FR-155, FR-156)** — `deploy/kustomize/dashboard/base/` (Deployment,
+   Service, ConfigMap, NetworkPolicy, Ingress) for both the static-asset
+   container and the BFF, with NetworkPolicy that restricts BFF egress to the
+   three backend services and BFF ingress to the static-asset pod (FR-006). A
+   stored Testcontainers system test exercises the US-1 onboarding flow
+   end-to-end with paired-audit assertion (FR-153). A Vitest test surface
+   covers the SPA-side invariants (FR-154). Three new Make targets (`dashboard-build`,
+   `dashboard-lint`, `dashboard-test`) wrap the frontend toolchain (FR-156).
+
+The PRD's authorisation scope (FR-017) is taken at face value: the dashboard
+implements **no** in-product RBAC/ABAC; the trusted-network posture and the
+upstream reverse proxy are the sole authorization boundary; the two-event audit
+pattern is the compensating accountability layer. The single exception is
+Constitution Principle V: every operator mutation MUST emit a paired
+operator-intent + service-primitive audit event regardless of downstream
+outcome (FR-104, FR-200), and raw secret materials MUST NOT leak through any
+log, metric, span, audit-event metadata, or notification (FR-108). Both
+constraints land in the `internal/dashboard/operatorintent/` package design
+(see §Project Structure and `contracts/operator-intent-events.md`).
+
+A single replica per container is acceptable in v1 (FR-009); HA is an explicit
+v2 concern. Saved views are per-browser `localStorage` only (FR-087, FR-089).
+The `client-auditor` query engine is a file-scan implementation in v1 with a
+clean seam for a future search backend (FR-127); FR-128 formally overturns
+`specs/001-client-auditor/spec.md` §201 in this same change.
+
+Test strategy honours Constitution Principle I and spec SC-009: each of
+US-1..US-6 ships with at least one stored Testcontainers-resident system test
+(`tests/system/operator_dashboard/{us1_onboarding,us2_session_revoke,us3_audit_query,us4_delete_client,us5_identity_propagation,us6_retention}_test.go`,
+all default `//go:build system` so they run inside `make test-system`).
+Validation gates `make fmt`, `make lint`, `make test-unit`, `make test-system`,
+`make vulncheck`, AND `make kustomize-check` MUST all continue to exit 0
+post-merge (FR-203 / SC-009).
+
+## Technical Context
+
+**Language/Version**: Go 1.26+ for the BFF + the three additive endpoint sets
+(per `go.mod`; latest stable per Constitution §Technical Standards). Go version
+unchanged. Frontend stack pinned by FR-020..FR-022: React 19, TypeScript ~5.9,
+Vite 7, Mantine v8 (`@mantine/core`, `@mantine/dates`, `@mantine/hooks`,
+`@mantine/notifications`, `@mantine/modals`), Tailwind CSS v4 via
+`@tailwindcss/vite`, Tabler Icons (`@tabler/icons-react`), SWR, Zod v4, Day.js,
+Vitest 4 + jsdom + `@testing-library/react` + `@testing-library/jest-dom` +
+`@testing-library/user-event`, ESLint 9 + `typescript-eslint` +
+`eslint-plugin-react-hooks` + `eslint-plugin-react-refresh`, Prettier 3,
+React Router 7 (FR-025 default; TanStack Router is the documented acceptable
+alternative but not selected here for v1).
+
+**Primary Dependencies**: no new Go dependencies — BFF reuses
+`go-chi/chi/v5` (HTTP routing), `viper` (config), `cobra` (CLI),
+`zap` (structured logging), `go.opentelemetry.io/otel` (metrics + traces),
+`google/uuid` (correlation IDs), `pkg/audit` (operator-intent emission via
+`audit.NewMultiAuditor` from 010-kind-up-dev), `testify` (assertions),
+`Testcontainers-go` (system tests). The BFF talks to the three backend
+services via `net/http` + `otelhttp.NewTransport` only; no new HTTP client
+library is introduced. Frontend dependencies are pinned by FR-020..FR-022 and
+land in `web/dashboard/package.json`; the dependency set is consciously
+minimised (no Redux, no React Query, no UI-form library beyond Mantine's
+built-ins, no bundler other than Vite's defaults).
+
+**Storage**: no new persistent stores. The BFF is **stateless** (FR-001 /
+§Assumptions "No new persistent store"); operator preferences (saved views,
+polling cadence) live in per-browser `localStorage` keyed by the operator
+name from `X-Forwarded-User`. Existing Postgres tables on `client-admin` and
+`session-manager` are unchanged. The `client-auditor` query engine reads the
+existing append-only JSONL files in `/var/lib/agentkeeper/audit/` (file-scan
+in v1 per FR-127). The retention worker (FR-140..FR-145) deletes whole
+partition files via `os.Remove` only — no schema migration, no index, no
+sidecar database.
+
+**Testing**:
+
+- **Stored Testcontainers system tests** at `tests/system/operator_dashboard/`
+  (`//go:build system`, default `make test-system` gate). One test per user
+  story (US-1..US-6 → six tests) brings up `postgres:18-alpine` + the four
+  backend services + the BFF binary + a stub static-asset container (or a
+  direct BFF call) and walks the story end-to-end. The US-1 onboarding test
+  is the FR-153 smoke + the US-1 / SC-004 / SC-005 assertion vehicle (paired
+  operator + service audit events with matching correlation ID, AND the
+  raw API-key string MUST NOT appear in BFF logs, OTel span attributes, or
+  audit-event metadata).
+- **Stored Vitest unit + component tests** at `web/dashboard/src/**/*.test.{ts,tsx}`
+  covering SWR-Zod fetcher validation, URL-filter-state sync on the Audit
+  tab, session-grouping collapse/expand, saved-view localStorage round-trip,
+  and the Delete-Client typed-confirmation modal (FR-154). Vitest is invoked
+  via `make dashboard-test`.
+- **Stored Go unit tests** at `internal/dashboard/**/*_test.go` covering BFF
+  fan-out aggregation, operator-identity header extraction, operator-intent
+  emission (including the failure-path emission required by FR-104),
+  correlation-id propagation, and the CSV/JSONL encoder (FR-152). These run
+  inside the existing `make test-unit` gate.
+- **Unit tests for backend additions** at
+  `internal/admin/{service,transport/http,postgres}/*_test.go`,
+  `internal/session/{service,transport/http}/*_test.go`,
+  `internal/auditor/{query,retention,transport/http}/*_test.go` — covering
+  cursor-pagination encoding, filter parsing, the 7-day window cap, the
+  `after_id` cursor semantics (FR-124), CSV column header contract (FR-126),
+  and retention age + size + failure cases (FR-141..FR-145).
+
+**Target Platform**: Linux containers on Kubernetes for the runtime services
+(unchanged). The static-asset container is `nginx:alpine` on
+`linux/amd64,linux/arm64`. The frontend toolchain runs on macOS / Linux / WSL2
+hosts with Node.js 22+ (LTS) — Vite 7 / Vitest 4 baseline; Node 20 is the
+documented minimum but Node 22 LTS is the default per `web/dashboard/.nvmrc`.
+
+**Project Type**: Multi-service Go repository (existing) plus a new
+`web/dashboard/` frontend project plus a new BFF service binary. **One** new
+service binary (FR-001) — `dashboard-api`, the 5th binary after
+`client-auditor`, `client-admin`, `session-manager`, `secret-broker`.
+
+**Performance Goals**:
+
+- **SC-001 (onboarding speed)**: full Users-tab onboarding journey
+  (register → assign role → grant path rule → create credentials → create
+  API key) completes in **< 60 s** wall-clock. This is the BFF fan-out
+  budget — five backend round-trips total, p95 each ≤ 250 ms (audit emission
+  is asynchronous within the request goroutine but the BFF blocks on the
+  primary file sink durability per `pkg/audit` `MultiAuditor` semantics, so
+  each mutation worst-case adds ≤ 50 ms p95 audit-emit-on-primary latency).
+- **SC-002 (session-revocation MTTR)**: per-session revoke ≤ **10 s**
+  perceived (UI click → notification); per-client revoke-all ≤ **20 s**
+  including typed confirmation. Backend budget: per-session revoke is one
+  `DELETE /v1/sessions/{id}` round-trip ≤ 200 ms p95; revoke-all is one
+  `DELETE /v1/sessions/by-client/{id}` ≤ 500 ms p95 over an active set of
+  ≤ 100 sessions.
+- **SC-003 (audit query responsiveness)**: at the persona-A volume cap
+  (≤ 200 000 events/day, ≤ 1.4 M events per 7-day query), 95% of filtered
+  audit queries return in **< 1 s** of perceived UI time. The
+  file-scan engine in v1 (FR-127) is dimensioned for this: linear scan
+  through ≤ 7 partition files at ~200 MB each, ~200 000 events per partition,
+  with early-exit on the cursor + page_size cap. The "elapsed time"
+  indicator on the results table (FR-074) is the user-visible safety valve
+  for slower queries.
+- **BFF p99 emission latency on operator-intent events**: bounded by the
+  010-kind-up-dev `pkg/audit` HTTP-sink contract (`MaxAttempts=4`,
+  `Backoffs=[100ms,500ms,2s]` ±20% jitter, per-attempt `Timeout=5s`) — primary
+  file-sink durability < 50 ms p95, secondary HTTP-sink emission is
+  best-effort and does not block the request goroutine when it fails.
+- **Sessions-tab live polling**: 5 s / 15 s (default) / 30 s / 60 s / manual
+  per FR-053. Audit live tail polls every 2 s via the `after_id` cursor (FR-079)
+  and auto-disables after 10 minutes (FR-082) so an idle tab cannot leak
+  poll traffic indefinitely.
+- **Audit export streaming**: the export endpoint streams chunks straight
+  from the file-scan iterator to the HTTP response writer (FR-084). The
+  browser MUST receive the bytes without the SPA buffering them in memory
+  (FR-084 / AC-12). Server-side memory budget per export request: O(page) ≤
+  ~1 MB regardless of result-set size.
+
+**Constraints**:
+
+- **Layer separation (FR-202, Constitution Principle III)**:
+  - The BFF (`internal/dashboard/`) MUST NOT access any backend database
+    directly (FR-004). All backend reads/writes go through the existing
+    HTTP surfaces of `client-admin`, `session-manager`, `client-auditor`.
+  - HTTP transport, service composition, downstream-service clients,
+    operator-identity extraction, operator-intent emission, and
+    auditor-export streaming each live in **separate packages** under
+    `internal/dashboard/{transport,service,downstream,identity,operatorintent}/`
+    so the seams stay narrow. No business logic is embedded in transport
+    handlers; no transport concerns leak into the operator-intent emitter.
+  - Frontend `src/` is partitioned to match: `src/api/` (SWR fetchers + Zod
+    schemas + types), `src/features/{users,sessions,audit}/` (per-tab UI),
+    `src/components/` (shared Mantine wrappers), `src/lib/` (URL state sync,
+    localStorage saved-view persistence, secret-redaction guard).
+- **No silent failure (FR-200, Constitution Principle V)**:
+  - The BFF MUST emit the operator-intent audit event for every mutation
+    regardless of downstream outcome, with `result.status` reflecting the
+    actual outcome (FR-104). The downstream error MUST surface to the SPA
+    as an error notification — NEVER silently swallowed (Edge Case "Backend
+    partial failure during a fan-out").
+  - The 7-day window cap on audit queries is enforced **both** client-side
+    (FR-071) and server-side (FR-123) — the spec explicitly forbids silent
+    coercion (Edge Case "Filter state vs. server cap"). Server returns 400
+    with a stable error body; SPA surfaces a Mantine error notification.
+  - Live tail auto-disables after 10 minutes (FR-082) — never silent
+    continuous poll (Edge Case "Live tail orphan").
+  - Schema validation failures at the SWR fetcher boundary (FR-028) MUST
+    surface as Mantine notifications and log the raw payload — never
+    silently retry or fall back to untyped data.
+- **Secret-redaction discipline (FR-108, SC-005)**:
+  - The BFF's request-logging middleware MUST redact request and response
+    bodies on the API-key and credentials creation endpoints (a
+    middleware-level allowlist of redacted endpoints, not a body-content
+    inspector — defence-in-depth).
+  - OTel instrumentation MUST NOT attach `http.request.body` or
+    `http.response.body` span attributes anywhere in the BFF (no opt-in
+    body-capture middleware is introduced; the constraint is enforced by a
+    `golangci-lint` `forbidigo` rule documented in
+    `contracts/operator-intent-events.md` §6).
+  - The operator-intent emitter for `operator.apikey.create` and
+    `operator.credentials.create` MUST record only the resource identifier
+    (UUID + prefix for keys, UUID for credentials) — never the raw secret.
+    The corresponding `session-manager` primitive event MUST follow the
+    same redaction discipline (FR-108(d)).
+  - The frontend Mantine notifications MUST surface only metadata (e.g.
+    "API key created — `agk_a3...`") — never the raw key body.
+  - Browser back / refresh / re-open of a client detail page MUST NOT
+    re-display a previously created API key (FR-108 + Edge Case "One-time
+    secret leak via browser back/refresh"). The raw secret MUST be dropped
+    from React state and any in-memory cache when the secret-display modal
+    closes.
+- **Existing `make kustomize-check` stays green (FR-203 / SC-009)** — the
+  dashboard overlay is **additive** under `deploy/kustomize/dashboard/base/`;
+  the existing OpenBao overlay golden file is not touched. The new
+  `dashboard/base/` files do not need a golden file for v1 (single-overlay
+  base; no overlay layer). If a `deploy/kustomize/dashboard/overlays/`
+  subtree is later introduced for production deployment, a golden +
+  `kustomize-check` invocation will be added in that follow-up — out of
+  scope for v1.
+- **No production-path regressions** — every existing `client-admin`,
+  `session-manager`, `client-auditor` route is preserved unchanged. The new
+  endpoints (`GET /v1/clients`, `GET /v1/sessions`, `DELETE /v1/sessions/{id}`,
+  `GET /v1/events`, `GET /v1/events/export`) are strictly additive. The new
+  operator-identity headers (FR-014) are read **only when present** —
+  legacy callers (e.g. direct CLI consumers of `client-admin`) keep
+  `actor.type=system` per FR-107.
+- **No new external Go dependencies** — strictly enforced (§Assumptions
+  "No new external Go dependencies for the BFF"). If a future task argues
+  for one, it must be justified individually in a later plan revision and
+  pass through the LLD review board.
+
+**Scale/Scope**:
+
+- **Backend additions (Layer 1)**:
+  - `client-admin`: 1 new endpoint (`GET /v1/clients`), ~150 LOC of
+    handler + service + repository + tests across
+    `internal/admin/transport/http/`, `internal/admin/service/`,
+    `internal/admin/postgres/`. Cursor pagination + `status` filter +
+    `name` substring search.
+  - `session-manager`: 2 new endpoints (`GET /v1/sessions`,
+    `DELETE /v1/sessions/{sessionId}`), ~250 LOC across the same package
+    structure. Per-session revoke emits `actor.type=operator` audit when
+    `X-Agentkeeper-Operator-Name` is present. Operator-identity-header
+    read on every existing mutation handler so service-primitive events
+    attribute correctly (FR-107) — ~50 LOC change.
+  - `client-auditor`: 2 new endpoints (`GET /v1/events`,
+    `GET /v1/events/export`) + the file-scan query engine + the retention
+    worker, ~600 LOC across new `internal/auditor/query/` and
+    `internal/auditor/retention/` packages. Plus the cross-reference
+    note in `specs/001-client-auditor/spec.md` (FR-128).
+- **BFF (Layer 2)**:
+  - 1 new service binary (`cmd/dashboard-api/`), ~250 LOC of `main.go` +
+    `config.go` + `otel.go` + tests, mirroring the
+    `cmd/{client-admin,session-manager,client-auditor}` pattern.
+  - 5 new internal packages under `internal/dashboard/`, ~1500 LOC total:
+    - `transport/http/` (chi router, middleware, ~600 LOC)
+    - `service/` (per-feature service composition, ~300 LOC)
+    - `downstream/` (HTTP clients to client-admin / session-manager /
+      client-auditor, ~300 LOC)
+    - `identity/` (operator-identity middleware + propagation, ~150 LOC)
+    - `operatorintent/` (two-event emitter + redaction guard, ~150 LOC)
+- **Frontend (Layer 3)**:
+  - 1 new `web/dashboard/` project, ~3500 LOC of TypeScript across:
+    - `src/api/` (SWR fetchers + Zod schemas + types, ~600 LOC)
+    - `src/features/users/` (Users tab list + detail + 5 sub-sections + 3
+      modals, ~1000 LOC)
+    - `src/features/sessions/` (Sessions tab grouped table + drawer +
+      polling cadence picker + filters, ~600 LOC)
+    - `src/features/audit/` (Audit tab filter form + results table +
+      drawer + live tail + saved views + export buttons, ~900 LOC)
+    - `src/components/` (shared Mantine wrappers, AppShell, modals
+      framework, ~250 LOC)
+    - `src/lib/` (URL state sync, localStorage adapters, secret guard,
+      ~150 LOC)
+  - 1 new `Dockerfile` + `nginx.conf` + `docker-entrypoint.sh` (~80 LOC).
+- **Kustomize + tests + Make (Layer 4)**:
+  - 1 new `deploy/kustomize/dashboard/base/` (Deployment for static-asset
+    pod, Deployment for BFF pod, Service for each, ConfigMap, NetworkPolicy
+    × 2, Ingress, kustomization.yaml). ~250 LOC of YAML.
+  - 6 new system tests under `tests/system/operator_dashboard/`, ~1500
+    LOC of Go test code.
+  - 3 new Make targets (`dashboard-build`, `dashboard-lint`, `dashboard-test`)
+    in `Makefile`. Existing Go targets pick up the new BFF without changes
+    via the existing `./cmd/...`, `./internal/...`, `./pkg/...` globs.
+- **Documentation**: ~6 new contract documents under
+  `specs/011-operator-dashboard/contracts/` + `quickstart.md` +
+  `data-model.md` + `research.md` (~3000 LOC total in this `specs/`
+  directory). The cross-reference note in
+  `specs/001-client-auditor/spec.md` is ~10 lines (FR-128).
+
+## Constitution Check
+
+*GATE: Must pass before Phase 0 research. Re-checked after Phase 1 design.*
+
+| Principle | Status | Rationale |
+|-----------|--------|-----------|
+| **I. Test-First Delivery** | PASS | Each of US-1..US-6 has at least one stored Testcontainers-resident system test under `tests/system/operator_dashboard/{us1,us2,us3,us4,us5,us6}_*_test.go` (`//go:build system`, default `make test-system` gate). Every new Go file is preceded by a failing unit test (BFF identity middleware, operator-intent emitter, downstream HTTP clients, CSV/JSONL encoder, retention worker). Every new SPA component is preceded by a failing Vitest test (SWR-Zod fetcher boundary, URL filter sync, session grouping, saved-view persistence, typed-confirmation modal). The TDD ordering is captured in the `/speckit-tasks` graph generated post-LLD board approval. The US-1 system test is the SC-004 (correlation completeness) and SC-005 (secret-material redaction) assertion vehicle (FR-153 → assertion that paired `operator.<verb>` + service-primitive events share a correlation_id AND that the raw API-key string never appears in any captured log line, span attribute, or audit-event metadata). |
+| **II. Simple, Production-Grade Design** | PASS | The BFF is **stateless** (no new persistent store, no second cache, no second message bus); it composes existing service surfaces over HTTP. The two-event audit pattern reuses the existing `pkg/audit.Auditor` interface and the `audit.NewMultiAuditor` composition shipped in 010-kind-up-dev — no new audit pipeline. The audit query engine in v1 is a simple file-scan (FR-127); the seam to a future search backend is the existing `internal/auditor/query.Engine` interface, kept narrow. Five simpler alternatives were considered and **rejected**: (a) **inline the BFF inside the static-asset container** — rejected because it would conflate Go runtime + static asset serving and break Constitution Principle III layer boundaries; (b) **drop the BFF and call backends directly from the SPA** — rejected because (i) the SPA cannot mint operator-intent audit events securely (the BFF is the trusted layer that owns redaction discipline FR-108) and (ii) it would require the SPA to compose three CORS-distinct origins; (c) **introduce a SQLite FTS5 index for audit queries** — rejected for v1 because file-scan satisfies SC-003 at the persona-A volume cap; the seam at FR-127 keeps the door open; (d) **add a Redis cache for the BFF** — rejected because the BFF is stateless and the backend caches (e.g. `client-admin`'s authorization cache) already absorb the read fan-out shape; (e) **add a server-side saved-view store** — rejected for v1 (FR-089); per-browser localStorage absorbs the use case, server-sync is a v2 concern. None of these would change the test signal; they would only add infrastructure. The `dashboard-api` directory mirrors the existing four-binary pattern exactly (`cmd/<service>/{main.go,config.go,otel.go}`) so the binary lifecycle is uniform. |
+| **III. Explicit Layer Boundaries** | PASS | The BFF is sited at the transport seam between SPA and backend services — it is the layer that owns operator-identity extraction (transport concern), correlation-id propagation (transport concern), and operator-intent audit emission (a domain concern that wraps the transport-layer outcome). Each `internal/dashboard/{transport,service,downstream,identity,operatorintent}/` package has a single layer responsibility (transport / application / outbound infrastructure / cross-cutting transport / cross-cutting domain) and depends only inward (`transport → service → downstream + operatorintent`; `identity` is consumed by `transport` only; `operatorintent` is consumed by `service` only). The `client-auditor` query and retention surfaces live in `internal/auditor/{query,retention}/` — separate packages from `internal/auditor/{transport,domain,storage}/` so the new behaviours don't leak into the existing storage path. The frontend mirrors this with `src/api/` (transport boundary, the only place SWR + Zod + the BFF base URL appear) vs `src/features/<tab>/` (presentation) vs `src/lib/` (cross-cutting persistence + URL sync + secret guard). The Tailwind-vs-Mantine split is itself a layer-boundary discipline (FR-024): Mantine owns components; Tailwind owns layout; using Tailwind to restyle Mantine internals is forbidden by the FR-024 convention document. |
+| **IV. Interface-Driven Composition** | PASS | The new seams are deliberately narrow: (a) `internal/dashboard/downstream.{ClientAdminClient, SessionManagerClient, ClientAuditorClient}` interfaces — one per backend, allowing the service layer to be unit-tested with stubs; (b) `internal/dashboard/identity.OperatorExtractor` interface — single method `Extract(ctx, *http.Request) (Operator, error)`, allowing dev-operator and header-extracted modes to be substituted; (c) `internal/dashboard/operatorintent.Emitter` interface — single method `Emit(ctx, intent OperatorIntent)`, allowing the failure-path emission (FR-104) to be unit-tested against a fake auditor without spinning up the HTTP sink; (d) `internal/auditor/query.Engine` interface — `Query(ctx, Filter) (iter.Seq[Event], error)` and `Export(ctx, Filter, Format, io.Writer) error`, with the v1 `FileScanEngine` as the only implementation; the seam is the FR-127 future-proofing point; (e) `internal/auditor/retention.Worker` interface — `RunOnce(ctx) (Report, error)` and a separate scheduling loop. **No** speculative interfaces are introduced (no `BFFAggregator`, no `BackendFanOut`, no `OperatorPolicyEngine`); each interface backs at least two concrete usages (one production + one test fake). The frontend follows the same pattern at the SWR fetcher boundary — every BFF endpoint has one Zod schema + one fetcher hook; no GraphQL layer, no client-side ORM, no normalised cache (SWR's per-key cache is sufficient). |
+| **V. Security, Errors, and Observability** | PASS | **Security**: (1) AuthN at FR-010..FR-013 (header-trust + dev-operator opt-in + `X-Forwarded-*` preservation by nginx + propagation to backends via `X-Agentkeeper-Operator-{Name,Email}`). (2) AuthZ scope explicitly bounded to FR-017 (no in-product RBAC; trusted-network + upstream-proxy posture; two-event audit pattern as compensating control). (3) Secret-redaction discipline (FR-108) lands as four concrete artefacts: BFF middleware allowlist for redacted endpoints (covers (a)+(b)); operator-intent emitter that ignores secret fields (covers (c)); session-manager primitive emitter follows the same redaction (covers (d)); SPA notifications surface only metadata (covers (e)); the SC-005 system-test assertion is the regression catch. (4) NetworkPolicy restricts BFF egress to the three backend Service names (FR-006) and BFF ingress to the static-asset pod label only. **Errors**: every BFF endpoint MUST emit the operator-intent event with `result.status=error` on downstream failure (FR-104) and surface the failure to the SPA — no silent fall-through (FR-200). The 7-day window cap is enforced server-side at FR-123 (400 + stable error body) and client-side at FR-071 (Mantine notification) — both layers fail loudly. The retention worker logs at ERROR on cleanup failure and continues (FR-145) — no silent crash, no silent retry. **Observability**: per-endpoint request rate + latency, per-backend downstream call rate + latency, operator-action audit emission count + error rate (FR-150). Full fan-out trace from incoming SPA request → BFF handler → 1..N backend calls → audit emission (FR-151). Health endpoints `/healthz` (liveness) + `/readyz` (readiness, gated on the audit pipeline being healthy via `MultiAuditor.Health()`) per FR-007. Structured Zap logs use the keys `dashboard.request`, `dashboard.fanout.call`, `dashboard.audit.emit`, `dashboard.audit.failed`, `dashboard.identity.reject`. |
+| **Toolchain (Technical Standards)** | PASS | Go: existing toolchain unchanged (`cobra`, `viper`, `zap`, OpenTelemetry, `testify`, Testcontainers-go, `golangci-lint`, `gofmt`, `goimports`, `govulncheck`). Frontend: pinned by FR-020..FR-022 (Vite 7 / TypeScript 5.9 / ESLint 9 / Prettier 3 / Vitest 4). Required Make targets unchanged (`build`, `test`, `test-unit`, `test-system`, `lint`, `fmt`, `vulncheck`, `all`, `kustomize-check`, `kustomize-regenerate`, `kind-*`, `test-kind`). Three additive targets: `dashboard-build` (`pnpm --dir web/dashboard build` or `npm --prefix web/dashboard run build` per the `web/dashboard/package.json` script set), `dashboard-lint` (`npm --prefix web/dashboard run lint`), `dashboard-test` (`npm --prefix web/dashboard run test:coverage`). The frontend toolchain is invoked by `npm` to avoid pulling in a new repo-level package manager (`pnpm`, `yarn`); contributors with Node.js 22 LTS need only `npm` plus `make`. |
+
+**Complexity Tracking**: zero unjustified deviations. The single design seam
+that warrants explicit justification — adding a fifth Go service binary
+(`dashboard-api`) — is required by FR-001 / FR-004 (the BFF must NOT access
+backend databases directly) and by Constitution Principle III (the operator-
+intent audit emitter cannot live in the SPA because the SPA cannot be trusted
+with secret redaction or correlation-id minting). The simpler alternative —
+embedding the BFF inside an existing service binary (e.g. `client-admin`) —
+was rejected because it would entangle three lifecycles (the BFF, the
+underlying admin service, and the static-asset container) and break the
+"each binary owns one bounded context" pattern that the four existing
+binaries follow.
+
+## Project Structure
+
+### Documentation (this feature)
+
+```text
+specs/011-operator-dashboard/
+├── plan.md              # This file (/speckit-plan output)
+├── research.md          # Phase 0 output — operator identity, audit pipeline, frontend stack, query engine, retention, kustomize layout, system-test strategy
+├── data-model.md        # Phase 1 output — Operator, Client list response, Session row, Audit Event, Operator-Intent Event, Saved View, Filter
+├── quickstart.md        # Phase 1 output — operator + contributor run sheet (deploy on Kind, smoke-test the three tabs, hit the export endpoint)
+├── contracts/
+│   ├── dashboard-api.md            # Phase 1 output — BFF HTTP surface (every /api/* endpoint, request + response schema, error model, redacted-endpoint list)
+│   ├── client-admin-additions.md   # Phase 1 output — GET /v1/clients (FR-120) + operator-identity header read on existing mutations (FR-107)
+│   ├── session-manager-additions.md  # Phase 1 output — GET /v1/sessions (FR-121), DELETE /v1/sessions/{id} (FR-122), operator-identity header read on existing mutations (FR-107)
+│   ├── client-auditor-additions.md # Phase 1 output — GET /v1/events (FR-123, FR-124), GET /v1/events/export (FR-125, FR-126), file-scan engine seam (FR-127)
+│   ├── audit-retention.md          # Phase 1 output — retention worker contract (FR-140..FR-145): age + size limits, scheduling loop, per-deletion log, OTel counter, failure containment
+│   ├── operator-identity.md        # Phase 1 output — header model (FR-010, FR-014), dev-operator (FR-012), 401 contract (FR-011), nginx propagation (FR-013), backend extraction (FR-107)
+│   ├── operator-intent-events.md   # Phase 1 output — two-event audit pattern (FR-100..FR-108): action verb namespace, correlation-id propagation, FR-108 redaction discipline
+│   └── frontend-stack.md           # Phase 1 output — pinned dependency table (FR-020..FR-029), Mantine vs Tailwind boundary (FR-024), SWR + Zod fetcher pattern (FR-027, FR-028), URL filter sync (FR-026, FR-072), build/test/lint scripts (FR-029, FR-156)
+├── checklists/
+│   └── requirements.md             # Created at /speckit-specify time (PO phase)
+└── tasks.md             # Phase 2 output (NOT created by /speckit-plan — generated by /speckit-tasks after board LLD approval)
+```
+
+### Source Code (repository root — edit + new surfaces)
+
+```text
+# --- New BFF service binary (FR-001) ---
+cmd/dashboard-api/                                       # NEW dir
+├── main.go                                              # NEW — CLI entrypoint with --config, --dev-operator flags; mirrors cmd/client-admin/main.go
+├── config.go                                            # NEW — viper-bound AppConfig: Server, Log, OTel, Identity, Backends, Audit, Auditor (HTTP sink — reuses pkg/audit.HTTPConfig)
+├── config_test.go                                       # NEW — TestLoadConfig_Defaults, _EnvOverride, _MissingFile, _DevOperatorFlag
+├── main_test.go                                         # NEW — TestRunServer_StartsAndShutsDown (mirrors cmd/client-admin/main_test.go)
+└── otel.go                                              # NEW — setupOTel(ctx, cfg) → providers; mirrors cmd/client-admin/otel.go
+
+# --- BFF internals (FR-001 / FR-004 / FR-007 / FR-010..FR-017 / FR-100..FR-108 / FR-150..FR-152) ---
+internal/dashboard/                                      # NEW dir
+├── transport/
+│   └── http/
+│       ├── routes.go                                    # NEW — chi router; /api/* surface; mirrors internal/admin/transport/http/routes.go
+│       ├── middleware.go                                # NEW — RequestID, RequestLogging (with FR-108 redacted-endpoint allowlist), PanicRecovery, OperatorIdentity, OTel-instrumented HTTP
+│       ├── middleware_test.go                           # NEW — request-id round-trip, redacted-endpoint body discard, panic recovery, identity 401 path, dev-operator path
+│       ├── handlers_users.go                            # NEW — Users-tab handlers (list/get/create/delete clients, roles, path rules, api keys, credentials)
+│       ├── handlers_users_test.go                       # NEW — table-driven handler tests with downstream stubs (testify) + operator-intent emitter assertions
+│       ├── handlers_sessions.go                         # NEW — Sessions-tab handlers (list, drawer, single revoke, revoke-all)
+│       ├── handlers_sessions_test.go                    # NEW
+│       ├── handlers_audit.go                            # NEW — Audit-tab handlers (query, event drawer, export streaming, live tail)
+│       ├── handlers_audit_test.go                       # NEW
+│       ├── health.go                                    # NEW — /healthz (always 200), /readyz (gated on auditor.Health().Healthy)
+│       ├── health_test.go                               # NEW
+│       └── response.go                                  # NEW — write JSON, write error, redact-aware response logging hook
+├── service/
+│   ├── users.go                                         # NEW — UsersService composes ClientAdminClient + SessionManagerClient + OperatorIntentEmitter
+│   ├── users_test.go                                    # NEW — paired-emit-on-error, paired-emit-on-success, redacted-secret-on-emit
+│   ├── sessions.go                                      # NEW — SessionsService composes SessionManagerClient + OperatorIntentEmitter
+│   ├── sessions_test.go                                 # NEW
+│   ├── audit.go                                         # NEW — AuditService composes ClientAuditorClient (query + export passthrough); no operator-intent emit on read (FR-105, FR-106)
+│   └── audit_test.go                                    # NEW
+├── downstream/
+│   ├── client_admin.go                                  # NEW — ClientAdminClient interface + httpClientAdminClient impl over net/http + otelhttp.Transport
+│   ├── client_admin_test.go                             # NEW — uses httptest.Server fixtures
+│   ├── session_manager.go                               # NEW — SessionManagerClient interface + impl
+│   ├── session_manager_test.go                          # NEW
+│   ├── client_auditor.go                                # NEW — ClientAuditorClient interface + impl (query + export streaming via http.Response.Body io.Reader pass-through)
+│   ├── client_auditor_test.go                           # NEW
+│   └── headers.go                                       # NEW — propagation helper: X-Agentkeeper-Operator-Name, X-Agentkeeper-Operator-Email, X-Agentkeeper-Correlation-Id
+├── identity/
+│   ├── extractor.go                                     # NEW — OperatorExtractor interface + headerExtractor impl + devOperatorExtractor impl
+│   ├── extractor_test.go                                # NEW — header parsing, missing-header 401, dev-operator opt-in, header collision (Edge Case)
+│   ├── middleware.go                                    # NEW — chi middleware that calls Extract and stores Operator in request context
+│   └── middleware_test.go                               # NEW
+└── operatorintent/
+    ├── emitter.go                                       # NEW — Emitter interface + auditEmitter impl wrapping pkg/audit.Auditor
+    ├── emitter_test.go                                  # NEW — paired emit on success, paired emit on downstream-error (FR-104), correlation-id round-trip, redacted metadata invariant (FR-108(c))
+    ├── verbs.go                                         # NEW — operator action verb namespace (FR-102): operator.client.create, operator.client.delete, operator.role.assign, ...
+    ├── verbs_test.go                                    # NEW — every verb in the FR-102 namespace is enumerated; the table is the contract
+    └── redact.go                                        # NEW — redact() helper that strips API-key body / credential body fields from operator-intent metadata before emit
+
+# --- Backend additions on existing services (FR-120..FR-128, FR-140..FR-145) ---
+internal/admin/transport/http/handler.go                 # EDIT — add ListClients (FR-120) handler; ~80 LOC
+internal/admin/transport/http/handler_test.go            # EDIT — add ListClients tests (cursor + status + name filter + page_size cap)
+internal/admin/transport/http/routes.go                  # EDIT — register r.Get("/clients", handler.ListClients) inside r.Route("/v1", ...)
+internal/admin/service/client.go                         # EDIT — add ListClients(ctx, ListClientsFilter) ([]Client, NextCursor, error) method
+internal/admin/postgres/client_repo.go                   # EDIT — add ListClients(ctx, filter) query (cursor on (created_at DESC, id DESC))
+internal/admin/service/audit_emitter.go                  # EDIT — read X-Agentkeeper-Operator-{Name,Email} headers from ctx, set actor.type=operator on existing primitive events when present (FR-107)
+
+internal/session/transport/http/handler.go               # EDIT — add ListSessions (FR-121) and RevokeSession (FR-122) handlers; FR-122 emits actor.type=operator audit when X-Agentkeeper-Operator-Name present
+internal/session/transport/http/handler_test.go          # EDIT — table-driven tests for both new endpoints
+internal/session/transport/http/routes.go                # EDIT — register r.Get("/sessions", ...) and r.Delete("/sessions/{sessionId}", ...)
+internal/session/service/session.go                      # EDIT — add ListSessions(ctx, ListSessionsFilter) and RevokeSession(ctx, sessionID, OperatorIdentity)
+internal/session/postgres/session_repo.go                # EDIT — add ListSessions query and RevokeByID query (atomic UPDATE … RETURNING for audit attribution)
+
+internal/auditor/                                        # EDIT — significant additions
+├── query/                                               # NEW dir
+│   ├── filter.go                                        # NEW — Filter struct (11 filters from FR-070), Validate() with 7-day cap (FR-071, FR-123), parseFromQuery() helper
+│   ├── filter_test.go                                   # NEW
+│   ├── engine.go                                        # NEW — Engine interface + FileScanEngine impl (file-walk, JSON-line decode, filter, cursor on (timestamp DESC, id DESC) AND after_id ascending for live tail)
+│   ├── engine_test.go                                   # NEW — fixture-based: synthetic JSONL fixture under testdata/, exercises every filter combo + cursor + after_id semantics + 7-day cap
+│   ├── csv.go                                           # NEW — CSV encoder per FR-126 column contract (id,timestamp,schemaVersion,action,actor.id,actor.type,actor.name,actor.roles,target.id,target.type,target.name,result.status,result.reason,source.service,source.instance,correlationId,metadata)
+│   ├── csv_test.go                                      # NEW — golden-file test against a deterministic event fixture
+│   ├── jsonl.go                                         # NEW — JSONL passthrough encoder (lossless 1:1 with on-disk format per FR-126)
+│   └── jsonl_test.go                                    # NEW — byte-exact round-trip from on-disk JSONL → encoder → on-wire JSONL
+├── retention/                                           # NEW dir
+│   ├── worker.go                                        # NEW — Worker struct: max_age_days (default 90), max_total_size_bytes (default 10 GB), interval (default 24 h); RunOnce + scheduler loop
+│   ├── worker_test.go                                   # NEW — age-eviction, size-eviction, failure-on-unlink (continues), Report shape, OTel counter increments
+│   └── otel.go                                          # NEW — auditor_retention_files_deleted_total{reason} counter
+├── transport/http/handler.go                            # EDIT — add HandleQuery, HandleExport handlers using internal/auditor/query.Engine
+├── transport/http/handler_test.go                       # EDIT — endpoint tests against query.Engine fakes
+├── transport/http/routes.go                             # EDIT — register r.Get("/v1/events", ...) + r.Get("/v1/events/export", ...)
+└── (no domain/storage edits beyond surface above)
+
+# --- pkg/audit (no changes — reuses 010-kind-up-dev surface) ---
+# pkg/audit/{auditor.go,http_sink.go,multi.go,writer.go,...} unchanged. The
+# BFF builds a MultiAuditor at startup mirroring cmd/client-admin/main.go's
+# newAuditor helper.
+
+# --- Frontend SPA project (FR-002, FR-020..FR-029) ---
+web/dashboard/                                           # NEW dir
+├── package.json                                         # NEW — pinned deps per FR-020..FR-022; scripts per FR-029
+├── package-lock.json                                    # NEW — checked in (npm)
+├── vite.config.ts                                       # NEW — Vite 7 config with @tailwindcss/vite + react plugin
+├── tsconfig.json                                        # NEW — TypeScript ~5.9 config (strict, NodeNext, jsx: react-jsx)
+├── tsconfig.node.json                                   # NEW — Node-side type root for vite.config.ts
+├── eslint.config.js                                     # NEW — ESLint 9 flat config with typescript-eslint + react-hooks + react-refresh
+├── prettier.config.js                                   # NEW — Prettier 3 config
+├── vitest.config.ts                                     # NEW — Vitest 4 config with jsdom env + setup file
+├── .nvmrc                                               # NEW — pinned Node LTS (22)
+├── Dockerfile                                           # NEW — multi-stage: node:22-alpine builder → nginx:alpine runtime; entrypoint runs envsubst on nginx.conf.template (FR-023)
+├── nginx.conf.template                                  # NEW — reverse-proxy /api/* to ${DASHBOARD_API_BASE_URL}; preserve X-Forwarded-* headers
+├── docker-entrypoint.sh                                 # NEW — envsubst → nginx.conf, then exec nginx -g 'daemon off;'
+├── README.md                                            # NEW — local dev setup; FR-024 Mantine-vs-Tailwind convention; how to run lint/test/build/preview
+├── docs/
+│   └── style-conventions.md                             # NEW — FR-024 normative document: Mantine for components, Tailwind for layout only
+├── public/                                              # NEW — static assets (favicon)
+├── index.html                                           # NEW — Vite entry HTML
+└── src/
+    ├── main.tsx                                         # NEW — React root, MantineProvider, ModalsProvider, Notifications, RouterProvider
+    ├── App.tsx                                          # NEW — AppShell with NavLink tabs (Users / Sessions / Audit) + operator-identity widget in header
+    ├── theme.ts                                         # NEW — Mantine theme overrides (color scheme = light by default, dark toggle in v2)
+    ├── api/
+    │   ├── client.ts                                    # NEW — base SWR fetcher; reads /api base path; converts non-2xx to typed errors
+    │   ├── schemas.ts                                   # NEW — Zod schemas for every BFF response (Client, ClientList, Session, SessionList, AuditEvent, AuditEventList, Operator, etc.)
+    │   ├── types.ts                                     # NEW — z.infer<>-derived TS types
+    │   ├── users.ts                                     # NEW — useClients(), useClient(id), useCreateClient, useDeleteClient, useAssignRole, ...
+    │   ├── sessions.ts                                  # NEW — useSessions(filter), useRevokeSession, useRevokeAllSessions
+    │   ├── audit.ts                                     # NEW — useAuditQuery(filter), useAuditEvent(id), exportAudit(filter, format) (returns a streaming download)
+    │   └── *.test.ts                                    # NEW — Vitest tests for schema validation, error mapping
+    ├── features/
+    │   ├── users/
+    │   │   ├── ListPage.tsx                             # NEW — paginated/sortable/searchable Mantine Table (FR-030, FR-031); Register-Client modal trigger (FR-032)
+    │   │   ├── DetailPage.tsx                           # NEW — header (FR-034) + 5 sub-sections; Delete-Client header action (FR-040, AC-14)
+    │   │   ├── DeleteClientModal.tsx                    # NEW — typed-confirmation modal (FR-040)
+    │   │   ├── RegisterClientModal.tsx                  # NEW — display name + metadata key-value editor (FR-032)
+    │   │   ├── RolesSubsection.tsx                      # NEW — Assign + per-row Revoke (FR-035)
+    │   │   ├── PathRulesSubsection.tsx                  # NEW — Grant + per-row Revoke (FR-036)
+    │   │   ├── APIKeysSubsection.tsx                    # NEW — Create + Revoke; OneTimeSecretModal trigger (FR-037)
+    │   │   ├── CredentialsSubsection.tsx                # NEW — Create; OneTimeSecretModal trigger (FR-038)
+    │   │   ├── OneTimeSecretModal.tsx                   # NEW — high-contrast modal that REQUIRES "I have saved this …" checkbox before dismiss; drops the raw secret from React state on close (FR-037, FR-038, FR-108)
+    │   │   ├── SessionsSubsection.tsx                   # NEW — this-client active-sessions summary + Revoke-All-Sessions trigger (FR-039)
+    │   │   └── *.test.tsx                               # NEW — Vitest tests for each (typed-confirmation, secret-drop-on-close, etc.)
+    │   ├── sessions/
+    │   │   ├── SessionsPage.tsx                         # NEW — grouped Mantine Table (FR-050, FR-051); polling cadence picker (FR-053); Active vs Recent toggle (FR-052)
+    │   │   ├── SessionGroup.tsx                         # NEW — collapsible group row; Revoke-All-for-Client action (FR-055)
+    │   │   ├── SessionDrawer.tsx                        # NEW — side panel with full detail; "View audit events" pivot (FR-056, FR-057)
+    │   │   └── *.test.tsx
+    │   └── audit/
+    │       ├── AuditPage.tsx                            # NEW — 11-filter form (FR-070); URL-state-synced (FR-072)
+    │       ├── ResultsTable.tsx                         # NEW — Mantine Table with elapsed-time indicator (FR-074)
+    │       ├── EventDrawer.tsx                          # NEW — full event flattened with metadata k/v list; Copy-JSON + Group-by-correlation actions (FR-077, FR-078)
+    │       ├── LiveTailToggle.tsx                       # NEW — 2-s polling via after_id cursor; auto-disable after 10 min (FR-079..FR-082)
+    │       ├── ExportButtons.tsx                        # NEW — CSV + JSONL streaming download via window.location with format=… (FR-083..FR-086)
+    │       ├── SavedViewsDropdown.tsx                   # NEW — list/apply/save/rename/delete; localStorage round-trip (FR-087..FR-089)
+    │       └── *.test.tsx
+    ├── components/
+    │   ├── AppShell.tsx                                 # NEW — Mantine AppShell with header + navbar (operator widget + tab nav)
+    │   ├── ConfirmModal.tsx                             # NEW — soft-destructive Mantine Modal (FR-035, FR-036, FR-054)
+    │   ├── TypedConfirmModal.tsx                        # NEW — hard-destructive typed-confirmation modal (FR-039, FR-040)
+    │   ├── ErrorBoundary.tsx                            # NEW — top-level React ErrorBoundary that surfaces a Mantine notification
+    │   └── *.test.tsx
+    └── lib/
+        ├── url-state.ts                                 # NEW — useUrlState hook: bidirectional sync between filter object and URLSearchParams (FR-026, FR-072)
+        ├── url-state.test.ts                            # NEW
+        ├── saved-views.ts                               # NEW — load/save/list/rename/delete saved views in localStorage keyed by operator name (FR-087, FR-089)
+        ├── saved-views.test.ts                          # NEW — round-trip + key collision (Edge Case)
+        ├── secret-guard.ts                              # NEW — useOneTimeSecret hook: stores raw value in component state, drops on close, never logs (FR-108)
+        └── secret-guard.test.ts                         # NEW
+
+# --- Kustomize overlay (FR-005, FR-006) ---
+deploy/kustomize/dashboard/                              # NEW dir
+└── base/
+    ├── kustomization.yaml                               # NEW — namespace: agentkeeper; resources: dashboard-api-deployment.yaml, dashboard-api-service.yaml, dashboard-api-configmap.yaml, dashboard-static-deployment.yaml, dashboard-static-service.yaml, networkpolicy-bff.yaml, networkpolicy-static.yaml, ingress.yaml
+    ├── dashboard-api-deployment.yaml                    # NEW — single-replica BFF Deployment (FR-009); image: dashboard-api:latest; readinessProbe → /readyz; pod-template labels role: dashboard-bff + agentkeeper.io/role: internal-service
+    ├── dashboard-api-service.yaml                       # NEW — ClusterIP Service on port 8083
+    ├── dashboard-api-configmap.yaml                     # NEW — config.yaml literal with backend service URLs + auditor.base_url + identity headers + listen address
+    ├── dashboard-static-deployment.yaml                 # NEW — single-replica nginx:alpine Deployment; image: dashboard-static:latest; pod-template labels role: dashboard-static
+    ├── dashboard-static-service.yaml                    # NEW — ClusterIP Service on port 80
+    ├── networkpolicy-bff.yaml                           # NEW — ingress: from podSelector role: dashboard-static; egress: to client-admin:8081, session-manager:8082, client-auditor:8088 (FR-006)
+    ├── networkpolicy-static.yaml                        # NEW — ingress: from Ingress controller; egress: to dashboard-api:8083 only
+    └── ingress.yaml                                     # NEW — Ingress for the static-asset Service (host: dashboard.agentkeeper.local in v1; production overlays override)
+
+# --- Dockerfile (root — extended with two new build stages) ---
+Dockerfile                                               # EDIT — add `dashboard-api` Go build stage (mirrors `client-admin` stage); add `dashboard-static` stage that delegates to web/dashboard/Dockerfile (or imports it); preserves the existing four stages
+.dockerignore                                            # EDIT — add web/dashboard/node_modules + web/dashboard/dist patterns
+
+# --- Makefile (extended; existing targets preserved) ---
+Makefile                                                 # EDIT — add DASHBOARD_API_BINARY/CMD vars; build-dashboard-api / docker-build-dashboard-api / docker-build-dashboard-static targets; extend `build` to depend on build-dashboard-api; add the three FR-156 targets (dashboard-build, dashboard-lint, dashboard-test) that delegate to web/dashboard scripts
+
+# --- System tests (FR-153) ---
+tests/system/operator_dashboard/                         # NEW dir
+├── shared_test.go                                       # NEW — Testcontainers harness: postgres + 4 backends + dashboard-api binary + (optional) static-container; helpers for spawning operator identity headers
+├── us1_onboarding_test.go                               # NEW — register → assign role → grant path rule → create credentials → create API key → assert paired audit events with shared correlation_id (FR-153, SC-004) AND assert raw API-key never appears in any captured log line / span attribute / audit-event metadata (FR-108, SC-005)
+├── us2_session_revoke_test.go                           # NEW — list sessions, single revoke, revoke-all-for-client, assert audit verbs operator.session.revoke + operator.sessions.revoke_all + metadata.revoked_count
+├── us3_audit_query_test.go                              # NEW — seed deterministic event stream, exercise GET /v1/events with every filter, exercise GET /v1/events/export csv + jsonl, assert 7-day cap rejection (FR-71/FR-123), assert no audit-of-audit (FR-106)
+├── us4_delete_client_test.go                            # NEW — delete client via BFF, assert paired operator.client.delete + client-admin primitive event with shared correlation_id, assert cascading invariants per existing client-admin semantics (AC-14)
+├── us5_identity_propagation_test.go                     # NEW — request without identity header → 401, request with header → success + downstream audit attribution = operator.<name>; --dev-operator=alice mode → success without header + startup-log line (FR-010..FR-014)
+└── us6_retention_test.go                                # NEW — synthetic 120-day partition fixture + 12 GB total; one retention pass MUST delete partitions > 90 days AND get total under 10 GB; failure-on-unlink continues on next pass (FR-140..FR-145)
+
+# --- Cross-reference note (FR-128) ---
+specs/001-client-auditor/spec.md                          # EDIT — add a top-level §201 cross-reference note: "(superseded by 011-operator-dashboard FR-128 — audit log querying is in scope as of 2026-05-06)"
+```
+
+**Structure Decision**: Multi-service Go repository with a co-located frontend
+project. The BFF lives under `cmd/dashboard-api/` and `internal/dashboard/`,
+mirroring the existing four-binary pattern (`cmd/<service>/{main.go,
+config.go,otel.go}` + `internal/<service>/{transport,service,postgres}/`).
+The frontend lives at the new top-level `web/dashboard/` directory (not under
+`cmd/` because it is not a Go binary; not under `internal/` because it is not
+a Go package; the `web/` top-level cleanly signals "frontend project root"
+to contributors and to `golangci-lint`'s default exclusions). The Kustomize
+overlay lives at `deploy/kustomize/dashboard/base/` mirroring the existing
+four service overlays. System tests are clustered under
+`tests/system/operator_dashboard/` so the six US-* tests share a single
+harness file. The agent-context update from `update-agent-context.sh codex`
+will land in `AGENTS.md` and `.cursor/rules/specify-rules.mdc` per the
+project's existing convention.
+
+## Phase 0: Outline & Research
+
+**Output**: `specs/011-operator-dashboard/research.md` (separate file in this
+directory). research.md resolves every Technical Context decision listed
+above, with Decision / Rationale / Alternatives Considered for each. Major
+research topics:
+
+- **R1**: BFF placement — `cmd/dashboard-api/` + `internal/dashboard/` vs. embed
+  in an existing service. Decision: new fifth binary (FR-001).
+- **R2**: BFF → backend HTTP client design — stdlib `net/http` + `otelhttp.Transport`
+  + per-request deadline; no third-party retry library; no circuit breaker
+  in v1 (the underlying `client-admin`/`session-manager`/`client-auditor`
+  surfaces are co-located in-cluster).
+- **R3**: Operator identity middleware — header trust + dev-operator opt-in
+  + downstream propagation. The OperatorExtractor interface is the only seam.
+- **R4**: Two-event audit pattern + correlation-id propagation. Reuses
+  `pkg/audit.MultiAuditor` from 010-kind-up-dev; correlation_id = the
+  request-id middleware value (FR-101) propagated as
+  `X-Agentkeeper-Correlation-Id` to backends.
+- **R5**: Frontend stack pinning per FR-020..FR-022 (every dependency named).
+- **R6**: Static-asset container — `nginx:alpine`, runtime config injection
+  via `envsubst` on `nginx.conf.template`, `X-Forwarded-*` preservation.
+- **R7**: `client-admin` `GET /v1/clients` — cursor pagination on
+  `(created_at DESC, id DESC)`, `status` multi-value, `name` ILIKE substring,
+  `page_size` default 50 / max 200.
+- **R8**: `session-manager` `GET /v1/sessions` and `DELETE /v1/sessions/{id}` —
+  `client_id` filter, `status` multi-value, required `time_range` (max 7
+  days), `order_by` default `(client_id ASC, created_at DESC)`. Per-session
+  revoke emits `actor.type=operator` audit event when operator headers are
+  present.
+- **R9**: `client-auditor` `GET /v1/events` query engine — file-scan over
+  date-partitioned JSONL, 11 filters, 7-day cap, cursor on
+  `(timestamp DESC, id DESC)`, `after_id` cursor for live tail
+  (chronological ascending).
+- **R10**: `client-auditor` `GET /v1/events/export` streaming + CSV/JSONL
+  encoding. CSV columns per FR-126 contract; JSONL byte-identical to on-disk.
+- **R11**: Audit retention worker — file-walk + age + size + interval +
+  failure containment. `os.Remove` only; no fsync of the directory; the
+  read-side query iterator MUST tolerate partition disappearance mid-scan
+  (decision recorded in research.md).
+- **R12**: Kustomize layout — `dashboard/base/` only in v1 (single replica,
+  trusted-network posture, no production overlay yet); NetworkPolicy ingress
+  ↔ static, egress → three Service names by label.
+- **R13**: System-test strategy — six stored Testcontainers tests under
+  `tests/system/operator_dashboard/`, all `//go:build system`. Justification
+  for default-gate placement: the BFF is a Go binary inside the existing
+  Testcontainers shape, not a Kind-resident toolchain.
+- **R14**: Frontend test strategy — Vitest + jsdom + RTL + user-event for
+  unit + component tests; no end-to-end (Playwright/Cypress) test surface in
+  v1 (the BFF E2E coverage in tests/system/operator_dashboard/ is the
+  end-to-end signal; SPA E2E is a v2 follow-up). FR-154 surface scope
+  matches this.
+
+## Phase 1: Design & Contracts
+
+**Prerequisites**: research.md complete (Phase 0 output above).
+
+**Outputs** in `specs/011-operator-dashboard/`:
+
+- **`data-model.md`** — entities, validation rules, state transitions:
+  - **Operator** (transient, per-request) — `Name`, `Email?`, `Source ∈
+    {header,dev-operator}`. Constructed by `identity.OperatorExtractor`;
+    propagated through `context.Context`; serialised to downstream backends
+    via `X-Agentkeeper-Operator-Name` / `-Email`.
+  - **OperatorIntent** — `Action ∈ FR-102 namespace`, `Actor (=Operator)`,
+    `Target`, `Result.Status ∈ {success,error,denied}`, `CorrelationID`,
+    `Metadata`. Constructed inside `internal/dashboard/service/<feature>.go`
+    after the downstream call returns (or fails); emitted by
+    `operatorintent.Emitter`.
+  - **ClientListResponse** — `{items: []ClientSummary, next_cursor: string}`
+    with the cursor encoding `(created_at, id)` base64.
+  - **SessionGroupRow** — UI-side aggregate; the BFF returns flat `[]Session`
+    and the SPA groups in-memory by `client_id`.
+  - **AuditQueryFilter** — 11 filters per FR-070; `Validate()` enforces
+    7-day cap (FR-071, FR-123); cursor encoding `(timestamp, id)` ↔ `after_id`
+    for live tail.
+  - **SavedView** — `{name, filter, createdAt, updatedAt}`; `localStorage`
+    key shape `agentkeeper.dashboard.savedViews.<operatorName>` (FR-087).
+- **`contracts/dashboard-api.md`** — every BFF `/api/*` endpoint, request
+  + response schema (Zod-mappable JSON), error model, redacted-endpoint list,
+  CORS posture (none — same-origin via nginx reverse-proxy).
+- **`contracts/client-admin-additions.md`** — `GET /v1/clients` request +
+  response schema, cursor encoding, `status` enum, `name` substring match
+  semantics, page_size cap. Includes the FR-107 operator-identity-header
+  read on existing mutations (the change is small but the contract documents
+  the post-change behaviour explicitly).
+- **`contracts/session-manager-additions.md`** — `GET /v1/sessions` and
+  `DELETE /v1/sessions/{sessionId}` request + response schemas, audit-emit
+  semantics on revoke, `time_range` cap, `order_by` shape.
+- **`contracts/client-auditor-additions.md`** — `GET /v1/events` (filter
+  shape, cursor, `after_id`, page_size cap) + `GET /v1/events/export` (format
+  query param, headers, streaming chunk shape, CSV column header sequence,
+  JSONL byte-identical guarantee) + the FR-127 query-engine seam.
+- **`contracts/audit-retention.md`** — Worker contract: configuration shape
+  (`auditor.retention.{max_age_days, max_total_size_bytes, interval}`),
+  scheduling loop, per-deletion log line shape (key set documented),
+  `auditor_retention_files_deleted_total{reason}` metric label values, the
+  failure-containment invariant (one ERROR + continue, never crash).
+- **`contracts/operator-identity.md`** — `X-Forwarded-User` / `-Email`
+  trust contract, `X-Agentkeeper-Operator-Name` / `-Email` propagation
+  contract, `--dev-operator=<name>` CLI flag, 401 contract (status code,
+  body shape, `WWW-Authenticate` header shape — `Bearer` is wrong here; we
+  return a stable JSON body and no `WWW-Authenticate` because the proxy is
+  upstream of us), nginx `proxy_set_header` rules.
+- **`contracts/operator-intent-events.md`** — Two-event pattern, correlation_id
+  propagation rules, FR-102 action verb table, FR-104 failure-path emission
+  contract, FR-108 redaction discipline (the four allowlists named — log
+  redaction allowlist, OTel `forbidigo` rule, operator-intent metadata
+  whitelist, frontend notification text guardrail).
+- **`contracts/frontend-stack.md`** — Pinned dependency table (every package
+  + version), Mantine-vs-Tailwind boundary (FR-024 normative wording reused
+  from `web/dashboard/docs/style-conventions.md`), SWR + Zod fetcher pattern
+  (the `apiClient(schema, url, init)` shape), URL filter sync hook contract,
+  scripts table (FR-029).
+- **`quickstart.md`** — Operator + contributor run sheet:
+  - § 1 Prerequisites (Node 22 LTS, npm, Go 1.26+, Docker, Kind, kubectl)
+  - § 2 Local dev (`make dashboard-build && make build && cmd/dashboard-api/dashboard-api --dev-operator=alice` + `npm --prefix web/dashboard run dev`)
+  - § 3 Smoke tests on Kind via the existing 010-kind-up-dev `make kind-up`,
+    plus `kubectl apply -k deploy/kustomize/dashboard/base/`
+  - § 4 Hitting each tab manually + the export endpoint via curl
+  - § 5 Running the system tests (`make test-system` exercises every story
+    by default)
+
+**Agent context update**: run
+`bash .specify/scripts/bash/update-agent-context.sh codex` after data-model
++ contracts land. The script appends the new technologies (React 19,
+Vite 7, Mantine v8, Tailwind v4, Vitest 4, ESLint 9, Prettier 3, SWR, Zod
+v4, `nginx:alpine` static-asset container) to `AGENTS.md` and
+`.cursor/rules/specify-rules.mdc` between the existing markers.
+
+## Complexity Tracking
+
+> Filled because Constitution Check identified one design choice that warrants
+> explicit justification: adding a fifth Go service binary (`dashboard-api`).
+
+| Violation | Why Needed | Simpler Alternative Rejected Because |
+|-----------|------------|-------------------------------------|
+| New fifth Go service binary `dashboard-api` (vs. embedding the BFF inside an existing service binary, e.g. `client-admin`) | FR-001 mandates a separate BFF. FR-004 forbids the BFF from accessing backend databases directly. The BFF owns three cross-cutting concerns that no existing service should own: (a) operator-identity extraction from upstream-proxy headers (no other service interacts with upstream-proxy headers), (b) correlation-id minting and propagation across three downstream backends (FR-101), (c) two-event operator-intent audit emission with FR-108 secret-redaction discipline (the BFF's only writers of `actor.type=operator` events). | (1) **Embed in `client-admin`** — rejected because (i) it would cause `client-admin` to depend on `session-manager` and `client-auditor` HTTP clients, breaking the current "each service owns one bounded context" pattern; (ii) the secret-redaction discipline (FR-108) would have to be re-asserted on `client-admin`'s primitive endpoints, which would cause a wide blast radius for any future redaction bug. (2) **Drop the BFF and call backends directly from the SPA** — rejected because the SPA cannot be trusted to mint operator-intent events (a malicious browser extension could suppress them) and cannot enforce the secret-redaction discipline (the SPA literally renders the raw secret in the one-time modal). The trust boundary at the BFF is the structural compensating control for FR-017's "no in-product authZ" stance. (3) **Add the BFF as a chi sub-router on `client-auditor`** (so the operator-intent audit emission is co-located with the auditor) — rejected because it would entangle the auditor's append-only durability surface with the BFF's request/response surface and break the auditor's ingress NetworkPolicy posture (auditor today admits only `agentkeeper.io/role: internal-service` peers; the BFF must admit the static-asset container only). |
+
+No other complexity justifications are required. The remaining design moves
+(`dashboard/base/` overlay, `web/dashboard/` SPA, `internal/auditor/{query,
+retention}/` packages, the six system tests) all fall out of explicit FRs
+that the spec already justified.
+
+## Post-Design Constitution Re-evaluation
+
+After Phase 1 design (research.md + data-model.md + 8 contract files +
+quickstart.md), the Constitution Check is re-evaluated below. No principle
+has regressed; one principle has strengthened (Principle V — additional
+catching tests pinned in the contracts).
+
+| Principle | Pre-design | Post-design | Notes |
+|-----------|-----------|-------------|-------|
+| I — Test-First | PASS | PASS | Each user story (US-1..US-6) now has a named system test in `quickstart.md` §2.4 + `contracts/dashboard-api.md` §5; six tests in total. Coverage gate for SPA pinned at 70%/70%/60%/70% in `frontend-stack.md` §6.1. |
+| II — Simple Design | PASS | PASS | Zero new external Go deps confirmed (research.md §R2). Zero new persistent stores confirmed (data-model.md §preamble). Single new binary; single new SPA project. No premature retry / circuit-breaker layers. |
+| III — Explicit Layer Boundaries | PASS | PASS | BFF has its own binary + own internal package tree. Backend additions are physically scoped to existing service trees. SPA layout (`api/`, `lib/`, `features/`, `components/`, `types/`) per `frontend-stack.md` §2 keeps cross-feature imports out. |
+| IV — Interface-Driven | PASS | PASS | All cross-cutting types are interfaces: `OperatorExtractor`, `Emitter`, `ClientAdmin`, `SessionManager`, `ClientAuditor`, `query.Engine`. Concrete impls are unit-test-replaceable. |
+| V — Security, Errors, Observability | PASS | **STRENGTHENED** | FR-108 redaction allowlist locked at `data-model.md` §1.2 with a per-action enumeration. Catching tests pinned at three layers: type boundary (`operatorintent/redaction_test.go`), HTTP boundary (`users_handler_test.go`), end-to-end (`us1_onboarding_test.go`). Identity rejection metric named (`dashboard_identity_rejections_total`). Audit-of-audit guard (FR-106) structurally enforced via dedicated `*http.Client` for the audit-emit path (no audit middleware on it). |
+| Technical Standards | PASS | PASS | Go 1.26+ confirmed (research.md §R2). All new code paths have testify + Testcontainers-go test coverage. `Makefile` targets named in `frontend-stack.md` §3 (`web-install`, `web-build`, `web-test`, `web-lint`); `make lint` and `make test` umbrella targets gain web-* deps. |
+
+**Net result**: Constitution gate remains PASS; no remediation required;
+no new Complexity Tracking entries beyond the one already justified
+(fifth Go service binary).
+
+## Artefacts produced (Phase 0 + Phase 1)
+
+The following files are the deliverables of `/speckit-plan` for this branch
+and are committed alongside this `plan.md`:
+
+| Path | Phase | Purpose |
+|------|-------|---------|
+| `specs/011-operator-dashboard/plan.md` | 0+1 (this file) | LLD master |
+| `specs/011-operator-dashboard/research.md` | 0 | 14 research items resolving every NEEDS CLARIFICATION |
+| `specs/011-operator-dashboard/data-model.md` | 1 | Server + client + browser-local types |
+| `specs/011-operator-dashboard/contracts/dashboard-api.md` | 1 | BFF HTTP API |
+| `specs/011-operator-dashboard/contracts/client-admin-additions.md` | 1 | `GET /v1/clients` + operator attribution |
+| `specs/011-operator-dashboard/contracts/session-manager-additions.md` | 1 | `GET /v1/sessions` + `DELETE /v1/sessions/{id}` |
+| `specs/011-operator-dashboard/contracts/client-auditor-additions.md` | 1 | `GET /v1/events` + `GET /v1/events/export` + retention worker |
+| `specs/011-operator-dashboard/contracts/operator-identity.md` | 1 | Header trust + dev mode + propagation |
+| `specs/011-operator-dashboard/contracts/operator-intent-events.md` | 1 | Two-event pattern + FR-108 redaction |
+| `specs/011-operator-dashboard/contracts/audit-retention.md` | 1 | Retention algorithm + metrics + edge cases |
+| `specs/011-operator-dashboard/contracts/frontend-stack.md` | 1 | Pinned SPA deps + layout + tests |
+| `specs/011-operator-dashboard/quickstart.md` | 1 | Operator + developer runbook |
+
+Agent context files (`AGENTS.md`, `.cursor/rules/specify-rules.mdc`) updated
+via `.specify/scripts/bash/update-agent-context.sh`.

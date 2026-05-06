@@ -13,6 +13,8 @@ This project is bootstrapped with Spec Kit v0.6.1. Use the installed `speckit-*`
 - Local filesystem — append-only JSON Lines files on PVC-backed volumes (001-client-auditor)
 - Go 1.26+ (per go.mod; latest stable per constitution) + chi (HTTP router), viper (config), zap (logging), OpenTelemetry SDK (metrics/traces), testify (assertions), Testcontainers-go (system tests), google/uuid (IDs), pgx/v5 + pgxpool (PostgreSQL), golang-migrate/v4 (migrations), pkg/audit (audit emission), golang.org/x/crypto/bcrypt (credential hashing) (003-session-manager)
 - PostgreSQL 16+ with 2 tables (sessions, client_credentials) (003-session-manager)
+- Go 1.26+ for the BFF + the three additive endpoint sets + no new Go dependencies — BFF reuses (011-operator-dashboard)
+- no new persistent stores. The BFF is **stateless** (FR-001 / (011-operator-dashboard)
 
 ## Recent Changes
 - 001-client-auditor: Added Go 1.24+ (latest stable per constitution) + chi (HTTP router), viper (config), zap (logging), OpenTelemetry SDK (metrics/traces), testify (assertions), Testcontainers-go (system tests), google/uuid (event IDs)
