@@ -46,7 +46,7 @@ from the ground up following Spec Kit workflow with board-gated approvals.
 | Field | Value |
 |-------|-------|
 | Path | *Set via Paperclip workspace configuration at hire time* |
-| Repo | `https://github.com/eliran-bivas/agentkeeper` |
+| Repo | `https://github.com/bivas/agentkeeper` |
 | Branch | `main` |
 | Primary | Yes |
 
