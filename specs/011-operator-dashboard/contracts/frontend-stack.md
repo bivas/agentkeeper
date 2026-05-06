@@ -59,9 +59,35 @@ This contract pins the SPA's dependency set, project layout, build commands, run
 | `eslint-plugin-react-refresh` | `^0.4.0` | HMR safety |
 | `prettier` | `^3.0.0` | Formatter (FR-022) |
 
-### 1.5 Deferred from PRD §3.3 (out of v1 scope)
+### 1.5 PRD §3.3 visualisation / interaction packages
 
-The PRD §3.3 enumerates additional packages (Framer Motion, Recharts, `@xyflow/react`, dagre, `@dnd-kit`, `react-markdown`, `remark-gfm`). These serve future feature surfaces (charts, flow diagrams, drag-drop) that the spec body does not call for in v1 (FR-030..FR-089). They are NOT installed in `package.json` initially. The Track A LLD review will validate this decision; if Track A returns a finding, a single LLD-1 cycle adds them — they are cheap to install once the rest of the SPA is in place.
+The PRD §3.3 (FR-020) wording is **"MUST use this exact stack"** — it
+is normative for v1 unless the board explicitly waives a package via a
+tracked PRD amendment. The packages below have no v1 FR caller in the
+spec body (FR-030..FR-089) but are still installed up-front so the
+LLD-1 cycle does not need to revisit `package.json` later and so the
+PRD's "exact stack" wording is satisfied byte-for-byte. They sit idle
+in v1 (no `import` statements added on first land) and the v1 build
+size budget remains within the FR-022 / SC-009 envelope because Vite
+tree-shakes unused exports out of the production bundle.
+
+| Package | Version | PRD §3.3 surface (future caller) |
+|---------|---------|----------------------------------|
+| `framer-motion` | `^11.0.0` | Animation primitives (drawer transitions, hover affordances) |
+| `recharts` | `^2.13.0` | Charts (audit-volume over time, sessions histogram) |
+| `@xyflow/react` | `^12.0.0` | Flow diagrams (path-rule graph, role inheritance) |
+| `dagre` | `^0.8.5` | Graph layout engine for `@xyflow/react` |
+| `@dnd-kit/core` | `^6.1.0` | Drag-and-drop core (saved-view re-ordering, table column drag) |
+| `@dnd-kit/sortable` | `^8.0.0` | Sortable preset for `@dnd-kit/core` |
+| `@dnd-kit/utilities` | `^3.2.0` | Helper utilities for `@dnd-kit/core` |
+| `react-markdown` | `^9.0.0` | Markdown renderer (audit-event detail rich text, runbook links) |
+| `remark-gfm` | `^4.0.0` | GitHub-flavoured-markdown plugin for `react-markdown` |
+
+The first feature that introduces an `import` from any of these
+packages is responsible for adding the corresponding Vitest test (no
+free-rider exemption — Constitution Principle I still applies). Until
+then, the dependency tree carries them transitively but the bundle
+ships them only when imported.
 
 ---
 
@@ -114,8 +140,8 @@ web/dashboard/
     │   ├── EmptyState.tsx
     │   ├── ErrorBoundary.tsx
     │   ├── LoadingOverlay.tsx
-    │   ├── TypedConfirmModal.tsx  # FR-046, FR-053
-    │   ├── OneTimeSecretModal.tsx # FR-040
+    │   ├── TypedConfirmModal.tsx  # FR-039, FR-040
+    │   ├── OneTimeSecretModal.tsx # FR-037, FR-038, FR-108
     │   └── PaginationFooter.tsx
     └── features/
         ├── users/
@@ -237,7 +263,7 @@ field**:
 Polling is paused when the document is hidden (`visibilitychange`
 listener — already SWR default).
 
-### 4.4 One-time secret display (FR-040)
+### 4.4 One-time secret display (FR-037, FR-038, FR-108)
 
 The `OneTimeSecretModal` component:
 
@@ -248,7 +274,7 @@ The `OneTimeSecretModal` component:
 
 The component is structurally incapable of leaving the value in the React element tree across renders.
 
-### 4.5 Typed confirmation (FR-046, FR-053)
+### 4.5 Typed confirmation (FR-039, FR-040)
 
 The `TypedConfirmModal` requires the operator to type the target's display name (or "REVOKE ALL <client-name>") to enable the destructive button. Implemented via a controlled `<TextInput>` + a derived `disabled = typed !== expected` Boolean. Catching test asserts that a single typo keeps the button disabled.
 

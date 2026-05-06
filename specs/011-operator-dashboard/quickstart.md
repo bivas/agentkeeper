@@ -165,16 +165,20 @@ Open `http://localhost:8080`. Identity headers will need to be set by an upstrea
 
 ## 3. Acceptance walkthrough
 
-The dashboard's six acceptance scenarios from `spec.md` correspond to the system tests above. Each AS is independently re-runnable; failures are isolated per test file.
+The dashboard's six **user stories** in `spec.md` (US-1..US-6) cover
+all 14 acceptance scenarios (AC-01..AC-14); each user story has at
+least one stored Testcontainers system test that asserts every AC
+inside that story. Each user story is independently re-runnable;
+failures are isolated per test file.
 
-| AS | Spec section | System test |
-|----|--------------|-------------|
-| AS-1: Onboard a new client | Spec §AS-1 | `us1_onboarding_test.go` |
-| AS-2: Manage active session lifecycle | Spec §AS-2 | `us2_session_revoke_test.go` |
-| AS-3: Investigate suspicious activity | Spec §AS-3 | `us3_audit_query_test.go` |
-| AS-4: Delete a client | Spec §AS-4 | `us4_delete_client_test.go` |
-| AS-5: Operate without operator confusion | Spec §AS-5 | `us5_identity_propagation_test.go` |
-| AS-6: Disk-pressure retention | Spec §AS-6 | `us6_retention_test.go` |
+| User story | Acceptance scenarios covered | System test |
+|------------|------------------------------|-------------|
+| US-1: Onboard a new client | AC-01 register · AC-02 assign role · AC-03 grant path rule · AC-04 create credentials · AC-05 create API key · AC-06 paired audit · AC-07 revoke API key | `us1_onboarding_test.go` |
+| US-2: Manage active session lifecycle | AC-08 list/group · AC-09 revoke single · AC-10 revoke-all + typed confirmation + `revoked_count` | `us2_session_revoke_test.go` |
+| US-3: Investigate suspicious activity | AC-11 filtered query · AC-12 streaming export (CSV/JSONL) | `us3_audit_query_test.go` |
+| US-4: Delete a client | AC-13 cascade · AC-14 typed-confirmation modal | `us4_delete_client_test.go` |
+| US-5: Operate without operator confusion | header trust · `--dev-operator` opt-in · 401 missing-identity (FR-010..FR-014, SC-007) | `us5_identity_propagation_test.go` |
+| US-6: Disk-pressure retention | 90-day age + 10 GB size eviction (FR-140..FR-145, SC-008) | `us6_retention_test.go` |
 
 ---
 

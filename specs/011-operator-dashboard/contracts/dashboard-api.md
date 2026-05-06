@@ -177,9 +177,28 @@ Proxies to `GET /v1/sessions` on `session-manager` (FR-121).
 
 Proxies to `DELETE /v1/sessions/{sessionId}` (FR-122). Operator-intent: `operator.session.revoke`. **204 No Content** on success; **404** if not found / already revoked.
 
-#### `POST /api/sessions/revoke-all` — Revoke all for client
+#### `DELETE /api/sessions/by-client/{clientId}` — Revoke all for client
 
-Proxies to existing `DELETE /v1/sessions/by-client/{clientId}`. Operator-intent: `operator.sessions.revoke_all` with `metadata.revoked_count`. **200 OK** body: `{"revoked_count": N}`.
+Wire shape mirrors **spec AC-10 verbatim** (`DELETE
+/api/sessions/by-client/{clientId}`). Proxies to the existing
+`DELETE /v1/sessions/by-client/{clientId}` on `session-manager`.
+Operator-intent: `operator.sessions.revoke_all` with
+`metadata.revoked_count`.
+
+- **200 OK** body: `{"revoked_count": N}`.
+
+  Note on response code: the spec AC-10 success criterion is
+  "every member session MUST disappear from the active view AND a
+  success notification stating `\"Revoked N sessions\"` MUST fire".
+  We return `200 + JSON body` rather than `204 + X-Revoked-Count`
+  header so the SPA can read `revoked_count` from `response.json()`
+  on the same code path it uses for every other successful mutation
+  (uniform fetcher boundary; the `204 + custom-header` shape would
+  require a parallel branch in `src/api/client.ts`). This choice is
+  recorded in `plan.md` Revision History (LLD-1) and is consistent
+  with the AC-10 outcome assertions.
+- **404** if `clientId` does not exist.
+- **204** is NOT returned for this route.
 
 ### 2.4 Audit tab
 

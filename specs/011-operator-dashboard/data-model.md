@@ -362,7 +362,7 @@ The dashboard does NOT introduce new server-side state machines. The two state m
 [suspended] --delete--> [deleted]
 ```
 
-**Dashboard surface**: filter on `status`; delete via Users-tab Delete modal (typed confirmation per FR-046).
+**Dashboard surface**: filter on `status`; delete via Users-tab Delete modal (typed confirmation per FR-040).
 
 ### 4.2 Session status (existing in `session-manager`)
 
