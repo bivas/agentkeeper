@@ -101,7 +101,7 @@ func runServer(configPath string) error {
 		return fmt.Errorf("creating credential repository: %w", err)
 	}
 
-	auditor, err := audit.NewFileAuditor(cfg.Audit.Config, logger)
+	auditor, err := newAuditor(cfg, logger)
 	if err != nil {
 		return fmt.Errorf("creating auditor: %w", err)
 	}
@@ -303,6 +303,49 @@ func buildLogger(cfg LogConfig) (*zap.Logger, error) {
 	}
 
 	return zapCfg.Build()
+}
+
+// startupAuditorCloseTimeout bounds the file-sink Close on the early
+// HTTP-sink failure path in newAuditor so a wedged fsync doesn't stall
+// startup. Mirrors the same constant in cmd/secret-broker/main.go.
+const startupAuditorCloseTimeout = 5 * time.Second
+
+// newAuditor constructs the runtime auditor per audit-http-sink.md §5
+// (010-kind-up-dev / Phase 4 / T067). Returns the file auditor alone when
+// `auditor.base_url` is empty (FR-061 — file-only mode preserved); when
+// non-empty wraps `[file, http]` in a MultiAuditor so writes are durably
+// persisted by the file sink AND best-effort emitted to the central
+// auditor. On HTTP-sink construction failure the file sink is closed
+// before the error is returned so no file handle leaks.
+func newAuditor(cfg *AppConfig, logger *zap.Logger) (audit.Auditor, error) {
+	file, err := audit.NewFileAuditor(cfg.Audit.Config, logger)
+	if err != nil {
+		return nil, fmt.Errorf("audit file sink: %w", err)
+	}
+	if cfg.Auditor.BaseURL == "" {
+		return file, nil
+	}
+	httpAud, err := audit.NewHTTPAuditor(audit.HTTPConfig{
+		BaseURL:     cfg.Auditor.BaseURL,
+		Timeout:     cfg.Auditor.Timeout,
+		MaxAttempts: cfg.Auditor.MaxAttempts,
+		Service:     "session-manager",
+	}, logger)
+	if err != nil {
+		closeCtx, cancel := context.WithTimeout(context.Background(), startupAuditorCloseTimeout)
+		defer cancel()
+		_ = file.Close(closeCtx)
+		return nil, fmt.Errorf("audit http sink: %w", err)
+	}
+	multi, err := audit.NewMultiAuditor(logger, file, httpAud)
+	if err != nil {
+		closeCtx, cancel := context.WithTimeout(context.Background(), startupAuditorCloseTimeout)
+		defer cancel()
+		_ = httpAud.Close(closeCtx)
+		_ = file.Close(closeCtx)
+		return nil, fmt.Errorf("audit multi auditor: %w", err)
+	}
+	return multi, nil
 }
 
 // sanitizeDSN strips credentials from a DSN for safe logging.

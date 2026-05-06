@@ -40,8 +40,15 @@ var (
 // simulate early-startup failure paths and assert the startupClosers
 // deferred unwind cleans up previously-constructed resources exactly
 // once. (L1 / R5 / T165-T166)
+//
+// newHTTPAuditor is the parallel injection seam for the central-auditor
+// HTTP sink (010-kind-up-dev / Phase 4 / T065). Tests may override it to
+// simulate HTTPSink construction failure and assert that newAuditor
+// closes the file sink before propagating the error (FR-200; Constitution
+// Principle V).
 var (
 	newFileAuditor     = audit.NewFileAuditor
+	newHTTPAuditor     = audit.NewHTTPAuditor
 	openbaoNewProvider = openbao.NewProvider
 )
 
@@ -164,7 +171,7 @@ func run(configPath, mode, callerIdentityFlag string) error {
 	meter := otelResult.Meter
 	tracer := otelResult.Tracer
 
-	auditor, err := newFileAuditor(cfg.Audit.Config, logger)
+	auditor, err := newAuditor(cfg, logger)
 	if err != nil {
 		return fmt.Errorf("creating auditor: %w", err)
 	}
@@ -431,6 +438,45 @@ func runMCP(cfg *AppConfig, svc domain.BrokerService, ids domain.IdentitySource,
 	shutdownErr := shutdownAll(shutdownCtx, auditor, emitter, otelResult)
 	logShutdownResult(logger, "MCP", serverErr, shutdownErr)
 	return errors.Join(serverErr, shutdownErr)
+}
+
+// newAuditor constructs the runtime auditor per audit-http-sink.md §5
+// (010-kind-up-dev / Phase 4 / T065). Returns the file auditor alone when
+// `auditor.base_url` is empty (FR-061 — file-only mode preserved); when
+// non-empty wraps `[file, http]` in a MultiAuditor so writes are durably
+// persisted by the file sink AND best-effort emitted to the central
+// auditor. On HTTP-sink construction failure the file sink is closed
+// before the error is returned so no file handle leaks (Constitution
+// Principle V — explicit error handling).
+func newAuditor(cfg *AppConfig, logger *zap.Logger) (audit.Auditor, error) {
+	file, err := newFileAuditor(cfg.Audit.Config, logger)
+	if err != nil {
+		return nil, fmt.Errorf("audit file sink: %w", err)
+	}
+	if cfg.Auditor.BaseURL == "" {
+		return file, nil
+	}
+	httpAud, err := newHTTPAuditor(audit.HTTPConfig{
+		BaseURL:     cfg.Auditor.BaseURL,
+		Timeout:     cfg.Auditor.Timeout,
+		MaxAttempts: cfg.Auditor.MaxAttempts,
+		Service:     "secret-broker",
+	}, logger)
+	if err != nil {
+		closeCtx, cancel := context.WithTimeout(context.Background(), startupAuditorCloseTimeout)
+		defer cancel()
+		_ = file.Close(closeCtx)
+		return nil, fmt.Errorf("audit http sink: %w", err)
+	}
+	multi, err := audit.NewMultiAuditor(logger, file, httpAud)
+	if err != nil {
+		closeCtx, cancel := context.WithTimeout(context.Background(), startupAuditorCloseTimeout)
+		defer cancel()
+		_ = httpAud.Close(closeCtx)
+		_ = file.Close(closeCtx)
+		return nil, fmt.Errorf("audit multi auditor: %w", err)
+	}
+	return multi, nil
 }
 
 // buildLogger constructs the application's zap logger from config. When the

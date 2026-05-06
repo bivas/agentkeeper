@@ -66,6 +66,15 @@ type AuditConfig struct {
 	LogSuccessfulValidations bool `mapstructure:"log_successful_validations"`
 }
 
+// AuditorConfig holds optional central-auditor HTTP-sink settings. When
+// BaseURL is empty the service keeps the file-only audit path (FR-061
+// preserved). Per audit-http-sink.md §5 (010-kind-up-dev).
+type AuditorConfig struct {
+	BaseURL     string        `mapstructure:"base_url"`
+	Timeout     time.Duration `mapstructure:"timeout"`      // default 5s
+	MaxAttempts int           `mapstructure:"max_attempts"` // default 4
+}
+
 // APIKeysConfig holds API key management settings.
 type APIKeysConfig struct {
 	MaxPerClient int `mapstructure:"max_per_client"`
@@ -78,6 +87,7 @@ type AppConfig struct {
 	Cache          CacheConfig          `mapstructure:"cache"`
 	ClientRegistry ClientRegistryConfig `mapstructure:"client_registry"`
 	Audit          AuditConfig          `mapstructure:"audit"`
+	Auditor        AuditorConfig        `mapstructure:"auditor"`
 	APIKeys        APIKeysConfig        `mapstructure:"api_keys"`
 	Server         ServerConfig         `mapstructure:"server"`
 	Log            LogConfig            `mapstructure:"log"`
@@ -151,6 +161,14 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("audit.batch_fsync_interval", "0s")
 	v.SetDefault("audit.drain_timeout", "30s")
 	v.SetDefault("audit.log_successful_validations", false)
+
+	// auditor.* — central client-auditor HTTP sink (010-kind-up-dev /
+	// FR-060 / audit-http-sink.md §5). Empty BaseURL preserves the
+	// pre-feature file-only behaviour (FR-061); non-empty wires the
+	// MultiAuditor[file, http] composition in main.go's newAuditor.
+	v.SetDefault("auditor.base_url", "")
+	v.SetDefault("auditor.timeout", "5s")
+	v.SetDefault("auditor.max_attempts", 4)
 
 	v.SetDefault("server.address", ":8082")
 	v.SetDefault("server.read_timeout", "10s")

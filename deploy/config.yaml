@@ -5,6 +5,18 @@ audit:
   fsync_per_event: true
   batch_fsync_interval: 0s
 
+# auditor: optional central client-auditor HTTP sink
+# (010-kind-up-dev / FR-060 / specs/010-kind-up-dev/contracts/audit-http-sink.md §5).
+# Leave commented to keep the file-only audit path that ships by default
+# (FR-061 preserved). Uncomment to forward each event to the central
+# client-auditor in addition to the local JSONL writer; the file sink
+# remains the durable tier (SC-003). The client-auditor service itself
+# does NOT read this block — it IS the central auditor.
+# auditor:
+#   base_url: "http://client-auditor.agentkeeper.svc.cluster.local:8088"
+#   timeout: "5s"
+#   max_attempts: 4
+
 server:
   address: ":8088"
   read_timeout: 10s

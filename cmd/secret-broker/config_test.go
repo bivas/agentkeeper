@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -237,4 +238,68 @@ func TestLoadConfig_TopLevelUnknownKey_Rejected(t *testing.T) {
 	require.Error(t, err, "unknown top-level key must be rejected by UnmarshalExact")
 	assert.Contains(t, err.Error(), "unknown_field",
 		"decoder error must name the offending unknown key (got %q)", err.Error())
+}
+
+// TestLoadConfig_AuditorDefaults (T052 / 010-kind-up-dev / Phase 4):
+// asserts the new `auditor:` block defaults preserve file-only audit
+// when no overrides exist (FR-061 / audit-http-sink.md §5):
+//
+//   - BaseURL defaults to "" (file-only mode preserved)
+//   - Timeout defaults to 5s
+//   - MaxAttempts defaults to 4
+func TestLoadConfig_AuditorDefaults(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.yaml")
+	require.NoError(t, os.WriteFile(cfgPath, []byte("{}"), 0o644))
+
+	cfg, err := loadConfig(cfgPath)
+	require.NoError(t, err)
+
+	assert.Equal(t, "", cfg.Auditor.BaseURL,
+		"auditor.base_url must default to empty (file-only mode preserved per FR-061)")
+	assert.Equal(t, 5*time.Second, cfg.Auditor.Timeout, "auditor.timeout must default to 5s")
+	assert.Equal(t, 4, cfg.Auditor.MaxAttempts, "auditor.max_attempts must default to 4")
+}
+
+// TestLoadConfig_AuditorEnvOverrides (T052 / 010-kind-up-dev / Phase 4):
+// asserts the AGENTKEEPER_AUDITOR_* env vars override yaml defaults via
+// the existing SetEnvKeyReplacer(".", "_") pattern documented in
+// audit-http-sink.md §5.
+func TestLoadConfig_AuditorEnvOverrides(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.yaml")
+	require.NoError(t, os.WriteFile(cfgPath, []byte("{}"), 0o644))
+
+	t.Setenv("AGENTKEEPER_AUDITOR_BASE_URL", "http://auditor.test:9999")
+	t.Setenv("AGENTKEEPER_AUDITOR_TIMEOUT", "12s")
+	t.Setenv("AGENTKEEPER_AUDITOR_MAX_ATTEMPTS", "7")
+
+	cfg, err := loadConfig(cfgPath)
+	require.NoError(t, err)
+
+	assert.Equal(t, "http://auditor.test:9999", cfg.Auditor.BaseURL)
+	assert.Equal(t, 12*time.Second, cfg.Auditor.Timeout)
+	assert.Equal(t, 7, cfg.Auditor.MaxAttempts)
+}
+
+// TestLoadConfig_AuditorYAMLOverrides (T052 / 010-kind-up-dev / Phase 4):
+// asserts that explicit yaml values flow through UnmarshalExact into
+// AppConfig.Auditor without the broker's allow-list rejecting the new
+// top-level key (the AppConfig.Auditor field is the gating registration).
+func TestLoadConfig_AuditorYAMLOverrides(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.yaml")
+	yaml := []byte(`auditor:
+  base_url: "http://yaml.example:8080"
+  timeout: "9s"
+  max_attempts: 2
+`)
+	require.NoError(t, os.WriteFile(cfgPath, yaml, 0o644))
+
+	cfg, err := loadConfig(cfgPath)
+	require.NoError(t, err)
+
+	assert.Equal(t, "http://yaml.example:8080", cfg.Auditor.BaseURL)
+	assert.Equal(t, 9*time.Second, cfg.Auditor.Timeout)
+	assert.Equal(t, 2, cfg.Auditor.MaxAttempts)
 }
