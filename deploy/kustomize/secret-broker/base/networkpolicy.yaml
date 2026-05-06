@@ -44,3 +44,15 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
+    # FR-064 / Finding 3 / CISO-M1 — symmetric egress permitting the
+    # broker pod to POST audit events to client-auditor:8088. The
+    # auditor's existing ingress rule already admits pods carrying
+    # `agentkeeper.io/role: internal-service` (broker carries that
+    # label since Phase 3 / T026); this rule closes the egress half.
+    - to:
+        - podSelector:
+            matchLabels:
+              app: client-auditor
+      ports:
+        - protocol: TCP
+          port: 8088

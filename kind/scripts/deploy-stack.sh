@@ -30,9 +30,15 @@ main() {
     fi
     ensure_namespace
     echo "kind-deploy-stack: applying ${OVERLAY#${REPO_ROOT}/}"
-    if ! kubectl --context "kind-${KIND_CLUSTER_NAME}" \
-            apply -k "${OVERLAY}"; then
-        local rc=$?
+    # `if ! cmd; then local rc=$?` reads $? as 0 inside the negated
+    # then-branch (the `!` already consumed the original exit code), so
+    # FR-006 + FR-200 require the `|| rc=$?` capture shape — `||`
+    # short-circuits past `set -e` AND preserves the real failure code
+    # for the diagnostic + exit. (Cycle 1 / Finding 2 / QR-M2.)
+    local rc=0
+    kubectl --context "kind-${KIND_CLUSTER_NAME}" \
+        apply -k "${OVERLAY}" || rc=$?
+    if [[ ${rc} -ne 0 ]]; then
         echo "kind-deploy-stack: kubectl apply -k failed (exit ${rc})" >&2
         exit "${rc}"
     fi

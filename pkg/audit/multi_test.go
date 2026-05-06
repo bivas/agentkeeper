@@ -9,9 +9,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -206,27 +209,43 @@ func TestMultiAuditor_CloseLIFO(t *testing.T) {
 	assert.Equal(t, int32(1), secondary.closeCalls.Load())
 }
 
-// TestMultiAuditor_HealthIsLogicalAnd — Health.Healthy is the
-// logical-AND of constituent sinks (audit-http-sink.md §4 Health).
-func TestMultiAuditor_HealthIsLogicalAnd(t *testing.T) {
+// TestMultiAuditor_HealthIsPrimaryGated — Health.Healthy mirrors the
+// primary sink (audit-http-sink.md §4 Health, post-T122 per
+// FR-061 / Finding 4 / QR-L1). Secondary degradation is observable
+// via the audit_multi_sink_failures_total counter and the
+// `audit.multi.secondary_unhealthy` Warn log only — it MUST NOT flip
+// the composite Healthy flag, otherwise a degraded best-effort tier
+// would mis-signal a primary failure to /healthz consumers.
+func TestMultiAuditor_HealthIsPrimaryGated(t *testing.T) {
 	primary := newPrimaryFileWriter(t)
 	secondary := &stubAuditor{name: "http"}
 
-	m, err := newMultiAuditor(zap.NewNop(), primary, secondary)
+	core, logs := observer.New(zap.WarnLevel)
+	logger := zap.New(core)
+
+	m, err := newMultiAuditor(logger, primary, secondary)
 	require.NoError(t, err)
 
-	// Both healthy — report healthy.
+	// Both healthy — report healthy, no warn log.
 	secondary.healthFn = func() HealthStatus { return HealthStatus{Healthy: true} }
-	assert.True(t, m.Health().Healthy, "both healthy → AND==true")
+	assert.True(t, m.Health().Healthy, "both healthy → composite healthy")
+	assert.Equal(t, 0, logs.FilterMessage("audit.multi.secondary_unhealthy").Len(),
+		"no secondary_unhealthy log when both healthy")
 
-	// Secondary unhealthy — composite is unhealthy.
+	// Primary healthy + secondary unhealthy — composite STILL
+	// healthy; secondary degradation logged as Warn.
 	secondary.healthFn = func() HealthStatus { return HealthStatus{Healthy: false} }
-	assert.False(t, m.Health().Healthy, "secondary unhealthy → AND==false")
+	assert.True(t, m.Health().Healthy,
+		"primary healthy + secondary unhealthy → composite MUST stay healthy (primary-gated)")
+	assert.GreaterOrEqual(t, logs.FilterMessage("audit.multi.secondary_unhealthy").Len(), 1,
+		"secondary degradation MUST emit audit.multi.secondary_unhealthy Warn log")
 
-	// Primary unhealthy (close it) — composite is unhealthy regardless.
+	// Primary unhealthy (close it) + secondary healthy — composite
+	// unhealthy regardless of secondary state.
 	require.NoError(t, primary.Close(context.Background()))
 	secondary.healthFn = func() HealthStatus { return HealthStatus{Healthy: true} }
-	assert.False(t, m.Health().Healthy, "primary unhealthy → AND==false")
+	assert.False(t, m.Health().Healthy,
+		"primary unhealthy → composite unhealthy regardless of secondary")
 }
 
 // TestMultiAuditor_CloseFirstErrorWins — if multiple constituent Close
@@ -262,6 +281,121 @@ func TestMultiAuditor_PrimaryWriteResultPropagated(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, wr.ID, "primary's WriteResult.ID MUST be surfaced")
 	assert.False(t, wr.Timestamp.IsZero(), "primary's Timestamp MUST be surfaced")
+}
+
+// TestMultiAuditor_PrimaryIDPropagatesToSecondaries — T135 catching
+// test for FR-061 / Finding 1b. After the FileWriter primary assigns
+// `primary.ID`, every secondary sink's Write MUST receive an `e.ID`
+// equal to `primary.ID` so the HTTP secondary can emit the
+// `X-Agentkeeper-Request-Id` header per audit-http-sink.md §1 Headers.
+//
+// Pre-T121 the loop in MultiAuditor.Write delegated the original
+// `Event{ID: ""}` to secondaries (FileWriter mutates a copy, the
+// caller's value is untouched) — so the secondary saw an empty ID and
+// the wire header was missing. This test fails red against that shape
+// and turns green once T121's `e.ID = primary.ID` backfill lands.
+func TestMultiAuditor_PrimaryIDPropagatesToSecondaries(t *testing.T) {
+	primary := newPrimaryFileWriter(t)
+
+	var capturedID atomic.Value // string
+	secondary := &stubAuditor{
+		name: "http",
+		writeFn: func(_ context.Context, e Event) (WriteResult, error) {
+			capturedID.Store(e.ID)
+			return WriteResult{ID: "http-secondary-id"}, nil
+		},
+	}
+
+	m, err := newMultiAuditor(zap.NewNop(), primary, secondary)
+	require.NoError(t, err)
+
+	wr, err := m.Write(context.Background(), validHTTPSinkEvent())
+	require.NoError(t, err)
+	require.NotEmpty(t, wr.ID, "primary FileWriter MUST return a non-empty ID")
+
+	gotRaw := capturedID.Load()
+	require.NotNil(t, gotRaw, "secondary MUST be invoked once after primary success")
+	got, _ := gotRaw.(string)
+
+	assert.Equal(t, wr.ID, got,
+		"secondary MUST receive Event.ID == primary.WriteResult.ID (FR-061 / X-Agentkeeper-Request-Id round-trip)")
+}
+
+// TestMultiAuditor_HealthGatesOnPrimary — T137 catching test for
+// FR-061 / Finding 4 / QR-L1. Per audit-http-sink.md §4 Health the
+// MultiAuditor MUST gate `Healthy` and `WriterReady` on the primary's
+// Health() — secondary degradation is observable via metrics + logs
+// only and MUST NOT flip the composite Healthy flag. Pre-T122 the
+// composite was a logical-AND across every sink; this test fails red
+// against that shape and turns green once T122 lands.
+func TestMultiAuditor_HealthGatesOnPrimary(t *testing.T) {
+	primary := newPrimaryFileWriter(t)
+	secondary := &stubAuditor{
+		name: "http",
+		healthFn: func() HealthStatus {
+			return HealthStatus{Healthy: false, WriterReady: false}
+		},
+	}
+
+	m, err := newMultiAuditor(zap.NewNop(), primary, secondary)
+	require.NoError(t, err)
+
+	status := m.Health()
+	assert.True(t, status.Healthy,
+		"primary healthy + secondary degraded → composite MUST report Healthy=true (Finding 4 / §4 Health)")
+	assert.True(t, status.WriterReady,
+		"primary healthy + secondary degraded → composite MUST report WriterReady=true (Finding 4 / §4 Health)")
+}
+
+// TestMultiAuditor_WriteBatchEmitsSpan — T138 catching test for
+// Non-FR Finding 13 / QR-L2. WriteBatch MUST emit an
+// `audit.MultiAuditor.WriteBatch` span symmetric with the Write span
+// emitted at line 75 of multi.go, carrying `sinks_count` +
+// `batch_size` attributes. Observability parity: today only Write
+// emits a span and operators chasing a batched-emission anomaly have
+// no trace surface. This test fails red against pre-T123 code and
+// turns green once T123 adds the span.
+func TestMultiAuditor_WriteBatchEmitsSpan(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	prev := otel.GetTracerProvider()
+	otel.SetTracerProvider(tp)
+	t.Cleanup(func() { otel.SetTracerProvider(prev) })
+
+	primary := newPrimaryFileWriter(t)
+	secondary := &stubAuditor{name: "http"}
+
+	m, err := newMultiAuditor(zap.NewNop(), primary, secondary)
+	require.NoError(t, err)
+
+	events := []Event{validHTTPSinkEvent(), validHTTPSinkEvent()}
+	results, err := m.WriteBatch(context.Background(), events)
+	require.NoError(t, err)
+	require.Len(t, results, 2)
+
+	require.NoError(t, tp.ForceFlush(context.Background()))
+
+	spans := exporter.GetSpans()
+	var batchSpans int
+	var seenSinks, seenBatch bool
+	for _, s := range spans {
+		if s.Name != "audit.MultiAuditor.WriteBatch" {
+			continue
+		}
+		batchSpans++
+		for _, kv := range s.Attributes {
+			switch string(kv.Key) {
+			case "sinks_count":
+				seenSinks = true
+			case "batch_size":
+				seenBatch = true
+			}
+		}
+	}
+	require.Equal(t, 1, batchSpans,
+		"exactly one audit.MultiAuditor.WriteBatch span MUST be emitted (Finding 13 / QR-L2)")
+	assert.True(t, seenSinks, "WriteBatch span MUST carry sinks_count attribute")
+	assert.True(t, seenBatch, "WriteBatch span MUST carry batch_size attribute")
 }
 
 // counterValueInt scans the manual reader for a counter named

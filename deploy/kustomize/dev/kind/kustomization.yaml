@@ -28,11 +28,31 @@ resources:
   - ../../secret-broker/base
   - ../db-secrets/base
 
-# One patches: entry pointing at a multi-document strategic-merge
-# patch file (auditor-config-patch.yaml). Kustomize auto-targets each
-# document by its own metadata.name + kind when no target: selector
-# is present — see the file header for the per-document shape. This
-# keeps the auditor stanza single-sourced so it cannot drift between
-# the three calling services.
-patches:
-  - path: auditor-config-patch.yaml
+# Per Cycle 1 / Finding 7 / CR-M1 + kustomize-layout.md §4 Note option
+# 1, the auditor.base_url stanza is injected via `configMapGenerator`
+# entries with `behavior: merge` rather than a strategic-merge
+# `patches:` document. The base ConfigMap.data.config.yaml is fully
+# re-rendered with the auditor block appended in each per-service file
+# under configs/ — kustomize merges these into the existing
+# {client-admin,session-manager,secret-broker}-config ConfigMaps and
+# the merge replaces the data.config.yaml key with the overlay's
+# value (Kubernetes merge semantics on string-valued data keys).
+# `disableNameSuffixHash: true` keeps the ConfigMap names stable so
+# the corresponding Deployment volume references continue to resolve
+# without an overlay-side rename.
+generatorOptions:
+  disableNameSuffixHash: true
+
+configMapGenerator:
+  - name: client-admin-config
+    behavior: merge
+    files:
+      - config.yaml=configs/client-admin-config.yaml
+  - name: session-manager-config
+    behavior: merge
+    files:
+      - config.yaml=configs/session-manager-config.yaml
+  - name: secret-broker-config
+    behavior: merge
+    files:
+      - config.yaml=configs/secret-broker-config.yaml

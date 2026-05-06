@@ -1,0 +1,38 @@
+session:
+  ttl: 1h
+  sweep_interval: 5m
+
+cache:
+  enabled: false
+  ttl: 30s
+
+client_registry:
+  base_url: http://client-admin:8081
+  timeout: 5s
+
+audit:
+  output_dir: /var/lib/agentkeeper/audit
+  max_file_size: 1073741824
+  rotate_day_boundary: true
+  fsync_per_event: true
+  batch_fsync_interval: 0s
+  drain_timeout: 30s
+
+server:
+  address: ":8082"
+  read_timeout: 10s
+  write_timeout: 10s
+  idle_timeout: 120s
+  shutdown_timeout: 30s
+
+api_keys:
+  max_per_client: 5
+
+log:
+  level: info
+  encoding: json
+
+auditor:
+  base_url: "http://client-auditor.agentkeeper.svc.cluster.local:8088"
+  timeout: 5s
+  max_attempts: 4

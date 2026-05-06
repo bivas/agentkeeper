@@ -162,6 +162,32 @@ renewal), Day 60 (JWT keypair rotation) and Day 90 (mTLS `NotAfter`)
 each become production outages because the broker's cached in-process
 material outlives the on-disk PEM.
 
+## DEV-only `secret-broker-encryption-key` Secret (FR-081 placeholder)
+
+The OpenBao overlay inherits the `secret-broker-encryption-key` Secret
+from `deploy/kustomize/secret-broker/base/`. **That Secret is a
+DEV-only placeholder for the eventual FR-081 operator gate** and is
+NOT intended to ship as-is to production:
+
+- The base Secret carries `agentkeeper.io/dev-only: "true"` and a
+  fixed plaintext key value chosen for local Kind / Testcontainers
+  ergonomics. It is committed in cleartext on purpose so the test
+  suite can reproduce broker behaviour without operator
+  intervention. Production deployments MUST replace it with one of:
+  - a cert-manager-issued key wrapped in a Kubernetes Secret
+    (`kind: Certificate` + `secretName: secret-broker-encryption-key`),
+    rotated under the same Reloader-driven flow as the OpenBao mTLS
+    client cert above, OR
+  - a real KMS-backed key reference (External Secrets Operator,
+    Hashicorp Vault Secret Sync, AWS Secrets Manager CSI driver, etc.)
+    that materialises the Secret from out-of-cluster key material.
+- The optional `delete` patch on the inherited Secret in the overlay
+  (so the production overlay starts with a clean slate) is
+  intentionally **deferred to FR-081**. FR-081 is the canonical
+  follow-up that introduces the operator-managed Secret lifecycle for
+  this PRD; until that lands, the placeholder remains the
+  least-surprise dev fixture. (Cycle 1 / Finding 6 / QR-H1.)
+
 ## Verifying the Overlay
 
 ```bash
