@@ -342,44 +342,48 @@ func TestUS4_OpenBaoBroker_TokenAuth_BoundaryHTTP(t *testing.T) {
 	assert.Equal(t, "us4-token-http", payload["password"])
 }
 
-// TestUS6_OpenBaoBroker_HealthEndpoint_200 asserts the broker's /healthz
-// endpoint returns 200 while an OpenBao provider is healthy (SC-006 / T035).
+// TestUS6_OpenBaoBroker_HealthEndpoint_200 asserts the broker's /readyz
+// endpoint (the dependency-aware readiness probe target) returns 200
+// while an OpenBao provider is healthy (SC-006 / T035). /healthz is the
+// kubelet liveness probe target and stays 200 regardless of upstream
+// dependency state — the dependency-aware aggregation lives on /readyz
+// (010-kind-up-dev / Phase 8 / T113 fix #1).
 func TestUS6_OpenBaoBroker_HealthEndpoint_200(t *testing.T) {
 	oe := newOpenBaoTestEnv(t)
 	provider := newTokenAuthProvider(t, oe, 2, "secret", "")
 	env := setupOpenBaoBrokerEnv(t, provider, oe)
 
-	resp, err := http.Get(env.broker.brokerURL + "/healthz")
+	resp, err := http.Get(env.broker.brokerURL + "/readyz")
 	require.NoError(t, err)
 	defer resp.Body.Close()
 	assert.Equal(t, http.StatusOK, resp.StatusCode,
-		"broker /healthz must report 200 while the OpenBao provider is healthy")
+		"broker /readyz must report 200 while the OpenBao provider is healthy")
 }
 
-// TestUS6_OpenBaoBroker_Healthz_SealedThenRecovered (T106 / R2-H2) exercises
-// the aggregate broker /healthz endpoint — the same endpoint the readiness
-// probe hits — across three operator-visible states:
+// TestUS6_OpenBaoBroker_Readyz_SealedThenRecovered (T106 / R2-H2) exercises
+// the aggregate broker /readyz endpoint — the kubelet readiness probe
+// target — across three operator-visible states:
 //
-//  1. healthy OpenBao → /healthz returns 200 with provider.healthy=true
+//  1. healthy OpenBao → /readyz returns 200 with provider.healthy=true
 //     and no reason.
-//  2. `bao operator seal` → /healthz transitions to 503 with
+//  2. `bao operator seal` → /readyz transitions to 503 with
 //     provider.reason == "server sealed" within the health poll window.
-//  3. `bao operator unseal` → /healthz recovers to 200 with
+//  3. `bao operator unseal` → /readyz recovers to 200 with
 //     provider.reason == "" once the server is back on-line.
 //
 // This is the broker-boundary expression of US6: operators must be able to
-// reason about seal/unseal transitions via the broker's health surface, not
-// just via provider.Health() in isolation.
-func TestUS6_OpenBaoBroker_Healthz_SealedThenRecovered(t *testing.T) {
+// reason about seal/unseal transitions via the broker's readiness surface,
+// not just via provider.Health() in isolation.
+func TestUS6_OpenBaoBroker_Readyz_SealedThenRecovered(t *testing.T) {
 	nonDev := newOpenBaoNonDevTestEnv(t)
 	provider := newTokenAuthProvider(t, nonDev.openbaoTestEnv, 2, "secret", "")
 	env := setupOpenBaoBrokerEnv(t, provider, nonDev.openbaoTestEnv)
 
-	healthURL := env.broker.brokerURL + "/healthz"
+	healthURL := env.broker.brokerURL + "/readyz"
 
 	happy := doGETJSON[brokerHealthJSON](t, healthURL)
 	assert.Equal(t, http.StatusOK, happy.status,
-		"broker /healthz must report 200 while OpenBao is unsealed and reachable")
+		"broker /readyz must report 200 while OpenBao is unsealed and reachable")
 	assert.True(t, happy.body.Healthy, "aggregate broker health must be healthy before seal")
 	assert.True(t, happy.body.Provider.Healthy, "provider component must be healthy before seal")
 	assert.Empty(t, happy.body.Provider.Reason)
@@ -391,11 +395,11 @@ func TestUS6_OpenBaoBroker_Healthz_SealedThenRecovered(t *testing.T) {
 
 	sealed := doGETJSON[brokerHealthJSON](t, healthURL)
 	assert.Equal(t, http.StatusServiceUnavailable, sealed.status,
-		"broker /healthz must report 503 immediately after OpenBao is sealed")
+		"broker /readyz must report 503 immediately after OpenBao is sealed")
 	assert.False(t, sealed.body.Healthy, "aggregate broker health must be unhealthy when sealed")
 	assert.False(t, sealed.body.Provider.Healthy, "provider component must be unhealthy when sealed")
 	assert.Equal(t, "server sealed", sealed.body.Provider.Reason,
-		"broker /healthz must surface the operator-readable 'server sealed' reason")
+		"broker /readyz must surface the operator-readable 'server sealed' reason")
 
 	unsealCtx, unsealCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer unsealCancel()
@@ -405,30 +409,30 @@ func TestUS6_OpenBaoBroker_Healthz_SealedThenRecovered(t *testing.T) {
 
 	recovered := doGETJSON[brokerHealthJSON](t, healthURL)
 	assert.Equal(t, http.StatusOK, recovered.status,
-		"broker /healthz must recover to 200 once OpenBao is unsealed and ready")
+		"broker /readyz must recover to 200 once OpenBao is unsealed and ready")
 	assert.True(t, recovered.body.Healthy, "aggregate broker health must recover after unseal")
 	assert.True(t, recovered.body.Provider.Healthy, "provider component must recover after unseal")
 	assert.Empty(t, recovered.body.Provider.Reason)
 }
 
-// TestUS6_OpenBaoBroker_Healthz_TokenRevoked (T145 / V-F3) is the
+// TestUS6_OpenBaoBroker_Readyz_TokenRevoked (T145 / V-F3) is the
 // broker-boundary expression of the out-of-band token revocation drill
-// that US6's /healthz surface must observe. The sibling test
+// that US6's /readyz surface must observe. The sibling test
 // TestUS7_OpenBaoBroker_TokenRevokedThenRecovered already verifies the
 // secret-fetch path flips to 503 when the provider's token is revoked;
 // this test closes the R4 V-F3 gap by asserting the same transition is
-// visible on the aggregate /healthz endpoint that the readiness probe
-// hits.
+// visible on the aggregate /readyz endpoint that the kubelet readiness
+// probe hits.
 //
 // Scenario:
 //  1. Boot the broker with a revocable child token (child of the root
 //     token, TTL=1h, renewable) written to a file-backed token source.
-//  2. Assert /healthz returns 200 with provider.healthy=true and no
+//  2. Assert /readyz returns 200 with provider.healthy=true and no
 //     reason, confirming the happy path before the degradation.
 //  3. Revoke the token by accessor through the OpenBao root client —
 //     the same mechanism `bao token revoke-accessor` uses, but driven
 //     through the Go SDK so we do not shell out to the container.
-//  4. Poll /healthz via require.Eventually until it flips to 503 with a
+//  4. Poll /readyz via require.Eventually until it flips to 503 with a
 //     provider.reason that matches the documented revocation-class
 //     contract in specs/008-openbao-provider/contracts/provider-interface.md
 //     (currently "auth token invalid"). The regex is kept loose so that
@@ -439,7 +443,7 @@ func TestUS6_OpenBaoBroker_Healthz_SealedThenRecovered(t *testing.T) {
 // Tight WithReauthBackoff is used so the lifecycle watcher observes the
 // revocation inside a few hundred milliseconds, keeping the test well
 // under the 10s Eventually budget in CI.
-func TestUS6_OpenBaoBroker_Healthz_TokenRevoked(t *testing.T) {
+func TestUS6_OpenBaoBroker_Readyz_TokenRevoked(t *testing.T) {
 	oe := newOpenBaoTestEnv(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -478,11 +482,11 @@ func TestUS6_OpenBaoBroker_Healthz_TokenRevoked(t *testing.T) {
 	t.Cleanup(func() { _ = provider.Close() })
 
 	env := setupOpenBaoBrokerEnv(t, provider, oe)
-	healthURL := env.broker.brokerURL + "/healthz"
+	healthURL := env.broker.brokerURL + "/readyz"
 
 	happy := doGETJSON[brokerHealthJSON](t, healthURL)
 	assert.Equal(t, http.StatusOK, happy.status,
-		"broker /healthz must report 200 while the child token is still valid")
+		"broker /readyz must report 200 while the child token is still valid")
 	assert.True(t, happy.body.Healthy,
 		"aggregate broker health must be healthy before revocation")
 	assert.True(t, happy.body.Provider.Healthy,
@@ -520,11 +524,11 @@ func TestUS6_OpenBaoBroker_Healthz_TokenRevoked(t *testing.T) {
 		}
 		return revokedReasonRE.MatchString(resp.body.Provider.Reason)
 	}, 10*time.Second, 200*time.Millisecond,
-		"broker /healthz must flip to 503 with a revocation-class provider.reason after token revocation (last status=%d, last reason=%q)",
+		"broker /readyz must flip to 503 with a revocation-class provider.reason after token revocation (last status=%d, last reason=%q)",
 		lastStatus, lastReason)
 }
 
-// brokerHealthJSON is a test-only mirror of the broker's /healthz JSON shape.
+// brokerHealthJSON is a test-only mirror of the broker's /readyz JSON shape.
 // We intentionally decode only the fields we assert on; extra fields (audit,
 // sessionManager, clientAdmin) are allowed to drift without breaking this
 // test as long as the provider branch keeps its contract.
@@ -578,17 +582,17 @@ func TestUS7_OpenBaoBroker_DegradedProvider_HTTP503(t *testing.T) {
 		"broker HTTP boundary must surface 503 once the OpenBao dependency is unavailable")
 }
 
-// TestUS1_OpenBaoBroker_BadKVMount_HealthzReports503 (T111 / R2-H5)
+// TestUS1_OpenBaoBroker_BadKVMount_ReadyzReports503 (T111 / R2-H5)
 // asserts that when the broker is configured with a KV mount that does not
-// exist on the OpenBao server, `/healthz` surfaces the misconfiguration at
-// the aggregate broker health endpoint — the same endpoint that the
-// readiness probe hits. Mount mismatch is a misconfiguration (FR-011) and
-// must NOT be classified as "secret not found" on a downstream secret
-// request; reporting it on `/healthz` gives operators actionable feedback
-// without any caller traffic.
+// exist on the OpenBao server, `/readyz` surfaces the misconfiguration at
+// the aggregate broker readiness endpoint — the kubelet readiness probe
+// target. Mount mismatch is a misconfiguration (FR-011) and must NOT be
+// classified as "secret not found" on a downstream secret request;
+// reporting it on `/readyz` gives operators actionable feedback without
+// any caller traffic.
 //
 // Phase 20 / AGE-413 (FR-060 Full-method enum addendum, Table A row 6
-// applied to kv-mount-missing): the public `/healthz` Reason surface is
+// applied to kv-mount-missing): the public `/readyz` Reason surface is
 // the canonical FR-060 closed-enum token "server unreachable" — the
 // mount-existence probe issues an HTTP request to the configured KV
 // path, and a 404 / "no handler for route" body is a non-200 response
@@ -597,10 +601,10 @@ func TestUS7_OpenBaoBroker_DegradedProvider_HTTP503(t *testing.T) {
 // `openbao.health.kv_mount_missing` zap log record's `mount` field and
 // the OTel counter's `reason="kv_mount_missing"` attribute — pinned by
 // the unit-level `TestHealth_KVMountMissing_ReturnsUnhealthyWithReason`).
-// The HTTP `/healthz` body is intentionally the closed-enum token so
+// The HTTP `/readyz` body is intentionally the closed-enum token so
 // operators and autoscalers read a stable, known vocabulary off the
-// broker's health surface.
-func TestUS1_OpenBaoBroker_BadKVMount_HealthzReports503(t *testing.T) {
+// broker's readiness surface.
+func TestUS1_OpenBaoBroker_BadKVMount_ReadyzReports503(t *testing.T) {
 	oe := newOpenBaoTestEnv(t)
 
 	const missingMount = "missing-mount"
@@ -621,12 +625,12 @@ func TestUS1_OpenBaoBroker_BadKVMount_HealthzReports503(t *testing.T) {
 
 	env := setupOpenBaoBrokerEnv(t, provider, oe)
 
-	resp, err := http.Get(env.broker.brokerURL + "/healthz")
+	resp, err := http.Get(env.broker.brokerURL + "/readyz")
 	require.NoError(t, err)
 	defer resp.Body.Close()
 
 	assert.Equal(t, http.StatusServiceUnavailable, resp.StatusCode,
-		"broker /healthz must surface 503 when provider.openbao.kv_mount is missing on the server")
+		"broker /readyz must surface 503 when provider.openbao.kv_mount is missing on the server")
 
 	bodyBytes, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
@@ -642,12 +646,12 @@ func TestUS1_OpenBaoBroker_BadKVMount_HealthzReports503(t *testing.T) {
 	assert.False(t, body.Healthy, "aggregate health must report unhealthy")
 	assert.False(t, body.Provider.Healthy, "provider health must report unhealthy")
 	assert.Equal(t, "server unreachable", body.Provider.Reason,
-		"Reason on the broker /healthz surface must be the canonical FR-060 "+
+		"Reason on the broker /readyz surface must be the canonical FR-060 "+
 			"\"server unreachable\" enum token — Table A row 6 semantic applied "+
 			"to kv-mount-missing per Phase 20 / AGE-413; specific missing-mount "+
 			"name %q remains observable via the openbao.health.kv_mount_missing "+
 			"zap log + OTel counter reason=kv_mount_missing attribute (pinned at "+
-			"the unit level, not the /healthz surface)",
+			"the unit level, not the /readyz surface)",
 		missingMount)
 }
 

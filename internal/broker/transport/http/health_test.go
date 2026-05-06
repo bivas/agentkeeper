@@ -26,8 +26,8 @@ func (m *healthMockService) Health(_ context.Context) domain.HealthReport {
 	return m.report
 }
 
-func doHealthz(handler http.Handler) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+func doRequest(handler http.Handler, path string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodGet, path, nil)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 	return w
@@ -41,12 +41,74 @@ type healthResponse struct {
 	Audit          healthDetailResp `json:"audit"`
 }
 
+type livenessResp struct {
+	Status string `json:"status"`
+}
+
 type healthDetailResp struct {
 	Healthy bool   `json:"healthy"`
 	Reason  string `json:"reason,omitempty"`
 }
 
-func TestHealthHandler_AllHealthy_200(t *testing.T) {
+// TestHealthHandler_Liveness_AlwaysHealthy_200 verifies that /healthz is
+// a lightweight liveness probe — it returns 200 OK regardless of
+// upstream-dependency state because the kubelet uses /healthz to decide
+// whether to RESTART the pod (not whether to route traffic).
+// (010-kind-up-dev Phase 8 T113 carry-forward fix #1.)
+func TestHealthHandler_Liveness_AlwaysHealthy_200(t *testing.T) {
+	cases := []struct {
+		name   string
+		report domain.HealthReport
+	}{
+		{
+			name: "all_healthy",
+			report: domain.HealthReport{
+				Healthy:        true,
+				SessionManager: domain.HealthDetail{Healthy: true},
+				ClientAdmin:    domain.HealthDetail{Healthy: true},
+				Provider:       domain.HealthDetail{Healthy: true},
+				Audit:          domain.HealthDetail{Healthy: true},
+			},
+		},
+		{
+			name: "session_unhealthy",
+			report: domain.HealthReport{
+				Healthy:        false,
+				SessionManager: domain.HealthDetail{Healthy: false, Reason: "connection refused"},
+				ClientAdmin:    domain.HealthDetail{Healthy: true},
+				Provider:       domain.HealthDetail{Healthy: true},
+				Audit:          domain.HealthDetail{Healthy: true},
+			},
+		},
+		{
+			name: "audit_unhealthy",
+			report: domain.HealthReport{
+				Healthy:        false,
+				SessionManager: domain.HealthDetail{Healthy: true},
+				ClientAdmin:    domain.HealthDetail{Healthy: true},
+				Provider:       domain.HealthDetail{Healthy: true},
+				Audit:          domain.HealthDetail{Healthy: false, Reason: "audit writer unhealthy"},
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := &healthMockService{report: tc.report}
+			h := NewHealthHandler(svc, zap.NewNop())
+			r := newTestHealthRouter(svc, h)
+
+			w := doRequest(r, "/healthz")
+
+			assert.Equal(t, http.StatusOK, w.Code,
+				"/healthz MUST be 200 even when dependencies are unhealthy (liveness ≠ readiness)")
+			var resp livenessResp
+			require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
+			assert.Equal(t, "alive", resp.Status)
+		})
+	}
+}
+
+func TestReadinessHandler_AllHealthy_200(t *testing.T) {
 	svc := &healthMockService{
 		report: domain.HealthReport{
 			Healthy:        true,
@@ -58,7 +120,7 @@ func TestHealthHandler_AllHealthy_200(t *testing.T) {
 	}
 	h := NewHealthHandler(svc, zap.NewNop())
 	r := newTestHealthRouter(svc, h)
-	w := doHealthz(r)
+	w := doRequest(r, "/readyz")
 
 	assert.Equal(t, http.StatusOK, w.Code)
 
@@ -71,7 +133,7 @@ func TestHealthHandler_AllHealthy_200(t *testing.T) {
 	assert.True(t, resp.Audit.Healthy)
 }
 
-func TestHealthHandler_SessionManagerUnhealthy_503(t *testing.T) {
+func TestReadinessHandler_SessionManagerUnhealthy_503(t *testing.T) {
 	svc := &healthMockService{
 		report: domain.HealthReport{
 			Healthy:        false,
@@ -83,7 +145,7 @@ func TestHealthHandler_SessionManagerUnhealthy_503(t *testing.T) {
 	}
 	h := NewHealthHandler(svc, zap.NewNop())
 	r := newTestHealthRouter(svc, h)
-	w := doHealthz(r)
+	w := doRequest(r, "/readyz")
 
 	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
 
@@ -95,7 +157,7 @@ func TestHealthHandler_SessionManagerUnhealthy_503(t *testing.T) {
 	assert.True(t, resp.ClientAdmin.Healthy)
 }
 
-func TestHealthHandler_ClientAdminUnhealthy_503(t *testing.T) {
+func TestReadinessHandler_ClientAdminUnhealthy_503(t *testing.T) {
 	svc := &healthMockService{
 		report: domain.HealthReport{
 			Healthy:        false,
@@ -107,7 +169,7 @@ func TestHealthHandler_ClientAdminUnhealthy_503(t *testing.T) {
 	}
 	h := NewHealthHandler(svc, zap.NewNop())
 	r := newTestHealthRouter(svc, h)
-	w := doHealthz(r)
+	w := doRequest(r, "/readyz")
 
 	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
 
@@ -118,7 +180,7 @@ func TestHealthHandler_ClientAdminUnhealthy_503(t *testing.T) {
 	assert.Equal(t, "timeout", resp.ClientAdmin.Reason)
 }
 
-func TestHealthHandler_ProviderUnhealthy_503(t *testing.T) {
+func TestReadinessHandler_ProviderUnhealthy_503(t *testing.T) {
 	svc := &healthMockService{
 		report: domain.HealthReport{
 			Healthy:        false,
@@ -130,7 +192,7 @@ func TestHealthHandler_ProviderUnhealthy_503(t *testing.T) {
 	}
 	h := NewHealthHandler(svc, zap.NewNop())
 	r := newTestHealthRouter(svc, h)
-	w := doHealthz(r)
+	w := doRequest(r, "/readyz")
 
 	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
 
@@ -140,7 +202,7 @@ func TestHealthHandler_ProviderUnhealthy_503(t *testing.T) {
 	assert.False(t, resp.Provider.Healthy)
 }
 
-func TestHealthHandler_AuditUnhealthy_503(t *testing.T) {
+func TestReadinessHandler_AuditUnhealthy_503(t *testing.T) {
 	svc := &healthMockService{
 		report: domain.HealthReport{
 			Healthy:        false,
@@ -152,7 +214,7 @@ func TestHealthHandler_AuditUnhealthy_503(t *testing.T) {
 	}
 	h := NewHealthHandler(svc, zap.NewNop())
 	r := newTestHealthRouter(svc, h)
-	w := doHealthz(r)
+	w := doRequest(r, "/readyz")
 
 	assert.Equal(t, http.StatusServiceUnavailable, w.Code)
 
