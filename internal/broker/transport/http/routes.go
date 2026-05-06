@@ -26,8 +26,8 @@ func NewRouterWithHealth(service domain.BrokerService, healthHandler *HealthHand
 	r.Post("/v1/secrets/access", handler.SecretAccess)
 
 	if healthHandler != nil {
-		r.Get("/healthz", healthHandler.HealthCheck)
-		r.Get("/readyz", healthHandler.HealthCheck)
+		r.Get("/healthz", healthHandler.Liveness)
+		r.Get("/readyz", healthHandler.Readiness)
 	}
 
 	return r

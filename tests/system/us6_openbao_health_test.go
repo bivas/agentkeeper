@@ -103,8 +103,10 @@ func TestUS6_Health_SealedThenRecovered(t *testing.T) {
 
 // TestUS6_Health_TokenRevoked covers US6 AC-3 (T095 / V3): once the broker's
 // OpenBao auth token is revoked out-of-band, the provider's health check must
-// surface an `auth token invalid` failure so the broker's /healthz endpoint
-// can report SUS rather than silently serve requests that will fail.
+// surface an `auth token invalid` failure so the broker's /readyz endpoint
+// can report SUS rather than silently serve requests that will fail. (/healthz
+// is the kubelet liveness probe target and stays 200 regardless — the
+// dependency-aware aggregation lives on /readyz; see Phase 8 T113 fix #1.)
 func TestUS6_Health_TokenRevoked(t *testing.T) {
 	env := newOpenBaoTestEnv(t)
 
@@ -155,7 +157,7 @@ func TestUS6_Health_TokenRevoked(t *testing.T) {
 // given up and entered the degraded state, HealthWithContext() must report
 // the SAME reason Get() implicitly does ("auth token invalid"), not a
 // downstream network / auth reason. If it reports anything else, operators
-// and autoscalers observing only /healthz will not see that every /secrets/*
+// and autoscalers observing only /readyz will not see that every /secrets/*
 // call is already short-circuiting to ErrProviderUnavailable, and the
 // provider is effectively a silent zombie.
 //

@@ -70,28 +70,29 @@ main() {
     start_forward session-manager "${KIND_PORT_SESSION}" 8082
     start_forward client-auditor  "${KIND_PORT_AUDITOR}" 8088
 
-    # Wait for any single child to exit. If it exits non-zero, name it
-    # and propagate the failure (contract: any port-forward failure ->
-    # exit 1 with diagnostic on stderr).
-    local first_pid first_status=0
-    if first_pid=$(wait -n -p first_pid 2>/dev/null); then
-        first_status=$?
-    else
-        # `wait -n -p` is bash >= 5.1; fall back to plain `wait` which
-        # blocks until the next child terminates. Older bash returns
-        # the status of that child via $? on resume.
-        wait -n || first_status=$?
+    # Block until any single child exits, then propagate.
+    # IMPORTANT: `wait -n` MUST run in the current shell — wrapping it
+    # inside `$(...)` runs it in a subshell that has no children of its
+    # own, so wait returns immediately with status 0 and the supervisor
+    # exits before any port-forward has bound (Phase 8 / T113
+    # carry-forward fix #4 — this caused US-1 to fail the /healthz
+    # port-forward step within ~3s).
+    #
+    # `wait -n` (bash >= 4.3) blocks until the next child completes and
+    # returns that child's exit status. SIGINT/SIGTERM interrupts wait
+    # and yields status >= 128, in which case the trap above has
+    # already torn the children down; we exit 0 (the documented clean
+    # Ctrl-C path). Any other early exit by a port-forward child is a
+    # failure per the file-level contract.
+    local first_status=0
+    wait -n || first_status=$?
+
+    if (( first_status >= 128 )); then
+        exit 0
     fi
 
-    if (( first_status != 0 )); then
-        echo "kind-port-forward: a child kubectl port-forward exited with ${first_status}" >&2
-        exit 1
-    fi
-
-    # Normal Ctrl-C path: a child won't exit cleanly, the trap handles
-    # propagation, and `wait` returns 130 (SIGINT). Treat that as
-    # success.
-    exit 0
+    echo "kind-port-forward: a child kubectl port-forward exited with status ${first_status}" >&2
+    exit 1
 }
 
 main "$@"

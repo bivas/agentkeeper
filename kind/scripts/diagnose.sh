@@ -51,7 +51,28 @@ diagnose_pod() {
     fi
 
     # 1. CrashLoopBackOff (highest specificity — outranks "Waiting").
-    if echo "${pod_json}" | grep -q 'CrashLoopBackOff'; then
+    #
+    # The literal `CrashLoopBackOff` substring only appears in
+    # containerStatuses[].state.waiting.reason while kubelet is in the
+    # backoff sleep window between restart attempts. During the brief
+    # *running* window between two crashes, the pod's
+    # containerStatuses[].state.running.startedAt is populated and the
+    # `CrashLoopBackOff` token is absent — but the pod's
+    # `restartCount` increments monotonically and is durable evidence
+    # of a crashing container regardless of which lifecycle state the
+    # container is currently in. Without this fallback, the next branch
+    # (`phase: Running` → `networkpolicy-drop`) fires during that brief
+    # window and diagnose misclassifies a true crashloop as a network
+    # drop — the exact race surfaced by the Phase 5 → Phase 6
+    # carry-forward known issue (US-3 `diagnostic_crashloop` flake;
+    # 010-kind-up-dev / Phase 8 / T113 fix #2).
+    #
+    # diagnose_pod is only invoked when wait.sh's `kubectl wait` already
+    # failed (the pod is NOT Ready), so a non-zero `restartCount` is a
+    # strong signal that the workload is mid-crashloop rather than
+    # suffering a NetworkPolicy drop on a stable Ready pod.
+    if echo "${pod_json}" | grep -q 'CrashLoopBackOff' \
+        || echo "${pod_json}" | grep -Eq '"restartCount":[[:space:]]*[1-9]'; then
         class="crashloop"
         next_cmd="kubectl --context ${context} -n ${namespace} logs ${pod_name} --previous"
     # 2. Image-pull failures.
