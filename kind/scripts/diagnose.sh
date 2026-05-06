@@ -66,20 +66,29 @@ diagnose_pod() {
             next_cmd="kubectl --context ${context} -n ${namespace} describe pod ${pod_name}"
         fi
     # 3. Pending state — narrow further into pending-pvc / missing-secret.
+    #    Pod-event evidence (`kubectl describe pod`) is the source of
+    #    truth here; the pod JSON alone does not carry the FailedMount
+    #    / FailedScheduling text. The regexes below are deliberately
+    #    case-insensitive (`grep -Ei`) and accept both
+    #    `[Ss]ecret "name" not found` (kubelet ≥1.29 lowercase form,
+    #    asserted by tests/system/kind/us3_kind_wait_recovery_test.go)
+    #    AND the older capital-S form so we don't break on a kubelet
+    #    upgrade. T081 (US-3 implementation) hardened these regexes
+    #    when the failing-test gate surfaced the case mismatch.
     elif echo "${pod_json}" | grep -q '"phase": *"Pending"'; then
         local events
         events=$(kubectl --context "${context}" -n "${namespace}" \
             describe pod "${pod_name}" 2>/dev/null || true)
-        if echo "${events}" | grep -Eq 'no such Secret|MountVolume\.SetUp failed.*Secret'; then
+        if echo "${events}" | grep -Eqi 'no such secret|MountVolume\.SetUp failed.*secret|secret\s+"[^"]+"\s+not\s+found|references? non-existent secret'; then
             class="missing-secret"
             local secret
-            secret=$(echo "${events}" | grep -Eo 'secret "[^"]+"' | head -1 | sed 's/secret "\(.*\)"/\1/')
+            secret=$(echo "${events}" | grep -Eoi 'secret "[^"]+"' | head -1 | sed -E 's/[Ss]ecret "(.*)"/\1/')
             if [[ -n "${secret}" ]]; then
                 next_cmd="kubectl --context ${context} -n ${namespace} get secret ${secret}"
             else
                 next_cmd="kubectl --context ${context} -n ${namespace} get secret"
             fi
-        elif echo "${events}" | grep -Eq 'persistentvolumeclaim|unbound immediate PersistentVolumeClaims|no PersistentVolumes'; then
+        elif echo "${events}" | grep -Eqi 'persistentvolumeclaim|unbound immediate PersistentVolumeClaims|no PersistentVolumes|no persistent volumes? available|provisioning failed'; then
             class="pending-pvc"
             next_cmd="kubectl --context ${context} -n ${namespace} get pvc"
         else

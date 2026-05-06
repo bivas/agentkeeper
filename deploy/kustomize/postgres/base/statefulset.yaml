@@ -22,6 +22,21 @@ spec:
           envFrom:
             - secretRef:
                 name: postgres-credentials
+          env:
+            # postgres:18-alpine's docker-entrypoint refuses to initdb
+            # at /var/lib/postgresql/data when that path is itself a
+            # mount point (it sees the empty mount as "PostgreSQL data
+            # in unused mount/volume" — see docker-library/postgres#1259
+            # and the postgres 18 release notes). Pin PGDATA one level
+            # below the PVC mount so the entrypoint owns a real
+            # subdirectory and initdb can run on the empty fresh PVC.
+            # This is the recommended workaround in the postgres image
+            # docs and keeps the pre-18 mount layout (data PVC at
+            # /var/lib/postgresql/data) so existing manifests, the
+            # initdb-configmap mount, and host-path expectations are
+            # unchanged.
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
           ports:
             - containerPort: 5432
               name: postgres
