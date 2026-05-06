@@ -617,7 +617,7 @@ gate.
 
 ### Tests for User Story 4 ⚠️
 
-- [ ] T090 [P] [US4] Add failing system test
+- [X] T090 [P] [US4] Add failing system test
   `tests/system/kind/us4_kind_down_idempotent_test.go`
   (`//go:build kind`): bring up an isolated cluster (test-specific
   `KIND_CLUSTER_NAME` to avoid clobbering the contributor's),
@@ -629,12 +629,20 @@ gate.
 
 ### Implementation for User Story 4
 
-- [ ] T091 [US4] Run T090; if the second `kind-down` exits non-zero
+- [X] T091 [US4] Run T090; if the second `kind-down` exits non-zero
   (i.e., the recipe in T019 doesn't catch the "cluster not found"
   case as success), edit the `kind-down` recipe (or its delegated
   helper) to filter the `kind delete cluster` error and emit the
   canonical no-op line on stderr-quiet stdout (FR-008;
   `make-target-contract.md` §kind-down).
+  **Outcome (Phase 6 / AGE-35):** No recipe change required. The
+  `kind-down` recipe shipped in Phase 3 (T019) already routes the
+  "cluster absent" case through a `kind get clusters | grep -qx`
+  precheck that emits the canonical no-op line on stdout and exits
+  0 without invoking `kind delete cluster`, so T090's idempotency
+  assertion passes against the existing implementation. This task
+  is closed as a verification-only step — the test added in T090 is
+  the durable gate.
 
 **Checkpoint**: User Story 4 is independently testable.
 
