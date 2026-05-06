@@ -14,6 +14,13 @@ spec:
     metadata:
       labels:
         app: postgres
+    # DEV-ONLY (FR-042) — pod-level securityContext is intentionally
+    # absent. The postgres:18-alpine image's initdb step needs to chown
+    # /var/lib/postgresql/data before dropping privilege; tightening
+    # `runAsNonRoot=true` / `runAsUser` / `runAsGroup` at the pod level
+    # breaks the init flow on a fresh PVC. The `agentkeeper.io/dev-only:
+    # "true"` label remains the static separation signal so production
+    # paths cannot consume this manifest. (Cycle 1 / Finding 15 / QR-L4.)
     spec:
       containers:
         - name: postgres

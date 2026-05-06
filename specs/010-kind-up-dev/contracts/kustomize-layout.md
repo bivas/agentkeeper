@@ -51,7 +51,7 @@ deploy/kustomize/
 │           └── overlay-rendered.golden.yaml  # REGENERATED in same change (FR-027)
 ├── postgres/                               # NEW — DEV-only data plane (FR-040)
 │   └── base/
-│       ├── kustomization.yaml              # + commonLabels: agentkeeper.io/dev-only: "true"
+│       ├── kustomization.yaml              # + Kustomize-v5 `labels:` form — agentkeeper.io/dev-only: "true" (metadata-only, no selector propagation)
 │       ├── statefulset.yaml                # postgres:18-alpine, replicas: 1
 │       ├── service.yaml
 │       ├── initdb-configmap.yaml           # mounts /docker-entrypoint-initdb.d/01-create-admin-db.sh
@@ -59,12 +59,15 @@ deploy/kustomize/
 └── dev/                                    # NEW — Kind aggregation overlay
     ├── db-secrets/
     │   └── base/
-    │       ├── kustomization.yaml          # + commonLabels: agentkeeper.io/dev-only: "true"
+    │       ├── kustomization.yaml          # + Kustomize-v5 `labels:` form — agentkeeper.io/dev-only: "true"
     │       ├── client-admin-db.yaml        # Secret: client-admin-db (FR-041)
     │       └── session-manager-db.yaml     # Secret: session-manager-db (FR-041)
     └── kind/
-        ├── kustomization.yaml              # composes 5 bases + db-secrets; patches per-service ConfigMaps
-        └── auditor-config-patch.yaml       # injects auditor.base_url into per-service ConfigMaps (FR-060)
+        ├── kustomization.yaml              # composes 5 bases + db-secrets; configMapGenerator+behavior:merge for per-service ConfigMaps
+        └── configs/                        # per-service config.yaml overlays (full re-render with `auditor:` block)
+            ├── client-admin-config.yaml
+            ├── session-manager-config.yaml
+            └── secret-broker-config.yaml
 ```
 
 ---
@@ -171,7 +174,8 @@ ingress rules — are satisfied.)
 
 Implementers SHOULD prefer adding the labels directly into the per-base
 `deployment.yaml` `spec.template.metadata.labels` map (simplest; no
-patch/overlay needed) over a `commonLabels` Kustomize directive
+patch/overlay needed) over a top-level `labels:` (or the deprecated
+`commonLabels`) Kustomize directive with `includeSelectors: true`
 (which would also propagate to selectors and break label-selector
 backward compatibility).
 
@@ -196,8 +200,14 @@ spec:
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: agentkeeper
-commonLabels:
-  agentkeeper.io/dev-only: "true"   # CISO-visible signal — production paths MUST NOT consume this overlay
+# `labels` (Kustomize v5) replaces the deprecated `commonLabels`. Each
+# entry's `pairs` map is applied to every emitted resource;
+# `includeSelectors: false` scopes it to metadata only so existing
+# label-selector backward compatibility is preserved.
+labels:
+  - includeSelectors: false
+    pairs:
+      agentkeeper.io/dev-only: "true"   # CISO-visible signal — production paths MUST NOT consume this overlay
 resources:
   - ../../postgres/base
   - ../../client-auditor/base
@@ -205,28 +215,26 @@ resources:
   - ../../session-manager/base
   - ../../secret-broker/base
   - ../db-secrets/base
-patches:
-  - path: auditor-config-patch.yaml
-    target:
-      kind: ConfigMap
-      labelSelector: app in (client-admin, session-manager, secret-broker)
-```
-
-```yaml
-# deploy/kustomize/dev/kind/auditor-config-patch.yaml
-# Strategic-merge patch — appends the auditor block to each calling
-# service's config.yaml without rewriting the file. Kustomize handles
-# the merge per its ConfigMap.data merge semantics.
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: PLACEHOLDER  # replaced by Kustomize per-target
-data:
-  config.yaml: |
-    auditor:
-      base_url: "http://client-auditor.agentkeeper.svc.cluster.local:8088"
-      timeout: "5s"
-      max_attempts: 4
+# Modern Kustomize v5 `configMapGenerator` + `behavior: merge` shape
+# (preferred per §4 Note option 1). The per-service overlay file
+# under configs/ holds the full re-rendered config.yaml with the
+# auditor block appended — kustomize merges the new value over the
+# base ConfigMap.data.config.yaml key.
+generatorOptions:
+  disableNameSuffixHash: true
+configMapGenerator:
+  - name: client-admin-config
+    behavior: merge
+    files:
+      - config.yaml=configs/client-admin-config.yaml
+  - name: session-manager-config
+    behavior: merge
+    files:
+      - config.yaml=configs/session-manager-config.yaml
+  - name: secret-broker-config
+    behavior: merge
+    files:
+      - config.yaml=configs/secret-broker-config.yaml
 ```
 
 **Note**: Kustomize's strategic-merge semantics for ConfigMap.data
@@ -234,18 +242,21 @@ fully replace the matched key (`config.yaml`) rather than append. If
 the per-base ConfigMap.data.config.yaml is the only key, the simplest
 correct shape is one of:
 
-1. Use a `configMapGenerator` in the overlay that merges
-   `behavior: merge` against the per-base ConfigMap (preferred —
-   Kustomize handles the YAML merge).
-2. Author one patch per service with the **full** `data.config.yaml`
-   value re-rendered with the `auditor:` block appended (more
-   verbose but explicit).
+1. **Preferred** — `configMapGenerator` in the overlay with
+   `behavior: merge` against the per-base ConfigMap (the Kustomize-v5
+   modernised shape; the example above ships this form).
+2. The modern `patches:` + `target:` selector shape with the full
+   `data.config.yaml` re-rendered per service (Kustomize-v5
+   canonical form for resource patches; verbose but explicit).
+   `patchesStrategicMerge:` is the legacy v4 form and MUST NOT be
+   used in new overlays — `patches:` + `target:` is the canonical
+   v5 replacement.
 
-The implementer chooses; both shapes satisfy the contract that the
-final `client-admin-config`, `session-manager-config`, and
-`secret-broker-config` ConfigMaps in the rendered overlay carry the
-`auditor:` YAML block. The system test
-`tests/system/kind/us1_kind_up_smoke_test.go` MUST assert the
+The implementer chooses between options 1 and 2; both shapes satisfy
+the contract that the final `client-admin-config`,
+`session-manager-config`, and `secret-broker-config` ConfigMaps in
+the rendered overlay carry the `auditor:` YAML block. The system
+test `tests/system/kind/us1_kind_up_smoke_test.go` MUST assert the
 post-render ConfigMap shape so the choice is verifiable.
 
 ---
@@ -277,8 +288,13 @@ make kustomize-regenerate
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: agentkeeper
-commonLabels:
-  agentkeeper.io/dev-only: "true"
+# `labels` (Kustomize v5) replaces the deprecated `commonLabels` —
+# the dev-only signal is metadata-only so production overlays cannot
+# accidentally consume this base.
+labels:
+  - includeSelectors: false
+    pairs:
+      agentkeeper.io/dev-only: "true"
 resources:
   - statefulset.yaml
   - service.yaml
@@ -420,7 +436,7 @@ The `agentkeeper.io/dev-only: "true"` label on:
 - `client-admin-db` Secret
 - `session-manager-db` Secret
 - `postgres` StatefulSet + Service
-- the `dev/kind/` aggregation overlay (via `commonLabels`)
+- the `dev/kind/` aggregation overlay (via the Kustomize-v5 `labels:` form)
 
 is the static invariant that production deployments MUST NOT consume
 these resources. A future operator (FR-081 / AGE-10) will add a

@@ -25,10 +25,18 @@ package system
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
@@ -201,6 +209,155 @@ func TestUS2_AuditHTTPSink_FlowsThroughCentralAuditor(t *testing.T) {
 		return preCount >= 3 && postCount >= 1
 	}, 30*time.Second, 250*time.Millisecond,
 		"auditor's JSONL MUST contain both pre-restart (>=3) and post-restart (>=1) events (SC-003 / Q2=A)")
+}
+
+// TestUS2_AuditHTTPSink_RequestIDRoundTrip — T136 catching test for
+// FR-061 / Finding 1 (companion to QR-L5 / Finding 16). Asserts the
+// `X-Agentkeeper-Request-Id` header on the broker→auditor POST equals
+// the FileWriter-assigned event.id stored locally by the broker's
+// primary file sink. Pre-T120 the http_sink reset event.ID to "" before
+// the retry loop consumed it — leaving the wire header empty;
+// pre-T121 the multi-auditor handed Event{ID: ""} to secondaries
+// (FileWriter mutates a copy). Both fixes are required to turn this
+// test green.
+//
+// Implementation: a small reverse-proxy `httptest.Server` captures the
+// `X-Agentkeeper-Request-Id` header and forwards each POST to the
+// real `client-auditor:latest` container (so the auditor's persisted
+// JSONL still anchors the assertion that the auditor accepted the
+// event). After the round-trip the broker's local JSONL is parsed for
+// the FileWriter-assigned ID, then we assert the captured header
+// matches.
+func TestUS2_AuditHTTPSink_RequestIDRoundTrip(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+
+	auditorC, err := auditorcontainer.Start(ctx, t)
+	if err != nil {
+		t.Skipf("client-auditor:latest not available; run `make docker-build-auditor` first (%v)", err)
+	}
+	t.Cleanup(func() { _ = auditorC.Close(context.Background()) })
+
+	auditorURL, err := url.Parse(auditorC.BaseURL())
+	require.NoError(t, err)
+
+	var capMu sync.Mutex
+	var captured []string
+	proxy := httputil.NewSingleHostReverseProxy(auditorURL)
+	proxy.ModifyResponse = func(resp *http.Response) error { return nil }
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/events" && r.Method == http.MethodPost {
+			capMu.Lock()
+			captured = append(captured, r.Header.Get("X-Agentkeeper-Request-Id"))
+			capMu.Unlock()
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+
+	logger := zap.NewNop()
+
+	brokerDir := t.TempDir()
+	brokerFile, err := audit.NewFileAuditor(audit.Config{
+		OutputDir:         brokerDir,
+		MaxFileSize:       1 << 30,
+		RotateDayBoundary: false,
+		FsyncPerEvent:     true,
+		DrainTimeout:      5 * time.Second,
+	}, logger)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = brokerFile.Close(context.Background()) })
+
+	brokerHTTP, err := audit.NewHTTPAuditor(audit.HTTPConfig{
+		BaseURL:     srv.URL,
+		Timeout:     5 * time.Second,
+		MaxAttempts: 4,
+		Service:     "secret-broker",
+		Version:     "us2-roundtrip",
+	}, logger)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = brokerHTTP.Close(context.Background()) })
+
+	brokerAuditor, err := audit.NewMultiAuditor(logger, brokerFile, brokerHTTP)
+	require.NoError(t, err)
+
+	corr := "us2-rt-" + time.Now().UTC().Format("150405.000")
+	wr, err := brokerAuditor.Write(ctx, demoEvent("secret-broker", "secret.read", "secret-rt", TargetTypeSecret, corr))
+	require.NoError(t, err, "MultiAuditor write MUST succeed (file durable + http via proxy)")
+	require.NotEmpty(t, wr.ID, "primary FileWriter MUST return a non-empty event id")
+
+	// Wait for the proxy to record at least one POST. The HTTP retry
+	// budget is bounded so a 5 s wall-clock cap keeps the test fast.
+	require.Eventually(t, func() bool {
+		capMu.Lock()
+		defer capMu.Unlock()
+		return len(captured) >= 1
+	}, 5*time.Second, 50*time.Millisecond, "broker MUST POST to the auditor at least once")
+
+	// Read the broker's persisted JSONL and assert the FileWriter-
+	// assigned event.id matches the captured header verbatim. We
+	// match on `.correlation_id == corr` so concurrent test files
+	// don't race the assertion.
+	assertBrokerIDMatchesHeader(t, brokerDir, corr, &capMu, &captured)
+}
+
+// assertBrokerIDMatchesHeader scans the broker's JSONL output, finds
+// the event matching the unique correlation ID we just emitted, and
+// asserts that ID equals the captured X-Agentkeeper-Request-Id header
+// from the proxy. Uses an Eventually-style poll to absorb fsync and
+// rotate-on-write timing.
+func assertBrokerIDMatchesHeader(t *testing.T, brokerDir, corr string, mu *sync.Mutex, captured *[]string) {
+	t.Helper()
+	var brokerID string
+	require.Eventually(t, func() bool {
+		brokerID = readEventIDByCorrelation(t, brokerDir, corr)
+		return brokerID != ""
+	}, 5*time.Second, 50*time.Millisecond, "broker file sink MUST persist the event with the demoEvent correlation_id")
+
+	mu.Lock()
+	snapshot := append([]string(nil), (*captured)...)
+	mu.Unlock()
+
+	assert.Contains(t, snapshot, brokerID,
+		"X-Agentkeeper-Request-Id header captured at the auditor MUST equal the FileWriter-assigned event.id (FR-061 §1 Headers; T120 + T121 catching test)")
+	for _, id := range snapshot {
+		assert.NotEmpty(t, id, "every captured X-Agentkeeper-Request-Id MUST be non-empty (Finding 1a)")
+	}
+}
+
+func readEventIDByCorrelation(t *testing.T, brokerDir, corr string) string {
+	t.Helper()
+	entries, err := os.ReadDir(brokerDir)
+	if err != nil {
+		return ""
+	}
+	for _, ent := range entries {
+		if ent.IsDir() {
+			continue
+		}
+		if !strings.HasSuffix(ent.Name(), ".jsonl") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(brokerDir, ent.Name()))
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(data), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" {
+				continue
+			}
+			var ev audit.Event
+			if err := json.Unmarshal([]byte(line), &ev); err != nil {
+				continue
+			}
+			if ev.CorrelationID == corr {
+				return ev.ID
+			}
+		}
+	}
+	return ""
 }
 
 // demoEvent builds a minimal valid audit.Event for the US-2 demo flow.

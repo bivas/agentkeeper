@@ -174,7 +174,10 @@ func TestUS8_NetworkPolicyRestrictions(t *testing.T) {
 	assert.Equal(t, "broker-client", fromLabels["role"])
 
 	egress := spec["egress"].([]interface{})
-	require.Len(t, egress, 3)
+	// Cycle 1 / Finding 3 / CISO-M1 — broker now egresses to the
+	// client-auditor for FR-064 audit emission, in addition to the
+	// session-manager + client-admin + DNS rules.
+	require.Len(t, egress, 4)
 
 	egressPorts := make(map[int]bool)
 	for _, rule := range egress {
@@ -188,6 +191,7 @@ func TestUS8_NetworkPolicyRestrictions(t *testing.T) {
 	assert.True(t, egressPorts[8082], "egress must allow session-manager port 8082")
 	assert.True(t, egressPorts[8081], "egress must allow client-admin port 8081")
 	assert.True(t, egressPorts[53], "egress must allow DNS port 53")
+	assert.True(t, egressPorts[8088], "egress must allow client-auditor port 8088 (FR-064 / Cycle 1 Finding 3)")
 }
 
 func TestUS8_ServiceExposesPort8080(t *testing.T) {

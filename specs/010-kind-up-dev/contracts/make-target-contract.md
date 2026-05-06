@@ -37,8 +37,22 @@ target.
 | `KIND_PORT_SESSION` | `8082` | env / `make VAR=...` | Host port → session `:8082`. |
 | `KIND_PORT_AUDITOR` | `8088` | env / `make VAR=...` | Host port → auditor `:8088`. |
 
-Invalid value for any variable MUST surface as exit 64 (`EX_USAGE`) with
-a diagnostic that names the offending variable AND its accepted shape.
+Invalid value for any variable MUST surface with a diagnostic that
+names the offending variable AND its accepted shape. The exit code
+is per-mode and matches the shipped `kind/scripts/lib.sh`
+`assert_provider()` semantics:
+
+- **`PROVIDER=openbao`** (the FR-080 follow-up gate): exit `1` with
+  the AGE-7 / FR-082 follow-up diagnostic. FR-080 only requires
+  "clear diagnostic" — the exit code is unrestricted, and `1` is the
+  script-default failure code that `assert_provider()` ships.
+- **`PROVIDER=<other invalid>`** (typo / unsupported): exit `64`
+  (`EX_USAGE`) with the accepted set diagnostic.
+- **All other variables (`KIND_CLUSTER_NAME`, `KB_NAMESPACE`, …)**:
+  exit `64` (`EX_USAGE`) with the accepted shape diagnostic.
+
+(Cycle 1 / Finding 12 / CR-L5 — contract-text alignment to shipped
+code.)
 
 ---
 
@@ -187,7 +201,9 @@ diagnostic block and the named root-cause class for each fixture.
 | Required progress lines | One header line per delegated target: `kind-up: ▶ kind-create` … `kind-up: ✓ kind-create` (or `✗`). |
 
 The orchestration MUST short-circuit on `PROVIDER=openbao` per Decision
-6 — exit 64 with the documented diagnostic before any cluster mutation.
+6 — exit 1 with the documented diagnostic before any cluster mutation
+(matches `assert_provider()` in `kind/scripts/lib.sh`; see Global
+variables block above for the FR-080 exit-code rationale).
 
 ---
 

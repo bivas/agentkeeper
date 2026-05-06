@@ -101,6 +101,8 @@ type HTTPConfig struct {
     MaxAttempts  int           `mapstructure:"max_attempts"`    // default 4
     Backoffs     []time.Duration `mapstructure:"backoffs"`      // default [100ms, 500ms, 2s]; len MUST be MaxAttempts-1
     HTTPClient   *http.Client  `mapstructure:"-"`               // optional override (for tests)
+    Service      string        `mapstructure:"-"`               // build-time const from each cmd/<service>/main.go; populates the <service> segment of the §1 User-Agent header (`agentkeeper-audit/<service>/<version>`); defaults to "unknown"
+    Version      string        `mapstructure:"-"`               // build-time const from each cmd/<service>/main.go; populates the <version> segment of the §1 User-Agent header; defaults to "0.0.0"
 }
 
 // NewHTTPAuditor returns a new HTTP-sink Auditor.
@@ -135,6 +137,13 @@ func (m *MultiAuditor) Write(ctx context.Context, e Event) (WriteResult, error) 
         return WriteResult{}, err  // primary failure propagates — caller's request fails
     }
 
+    // FR-061 — backfill the FileWriter-assigned ID before fanning
+    // out to secondaries. The FileWriter primary mutates a copy of
+    // Event (Go pass-by-value) so the caller's `e` reaches us with
+    // ID == ""; without this backfill the HTTP secondary cannot
+    // emit `X-Agentkeeper-Request-Id` per §1 Headers.
+    e.ID = primary.ID
+
     for i := 1; i < len(m.sinks); i++ {
         if _, err := m.sinks[i].Write(ctx, e); err != nil {
             m.logger.Warn("audit.multi.sink_failure",
@@ -167,11 +176,16 @@ to fall back through the file sink on a future feature). Returns the
 
 ### `Health`
 
-`Health` returns a `HealthStatus` whose `Healthy` field is the
-**logical AND** of the primary sink's `Healthy` (an unhealthy primary
-is a degraded service) AND a "best-effort" assessment of secondary
-sinks. The primary is the gating signal for `/healthz` semantics; a
-secondary HTTP-sink degradation surfaces only via metrics + log.
+`Health` returns a `HealthStatus` whose `Healthy` and `WriterReady`
+fields **mirror the primary sink** verbatim. The primary is the
+durability tier — its status is the canonical gating signal for
+`/healthz`. Secondary HTTP-sink degradation surfaces ONLY via
+metrics (`audit_multi_sink_failures_total`) + structured logs
+(`audit.multi.secondary_unhealthy` Warn) and MUST NOT flip the
+composite `Healthy` flag. Reporting an unhealthy composite when the
+durable file sink is healthy would mis-signal a primary failure to
+operators; the primary-gating shape is what `/healthz` consumers
+expect.
 
 ---
 
@@ -230,6 +244,8 @@ func newAuditor(cfg *AppConfig, logger *zap.Logger) (audit.Auditor, error) {
         BaseURL:     cfg.Auditor.BaseURL,
         Timeout:     cfg.Auditor.Timeout,
         MaxAttempts: cfg.Auditor.MaxAttempts,
+        Service:     "<service>",          // build-time const, e.g. "client-admin"
+        Version:     buildVersion,         // build-time const from each cmd/<service>/main.go
     }, logger)
     if err != nil {
         _ = file.Close(context.Background())
@@ -264,6 +280,7 @@ meter (existing `meterName` constant).
 |-----------|------------|
 | `audit.HTTPSink.Write` | `auditor.base_url`, `event.id`, `attempts`, `status` |
 | `audit.MultiAuditor.Write` | `event.id`, `sinks_count` |
+| `audit.MultiAuditor.WriteBatch` | `sinks_count`, `batch_size` |
 
 ### Structured logs (zap)
 
@@ -274,6 +291,7 @@ meter (existing `meterName` constant).
 | `audit.http.failed` | `ERROR` | Bounded retries exhausted | `event_id`, `endpoint`, `attempts`, `error` |
 | `audit.http.rejected` | `WARN` | 4xx response (terminal) | `event_id`, `endpoint`, `status`, `body` (truncated to 1 KiB) |
 | `audit.multi.sink_failure` | `WARN` | Secondary sink returned an error | `event_id`, `sink_index`, `error` |
+| `audit.multi.secondary_unhealthy` | `WARN` | Secondary sink reports `Healthy=false` during a `Health()` call (composite stays primary-gated) | `sink_index`, `primary_healthy` |
 
 ---
 

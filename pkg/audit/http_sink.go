@@ -211,10 +211,15 @@ func (s *HTTPSink) Write(ctx context.Context, event Event) (WriteResult, error) 
 	}
 
 	event = Sanitize(event, s.logger)
-	// audit-http-sink.md §1 Body: client MUST send id empty + timestamp
-	// zero — auditor populates both server-side. The Sanitize copy doesn't
-	// touch ID/Timestamp, so explicit reset here keeps the file vs. http
-	// sink wire shape identical.
+	// audit-http-sink.md §1 Headers requires X-Agentkeeper-Request-Id
+	// to echo the FileWriter-assigned event.id for log correlation on
+	// the auditor side. §1 Body requires the wire body to ship id
+	// empty + timestamp zero (the auditor populates both server-side).
+	// Capture the inbound ID into capturedID BEFORE the body reset so
+	// the header invariant survives. Pre-T120 the reset stripped the
+	// ID before the retry loop consumed it, leaving every POST with
+	// an empty header.
+	capturedID := event.ID
 	event.ID = ""
 	event.Timestamp = time.Time{}
 
@@ -243,24 +248,30 @@ func (s *HTTPSink) Write(ctx context.Context, event Event) (WriteResult, error) 
 		}
 
 		attempts = attempt
-		retryAfter, err := s.doAttempt(ctx, endpoint, body, event.ID)
+		retryAfter, err := s.doAttempt(ctx, endpoint, body, capturedID)
 		switch {
 		case err == nil:
-			s.recordSuccess(ctx, start, attempts, endpoint, event.ID)
+			s.recordSuccess(ctx, start, attempts, endpoint, capturedID)
 			return WriteResult{}, nil
 
 		case errors.Is(err, ErrAuditorRejected):
-			s.recordRejected(ctx, start, attempts, endpoint, event.ID, err)
+			s.recordRejected(ctx, start, attempts, endpoint, capturedID, err)
 			return WriteResult{}, err
 
 		default:
 			lastErr = err
 			if attempt == s.cfg.MaxAttempts {
+				// Bare break exits the inner switch (Go switch
+				// semantics); the surrounding for terminates on
+				// the next iteration's `attempt <= MaxAttempts`
+				// check. The `goto exhausted` below is the
+				// authoritative loop-exit path when ctx
+				// cancels mid-sleep — see Finding 14 / QR-L3.
 				break
 			}
 			sleep := s.computeBackoff(attempt-1, retryAfter)
 			s.logger.Warn("audit.http.retry",
-				zap.String("event_id", event.ID),
+				zap.String("event_id", capturedID),
 				zap.String("endpoint", endpoint),
 				zap.Int("attempt", attempt),
 				zap.Int64("next_backoff_ms", sleep.Milliseconds()),
@@ -274,7 +285,7 @@ func (s *HTTPSink) Write(ctx context.Context, event Event) (WriteResult, error) 
 	}
 
 exhausted:
-	s.recordFailure(ctx, start, attempts, endpoint, event.ID, lastErr)
+	s.recordFailure(ctx, start, attempts, endpoint, capturedID, lastErr)
 
 	if errors.Is(lastErr, ErrEmissionFailed) {
 		return WriteResult{}, lastErr

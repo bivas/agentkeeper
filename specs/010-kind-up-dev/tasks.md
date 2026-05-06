@@ -859,7 +859,7 @@ every Cycle 1 fix.
 
 ### `pkg/audit` corrections (4 FR-drift Findings 1, 4 + Non-FR Findings 13, 14)
 
-- [ ] T120 Edit `pkg/audit/http_sink.go` `Write` (lines 213-249) —
+- [X] T120 Edit `pkg/audit/http_sink.go` `Write` (lines 213-249) —
   capture inbound `event.ID` into a local `capturedID` variable BEFORE
   the existing `event.ID = ""` reset on line 218; thread `capturedID`
   through the retry loop and into `doAttempt(ctx, endpoint, body,
@@ -868,7 +868,7 @@ every Cycle 1 fix.
   `audit-http-sink.md §1 Body` (id empty + timestamp zero — auditor
   populates server-side) is preserved; the `X-Agentkeeper-Request-Id`
   header invariant from §1 Headers is restored. (FR-061; Finding 1a.)
-- [ ] T121 Edit `pkg/audit/multi.go` `Write` (lines 80-93) — after
+- [X] T121 Edit `pkg/audit/multi.go` `Write` (lines 80-93) — after
   `primary, err := m.sinks[0].Write(ctx, e)` succeeds, set
   `e.ID = primary.ID` BEFORE the `for i := 1; ...` secondary fan-out
   loop. Today the FileWriter primary mutates a copy of `Event` and
@@ -876,20 +876,20 @@ every Cycle 1 fix.
   T120 lands the HTTP secondary still emits a missing
   `X-Agentkeeper-Request-Id` header. The `e.ID = primary.ID`
   backfill closes the loop. (FR-061; Finding 1b.)
-- [ ] T122 Edit `pkg/audit/multi.go` `Health` (lines 140-154) — replace
+- [X] T122 Edit `pkg/audit/multi.go` `Health` (lines 140-154) — replace
   the AND-composed `WriterReady` shape with primary-gating per
   `audit-http-sink.md §4 Health`: return `m.sinks[0].Health()`
   verbatim; iterate secondaries only to log
   `audit.multi.secondary_unhealthy` (Warn) on degradation. The
   `audit_multi_sink_failures_total` counter remains the metrics
   surface for secondary degradation. (FR-061; Finding 4 / QR-L1.)
-- [ ] T123 Edit `pkg/audit/multi.go` `WriteBatch` (lines 102-113) —
+- [X] T123 Edit `pkg/audit/multi.go` `WriteBatch` (lines 102-113) —
   add an `audit.MultiAuditor.WriteBatch` span symmetric with `Write`
   (line 75): `tracer.Start(ctx, "audit.MultiAuditor.WriteBatch",
   trace.WithAttributes(attribute.Int("sinks_count", len(m.sinks)),
   attribute.Int("batch_size", len(events))))`. (Non-FR Finding 13 /
   QR-L2 — observability parity.)
-- [ ] T124 [P] Edit `pkg/audit/http_sink.go` (lines 256-273) — add a
+- [X] T124 [P] Edit `pkg/audit/http_sink.go` (lines 256-273) — add a
   one-line clarifying comment above the bare `break` inside the
   `switch` nested in `for` explaining that the bare `break` exits the
   switch; the surrounding `for` terminates on the next iteration's
@@ -900,7 +900,7 @@ every Cycle 1 fix.
 
 ### Bash + manifest corrections (3 FR-drift + 4 Non-FR Findings 2, 3, 7, 15, 17 + 6, 9, 10)
 
-- [ ] T125 Edit `kind/scripts/deploy-stack.sh` (lines 33-38) — replace
+- [X] T125 Edit `kind/scripts/deploy-stack.sh` (lines 33-38) — replace
   the `if ! ... ; then local rc=$?` shape (where `$?` always reads 0
   inside the negated-test then-branch) with the `|| rc=$?` capture
   shape:
@@ -914,7 +914,7 @@ every Cycle 1 fix.
   ```
   The `|| rc=$?` form survives `set -euo pipefail` because the `||`
   short-circuit treats failure as handled. (FR-006 + FR-200; Finding 2.)
-- [ ] T126 Edit `deploy/kustomize/secret-broker/base/networkpolicy.yaml`
+- [X] T126 Edit `deploy/kustomize/secret-broker/base/networkpolicy.yaml`
   — append a fourth egress rule after the DNS rule (lines 35-46) that
   selects `app: client-auditor` on TCP `:8088`:
   ```yaml
@@ -932,7 +932,7 @@ every Cycle 1 fix.
   carries the matching label from T026 (Phase 3). After this manifest
   change T139 (`make kustomize-regenerate`) MUST run and the
   regenerated golden MUST be committed. (FR-064; Finding 3 / CISO-M1.)
-- [ ] T127 Refactor `deploy/kustomize/dev/kind/auditor-config-patch.yaml`
+- [X] T127 Refactor `deploy/kustomize/dev/kind/auditor-config-patch.yaml`
   + `deploy/kustomize/dev/kind/kustomization.yaml` to the
   `configMapGenerator + behavior: merge` shape preferred by
   `kustomize-layout.md §4 Note`:
@@ -949,14 +949,14 @@ every Cycle 1 fix.
     pass; if any literal-vs-file difference flips the assertion shape
     update T010's expectation to match the generator output.
   (Non-FR Finding 7 / CR-M1 — maintainability hygiene.)
-- [ ] T128 Edit `deploy/kustomize/postgres/base/initdb-configmap.yaml`
+- [X] T128 Edit `deploy/kustomize/postgres/base/initdb-configmap.yaml`
   (lines 24-31) — quote the heredoc terminator (`<<-EOSQL` →
   `<<-'EOSQL'`) AND switch the `${POSTGRES_USER}` body reference to
   psql's `:USER` substitution via `psql -v USER="${POSTGRES_USER}"`.
   Defensive cleanup — the controlled DEV-only Secret means the
   original shape is not exploitable, but the quoted form removes a
   future foot-gun. (Non-FR Finding 17 / QR-L6.)
-- [ ] T129 [P] Edit `deploy/kustomize/postgres/base/statefulset.yaml`
+- [X] T129 [P] Edit `deploy/kustomize/postgres/base/statefulset.yaml`
   (lines 14-18) — add a one-line YAML comment above the `spec.template`
   block explaining why pod-level `runAsNonRoot` / `runAsUser` /
   `runAsGroup` are not set: the `postgres:18-alpine` image's initdb
@@ -965,7 +965,7 @@ every Cycle 1 fix.
   init flow. The DEV-only label + the `# DEV-ONLY` header comment
   remain the static signal that production paths MUST NOT consume
   this manifest. (Non-FR Finding 15 / QR-L4 — review-clarity comment.)
-- [ ] T130 [P] Edit `deploy/kustomize/secret-broker/overlays/openbao/README.md`
+- [X] T130 [P] Edit `deploy/kustomize/secret-broker/overlays/openbao/README.md`
   — add a paragraph flagging that the inherited DEV-only
   `secret-broker-encryption-key` Secret is a placeholder for the
   FR-081 operator gate and that production overlays MUST replace it
@@ -975,7 +975,7 @@ every Cycle 1 fix.
 
 ### Contract reconciliations (4 Non-FR Findings 8, 9, 10, 12)
 
-- [ ] T131 [P] Edit `specs/010-kind-up-dev/contracts/audit-http-sink.md`
+- [X] T131 [P] Edit `specs/010-kind-up-dev/contracts/audit-http-sink.md`
   §3 — add the `Service` and `Version` fields to the `HTTPConfig`
   struct documentation (5 → 7 fields) with their semantics: each
   populates a segment of the contract §1 `User-Agent` header
@@ -985,7 +985,7 @@ every Cycle 1 fix.
   shape is unchanged — `Service` and `Version` are populated from
   build-time constants in each `cmd/<service>/main.go`. (Non-FR
   Finding 8 / CR-L1 — contract-text alignment to shipped code.)
-- [ ] T132 [P] Edit `specs/010-kind-up-dev/contracts/kustomize-layout.md`
+- [X] T132 [P] Edit `specs/010-kind-up-dev/contracts/kustomize-layout.md`
   §4 + §6 + §7 — replace `commonLabels:` with the modern Kustomize-v5
   `labels:` form (an array of `{pairs: {...}, includeSelectors: true|false}`
   maps). Match the shape used in the shipped
@@ -993,13 +993,13 @@ every Cycle 1 fix.
   `deploy/kustomize/postgres/base/kustomization.yaml` so reviewers
   don't flag a false drift on follow-up work. (Non-FR Finding 9 /
   CR-L2 — contract-text modernisation.)
-- [ ] T133 [P] Edit `specs/010-kind-up-dev/contracts/kustomize-layout.md`
+- [X] T133 [P] Edit `specs/010-kind-up-dev/contracts/kustomize-layout.md`
   §4 — explicitly call out that the modern `patches:` + `target:`
   selector shape (already documented at lines 208-213) is the
   canonical form; remove any residual `patchesStrategicMerge:` legacy
   hints from the surrounding narrative and the §4 Note's "explicit"
   alternative. (Non-FR Finding 10 / CR-L3 — contract-text alignment.)
-- [ ] T134 [P] Edit `specs/010-kind-up-dev/contracts/make-target-contract.md`
+- [X] T134 [P] Edit `specs/010-kind-up-dev/contracts/make-target-contract.md`
   Global variables block (lines 40-41) — change "MUST surface as exit
   64 (`EX_USAGE`)" to "MUST surface as exit 1 with a diagnostic that
   names the offending variable AND its accepted shape" to match the
@@ -1011,7 +1011,7 @@ every Cycle 1 fix.
 
 ### Catching tests (4 — JIT regression-detection floor)
 
-- [ ] T135 Add failing unit test `pkg/audit/multi_test.go`
+- [X] T135 Add failing unit test `pkg/audit/multi_test.go`
   `TestMultiAuditor_PrimaryIDPropagatesToSecondaries` — assert that
   after the primary FileWriter assigns `primary.ID`, every secondary
   sink's `Write(ctx, e)` receives an `e.ID` equal to `primary.ID`.
@@ -1020,7 +1020,7 @@ every Cycle 1 fix.
   to FAIL against the pre-T121 code (where the secondary receives
   `Event{ID: ""}`) and PASS after T121 lands. (Catching test for
   FR-061 / Finding 1b.)
-- [ ] T136 Extend `tests/system/us2_audit_http_sink_test.go` with a
+- [X] T136 Extend `tests/system/us2_audit_http_sink_test.go` with a
   sub-test asserting the `X-Agentkeeper-Request-Id` round-trip:
   capture incoming request headers on the auditor side (the
   `auditorcontainer` fixture exposes the `client-auditor` binary;
@@ -1031,7 +1031,7 @@ every Cycle 1 fix.
   the same `event.action`. The test MUST FAIL against pre-T120/T121
   code and PASS after both fixes land. (Catching test for FR-061 /
   Finding 1 — natural companion to QR-L5 / Finding 16.)
-- [ ] T137 [P] Add failing unit test `pkg/audit/multi_test.go`
+- [X] T137 [P] Add failing unit test `pkg/audit/multi_test.go`
   `TestMultiAuditor_HealthGatesOnPrimary` — construct a
   `MultiAuditor` with a healthy stub primary + an unhealthy stub
   secondary; assert `multi.Health().Healthy == true` AND
@@ -1039,7 +1039,7 @@ every Cycle 1 fix.
   `audit-http-sink.md §4 Health`). The test MUST FAIL against the
   pre-T122 AND-composed shape and PASS after T122 lands. (Catching
   test for FR-061 / Finding 4 / QR-L1.)
-- [ ] T138 [P] Add failing unit test `pkg/audit/multi_test.go`
+- [X] T138 [P] Add failing unit test `pkg/audit/multi_test.go`
   `TestMultiAuditor_WriteBatchEmitsSpan` — use the existing OTel
   in-memory tracer test fixture; call `multi.WriteBatch(ctx,
   []Event{...})` and assert exactly one span named
@@ -1050,7 +1050,7 @@ every Cycle 1 fix.
 
 ### Validation gate (1)
 
-- [ ] T139 Run `make kustomize-regenerate` after T126 + T127 + T129
+- [X] T139 Run `make kustomize-regenerate` after T126 + T127 + T129
   land — commit the regenerated
   `deploy/kustomize/secret-broker/overlays/openbao/overlay-rendered.golden.yaml`
   alongside the source change. Assert `make kustomize-check` exits
@@ -1062,7 +1062,7 @@ every Cycle 1 fix.
 
 ### Bookkeeping (1 — closes Finding 5 / CR-H1)
 
-- [ ] T140 [P] **Already executed in this Phase 9 commit set.**
+- [X] T140 [P] **Already executed in this Phase 9 commit set.**
   Phase 4 (T050-T070) and Phase 5 (T080-T081) checkboxes were
   flipped from `[ ]` to `[X]` in the Cycle 1 plan/tasks edit
   alongside the Phase 9 addition (HEAD `088632a` already shipped

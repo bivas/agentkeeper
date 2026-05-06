@@ -86,6 +86,13 @@ func (m *MultiAuditor) Write(ctx context.Context, e Event) (WriteResult, error) 
 		span.SetAttributes(attribute.String("event.id", primary.ID))
 	}
 
+	// FR-061 / Finding 1b — the FileWriter primary mutates a copy of
+	// Event (Go pass-by-value), so the caller's `e` reaches us still
+	// carrying ID == "". Backfill the primary-assigned ID before
+	// fanning out to secondaries so the HTTP sink can emit the
+	// `X-Agentkeeper-Request-Id` header per audit-http-sink.md §1.
+	e.ID = primary.ID
+
 	for i := 1; i < len(m.sinks); i++ {
 		if _, sinkErr := m.sinks[i].Write(ctx, e); sinkErr != nil {
 			m.recordSecondaryFailure(ctx, i, primary.ID, sinkErr)
@@ -100,6 +107,18 @@ func (m *MultiAuditor) Write(ctx context.Context, e Event) (WriteResult, error) 
 // surface only via metrics + logs; the primary's []BatchResult is the
 // caller-visible source of truth.
 func (m *MultiAuditor) WriteBatch(ctx context.Context, events []Event) ([]BatchResult, error) {
+	// Symmetric with Write (line 75) — Finding 13 / QR-L2: WriteBatch
+	// MUST emit a trace span so operators chasing batched-emission
+	// anomalies have a correlation surface alongside the
+	// audit_multi_sink_failures_total counter.
+	ctx, span := m.tracer.Start(ctx, "audit.MultiAuditor.WriteBatch",
+		trace.WithAttributes(
+			attribute.Int("sinks_count", len(m.sinks)),
+			attribute.Int("batch_size", len(events)),
+		),
+	)
+	defer span.End()
+
 	primary, err := m.sinks[0].WriteBatch(ctx, events)
 	if err != nil {
 		return nil, err
@@ -137,19 +156,27 @@ func (m *MultiAuditor) Close(ctx context.Context) error {
 	return firstErr
 }
 
-// Health returns the logical-AND of every constituent sink's Healthy flag.
+// Health gates the composite Healthy / WriterReady on the primary sink
+// per audit-http-sink.md §4 Health (FR-061 / Finding 4 / QR-L1). The
+// primary is the durability tier — if it's healthy, the MultiAuditor
+// is healthy regardless of secondary degradation. Secondary
+// unhealthiness is observable via the audit_multi_sink_failures_total
+// counter and the `audit.multi.secondary_unhealthy` Warn log; flipping
+// /healthz on a degraded best-effort tier would mis-signal a primary
+// failure to operators.
+//
 // The primary's CurrentFile / FileSizeBytes are surfaced verbatim so
 // /healthz consumers can still read the durability tier's vitals.
 func (m *MultiAuditor) Health() HealthStatus {
 	status := m.sinks[0].Health()
-	healthy := status.Healthy
 	for i := 1; i < len(m.sinks); i++ {
-		if !m.sinks[i].Health().Healthy {
-			healthy = false
+		if secondary := m.sinks[i].Health(); !secondary.Healthy {
+			m.logger.Warn("audit.multi.secondary_unhealthy",
+				zap.Int("sink_index", i),
+				zap.Bool("primary_healthy", status.Healthy),
+			)
 		}
 	}
-	status.Healthy = healthy
-	status.WriterReady = healthy
 	return status
 }
 
