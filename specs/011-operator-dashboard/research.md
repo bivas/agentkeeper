@@ -241,7 +241,10 @@ present (FR-101).
 
 ## R5 — Frontend stack
 
-**Decision**: Pin every dependency per FR-020..FR-022. Concretely:
+**Decision**: Pin every dependency per FR-020..FR-022 and install the
+**full PRD-pinned stack up front** in `web/dashboard/package.json`
+(superseded LLD-2 / Track A F5 remediation; canonical from LLD-2 on
+commit `166c0a0` forward). Concretely:
 
 | Layer | Package | Version |
 |-------|---------|---------|
@@ -249,13 +252,14 @@ present (FR-101).
 | Vite plugins | `@vitejs/plugin-react`, `@tailwindcss/vite` | `^5.0.0`, `^4.0.0` |
 | Runtime UI | `react`, `react-dom` | `^19.0.0` |
 | TypeScript | `typescript` | `~5.9.0` |
-| UI components | `@mantine/core`, `@mantine/hooks`, `@mantine/dates`, `@mantine/notifications`, `@mantine/modals` | `^8.0.0` |
+| UI components | `@mantine/core`, `@mantine/hooks`, `@mantine/dates`, `@mantine/notifications`, `@mantine/modals`, `@mantine/form` | `^8.0.0` |
 | Layout / utility CSS | `tailwindcss`, `@tailwindcss/postcss` | `^4.0.0` |
 | Icons | `@tabler/icons-react` | `^3.0.0` |
 | Router | `react-router-dom` | `^7.0.0` |
 | Data fetching | `swr` | `^2.3.0` |
 | Schema validation | `zod` | `^4.0.0` |
 | Date handling | `dayjs` | `^1.11.0` |
+| PRD §3.3 visualisation / interaction | `framer-motion`, `recharts`, `@xyflow/react`, `dagre`, `@dnd-kit/core`, `@dnd-kit/sortable`, `@dnd-kit/utilities`, `react-markdown`, `remark-gfm` | `^11.0.0`, `^2.13.0`, `^12.0.0`, `^0.8.5`, `^6.1.0`, `^8.0.0`, `^3.2.0`, `^9.0.0`, `^4.0.0` |
 | Test runner | `vitest` | `^4.0.0` |
 | DOM emulation | `jsdom` | `^25.0.0` |
 | Component testing | `@testing-library/react`, `@testing-library/jest-dom`, `@testing-library/user-event` | `^16.0.0`, `^6.0.0`, `^14.0.0` |
@@ -264,18 +268,21 @@ present (FR-101).
 
 **Rationale**:
 
-- FR-020 fixes the UI library (Mantine v8) and utility-styling system
-  (Tailwind v4). The PRD §3.3 enumerates the full list including
-  Framer Motion / Recharts / `@xyflow/react` + dagre / `@dnd-kit` /
-  `react-markdown`. **However**, several of those packages serve the
-  PRD's broader "future feature surface" needs (charts, flow diagrams,
-  drag-drop) that the spec body does not require for v1 (FR-030..FR-089
-  do not call for charts, flow diagrams, or DnD). We mark those as
-  "deferred to v2" in this plan and DO NOT install them in `package.json`
-  initially. The Track A LLD review will validate this decision against
-  the PRD's stack pinning intent. If Track A returns FAIL on this point,
-  the LLD-1 cycle adds them — they are cheap to install once the rest
-  of the SPA is in place.
+- FR-020 wording is **"MUST use this exact stack"**. Every PRD §3.3
+  package — including the visualisation / interaction set (Framer
+  Motion, Recharts, `@xyflow/react`, dagre, `@dnd-kit/{core,sortable,
+  utilities}`, `react-markdown`, `remark-gfm`) — lands in
+  `package.json` on first build so the LLD-1+ cycles do not need to
+  revisit dependency state. The spec body (FR-030..FR-089) does not
+  exercise the visualisation / interaction surface in v1 and the
+  packages sit idle (no `import` statements added on first land); Vite
+  tree-shakes unused exports out of the production bundle so the v1
+  bundle remains within the FR-022 / SC-009 envelope. The first
+  feature that introduces an `import` from any of these packages is
+  responsible for adding the corresponding Vitest catching test (no
+  free-rider exemption — Constitution Principle I still applies). See
+  `contracts/frontend-stack.md` §1.5 for the per-package future-caller
+  table.
 - The SPA does NOT use a state-management library (no Redux, no Zustand)
   in v1 — SWR's per-key cache absorbs the read fan-out, and component-
   local state covers the rest. URL state (FR-026, FR-072) is the canonical

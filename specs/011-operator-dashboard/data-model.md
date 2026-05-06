@@ -402,7 +402,7 @@ Total annual disk pressure on `client-auditor` from operator-intent events: **ne
 
 ## 7. Constitution alignment
 
-- **Principle II (Simple Design)** — no new persistent stores, no new tables, no new indexes; reuse existing types and add the smallest set of new types required.
+- **Principle II (Simple Design)** — no new persistent stores, no new tables, no new columns. The schema delta is bounded to the **smallest cursor-stability set required by FR-120 / FR-121**: +1 composite index on `client_admin.clients(created_at DESC, id DESC)` and +2 composite indexes on `session-manager.sessions` (`(client_id, created_at DESC, id DESC)` for the `client_created` order; `(created_at DESC, id DESC)` for the `created_desc` order). Each index lands via the existing `golang-migrate` toolchain; drops are no-ops on rollback because the additions are strictly additive over existing single-column indexes (see `contracts/client-admin-additions.md` §1.5 and `contracts/session-manager-additions.md` §1.6 for the per-service rationale and the §0 schema-delta table for the migration files). Reuse existing types and add the smallest set of new types required.
 - **Principle III (Explicit Layer Boundaries)** — three clean type sets: server-side Go, client-side TS, browser-local. The Go types are bounded by `internal/dashboard/`. The TS types are bounded by `web/dashboard/src/types/`. There is no leakage across layers.
 - **Principle IV (Interface-Driven)** — `ClientAdmin`, `SessionManager`, `ClientAuditor`, `Emitter`, `OperatorExtractor` all are interfaces; concrete implementations are unit-test-replaceable.
 - **Principle V (Security)** — operator-intent metadata is FR-108-allowlisted with a redaction unit test at the type boundary.

@@ -198,25 +198,28 @@ npm run test:watch   # vitest
 npm run coverage     # vitest run --coverage
 ```
 
-`Makefile` adds:
+`Makefile` adds the three FR-156-mandated targets plus a helper
+`dashboard-install` so the install step is named once and chained as
+a prerequisite (`dashboard-install` is a non-FR-156 helper — it is
+not exposed by FR-156 but does not violate it):
 
 ```
-.PHONY: web-install web-build web-test web-lint web-typecheck
+.PHONY: dashboard-install dashboard-build dashboard-test dashboard-lint
 
-web-install:
+dashboard-install:
 	cd web/dashboard && npm ci
 
-web-build: web-install
+dashboard-build: dashboard-install
 	cd web/dashboard && npm run build
 
-web-test: web-install
-	cd web/dashboard && npm run test
+dashboard-test: dashboard-install
+	cd web/dashboard && npm run test:coverage
 
-web-lint: web-install
+dashboard-lint: dashboard-install
 	cd web/dashboard && npm run lint && npm run typecheck
 ```
 
-`make test` (the existing umbrella target) gains `web-test` as a dependency. `make lint` gains `web-lint`.
+`make test` (the existing umbrella target) gains `dashboard-test` as a dependency. `make lint` gains `dashboard-lint`. The three FR-156 names (`dashboard-build`, `dashboard-lint`, `dashboard-test`) are the single canonical Make-target surface for the SPA — no `web-*` aliases.
 
 ---
 
@@ -386,7 +389,7 @@ afterEach(() => cleanup());
 ## 7. Constitution alignment
 
 - **Principle I (Test-First Delivery)** — every feature has at least one Vitest catching test (§6); coverage gate enforced by Vitest config.
-- **Principle II (Simple Design)** — no state-management library, no second form library, no premature animation library; URL is the canonical filter store.
+- **Principle II (Simple Design)** — no state-management library and no second form library; URL is the canonical filter store. PRD §3.3 visualisation / interaction packages (Framer Motion, Recharts, `@xyflow/react`, dagre, `@dnd-kit/*`, `react-markdown`, `remark-gfm`) are installed up front per FR-020's "MUST use this exact stack" wording but carry no v1 import sites; Vite tree-shaking keeps the v1 bundle within the FR-022 / SC-009 envelope.
 - **Principle III (Explicit Layer Boundaries)** — `api/` is the network boundary; `lib/` is pure logic; `features/` is feature-scoped; `components/` is shared dumb components. No cross-feature imports.
 - **Principle IV (Interface-Driven)** — Zod schemas + TS types are the boundary contracts; SWR mocks (via Mock Service Worker if needed in v2) are interface-substitutable.
 - **Principle V (Security)** — one-time secret display is structurally bounded to a `useRef`; FR-108 redaction is enforced at the BFF, not the SPA, so the SPA's only secret-handling surface is the one-time-display path.

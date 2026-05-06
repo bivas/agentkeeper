@@ -80,13 +80,15 @@ make kind-up-dev
 # Build the BFF
 make build-dashboard-api
 
-# Install + build the SPA
-make web-install
-make web-build
+# Install + build the SPA (FR-156 canonical targets)
+make dashboard-build
 
 # Run unit tests
 make test-unit
-make web-test
+make dashboard-test
+
+# Lint + typecheck the SPA
+make dashboard-lint
 
 # Run the SPA dev server (proxies /api/* to dashboard-api)
 cd web/dashboard && npm run dev
@@ -173,12 +175,12 @@ failures are isolated per test file.
 
 | User story | Acceptance scenarios covered | System test |
 |------------|------------------------------|-------------|
-| US-1: Onboard a new client | AC-01 register · AC-02 assign role · AC-03 grant path rule · AC-04 create credentials · AC-05 create API key · AC-06 paired audit · AC-07 revoke API key | `us1_onboarding_test.go` |
-| US-2: Manage active session lifecycle | AC-08 list/group · AC-09 revoke single · AC-10 revoke-all + typed confirmation + `revoked_count` | `us2_session_revoke_test.go` |
-| US-3: Investigate suspicious activity | AC-11 filtered query · AC-12 streaming export (CSV/JSONL) | `us3_audit_query_test.go` |
-| US-4: Delete a client | AC-13 cascade · AC-14 typed-confirmation modal | `us4_delete_client_test.go` |
-| US-5: Operate without operator confusion | header trust · `--dev-operator` opt-in · 401 missing-identity (FR-010..FR-014, SC-007) | `us5_identity_propagation_test.go` |
-| US-6: Disk-pressure retention | 90-day age + 10 GB size eviction (FR-140..FR-145, SC-008) | `us6_retention_test.go` |
+| US-1: Onboard a new client | AC-01 register · AC-02 assign role · AC-03 revoke role · AC-04 grant path rule · AC-05 revoke path rule · AC-06 create API key · AC-07 revoke API key · AC-08 create credentials (each step asserts the paired `operator.<verb>` + service-primitive audit pair on a shared `correlation_id` per FR-100/FR-102/FR-104) | `us1_onboarding_test.go` |
+| US-2: Triage and revoke live sessions | AC-09 single revoke · AC-10 bulk revoke + typed confirmation + `metadata.revoked_count=N` | `us2_session_revoke_test.go` |
+| US-3: Investigate the audit trail and export a slice | AC-11 filtered query + drawer + correlation pivot · AC-12 streaming export (CSV/JSONL) + 7-day server-side cap · AC-13 saved views (per-operator localStorage) | `us3_audit_query_test.go` |
+| US-4: Delete a client safely | AC-14 typed-confirmation modal + cascade | `us4_delete_client_test.go` |
+| US-5: Operate behind upstream reverse proxy | header trust · `--dev-operator` opt-in · 401 missing-identity · NetworkPolicy denial (FR-010..FR-014, SC-007 — unnumbered acceptance scenarios in `spec.md` §US-5) | `us5_identity_propagation_test.go` |
+| US-6: Bound audit log size and age via retention | 90-day age + 10 GB size eviction (FR-140..FR-145, SC-008 — unnumbered acceptance scenarios in `spec.md` §US-6) | `us6_retention_test.go` |
 
 ---
 
