@@ -732,13 +732,19 @@ between PRD § and spec § is direct.
   operator request (preferring reuse of the existing request-id
   middleware) and propagate it to downstream backend calls via a
   standard HTTP header.
-- **FR-102**: The new action verb namespace MUST include at minimum:
+- **FR-102**: The new action verb namespace is the canonical, exhaustive
+  list below; every operator-intent emit MUST use one of these strings
+  verbatim and no others:
   `operator.client.create`, `operator.client.delete`,
   `operator.role.assign`, `operator.role.revoke`,
   `operator.pathrule.grant`, `operator.pathrule.revoke`,
   `operator.apikey.create`, `operator.apikey.revoke`,
-  `operator.credentials.create`, `operator.session.revoke`,
-  `operator.sessions.revoke_all`.
+  `operator.credential.create`, `operator.credential.revoke`,
+  `operator.session.revoke`, `operator.sessions.revoke_all`,
+  `operator.audit.export`. The `pathrule` segment is one token (no
+  underscore) and the `credential` segment is singular for both
+  `create` and `revoke`; supporting LLD artefacts (data-model,
+  contracts, plan) MUST mirror these strings byte-for-byte.
 - **FR-103**: The BFF MUST emit operator-intent events via the
   existing `POST /v1/events` ingest endpoint on the auditor.
 - **FR-104**: BFF audit emission MUST survive downstream failures: the
@@ -748,7 +754,15 @@ between PRD § and spec § is direct.
 - **FR-105**: V1 audit scope: every mutation MUST emit audit events;
   read operations MUST NOT.
 - **FR-106**: Viewing the audit trail itself MUST NOT be audited in
-  v1.
+  v1. **Explicit exception — audit-trail export (FR-083..FR-086):**
+  because exporting the trail to CSV/JSONL exfiltrates audited data
+  outside the auditor, the BFF (and only the BFF) MUST emit
+  `operator.audit.export` on every export request (success and
+  failure paths, per FR-104), with metadata limited to the
+  FR-108-allowlisted fields `{format, filter_summary}` (no raw filter
+  values, no exported event bodies). The `client-auditor` itself
+  still does NOT emit a paired event for the export endpoint — there
+  is no audit-of-audit recursion.
 - **FR-107**: Existing backend services MUST extract operator
   identity from the operator-name and operator-email headers
   (FR-014) and set `actor.type=operator`, `actor.name=<operator>` on

@@ -53,7 +53,7 @@ Every mutation handler emits ONE operator-intent event after the downstream call
 
 Read endpoints (FR-105) do **NOT** emit operator-intent events.
 
-The audit-export endpoint (`POST /api/audit/exports`) DOES emit `operator.audit.export` (it is an operator-driven action with security relevance).
+The audit-export endpoint (`POST /api/audit/exports`) is the **explicit FR-106 carve-out**: it MUST emit `operator.audit.export` on both success and failure (FR-104) because the export exfiltrates audited data outside the auditor. Metadata is restricted to the FR-108 allowlist (`format`, `filter_summary`); raw filter values and exported event bodies MUST NOT appear in the audit-event payload, structured logs, or OTel span attributes.
 
 ---
 
@@ -120,11 +120,11 @@ Proxies to `DELETE /v1/clients/{id}/roles/{roleId}`. Operator-intent: `operator.
 
 #### `POST /api/users/{id}/path-rules` — Grant path rule
 
-Proxies to `POST /v1/clients/{id}/path-rules`. Operator-intent: `operator.path_rule.grant` with `metadata.path_rule_id`.
+Proxies to `POST /v1/clients/{id}/path-rules`. Operator-intent: `operator.pathrule.grant` with `metadata.path_rule_id`.
 
 #### `DELETE /api/users/{id}/path-rules/{ruleId}` — Revoke path rule
 
-Operator-intent: `operator.path_rule.revoke`.
+Operator-intent: `operator.pathrule.revoke`.
 
 #### `POST /api/users/{id}/api-keys` — Create API key (one-time-display)
 

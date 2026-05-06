@@ -31,12 +31,20 @@ which returns the operator-intent + the primitive (potentially multiple primitiv
 |-------------|-----------------|
 | `operator.client.` | `create`, `delete` |
 | `operator.role.` | `assign`, `revoke` |
-| `operator.path_rule.` | `grant`, `revoke` |
+| `operator.pathrule.` | `grant`, `revoke` |
 | `operator.apikey.` | `create`, `revoke` |
 | `operator.credential.` | `create`, `revoke` |
 | `operator.session.` | `revoke` |
 | `operator.sessions.` | `revoke_all` |
 | `operator.audit.` | `export` |
+
+The strings above mirror **FR-102 verbatim** — `pathrule` is one
+token (no underscore), `credential` is singular for both `create`
+and `revoke`, and `audit.export` is the FR-106 read-path carve-out.
+Implementations MUST encode this catalogue as a closed `const` set
+in `internal/dashboard/operatorintent/verbs.go` and the
+`verbs_test.go` table-driven test MUST assert byte-equality with
+the spec FR-102 list.
 
 The `operator.<verb>` prefix is the **discriminator** for operator-attributed audit events. Service-primitive events do NOT use this prefix; they keep their existing schema (`client.created`, `session.revoke`, etc.).
 

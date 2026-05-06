@@ -11,7 +11,8 @@ GH #16 · Board approval `dfc73d08-dd01-4920-a6ad-c8bd74a6b86b`
 
 | Cycle | Date | Trigger | HEAD | Summary |
 |------:|------|---------|------|---------|
-| LLD-0 | 2026-05-06 | Initial LLD authoring under `/speckit-plan` (PE post-PRD board approval `dfc73d08-dd01-4920-a6ad-c8bd74a6b86b`). | _initial commit_ | Three-layer LLD: (1) new `dashboard-api` BFF binary at `cmd/dashboard-api/` with `internal/dashboard/{transport,service,downstream,identity,operatorintent}` packages; (2) additive endpoints on `client-admin` (`GET /v1/clients`), `session-manager` (`GET /v1/sessions`, `DELETE /v1/sessions/{id}`) and `client-auditor` (`GET /v1/events`, `GET /v1/events/export`, retention worker); (3) React 19 + TypeScript 5.9 + Vite 7 + Mantine v8 + Tailwind v4 + SWR + Zod v4 + Vitest 4 + ESLint 9 + Prettier 3 SPA at `web/dashboard/`, served by an `nginx` static container; (4) `deploy/kustomize/dashboard/base/` overlay with NetworkPolicy ingress/egress restrictions. Track A (PO) and Track B (Codex LLD Reviewer) to be fanned out in same batch (sub-issues created concurrently with this commit). |
+| LLD-0 | 2026-05-06 | Initial LLD authoring under `/speckit-plan` (PE post-PRD board approval `dfc73d08-dd01-4920-a6ad-c8bd74a6b86b`). | `9e08ce85` | Three-layer LLD: (1) new `dashboard-api` BFF binary at `cmd/dashboard-api/` with `internal/dashboard/{transport,service,downstream,identity,operatorintent}` packages; (2) additive endpoints on `client-admin` (`GET /v1/clients`), `session-manager` (`GET /v1/sessions`, `DELETE /v1/sessions/{id}`) and `client-auditor` (`GET /v1/events`, `GET /v1/events/export`, retention worker); (3) React 19 + TypeScript 5.9 + Vite 7 + Mantine v8 + Tailwind v4 + SWR + Zod v4 + Vitest 4 + ESLint 9 + Prettier 3 SPA at `web/dashboard/`, served by an `nginx` static container; (4) `deploy/kustomize/dashboard/base/` overlay with NetworkPolicy ingress/egress restrictions. Track A (PO) and Track B (Codex LLD Reviewer) fanned out in same batch (sub-issues created concurrently with this commit). **Both-tracks-PASS gate:** board LLD approval is gated on Track A AND Track B each returning PASS with zero findings (any severity); either track returning NEEDS RE-PLANNING triggers an LLD-stage re-plan on its own sub-issue. LLD-stage re-plans are NOT counted against the post-implementation 5-cycle re-plan-ledger cap. |
+| LLD-1 | 2026-05-06 | Track B finding remediation — Codex LLD audit FAIL on initial plan ([AGE-6](/AGE/issues/AGE-6) comment `5c44c832`) flagged 3 high / 2 medium / 1 low across action namespace, audit-export carve-out, CSV export schema, schema-delta claim, polling defaults, and Revision-History gate language. | _this commit_ | Spec amendment FR-102 (closed canonical action verb namespace incl. `operator.credential.{create,revoke}` and `operator.audit.export`; locks `pathrule` no-underscore form). Spec amendment FR-106 (explicit audit-export carve-out — BFF MUST emit `operator.audit.export`, auditor MUST NOT recurse). `data-model.md` §0 — schema-delta table now lists the additive composite indexes for `client-admin.clients` and `session-manager.sessions` and the new migration files. `data-model.md` §1.2 + `dashboard-api.md` §2.2 + `operator-intent-events.md` §2 — `path_rule` → `pathrule` rename. `client-auditor-additions.md` §2.2 / §2.3 — filename pattern `audit-YYYYMMDD-HHMMSS-{format}.{csv\|jsonl}` (FR-085) + CSV columns rebuilt to FR-126 (camelCase compound names, `actor.roles` joined by `;`, `source.version` removed, FR-126 ordering). `data-model.md` §3.2 / `quickstart.md` §1.5 / `frontend-stack.md` §4.3 — Sessions polling default 15 s (FR-053), Audit live-tail polling 2 s with 10-min auto-disable (FR-079/FR-082); independent prefs keys, no shared `live_polling_*`. Project structure §3 — additive composite-index migration files added under `internal/admin/postgres/migrations/` and `internal/session/postgres/migrations/`. Re-routing this audit issue to [@Codex LLD Reviewer](agent://f2a38e89-7790-46e4-9a39-014d3ea7c7b8) for the next audit cycle on the same sub-issue. |
 
 ## Summary
 
@@ -244,7 +245,7 @@ service binary (FR-001) — `dashboard-api`, the 5th binary after
     `golangci-lint` `forbidigo` rule documented in
     `contracts/operator-intent-events.md` §6).
   - The operator-intent emitter for `operator.apikey.create` and
-    `operator.credentials.create` MUST record only the resource identifier
+    `operator.credential.create` MUST record only the resource identifier
     (UUID + prefix for keys, UUID for credentials) — never the raw secret.
     The corresponding `session-manager` primitive event MUST follow the
     same redaction discipline (FR-108(d)).
@@ -443,6 +444,8 @@ internal/admin/transport/http/handler_test.go            # EDIT — add ListClie
 internal/admin/transport/http/routes.go                  # EDIT — register r.Get("/clients", handler.ListClients) inside r.Route("/v1", ...)
 internal/admin/service/client.go                         # EDIT — add ListClients(ctx, ListClientsFilter) ([]Client, NextCursor, error) method
 internal/admin/postgres/client_repo.go                   # EDIT — add ListClients(ctx, filter) query (cursor on (created_at DESC, id DESC))
+internal/admin/postgres/migrations/002_clients_list_indexes.up.sql    # NEW — CREATE INDEX idx_clients_created_at_id ON clients (created_at DESC, id DESC); FR-120 cursor stability
+internal/admin/postgres/migrations/002_clients_list_indexes.down.sql  # NEW — DROP INDEX IF EXISTS idx_clients_created_at_id; safe rollback
 internal/admin/service/audit_emitter.go                  # EDIT — read X-Agentkeeper-Operator-{Name,Email} headers from ctx, set actor.type=operator on existing primitive events when present (FR-107)
 
 internal/session/transport/http/handler.go               # EDIT — add ListSessions (FR-121) and RevokeSession (FR-122) handlers; FR-122 emits actor.type=operator audit when X-Agentkeeper-Operator-Name present
@@ -450,6 +453,8 @@ internal/session/transport/http/handler_test.go          # EDIT — table-driven
 internal/session/transport/http/routes.go                # EDIT — register r.Get("/sessions", ...) and r.Delete("/sessions/{sessionId}", ...)
 internal/session/service/session.go                      # EDIT — add ListSessions(ctx, ListSessionsFilter) and RevokeSession(ctx, sessionID, OperatorIdentity)
 internal/session/postgres/session_repo.go                # EDIT — add ListSessions query and RevokeByID query (atomic UPDATE … RETURNING for audit attribution)
+internal/session/postgres/migrations/003_sessions_list_indexes.up.sql    # NEW — CREATE INDEX idx_sessions_client_created_id ON sessions (client_id, created_at DESC, id DESC); CREATE INDEX idx_sessions_created_id ON sessions (created_at DESC, id DESC); FR-121 cursor stability for both order_by modes
+internal/session/postgres/migrations/003_sessions_list_indexes.down.sql  # NEW — DROP INDEX IF EXISTS idx_sessions_client_created_id; DROP INDEX IF EXISTS idx_sessions_created_id; safe rollback
 
 internal/auditor/                                        # EDIT — significant additions
 ├── query/                                               # NEW dir

@@ -215,9 +215,27 @@ The `DashboardError` boundary in `<ErrorBoundary>` surfaces a Mantine notificati
 
 The Audit and Sessions tabs sync filter state to the URL via `useSearchParams`. Refresh / share-URL preserves the filter set. Out-of-band fields (saved-view dropdown selection) live in component-local state, not URL.
 
-### 4.3 Live polling (FR-027, FR-051)
+### 4.3 Live polling (FR-027, FR-051, FR-053, FR-079, FR-082)
 
-SWR's `refreshInterval` is set to `cfg.live_polling_interval_seconds` (default 10 s) for the Sessions tab and the Audit tab's live-tail mode. Polling is paused when the document is hidden (`visibilitychange` listener — already SWR default).
+The two tabs poll at different cadences and are configured
+independently — there is **no shared `live_polling_interval_seconds`
+field**:
+
+- **Sessions tab** (FR-053): SWR `refreshInterval` is sourced from
+  `prefs.sessions_polling_interval_seconds`. Default: **15 s**.
+  Operator-selectable via the tab toolbar from
+  `5 s / 15 s / 30 s / 60 s / manual`. The selection persists in
+  the per-operator prefs blob (see `data-model.md` §3.2) so it is
+  preserved across visits.
+- **Audit tab live tail** (FR-079, FR-082): when the operator
+  toggles Live Tail on, SWR `refreshInterval` is set to
+  `prefs.audit_live_tail_interval_seconds`. Default: **2 s**. The
+  tail auto-disables after `prefs.audit_live_tail_auto_disable_seconds`
+  (default 600 s = 10 min) of continuous operation and the toggle
+  flips off; the operator may re-enable it manually.
+
+Polling is paused when the document is hidden (`visibilitychange`
+listener — already SWR default).
 
 ### 4.4 One-time secret display (FR-040)
 

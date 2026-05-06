@@ -46,7 +46,16 @@ The query duration is shown in the table header (e.g. "47 ms" — SC-003 target 
 
 ### 1.5 Live tail
 
-In the Audit tab, click **Live Tail** to enable auto-refresh. New events stream in (prepended to the table) at the configured polling interval (default 10 s). Toggle off when investigating a static window.
+In the Audit tab, click **Live Tail** to enable auto-refresh. New
+events stream in (prepended to the table) every 2 seconds (FR-079).
+Live tail auto-disables after 10 minutes of continuous operation
+(FR-082); the operator may re-enable it with another click. Toggle
+off explicitly when investigating a static window.
+
+Note: the **Sessions** tab uses an independent polling cadence
+(operator-selectable from `5 s / 15 s / 30 s / 60 s / manual`,
+default 15 s — FR-053); the two tabs do not share a single polling
+default.
 
 ---
 

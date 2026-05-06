@@ -121,23 +121,27 @@ Identical to `GET /v1/events` PLUS:
 | Header | Value |
 |--------|-------|
 | `Content-Type` | `text/csv; charset=utf-8` (csv) or `application/x-ndjson` (jsonl) |
-| `Content-Disposition` | `attachment; filename="audit-YYYYMMDD-HHMMSS.<csv|jsonl>"` |
+| `Content-Disposition` | `attachment; filename="audit-YYYYMMDD-HHMMSS-{format}.{csv|jsonl}"` (FR-085 — the `{format}` segment is `csv` or `jsonl`, byte-identical to the file extension) |
 | `X-Content-Type-Options` | `nosniff` |
 | `Cache-Control` | `no-store` |
 | `Transfer-Encoding` | `chunked` (set by Go runtime) |
 
 ### 2.3 CSV column contract (FR-126)
 
-The CSV file has a header row followed by one row per event. Column order is **fixed**:
+The CSV file has a header row followed by one row per event. Column order, names, and casing are **fixed and mirror FR-126 byte-for-byte**:
 
 ```
-id,timestamp,schema_version,action,actor.type,actor.id,actor.name,target.type,target.id,target.name,result.status,result.reason,source.service,source.version,source.instance,correlation_id,metadata
+id,timestamp,schemaVersion,action,actor.id,actor.type,actor.name,actor.roles,target.id,target.type,target.name,result.status,result.reason,source.service,source.instance,correlationId,metadata
 ```
 
+- Casing: `schemaVersion` and `correlationId` are camelCase; the dotted compound names (`actor.id`, `target.type`, `result.status`, …) keep the canonical `pkg/audit/event.go` field paths.
+- `actor.roles` is the **joined string** of the actor's role list using a single semicolon (`;`) separator (e.g. `admin;ops`); empty when the actor has no roles.
 - Times are RFC3339Nano in UTC.
 - `metadata` is JSON-encoded (compact, no whitespace) into a single CSV cell, properly escaped via the standard CSV encoder.
 - Empty optional fields render as empty cells.
+- `source.version` is **NOT** part of the CSV column set (FR-126 omits it deliberately to keep the export schema stable across binary version bumps); it remains available in JSONL exports because JSONL is byte-identical to the on-disk format.
 - The header row is byte-identical across runs (asserted by SC-006 system test).
+- Catching test: `internal/auditor/query/csv_test.go` is a golden-file test whose fixture is the exact header line above plus a deterministic event row; any drift from FR-126 fails the test.
 
 ### 2.4 JSONL byte-identity (FR-126)
 

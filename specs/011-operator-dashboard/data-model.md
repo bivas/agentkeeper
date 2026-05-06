@@ -2,14 +2,23 @@
 
 **Branch**: `011-operator-dashboard` | **Date**: 2026-05-06 | **Plan**: `plan.md`
 
-This feature introduces **no new persistent stores**. It adds:
+This feature introduces **no new persistent stores and no new tables or columns**. It adds:
 
 - One **server-side type set** (Go) inside `internal/dashboard/` describing the in-memory request/response shapes and the operator-intent audit event.
 - One **client-side type set** (TypeScript) inside `web/dashboard/src/types/` describing the API contracts the SPA consumes.
 - One **browser-local storage schema** for the saved-view feature.
-- One **new `api_keys`-style table?** — **NO**. There is no SQL schema change in this feature.
+- A small set of **additive composite indexes** required to make the new list endpoints (FR-120, FR-121) cursor-stable; these land via the existing `golang-migrate` toolchain in each service's `migrations/` directory.
 
-The persistent stores `client-admin.clients`, `session-manager.sessions`, `client-auditor` JSONL partitions are **unchanged**. Net schema delta: **0 columns, 0 tables, 0 indexes**.
+The persistent stores `client-admin.clients`, `session-manager.sessions`, `client-auditor` JSONL partitions retain their existing column shapes. Net schema delta:
+
+| Surface | Tables | Columns | Indexes | Migration file |
+|---------|-------:|--------:|--------:|----------------|
+| `client-admin` (Postgres) | 0 | 0 | +1 (`idx_clients_created_at_id` composite — `(created_at DESC, id DESC)`, FR-120) | `internal/admin/postgres/migrations/002_clients_list_indexes.{up,down}.sql` |
+| `session-manager` (Postgres) | 0 | 0 | +2 (`idx_sessions_client_created_id` — `(client_id, created_at DESC, id DESC)` for the `client_created` order; `idx_sessions_created_id` — `(created_at DESC, id DESC)` for the `created_desc` order, FR-121) | `internal/session/postgres/migrations/003_sessions_list_indexes.{up,down}.sql` |
+| `client-auditor` (filesystem) | n/a | n/a | n/a — file-scan engine + JSONL partitions, no DB | none |
+| `dashboard-api` | 0 | 0 | 0 | none — BFF is stateless |
+
+All migrations are **up-only safe** (drops are no-ops on rollback because the new composites are strictly additive over the existing single-column indexes). See `contracts/client-admin-additions.md` §1.5 / §5 and `contracts/session-manager-additions.md` §1.6 / §6 for the per-service rationale.
 
 ---
 
@@ -74,8 +83,8 @@ type Emitter interface {
 | `operator.client.delete` | `target.type=client` | Users tab — Delete Client modal |
 | `operator.role.assign` | `target.type=client` (with `metadata.role_id`) | Users tab — Roles section |
 | `operator.role.revoke` | `target.type=client` (with `metadata.role_id`) | Users tab |
-| `operator.path_rule.grant` | `target.type=client` (with `metadata.path_rule_id`) | Users tab |
-| `operator.path_rule.revoke` | `target.type=client` (with `metadata.path_rule_id`) | Users tab |
+| `operator.pathrule.grant` | `target.type=client` (with `metadata.path_rule_id`) | Users tab |
+| `operator.pathrule.revoke` | `target.type=client` (with `metadata.path_rule_id`) | Users tab |
 | `operator.apikey.create` | `target.type=client` (with `metadata.api_key_id`, `metadata.api_key_prefix`) | Users tab — Create API Key modal |
 | `operator.apikey.revoke` | `target.type=api_key` (`target.id=<api_key_id>`) | Users tab |
 | `operator.credential.create` | `target.type=client` (with `metadata.credential_id`) | Users tab — Create Credential modal |
@@ -89,7 +98,7 @@ type Emitter interface {
 | Field | Used in actions | Type | Constraints |
 |-------|-----------------|------|-------------|
 | `role_id` | `operator.role.{assign,revoke}` | string (UUID) | non-empty |
-| `path_rule_id` | `operator.path_rule.{grant,revoke}` | string (UUID) | non-empty |
+| `path_rule_id` | `operator.pathrule.{grant,revoke}` | string (UUID) | non-empty |
 | `api_key_id` | `operator.apikey.{create,revoke}` | string (UUID) | non-empty |
 | `api_key_prefix` | `operator.apikey.create` | string | first 8 chars of the raw key (FR-108-allowed display prefix; not the secret) |
 | `credential_id` | `operator.credential.{create,revoke}` | string (UUID) | non-empty |
@@ -322,14 +331,21 @@ A separate key `agentkeeper.dashboard.prefs.<operator-name-hash>` stores:
 ```json
 {
   "version": 1,
-  "live_polling_enabled": true,
-  "live_polling_interval_seconds": 10,
+  "sessions_polling_enabled": true,
+  "sessions_polling_interval_seconds": 15,
+  "audit_live_tail_interval_seconds": 2,
+  "audit_live_tail_auto_disable_seconds": 600,
   "default_audit_time_range": "24h",
   "table_density": "comfortable"
 }
 ```
 
-Same versioning shim and try/catch posture.
+Defaults are taken straight from the spec — Sessions tab polls every
+15 s by default with operator-selectable 5/15/30/60/manual options
+(FR-053); Audit live tail polls every 2 s and auto-disables after 10
+minutes (FR-079, FR-082). The two polling modes are independently
+configured in this prefs blob; there is no shared `live_polling_*`
+field. Same versioning shim and try/catch posture.
 
 ---
 
