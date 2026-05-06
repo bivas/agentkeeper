@@ -297,8 +297,12 @@ kind-port-forward:
 
 # test-kind — opt-in gate for tests/system/kind/*_test.go (//go:build kind).
 # NOT wired into `make test` or `make test-system`; contributor calls it
-# explicitly when iterating on the kind toolchain. Timeout matches the
-# kind-up wall-clock budget plus headroom for the four kind-tagged
-# system tests in this feature.
+# explicitly when iterating on the kind toolchain. Timeout = 40m to
+# cover the US-1 smoke (~12 min wall-clock) AND the US-3 recovery +
+# 4-class diagnostic suite (~12 min wall-clock) running sequentially
+# in the same test binary, with headroom for cold-cache image builds.
+# Phase 5 (T080-T081) raised the budget from 20m → 40m when US-3
+# joined the package; bump again only when adding another full
+# bring-up scenario (US-4 / US-5 reuse the same cluster footprint).
 test-kind: $(TOOL_SENTINEL)
-	$(GO) test $(GOFLAGS) -count=1 -tags=kind -timeout=20m ./tests/system/kind/...
+	$(GO) test $(GOFLAGS) -count=1 -tags=kind -timeout=40m ./tests/system/kind/...
