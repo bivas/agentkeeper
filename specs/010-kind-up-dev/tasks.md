@@ -667,7 +667,7 @@ expected root-cause class.
 
 ### Tests for User Story 5 ⚠️
 
-- [ ] T100 [P] [US5] Add failing system test
+- [X] T100 [P] [US5] Add failing system test
   `tests/system/kind/us5_manifest_regression_matrix_test.go`
   (`//go:build kind`) implementing the six-row regression matrix:
   table of `(gap_category, manifest_patch_fn, expected_root_cause_class,
@@ -702,7 +702,7 @@ expected root-cause class.
 
 ### Implementation for User Story 5
 
-- [ ] T101 [US5] Run T100 against the diagnose script shipped in
+- [X] T101 [US5] Run T100 against the diagnose script shipped in
   T015. For any class the regression matrix can't trigger,
   extend `kind/scripts/diagnose.sh` (or `wait.sh`) with the missing
   heuristic and update T042's `docs/kind.md` troubleshooting matrix.
@@ -710,6 +710,33 @@ expected root-cause class.
   no Endpoints OR peer pod cannot reach" indicator that may need
   manual cross-checking (`make-target-contract.md` Diagnostic
   Format note).
+  **Outcome (Phase 7 / AGE-36):** Two heuristic extensions landed
+  to close the gaps surfaced by the matrix's row 3 + row 6:
+  (a) `kind/scripts/diagnose.sh` `diagnose_label` "no pods for
+  label" branch reclassified from `unknown` → `missing-secret` so
+  workload-absent overlay gaps (row 3 — `postgres/base` dropped
+  from `dev/kind/kustomization.yaml`) emit an actionable canonical
+  class instead of a fall-through; the next-command is widened to
+  include `statefulset,deployment,secret -l app=<name>` so the
+  reviewer can see the higher-order missing object.
+  (b) `kind/scripts/wait.sh` `verify_fr026_labels` post-readiness
+  pass added — after the five ordered readiness milestones pass,
+  every secret-broker peer (client-admin / session-manager /
+  secret-broker itself) is verified to carry `role: broker-client`;
+  any missing label fires the canonical `networkpolicy-drop`
+  3-line diagnostic naming the offending peer pod and emits a
+  `Deployment/<peer> failed FR-026 label invariant` failure-summary
+  line. This is the regression detector for row 6 — the label
+  drop doesn't affect the admin pod's own readiness probe, so the
+  per-step `kubectl wait --for=condition=Ready` loop alone would
+  let the regression land silently.
+  `docs/kind.md` §6 troubleshooting matrix was updated to document
+  both heuristics (extended `missing-secret` + `networkpolicy-drop`
+  rows). The `agentkeeper.io/role: internal-service` companion
+  label (FR-026 second leg) is intentionally NOT enforced by
+  `verify_fr026_labels` because no in-tree NetworkPolicy currently
+  selects on it; the kustomize golden gate (FR-027) catches any
+  in-tree drift via `make kustomize-check`.
 
 **Checkpoint**: User Story 5 is independently testable. All five
 user stories have at least one passing end-to-end system test

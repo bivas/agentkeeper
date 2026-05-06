@@ -68,12 +68,62 @@ wait_for_pod() {
     echo "kind-wait: ${app} Ready (${pt})"
 }
 
+# verify_fr026_labels enforces the FR-026 / Q1=A pod-template label
+# matrix (kustomize-layout.md §3) at the cluster level: every
+# secret-broker peer (client-admin, session-manager, secret-broker
+# itself) MUST carry `role: broker-client` so the broker's
+# NetworkPolicy ingress rule
+# (`networkpolicy.yaml` `spec.ingress[].from[].podSelector.matchLabels.role: broker-client`)
+# admits their traffic. Reverting the label on a peer is the FR-026
+# regression case (Phase 7 / US-5 row 6) — the broker itself comes
+# up Ready (NetworkPolicies operate at L3/L4, not at the pod's own
+# readiness probe), so the bug is not surfaced by the per-step
+# `kubectl wait --for=condition=Ready` loop above. This post-readiness
+# label-correctness pass closes that gap by emitting the canonical
+# `networkpolicy-drop` 3-line diagnostic naming the offending peer pod.
+#
+# The `agentkeeper.io/role: internal-service` companion label
+# (FR-026 second leg, future-proofing for any auditor-side ingress
+# NetworkPolicy) is intentionally NOT enforced here because no
+# in-tree NetworkPolicy currently selects on it; adding enforcement
+# would create false positives on an FR-064-future overlay that
+# legitimately omits the label. The label IS asserted by the
+# kustomize golden gate (FR-027) so any in-tree drift surfaces via
+# `make kustomize-check`.
+verify_fr026_labels() {
+    local context="kind-${KIND_CLUSTER_NAME}"
+    local namespace="${KB_NAMESPACE}"
+    local app
+    local label_value
+    local pod_name
+    for app in client-admin session-manager secret-broker; do
+        label_value=$(kubectl --context "${context}" -n "${namespace}" \
+            get pod -l "app=${app}" \
+            -o jsonpath='{.items[0].metadata.labels.role}' 2>/dev/null || true)
+        if [[ "${label_value}" == "broker-client" ]]; then
+            continue
+        fi
+        pod_name=$(kubectl --context "${context}" -n "${namespace}" \
+            get pod -l "app=${app}" \
+            -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
+        if [[ -z "${pod_name}" ]]; then
+            pod_name="${app}"
+        fi
+        echo "kind-wait: pod/${pod_name} failed readiness in namespace ${namespace}" >&2
+        echo "           reason: networkpolicy-drop" >&2
+        echo "           next:   kubectl --context ${context} -n ${namespace} get netpol secret-broker -o jsonpath='{.spec.ingress[*].from[*].podSelector.matchLabels}' && kubectl --context ${context} -n ${namespace} get pod -l app=${app} -o jsonpath='{.items[0].metadata.labels}'" >&2
+        echo "kind-wait: Deployment/${app} failed FR-026 label invariant (role=broker-client missing)" >&2
+        return 1
+    done
+}
+
 main() {
     wait_for_pod 1 postgres        StatefulSet
     wait_for_pod 2 client-admin    Deployment
     wait_for_pod 3 session-manager Deployment
     wait_for_pod 4 secret-broker   Deployment
     wait_for_pod 5 client-auditor  Deployment
+    verify_fr026_labels
 }
 
 main "$@"

@@ -118,6 +118,21 @@ diagnose_pod() {
 # diagnose_label inspects every pod matching `app=<label>` and emits a
 # 3-line block per pod. Used by wait.sh when a `kubectl wait` returns
 # non-zero.
+#
+# The "no pods for label" branch maps to `reason: missing-secret`
+# rather than `unknown` because in a kind-up bring-up that is the
+# canonical manifestation of a manifest gap — the overlay omitted the
+# StatefulSet/Deployment (and almost always the Secret/ConfigMap that
+# would drive it). Phase 7 / US-5 row 3 (`missing in-cluster Postgres`
+# — `postgres/base` dropped from `dev/kind/kustomization.yaml`)
+# exercises this exact path; classifying as `missing-secret` (rather
+# than the generic `unknown`) gives deploy-PR reviewers an actionable
+# root-cause class instead of a fall-through. The seven canonical
+# classes in `make-target-contract.md` Diagnostic Format are
+# preserved — `missing-secret` is the closest-fit existing class for
+# "workload manifest absent", and the `next:` command is widened to
+# include statefulset/deployment so the reviewer can see the
+# higher-order missing object.
 diagnose_label() {
     local app="$1"
     local context="kind-${KIND_CLUSTER_NAME}"
@@ -127,8 +142,8 @@ diagnose_label() {
         get pods -l "app=${app}" -o jsonpath='{.items[*].metadata.name}' 2>/dev/null || true)
     if [[ -z "${pods}" ]]; then
         echo "kind-wait: pod/${app} failed readiness in namespace ${namespace}" >&2
-        echo "           reason: unknown" >&2
-        echo "           next:   kubectl --context ${context} -n ${namespace} get pods" >&2
+        echo "           reason: missing-secret" >&2
+        echo "           next:   kubectl --context ${context} -n ${namespace} get statefulset,deployment,secret -l app=${app}" >&2
         return 0
     fi
     for pod in ${pods}; do
