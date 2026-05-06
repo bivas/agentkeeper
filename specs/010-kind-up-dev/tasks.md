@@ -1133,10 +1133,10 @@ the Ship phase per PE AGENTS.md §5.
 - **US-2 (P1)**: logically independent of US-1 at the test level
   (Testcontainers, not Kind), but both required for "demo flow on
   Kind" semantics to land in the user-facing pipeline. The Phase 4
-  config edits to `cmd/<service>/main.go` and the
-  `dev/kind/auditor-config-patch.yaml` interact with the US-1
-  overlay; the implementer MUST verify US-1's smoke test still
-  passes after Phase 4 lands.
+  config edits to `cmd/<service>/main.go` and the `dev/kind/`
+  `configMapGenerator` entries interact with the US-1 overlay; the
+  implementer MUST verify US-1's smoke test still passes after Phase
+  4 lands.
 - **US-3 (P2)**: depends on US-1's `kind/scripts/wait.sh` +
   `diagnose.sh`.
 - **US-4 (P3)**: depends on US-1's `kind-up` + `kind-down` Make
