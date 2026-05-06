@@ -46,7 +46,7 @@ artifact (Track B Finding 4); no board approval is created here.
 - DB-credential Secrets live under `deploy/kustomize/dev/db-secrets/base/{client-admin-db.yaml, session-manager-db.yaml}` + `kustomization.yaml` (NOT directly under `dev/`).
 - Postgres credentials Secret lives under `deploy/kustomize/postgres/base/secret-credentials.yaml` (the postgres base owns its own credentials, not the `dev/` tree).
 - Broker encryption-key Secret stub lives under `deploy/kustomize/secret-broker/base/secret-encryption-key.yaml` — kept inside the broker base so the broker Deployment's `secretRef` resolves in-base for `make kustomize-check` / OpenBao golden regeneration. The `agentkeeper.io/dev-only: "true"` label + `# DEV-ONLY` header keep FR-042's production-vs-DEV separation grep-visible.
-- Single Kind aggregation overlay `deploy/kustomize/dev/kind/{kustomization.yaml, auditor-config-patch.yaml}` composes `postgres/base` + the four service bases + `dev/db-secrets/base` via `resources:` and propagates `agentkeeper.io/dev-only: "true"` via `commonLabels`. `make kind-deploy-stack` applies this single overlay (`kubectl apply -k deploy/kustomize/dev/kind/`).
+- Single Kind aggregation overlay `deploy/kustomize/dev/kind/kustomization.yaml` composes `postgres/base` + the four service bases + `dev/db-secrets/base` via `resources:`, propagates `agentkeeper.io/dev-only: "true"` via `labels`, and injects per-service auditor config via `configMapGenerator` entries with `behavior: merge`. `make kind-deploy-stack` applies this single overlay (`kubectl apply -k deploy/kustomize/dev/kind/`).
 - No separate `deploy/kustomize/agentkeeper/` aggregation root is introduced — the `dev/kind/` overlay is the SINGLE Kind aggregation root.
 - Updated artefacts: `plan.md` (§Project Structure, §Decision 5, §Constitution Check II rationale, §Structure Decision narrative, §Constraints "No production-path regressions" bullet, §Entities list); `research.md` (§R5).
 
@@ -441,7 +441,7 @@ deploy/kustomize/session-manager/base/
 
 deploy/kustomize/secret-broker/base/
 ├── deployment.yaml                                      # EDIT (FR-025 — readinessProbe → /readyz; FR-026 — pod-template labels role: broker-client + agentkeeper.io/role: internal-service; new env AGENTKEEPER_AUDITOR_BASE_URL via configmap)
-├── configmap.yaml                                       # EDIT (FR-060 — auditor.base_url config key; final value injected by the dev/kind/ overlay's auditor-config-patch.yaml)
+├── configmap.yaml                                       # EDIT (FR-060 — auditor.base_url config key; final value injected by the dev/kind/ overlay's configMapGenerator entries with behavior: merge)
 ├── networkpolicy.yaml                                   # EDIT (FR-064 — egress to client-auditor:8088; dev/kind/ overlay adds egress to postgres:5432)
 ├── pvc-audit.yaml                                       # NEW (FR-023 — secret-broker-audit PVC; per kustomize-layout.md §1)
 ├── pvc-secrets.yaml                                     # NEW (FR-023 — secret-broker-secrets PVC; per kustomize-layout.md §1)
@@ -1064,10 +1064,10 @@ phase: `data-model.md`, `contracts/make-target-contract.md`,
   the new `postgres/base/`, the new `dev/db-secrets/base/`, and the
   new `dev/kind/` aggregation overlay), per-base required-resource
   lists (FR-023), the FR-026 pod-template label matrix (Q1=A), the
-  Kind aggregation overlay's `auditor-config-patch.yaml` shape
-  (FR-060), the OpenBao golden regeneration cadence (FR-027), and
-  the production-vs-DEV separation invariant (FR-042). This is the
-  authoritative reference for FR-020…FR-027 and FR-040…FR-043.
+  Kind aggregation overlay's `configMapGenerator` + `behavior: merge`
+  shape (FR-060), the OpenBao golden regeneration cadence (FR-027),
+  and the production-vs-DEV separation invariant (FR-042). This is
+  the authoritative reference for FR-020…FR-027 and FR-040…FR-043.
 
 ### Re-Plan Ledger Hook
 

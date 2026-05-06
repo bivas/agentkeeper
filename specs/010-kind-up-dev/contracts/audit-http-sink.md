@@ -191,8 +191,8 @@ expect.
 
 ## 5. Per-service config block
 
-### YAML (per-service `configmap.yaml` patch in
-`deploy/kustomize/dev/kind/auditor-config-patch.yaml`)
+### YAML (per-service `configMapGenerator` merge in
+`deploy/kustomize/dev/kind/kustomization.yaml`)
 
 ```yaml
 auditor:

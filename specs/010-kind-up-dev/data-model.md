@@ -165,11 +165,21 @@ resources:
   - ../../session-manager/base
   - ../../secret-broker/base
   - ../db-secrets/base
-patches:
-  - path: auditor-config-patch.yaml      # injects auditor.base_url into per-service ConfigMap (FR-060)
-    target:
-      kind: ConfigMap
-      labelSelector: app in (client-admin, session-manager, secret-broker)
+generatorOptions:
+  disableNameSuffixHash: true
+configMapGenerator:
+  - name: client-admin-config            # injects auditor.base_url into per-service ConfigMap (FR-060)
+    behavior: merge
+    files:
+      - config.yaml=configs/client-admin-config.yaml
+  - name: session-manager-config
+    behavior: merge
+    files:
+      - config.yaml=configs/session-manager-config.yaml
+  - name: secret-broker-config
+    behavior: merge
+    files:
+      - config.yaml=configs/secret-broker-config.yaml
 ```
 
 #### 2e. `deploy/kustomize/secret-broker/overlays/openbao/overlay-rendered.golden.yaml`
