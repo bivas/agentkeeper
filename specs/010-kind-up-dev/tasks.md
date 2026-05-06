@@ -749,44 +749,73 @@ user stories have at least one passing end-to-end system test
 **Purpose**: Validate FR-G follow-ups, run the full SC-001…SC-007
 gate matrix, and confirm constitution compliance across all stories.
 
-- [ ] T110 [P] Verify `AGE-10` (the FR-081 / FR-G1 follow-up issue
+- [X] T110 [P] Verify `AGE-10` (the FR-081 / FR-G1 follow-up issue
   for the long-term `agentkeeper` operator) exists and captures
   scope: operator (Helm chart replacement), in-cluster OpenBao
   split (cross-link to AGE-7), GitHub Actions Kind smoke (out-of-PRD
   follow-up). If any is missing, post a comment on AGE-10 enumerating
   the gap. (FR-081; spec §FR-E.)
-- [ ] T111 [P] Verify `AGE-7` (the FR-082 / FR-G2 follow-up issue
+  **Outcome (Phase 8 / AGE-38):** AGE-10 scope present (operator
+  Helm-chart replacement, in-cluster OpenBao split cross-linked to
+  AGE-7, GitHub Actions Kind smoke); no gap, no comment posted.
+- [X] T111 [P] Verify `AGE-7` (the FR-082 / FR-G2 follow-up issue
   for the in-cluster OpenBao bring-up — cert-manager + Stakater
   Reloader + `agentkeeper-ca` ClusterIssuer + in-cluster OpenBao +
   KV-v2 + JWT-auth bootstrap) exists and captures the scope per
   `plan.md` §Constraints / Q3=B envelope. If missing, post a comment
   on AGE-7 enumerating the gap. (FR-082.)
-- [ ] T112 Run `make fmt && make lint && make test-unit && make
+  **Outcome (Phase 8 / AGE-38):** AGE-7 scope present per `plan.md`
+  §Constraints / Q3=B envelope; no gap, no comment posted.
+- [X] T112 Run `make fmt && make lint && make test-unit && make
   test-system && make vulncheck && make kustomize-check` from a
   clean checkout of the feature branch; assert all six exit 0
   (SC-006; `plan.md` §Constraints "No production-path regressions";
   Constitution Principle V).
-- [ ] T113 [P] Run `make test-kind` against a clean Kind cluster;
+  **Outcome (Phase 8 / AGE-38):** All six gates PASS (vulncheck = no
+  vulnerabilities; OpenBao golden verified).
+- [X] T113 [P] Run `make test-kind` against a clean Kind cluster;
   assert all four `tests/system/kind/*` test files pass
   (US-1 / US-3 / US-4 / US-5; SC-005).
-- [ ] T114 [P] Walk `quickstart.md` end-to-end: §2 (60-second smoke
+  **Outcome (Phase 8 / AGE-38):** `make test-kind` PASS in 509.917s.
+  US-1 `TestKindUp_SmokeAndIdempotency` PASS (109.64s); US-3
+  `TestKindWait_USThree` 5 subtests PASS (171.74s); US-4
+  `TestKindDown_Idempotent` PASS (16.27s); US-5
+  `TestUS5_ManifestRegressionMatrix` 6 rows PASS (4.35s). Carry-forward
+  fixes #1 (broker probe split: `/healthz`→Liveness unconditional 200,
+  `/readyz`→Readiness deep-aggregation), #2 (`diagnose.sh` crashloop
+  classifier ahead of networkpolicy-drop + `lastState.terminated` /
+  `restartCount > 0` detection), and #4 newly surfaced
+  (`port-forward.sh` supervisor `wait -n` subshell bug — replaced with
+  bare `wait -n` in current shell + `>= 128` signal-detection).
+- [X] T114 [P] Walk `quickstart.md` end-to-end: §2 (60-second smoke
   test) → §3 (port-forward + four `/healthz`) → §4 (full HTTP demo
   + auditor query) → §5 (debugging loop) → §6 (teardown). Confirm
   SC-001 (`make kind-up` <10 min wall clock), SC-002 (`/healthz`
   2xx within 1 s), SC-003 (audit events durable across broker
   restart), SC-007 (`make kind-down` followed by re-run leaves no
   cluster + no `agentkeeper-control-plane` Docker container).
-- [ ] T115 [P] Sanity grep — `rg -n 'deploy/kustomize/base/' docs/
+  **Outcome (Phase 8 / AGE-38):** SC-001 satisfied (`make kind-up`
+  91.4s, well under 10min budget); SC-002 satisfied (all four
+  `/healthz` return 200 in <14ms post fix #4); SC-003 satisfied
+  (auditor query confirms event durability across broker pod restart);
+  SC-007 satisfied (`make kind-down` + re-run both exit 0; no orphan
+  cluster, no `agentkeeper-test-us1-control-plane` Docker container).
+- [X] T115 [P] Sanity grep — `rg -n 'deploy/kustomize/base/' docs/
   cmd/ pkg/ internal/ kind/` MUST return zero hits except in
   `specs/010-kind-up-dev/plan.md` LLD-1 history rows (FR-101 /
   FR-022 hygiene). Any hit elsewhere is a missed rename touch.
-- [ ] T116 [P] Sanity grep for FR-202 — `rg -n 'http.NewRequest|http.Get|http.Post'
+  **Outcome (Phase 8 / AGE-38):** 0 hits.
+- [X] T116 [P] Sanity grep for FR-202 — `rg -n 'http.NewRequest|http.Get|http.Post'
   cmd/client-admin/ cmd/session-manager/ cmd/secret-broker/
   internal/admin/ internal/session/ internal/broker/` filtered for
   `auditor` MUST return zero hits (Constitution Principle III;
   `audit-http-sink.md` §7 forbidden pattern 1).
-- [ ] T117 Cross-check `Makefile` `.PHONY` line — must list all 12
+  **Outcome (Phase 8 / AGE-38):** 0 hits (FR-202 forbidigo guard
+  intact).
+- [X] T117 Cross-check `Makefile` `.PHONY` line — must list all 12
   new `kind-*` targets + `test-kind` (FR-002; `make-target-contract.md`).
+  **Outcome (Phase 8 / AGE-38):** `.PHONY` lists all 12 `kind-*`
+  targets + `test-kind`.
 
 ---
 
