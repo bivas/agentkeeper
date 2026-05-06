@@ -8,7 +8,8 @@
 | Cycle | Date | Trigger | HEAD | Summary |
 |------:|------|---------|------|---------|
 | LLD-0 | 2026-05-05 | Initial LLD authoring under `/speckit-plan` (PE post-PRD board approval `71d6ab1a-bf66-4898-9ebe-ae21542a0307`). | `e8a705183be7299be953b4827b826acd09dcbf4b` | Three-layer LLD landed (Make/Kind contract + 6 manifest fixes + audit `MultiAuditor` + HTTP sink); Track A (PO) and Track B (Codex LLD Reviewer) fanned out in same batch (AGE-12 / AGE-13). |
-| LLD-1 | 2026-05-05 | **Both LLD review tracks returned FAIL in the same heartbeat.** Track A (Product Owner) on `AGE-12` posted FAIL with 7 findings (1 CRITICAL, 3 HIGH, 2 MEDIUM, 1 LOW) at 2026-05-05T16:08:23Z. Track B (Codex LLD Reviewer) on `AGE-13` posted FAIL with 4 findings (3 HIGH, 1 MEDIUM) at 2026-05-05T16:03:06Z. The two finding sets overlap on F-T2A↔B-2 (FR-080 AGE-7/AGE-10 traceability), F-T4A↔B-3 (kustomize-layout vs plan layout drift), and F-T5A↔B-1 (duplicate make-target contracts) but Track A added a CRITICAL US-2 test-gating drift (F-T1A) and reconciliation requirements on the audit pipeline design surface (F-T3A) + test file names (F-T6A) + kind-deploy-stack effect (F-T7A) that Track B did not separately call out. | _this cycle_ | Single consolidated re-plan addressing the union of both tracks' findings. Per PE AGENTS.md §3 + LLD REVIEW POLICY (Policy 9): LLD-stage re-plans on either track do NOT consume the post-implementation 5-cycle re-plan ledger cap and require no `re-plan-ledger` append. The per-finding remediation tables follow the Revision History (see "LLD-1 remediations" below); the closure addendum at the end of this file (renamed "LLD Closure Scope & Gating Policy") provides bidirectional linkage to BOTH `AGE-12` (Track A) and `AGE-13` (Track B). |
+| LLD-1 | 2026-05-05 | **Both LLD review tracks returned FAIL in the same heartbeat.** Track A (Product Owner) on `AGE-12` posted FAIL with 7 findings (1 CRITICAL, 3 HIGH, 2 MEDIUM, 1 LOW) at 2026-05-05T16:08:23Z. Track B (Codex LLD Reviewer) on `AGE-13` posted FAIL with 4 findings (3 HIGH, 1 MEDIUM) at 2026-05-05T16:03:06Z. The two finding sets overlap on F-T2A↔B-2 (FR-080 AGE-7/AGE-10 traceability), F-T4A↔B-3 (kustomize-layout vs plan layout drift), and F-T5A↔B-1 (duplicate make-target contracts) but Track A added a CRITICAL US-2 test-gating drift (F-T1A) and reconciliation requirements on the audit pipeline design surface (F-T3A) + test file names (F-T6A) + kind-deploy-stack effect (F-T7A) that Track B did not separately call out. | _LLD-1 commit_ | Single consolidated re-plan addressing the union of both tracks' findings. Per PE AGENTS.md §3 + LLD REVIEW POLICY (Policy 9): LLD-stage re-plans on either track do NOT consume the post-implementation 5-cycle re-plan ledger cap and require no `re-plan-ledger` append. The per-finding remediation tables follow the Revision History (see "LLD-1 remediations" below); the closure addendum at the end of this file (renamed "LLD Closure Scope & Gating Policy") provides bidirectional linkage to BOTH `AGE-12` (Track A) and `AGE-13` (Track B). |
+| Post-Impl Cycle 1 (Batch 1) | 2026-05-06 | **Post-implementation four-reviewer fan-out returned findings via the PO PRD Conformance Gate (AGE-48 verdict comment `d3017ae5-4f5a-400f-9584-2e8bb393a504`, 2026-05-06T05:26:16Z) — FAIL.** Routed by Task Owner via AGE-50 (`Re-Plan Cycle 1: kind-up-dev — FR-drift remediation`). Drives the cycle: 4 FR-drift findings — (1) Codex CXR-H1 + QR-M1 dedup `pkg/audit/http_sink.go:218-219, 297-299` — `event.ID = ""` cleared **before** the retry loop consumes it, dead `if eventID != ""` branch, `X-Agentkeeper-Request-Id` never emitted; `MultiAuditor.Write` does not backfill `primary.ID` to secondary sinks (FR-061 contract §1 Headers, High); (2) QR-M2 `kind/scripts/deploy-stack.sh:33-38` — `$?` inside `if ! ... ; then` always 0, kustomize-apply failures exit 0 (FR-006 + FR-200, Medium); (3) CISO-M1 `deploy/kustomize/secret-broker/base/networkpolicy.yaml` — broker egress NetworkPolicy lacks `client-auditor:8088` rule, FR-060 cross-pod centralisation silently defeated under NP-enforcing CNIs (FR-064, Medium / CWE-693); (4) QR-L1 `pkg/audit/multi.go:140-154` — `MultiAuditor.Health()` AND-composes `WriterReady` across sinks instead of gating on the primary, deviating from `audit-http-sink.md §4 Health` "primary is the gating signal" invariant (FR-061, Low). 13 Non-FR ride-along findings (CR-H1 unchecked tasks, QR-H1 OpenBao overlay Secret leak, CR-M1 dev/kind config-patch duplication, CR-L1…L5 contract-text drifts, QR-L2…L6, CXR-V1) fold into the same remediation commit set — they do NOT consume a separate cycle (PE AGENTS.md §3 + RE-PLAN LEDGER POLICY; AGE-50 routing comment). | _this cycle_ | Single consolidated post-implementation re-plan: (a) corrects the four FR-drift items with `pkg/audit/http_sink.go` event-ID preservation + `pkg/audit/multi.go` primary-ID backfill + primary-gated `Health` + `WriteBatch` OTel span parity + a hardened bash exit-code shape in `kind/scripts/deploy-stack.sh` + the FR-064 broker→auditor egress NetworkPolicy rule + a regenerated OpenBao golden; (b) adds the catching-test surface that today's gates would not have caught the FR-drift on (a `X-Agentkeeper-Request-Id` round-trip assertion in the US-2 system test, plus three new `multi_test.go` unit tests for primary-ID propagation + Health primary-gating + WriteBatch span); (c) reconciles the four contract-text drifts (CR-L1 `HTTPConfig` fields, CR-L2 `commonLabels:` → `labels:`, CR-L3 patch `target:` selector, CR-L5 `assert_provider` exit code) and the two plan-text drifts (`make test-kind` 20 m → 40 m matching the shipped Makefile; `dev/kind/auditor-config-patch.yaml` refactor preference to `configMapGenerator + behavior: merge` per `kustomize-layout.md` §4 Note); (d) closes the tasks.md bookkeeping debt (CR-H1 — flips T050-T070 + T080-T081 to `[X]` since they are implemented at HEAD `088632a` per the Phase 4 / Phase 5 commits). Per PE AGENTS.md RE-PLAN LEDGER POLICY this row is appended to the `re-plan-ledger` BEFORE editing this file (cycles used this batch: 1 / 5; Re-Plan HEAD column patched by PE after the re-plan commit pushes). The per-finding remediation table follows below ("Post-Impl Cycle 1 remediations"). |
 
 ### LLD-1 remediations (per finding)
 
@@ -66,6 +67,111 @@ Updated artefacts in this cycle: `contracts/make-target-contract.md` (Diagnostic
 **F-T7A (Track A · LOW/MEDIUM) — `kind-deploy-stack` effect.** Pinned to a single `kubectl apply -k deploy/kustomize/dev/kind/` against the aggregation overlay (which composes `postgres/base` + four service bases + `dev/db-secrets/base` via `resources:`). This is the single canonical shape across `plan.md` §Decision 1 + §Project Structure narrative and `contracts/make-target-contract.md` §`kind-deploy-stack`. The earlier-drafted multi-apply variant was dropped together with the speculative `agentkeeper/` aggregation root.
 
 **B-4 (Track B · MEDIUM) — Closure addendum / Revision History hygiene.** This Revision History section + the per-finding remediation tables above + the "LLD Closure Scope & Gating Policy" addendum at the bottom of this file (which now references both AGE-12 and AGE-13) are jointly the closure-hygiene artifact Track B Finding 4 asked for. No board approval is created here per the PE Approval Creation Policy.
+
+### Post-Impl Cycle 1 remediations (per finding)
+
+The following corrective actions were defined in this cycle. They land
+as one cohesive commit set executed by the Software Engineer per
+`tasks.md` §Phase 9 (Post-Impl Cycle 1 — FR-drift remediation +
+Non-FR ride-along). Cycle 1 is a post-implementation cycle and consumes
+1 / 5 of Batch 1 on the `re-plan-ledger`; LLD-stage re-plans (Track A /
+Track B returns) are governed by Policy 9 and are NOT counted.
+
+**Finding 1 (Codex CXR-H1 + QR-M1 dedup · FR-061 · High) — `pkg/audit/http_sink.go` event-ID lifecycle bug + `pkg/audit/multi.go` secondary-sink ID backfill gap.** Two co-located corrective edits (one root cause: the event ID is created server-side by the auditor *and* set client-side by the FileWriter primary; the wire contract requires echoing the FileWriter-assigned ID back to the auditor as `X-Agentkeeper-Request-Id` for log correlation, but the current code clears it before the retry loop reads it):
+
+- **`pkg/audit/http_sink.go` (lines 213-249):** capture the inbound `event.ID` into a local variable BEFORE `event.ID = ""` (line 218); pass that captured ID into `doAttempt(ctx, endpoint, body, capturedID)` and into `recordSuccess` / `recordRejected` / `recordFailure`. The post-fix shape preserves the contract §1 Body invariant (the wire body still ships `id: ""` so the auditor populates server-side) AND the contract §1 Headers invariant (the request still carries `X-Agentkeeper-Request-Id: <event.id>`). The dead `if eventID != ""` branch at lines 297-299 becomes provably live again under the new lifecycle.
+- **`pkg/audit/multi.go` (`Write`, lines 80-93):** after the primary `Write` succeeds and assigns `primary.ID`, set `e.ID = primary.ID` BEFORE delegating to each secondary sink. Today the secondary HTTP sink receives the un-populated `Event{ID: ""}` (because `FileWriter.Write` mutates a copy, not the original), so the `X-Agentkeeper-Request-Id` correlation fails twice: once in the http_sink `event.ID = ""` reset (Finding 1a) and once in the multi-auditor's failure to forward the assigned ID (this finding's root cause). Adding the `e.ID = primary.ID` line in `MultiAuditor.Write` (and a test in `multi_test.go` asserting the ID round-trip — see Cycle 1 catching-test set) closes the loop.
+
+The natural companion catching test is QR-L5 / Finding 16 (X-Agentkeeper-Request-Id assertion in `tests/system/us2_audit_http_sink_test.go`); both fold into the same SE PR.
+
+**Finding 2 (QR-M2 · FR-006 + FR-200 · Medium) — `kind/scripts/deploy-stack.sh` exit-code drift.** Bash semantics: `$?` inside the `then` branch of `if ! cmd; then ...` always evaluates to `0` because the negated test succeeded (the original command's exit code is consumed by `if !`). The current shape at lines 33-38 reports `kubectl apply -k failed (exit 0)` and exits 0 even when the apply failed — a literal violation of FR-006 ("Failure of any step MUST abort the orchestration with a non-zero exit code") and FR-200 ("silent failure paths in the Make-target diagnostics are forbidden"). Corrective shape (without `set -e` interaction issues):
+
+```bash
+local rc=0
+kubectl --context "kind-${KIND_CLUSTER_NAME}" apply -k "${OVERLAY}" || rc=$?
+if [[ ${rc} -ne 0 ]]; then
+    echo "kind-deploy-stack: kubectl apply -k failed (exit ${rc})" >&2
+    exit "${rc}"
+fi
+```
+
+The `|| rc=$?` form captures the actual exit code without tripping `set -euo pipefail` (the `||` short-circuit treats the failure as handled). A new unit-style bash assertion test under `kind/scripts/deploy-stack_test.sh` (or a focused subtest in the existing US-1 `tests/system/kind/us1_kind_up_smoke_test.go` that injects a deliberately bad overlay and asserts the script exits non-zero with the failure-summary line) is the catching test for this FR-drift.
+
+**Finding 3 (CISO-M1 · FR-064 · Medium / CWE-693) — broker egress NetworkPolicy missing `client-auditor:8088`.** Add a fourth egress rule to `deploy/kustomize/secret-broker/base/networkpolicy.yaml` after the existing DNS / session-manager / client-admin egress rules:
+
+```yaml
+    - to:
+        - podSelector:
+            matchLabels:
+              app: client-auditor
+      ports:
+        - protocol: TCP
+          port: 8088
+```
+
+The auditor's existing ingress rule (already present on the auditor base from FR-026 / Q1=A) admits traffic from peers carrying `agentkeeper.io/role: internal-service` — the broker pod template already carries that label (T026 / Phase 3) so the symmetric policy posture is satisfied once the egress rule lands. After this manifest change `make kustomize-regenerate` MUST run and the regenerated OpenBao golden file MUST be committed (FR-027 / R9 / Cycle 1 §Decision 9 cadence). The catching test fixture is row 6 of `tests/system/kind/us5_manifest_regression_matrix_test.go` extended with a seventh row that drops the new egress rule and asserts the canonical `networkpolicy-drop` 3-line diagnostic on a peer auditor POST — but because Kind's default `kindnetd` CNI does not enforce NetworkPolicies (per Finding 3 rationale; Calico/Cilium-strict are needed), the catching test is documented as `t.Skipf("kindnetd does not enforce NP — manual verification required for Calico/Cilium overlays")` so it stays an explicit reviewer-visible artifact rather than silently green.
+
+**Finding 4 (QR-L1 · FR-061 · Low) — `MultiAuditor.Health()` violates the primary-gating invariant.** `audit-http-sink.md §4 Health` pins: *"the primary is the gating signal for `/healthz` semantics; a secondary HTTP-sink degradation surfaces only via metrics + log."* Current code at `pkg/audit/multi.go:140-154` AND-composes every constituent sink's `Healthy` and writes the AND result onto BOTH `Healthy` AND `WriterReady` — so a healthy file primary + an unhealthy HTTP secondary reports composite `WriterReady=false`, falsely degrading `/healthz`. Corrective shape:
+
+```go
+func (m *MultiAuditor) Health() HealthStatus {
+    status := m.sinks[0].Health()
+    // Best-effort secondary check: log degradation but do NOT downgrade
+    // the primary's gating signal. Per audit-http-sink.md §4 Health,
+    // /healthz reflects the durability tier (primary), and secondary
+    // sink degradation surfaces via audit_multi_sink_failures_total
+    // + audit.multi.sink_failure log only.
+    for i := 1; i < len(m.sinks); i++ {
+        if !m.sinks[i].Health().Healthy {
+            m.logger.Warn("audit.multi.secondary_unhealthy", zap.Int("sink_index", i))
+        }
+    }
+    return status
+}
+```
+
+Catching test: `TestMultiAuditor_HealthGatesOnPrimary` in `pkg/audit/multi_test.go` asserts that an unhealthy stub secondary does NOT flip `Healthy=false` or `WriterReady=false` on the composite result.
+
+**Finding 5 (CR-H1 + Codex CXR-V1 dedup · Non-FR / Critical-bookkeeping) — `tasks.md` 23 unchecked boxes despite full implementation.** T050-T070 (Phase 4 / US-2) and T080-T081 (Phase 5 / US-3) carry `- [ ]` markers despite the Phase 4 commit (`bf63721 implement phase 4 - US-2 file-provider demo flow + central audit pipeline`) and Phase 5 commit (`34a47b9 implement phase 5 - US-3 standalone kind-wait + diagnostic loop`) at HEAD `088632a` having shipped them. Cycle 1 flips them to `[X]` as part of the bookkeeping commit set; this is a `chore(specs)` artefact-hygiene fix, NOT a fresh implementation phase. The flip is a Phase 9 task (T140) so the audit trail is single-commit-attributable.
+
+**Finding 6 (QR-H1 · Non-FR / High) — OpenBao overlay leaks dev-only encryption-key Secret literal.** PO PRD Conformance Gate classified this Non-FR because FR-042's text-literal scope lists only the Kind-only Postgres manifest set + `client-admin-db` / `session-manager-db` Secrets — not the broker base's `secret-broker-encryption-key`. The PO verdict notes the long-term resolution is FR-081 operator gate (out of this PRD's scope). For Cycle 1, the corrective action is documentation only: extend `deploy/kustomize/secret-broker/overlays/openbao/README.md` with a paragraph flagging that the inherited DEV-only encryption-key Secret is a placeholder for the FR-081 operator gate and that production overlays MUST replace it via cert-manager + a real KMS. The optional `delete` patch on the Secret in the overlay is deferred to FR-081 — adding it here would require a contract change in `kustomize-layout.md §2.4` (the broker base owns the in-base resolvability invariant) which is out of Cycle 1 scope.
+
+**Finding 7 (CR-M1 · Non-FR / Medium) — `dev/kind/auditor-config-patch.yaml` 144-LOC duplication.** `kustomize-layout.md §4 Note` documents two equivalent shapes for injecting `auditor.base_url` into per-service ConfigMaps: (a) one strategic-merge patch per ConfigMap with the full `data.config.yaml` value re-rendered (more verbose) OR (b) `configMapGenerator` with `behavior: merge` (preferred — Kustomize handles the YAML merge). The implementer chose (a) at T039 / Phase 3, producing 144 LOC of duplicated config across the three calling services. Cycle 1 refactors to shape (b):
+
+- `deploy/kustomize/dev/kind/kustomization.yaml` adds three `configMapGenerator` entries (`client-admin-config`, `session-manager-config`, `secret-broker-config`) each with `behavior: merge` and a small `literals: [config.yaml=...]` (or `files:` if cleaner) injecting only the `auditor:` block.
+- `deploy/kustomize/dev/kind/auditor-config-patch.yaml` is deleted.
+- The US-1 system test (T010 / T044) assertions on the post-render ConfigMap shape MUST still pass against the new generator-merged output.
+
+This is a maintainability-hygiene refactor with no functional surface change.
+
+**Finding 8 (CR-L1 · Non-FR / Low) — `audit-http-sink.md §3` HTTPConfig 5-vs-7 field count drift.** The contract pins five fields: `BaseURL`, `Timeout`, `MaxAttempts`, `Backoffs`, `HTTPClient`. The shipped `pkg/audit/auditor.go` `HTTPConfig` struct adds two more fields — `Service` and `Version` — populated by each calling service's `cmd/<service>/main.go` so the HTTP sink can render the contract §1 `User-Agent: agentkeeper-audit/<service>/<version>` header. The two extra fields ARE necessary (the contract §1 header is fixed text and SHOULD include service identity for per-service auditor-side correlation) — they belong in `HTTPConfig`, not in `AuditorConfig` (which is the per-service business-config shape). Corrective action: update contract §3 to add the two fields with their semantics, and update §5 if the per-service helper signature changes. The tasks.md SE-task is a contract-text edit only; no code change.
+
+**Finding 9 (CR-L2 · Non-FR / Low) — `kustomize-layout.md §4` `commonLabels:` → `labels:` (Kustomize v5).** The Kustomize v5 release deprecated `commonLabels:` in favour of `labels:` (an array of `{pairs: {...}, includeSelectors: true|false}` maps). The shipped `deploy/kustomize/dev/kind/kustomization.yaml` and `deploy/kustomize/postgres/base/kustomization.yaml` use the modern `labels:` form (matching the implementation's Kustomize-v5 dependency); the contract text still spells `commonLabels:`. Corrective action: update §4 + §6 + §7 contract text to the modern `labels:` form so reviewers don't flag a false drift on follow-up work.
+
+**Finding 10 (CR-L3 · Non-FR / Low) — `kustomize-layout.md §4` patch shape lacks `target:` selector.** The shipped `dev/kind/kustomization.yaml` patch entry uses the modern `patches: [{path: …, target: {kind: ConfigMap, labelSelector: …}}]` shape; the contract text shows `patches: [{path: ..., target: {kind: ConfigMap, labelSelector: ...}}]` already in §4 lines 208-213 BUT the legacy `patchesStrategicMerge:` shape is still hinted in the surrounding narrative. Corrective action: explicitly call out that the modern `patches:` + `target:` shape is the canonical form and remove any residual legacy hints.
+
+**Finding 11 (CR-L4 · Non-FR / Low) — `make test-kind` timeout 40 m vs 20 m drift.** The shipped `Makefile:307-308` uses `-timeout=40m` (the actual measured wall-clock for a clean `make test-kind` run is ≈ 510 s ≈ 8.5 min, but the 5-test suite under timeout pressure occasionally hits 25-30 min on CI hardware). Plan §Decision 8 + tasks.md T019 say `-timeout=20m`. Cycle 1 reconciles plan-text + tasks-text DOWN to 40 m to match the shipped Makefile (the alternative — narrowing the Makefile back to 20 m — would risk flake). The change is a documentation alignment only; no code touches.
+
+**Finding 12 (CR-L5 · Non-FR / Low) — `make-target-contract.md` `assert_provider` exit code drift (64 vs 1).** The contract Global variables block (line 40-41) says invalid PROVIDER MUST exit 64 (`EX_USAGE`); the shipped `kind/scripts/lib.sh` `assert_provider()` exits 1. Plan §Decision 6 rationalises the exit-1 shape (FR-080 only requires a "clear diagnostic", not a specific exit code). Cycle 1 reconciles contract text DOWN to exit 1 to match the implementation.
+
+**Finding 13 (QR-L2 · Non-FR / Low) — `MultiAuditor.WriteBatch` missing OTel span.** `pkg/audit/multi.go:74-78` (`Write`) emits an `audit.MultiAuditor.Write` span; `pkg/audit/multi.go:102-113` (`WriteBatch`) does not. Add a parallel `audit.MultiAuditor.WriteBatch` span with attributes `{batch_size: len(events), sinks_count: len(m.sinks)}`. Catching test: `TestMultiAuditor_WriteBatchEmitsSpan` in `multi_test.go`.
+
+**Finding 14 (QR-L3 · Non-FR / Low) — `pkg/audit/http_sink.go:256-273` inner `break` inside `switch` nested in `for`.** Bash-Go quirk: `break` inside a `switch` exits the switch, NOT the surrounding `for`. The current code uses `break` to fall through to the post-loop `recordFailure`/`exhausted:` block, which is correct (the `goto exhausted` on line 271 is the actual loop-exit). The defect is readability, not correctness. Add a clarifying comment:
+
+```go
+case attempt == s.cfg.MaxAttempts:
+    // Bare `break` exits the switch; the surrounding for-loop terminates
+    // naturally on the next iteration check. Falls through to `exhausted:`.
+    break
+```
+
+Or refactor to `goto exhausted` for symmetry with the existing line 271 path. Implementer chooses — both satisfy the readability gate.
+
+**Finding 15 (QR-L4 · Non-FR / Low) — postgres StatefulSet missing pod-level `runAsNonRoot`/`runAsUser`/`runAsGroup`.** The DEV-only Postgres StatefulSet at `deploy/kustomize/postgres/base/statefulset.yaml:14-18` does not set pod-level securityContext. Rationale: the `postgres:18-alpine` image's initdb step needs to chown the data directory before dropping privilege; tightening `runAsNonRoot` at the pod level breaks the init flow. Add a one-line YAML comment explaining the DEV-only initdb chown rationale so future reviewers see the intent. (A future operator-managed production deployment will use a hardened Postgres operator that handles initdb under separate identity — out of scope for this PRD.)
+
+**Finding 16 (QR-L5 · Non-FR / Low) — `tests/system/us2_audit_http_sink_test.go:151-204` lacks `X-Agentkeeper-Request-Id` correlation assertion.** Natural companion to Finding 1's FR-drift fix. After Finding 1 lands, the broker's HTTP sink emits `X-Agentkeeper-Request-Id: <FileWriter-assigned ID>`. Extend the US-2 test with one assertion: capture the `X-Agentkeeper-Request-Id` header on the auditor's ingress side (the test's `httptest.Server` or auditorcontainer fixture exposes incoming request headers) and assert it matches the FileWriter-assigned ID stored in the auditor's persisted JSONL. This is the catching test that would have caught Finding 1 had it existed in Phase 4.
+
+**Finding 17 (QR-L6 · Non-FR / Low) — postgres initdb `<<-EOSQL` heredoc shell-expands `${POSTGRES_USER}`.** `deploy/kustomize/postgres/base/initdb-configmap.yaml:24-31` uses an unquoted heredoc terminator. The `${POSTGRES_USER}` expansion inside the heredoc body is consumed by the postgres entrypoint's bash shell, NOT psql — so it's pre-expanded from the `POSTGRES_USER` env var (which comes from a controlled DEV-only Secret). The current shape is functionally correct on Kind and matches the existing `deploy/postgres-init/01-create-admin-db.sh` semantics. Defensive cleanup: change `<<-EOSQL` → `<<-'EOSQL'` (quoted terminator disables shell expansion) AND switch `${POSTGRES_USER}` to psql's `:USER` variable substitution via `psql -v USER="${POSTGRES_USER}"`. The change is purely defensive — the controlled Secret means the original shape isn't exploitable, but the quoted form removes a future foot-gun.
 
 ## Summary
 
@@ -372,8 +478,7 @@ deploy/kustomize/dev/db-secrets/base/                    # NEW dir (DEV-only)
 # No separate `deploy/kustomize/agentkeeper/` aggregation root is introduced;
 # the dev/kind/ overlay is the contributor-facing entry point for Kind.
 deploy/kustomize/dev/kind/                               # NEW dir (DEV-only Kind aggregation)
-├── kustomization.yaml                                   # NEW — namespace: agentkeeper; commonLabels: agentkeeper.io/dev-only: "true"; resources: ../../postgres/base + ../../{client-auditor,client-admin,session-manager,secret-broker}/base + ../db-secrets/base; patches: auditor-config-patch.yaml
-└── auditor-config-patch.yaml                            # NEW (FR-060) — strategic-merge patch (or configMapGenerator behavior: merge) injecting auditor.base_url=http://client-auditor.agentkeeper.svc.cluster.local:8088 into each calling service's ConfigMap
+└── kustomization.yaml                                   # NEW — namespace: agentkeeper; labels: [agentkeeper.io/dev-only: "true"] (Kustomize-v5 modern shape); resources: ../../postgres/base + ../../{client-auditor,client-admin,session-manager,secret-broker}/base + ../db-secrets/base; configMapGenerator: behavior: merge entries injecting auditor.base_url into client-admin-config / session-manager-config / secret-broker-config (preferred shape per kustomize-layout.md §4 Note — Post-Impl Cycle 1 refactor; auditor-config-patch.yaml deleted)
 
 # --- Audit pipeline (FR-D) ---
 # All field names, defaults, and constructor signatures pinned by
@@ -849,11 +954,14 @@ gated by a new opt-in Make target `make test-kind`:
 
 ```makefile
 test-kind: $(TOOL_SENTINEL)
-	$(GO) test $(GOFLAGS) -count=1 -tags=kind -timeout=20m ./tests/system/kind/...
+	$(GO) test $(GOFLAGS) -count=1 -tags=kind -timeout=40m ./tests/system/kind/...
 ```
 
 The default `make test-system` target is unchanged and continues to
-run only Testcontainers-resident tests.
+run only Testcontainers-resident tests. (The `-timeout=40m` value
+matches the Makefile shipped at HEAD and the 8.5-minute typical
+wall-clock + headroom for slower hardware; reconciled from the
+LLD-0 / LLD-1 `20m` placeholder in Post-Impl Cycle 1.)
 
 **Rationale**: Per Constitution Principle I and SC-005, every user
 story needs an end-to-end system test. Kind itself is a host-Docker
@@ -1040,17 +1148,17 @@ on-disk diff is the durable record.
 
 ### Closure-scope artifacts on this branch (`010-kind-up-dev`)
 
-| Artifact | Role | Status at LLD-1 |
-|----------|------|-----------------|
-| `plan.md` (this file) | Phase 2 LLD — entry point | LLD-1 (Track A + Track B consolidated re-plan) — see Revision History above |
-| `spec.md` | Phase 0 spec (PRD-aligned) | Updated this cycle — F-T2A FR-080 / FR-G2 typo fix (AGE-10 → AGE-7); no scope change |
-| `research.md` | Phase 0 research log (R1…R9 decisions) | Updated this cycle — F-T3A audit pipeline reconciliation (R3 + R4 conformed to `contracts/audit-http-sink.md`); F-T4A layout reconciliation (R5 conformed to `contracts/kustomize-layout.md`); F-T6A test name reconciliation (R7 footer); F-T2A AGE-10 → AGE-7 (R6 diagnostic body) |
-| `data-model.md` | Phase 1 entities | Already canonical against `contracts/kustomize-layout.md` (Entities 2.b/2.c/2.d/2.e); already correct on F-T1A US-2 default-gate placement (Cross-Entity Invariant 4); no edit required this cycle |
-| `quickstart.md` | Phase 1 contributor run sheet | Already authoritative for AGE-7 OpenBao + AGE-10 operator + subdirectory layout + `make kind-deploy-stack` shape from LLD-0; no edit required this cycle |
-| `contracts/make-target-contract.md` | Phase 1 — sole canonical Make-target contract | Unchanged this cycle (F-T6A test names + F-T7A `kind-deploy-stack` effect already authoritative here) |
-| `contracts/audit-http-sink.md` | Phase 1 — HTTP sink + per-service config block (FR-060 §5) | Updated this cycle — §8 rewritten to land US-2 in default `make test-system` Testcontainers gate (F-T1A) |
-| `contracts/kustomize-layout.md` | Phase 1 — sole canonical manifest layout contract | Unchanged this cycle (F-T4A layout already authoritative here) |
-| `tasks.md` | Phase 2 task breakdown — generated by `/speckit-tasks` AFTER board LLD approval | NOT YET CREATED (gated by Track A PASS + Track B PASS + board LLD approval, per LLD REVIEW POLICY) |
+| Artifact | Role | Status at Post-Impl Cycle 1 (current) |
+|----------|------|----------------------------------------|
+| `plan.md` (this file) | Phase 2 LLD — entry point | Post-Impl Cycle 1 (post-implementation re-plan addressing 4 FR-drift + 13 Non-FR ride-along; cycle 1 / 5 of Batch 1 on `re-plan-ledger`) — see Revision History above |
+| `spec.md` | Phase 0 spec (PRD-aligned) | Unchanged in Cycle 1 (no FR scope change; the four FR-drift items are correctness/contract drift on existing FRs FR-006, FR-061, FR-064, FR-200) |
+| `research.md` | Phase 0 research log (R1…R9 decisions) | Unchanged in Cycle 1 (the Cycle 1 remediations are carried in this `plan.md` cycle row + `tasks.md` Phase 9) |
+| `data-model.md` | Phase 1 entities | Unchanged in Cycle 1 |
+| `quickstart.md` | Phase 1 contributor run sheet | Unchanged in Cycle 1 |
+| `contracts/make-target-contract.md` | Phase 1 — sole canonical Make-target contract | **Updated by Cycle 1 SE-task T134** — `assert_provider` exit code 64 → 1 to match `kind/scripts/lib.sh` (Finding 12 / CR-L5) |
+| `contracts/audit-http-sink.md` | Phase 1 — HTTP sink + per-service config block (FR-060 §5) | **Updated by Cycle 1 SE-task T131** — §3 HTTPConfig 5 → 7 fields (`Service`, `Version` added for User-Agent rendering — Finding 8 / CR-L1) |
+| `contracts/kustomize-layout.md` | Phase 1 — sole canonical manifest layout contract | **Updated by Cycle 1 SE-tasks T132 + T133** — §4 / §6 / §7 `commonLabels:` → modern `labels:` form (Finding 9 / CR-L2); §4 patch shape `target:` selector form pinned (Finding 10 / CR-L3) |
+| `tasks.md` | Phase 2 task breakdown — generated by `/speckit-tasks` after board LLD approval | **Updated by Cycle 1** — Phase 9 added (Post-Impl Cycle 1 — FR-drift remediation + Non-FR ride-along, T120-T141); Phase 4 + Phase 5 task-bookkeeping flipped to `[X]` (Finding 5 / CR-H1); T019 `-timeout=20m` → `-timeout=40m` (Finding 11 / CR-L4) |
 
 ### Gating policy reaffirmed (PE AGENTS.md §LLD REVIEW POLICY)
 
@@ -1067,11 +1175,24 @@ approval**. The PE may not hand off to Task Owner or run
    the LLD gate; PE files only the readiness comment + reassigns the
    parent PRD to the CTO.
 
-LLD-stage re-plans on either track (this LLD-1 entry is one such
-cycle) are **NOT** counted against the 5-cycle post-implementation
-re-plan cap (PE AGENTS.md §3 — Policy 9 governs the LLD gate; the
-`re-plan-ledger` document is created on the first
-post-implementation four-reviewer finding, not on LLD-stage cycles).
+LLD-stage re-plans on either track (LLD-1 is one such cycle) are
+**NOT** counted against the 5-cycle post-implementation re-plan cap
+(PE AGENTS.md §3 — Policy 9 governs the LLD gate). The
+`re-plan-ledger` document on the parent PRD (AGE-1) was initialised
+on 2026-05-05T21:41:03Z (revision 1, batch 1, cycles 0/5) at Task
+Owner activation time and is the post-implementation cycle counter.
+
+**Post-Impl Cycle 1 (Batch 1)** is the first cycle on the ledger
+(revision 2, 2026-05-06, cycles 1/5; trigger: PO PRD Conformance
+Gate FAIL on AGE-48 dedup'ing the four-reviewer fan-out; routing:
+AGE-50 from Task Owner). Re-Plan HEAD is patched into the ledger
+column after the SE pushes the remediation commit set per
+`tasks.md` §Phase 9. Cycle 1 consumes 1 of the 5 batch slots; if
+post-Phase-9 the four-reviewer fan-out still reports findings, the
+PE re-checks the ledger before editing `plan.md` / `tasks.md`
+(cycle 2 / 5) per RE-PLAN LEDGER POLICY. At cycles = 5 / 5 the PE
+HALTs and reassigns the PRD to the CTO for board cycle-cap
+escalation per CTO AGENTS.md §10.
 
 ### Track linkage
 
@@ -1081,15 +1202,26 @@ post-implementation four-reviewer finding, not on LLD-stage cycles).
 | B | [`AGE-13 — LLD Audit: kind-up-dev`](/AGE/issues/AGE-13) | 11-item engineering-rigor audit (Traceability + Consistency + Test Coverage + Scope Discipline + Hygiene) vs. `.specify/memory/constitution.md` + `.specify/templates/plan-template.md` | FAIL · 4 findings (3 HIGH, 1 MEDIUM) at 2026-05-05T16:03:06Z | Codex LLD Reviewer returns PASS or NEEDS RE-PLANNING |
 | Parent PRD | [`AGE-1` — `feat(dev): make kind-up`](/AGE/issues/AGE-1) — board approval `71d6ab1a-bf66-4898-9ebe-ae21542a0307` GRANTED 2026-05-05 | n/a | n/a | n/a |
 | LLD authoring | [`AGE-11` — `LLD: kind-up-dev`](/AGE/issues/AGE-11) | n/a | n/a | n/a |
+| Post-Impl Cycle 1 routing | [`AGE-50 — Re-Plan Cycle 1: kind-up-dev`](/AGE/issues/AGE-50) — Task Owner → PE handoff for FR-drift remediation (4 FR + 13 Non-FR) | 4 FR-drift items dedup'd from PO PRD Conformance Gate FAIL on [AGE-48](/AGE/issues/AGE-48) (verdict comment `d3017ae5`, 2026-05-06T05:26:16Z) | FAIL · 4 FR-drift + 13 Non-FR ride-along | Task Owner re-fans the four-reviewer gate after PE re-plan + SE remediation commit; ledger cycle 1 / 5 |
 
 ### Re-request cadence
 
-The LLD-1 commit on this branch will be followed by two PE-authored
+The LLD-1 commit on this branch was followed by two PE-authored
 comments — one on `AGE-12` re-requesting Track A review, one on
-`AGE-13` re-requesting the Track B audit — both pointing at the same
-new HEAD. The two tracks remain independent: a single-track PASS does
-not advance the LLD gate; Track A and Track B may report PASS in any
-order.
+`AGE-13` re-requesting the Track B audit — both pointing at the
+LLD-1 HEAD. The two tracks remain independent: a single-track PASS
+does not advance the LLD gate.
+
+Post-Impl Cycle 1 cadence is different: the cycle is post-LLD-grant,
+so the re-request cadence is **PE → Task Owner** (not PE → Track A /
+Track B). After the SE pushes the Cycle 1 remediation commit set,
+the PE patches the `re-plan-ledger` HEAD column with the actual
+commit SHA and the Task Owner re-fans the parallel four-reviewer
+gate (Code · Codex · Quality · CISO) — and the PO PRD Conformance
+Gate after the four reviewers PASS — to verify all 17 findings are
+closed and no new drift was introduced. If the second PRD
+Conformance Gate FAILs, the PE checks the ledger again (cycle 2 / 5)
+before re-editing `plan.md` / `tasks.md`.
 
 ---
 
