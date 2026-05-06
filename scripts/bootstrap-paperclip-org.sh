@@ -26,12 +26,18 @@
 #   PAPERCLIP_API_KEY    bearer token (omit for local_trusted instances)
 #
 # Optional env:
-#   PAPERCLIP_API_URL    default: http://127.0.0.1:3100
-#   WORKSPACE_PATH       default: repo root containing this script
-#   PAPERCLIP_RUN_ID     audit trail header (passed through if set)
-#   PAPERCLIP_REPO_PATH  path to a local Paperclip repo for skill imports
-#                        (default: ../paperclip relative to repo root)
-#   DRY_RUN=1            preview only; no API writes
+#   PAPERCLIP_API_URL       default: http://127.0.0.1:3100
+#   WORKSPACE_PATH          default: repo root containing this script
+#   PAPERCLIP_RUN_ID        audit trail header (passed through if set)
+#   PAPERCLIP_REPO_PATH     path to a local Paperclip repo for skill imports
+#                           (default: ../paperclip relative to repo root)
+#   INSTALL_CURSOR_SKILLS   register Cursor-local skills referenced by manifests
+#                           as company-local skills so per-agent skill sync can
+#                           resolve them. Default: 1 (on). Set to 0 to disable.
+#                           Lookup order per slug: ~/.cursor/skills/<slug>/SKILL.md,
+#                           ~/.agents/skills/<slug>/SKILL.md,
+#                           <repo>/.agents/skills/<slug>/SKILL.md.
+#   DRY_RUN=1               preview only; no API writes
 #
 # Exit codes:
 #   0 = success
@@ -214,6 +220,27 @@ for sub in sorted(os.listdir(adir)):
     if rt_to:
         m2=re.match(r"agents/([^/]+)/AGENTS\.md", rt_to)
         if m2: parent_slug=m2.group(1)
+    # Optional per-agent session-rotation policy. Manifest may use either
+    # 'sessionCompaction' (canonical) or 'sessionRotation' (alias) under
+    # metadata.paperclip.runtimeConfig.heartbeat. Recognised keys:
+    # enabled (bool), maxSessionRuns (int), maxRawInputTokens (int),
+    # maxSessionAgeHours (int). Setting maxSessionRuns: 1 forces a fresh
+    # session per invocation (use only when model freshness > token cost).
+    sc_raw = hb.get("sessionCompaction") or hb.get("sessionRotation")
+    session_compaction = None
+    if isinstance(sc_raw, dict):
+        session_compaction = {}
+        if "enabled" in sc_raw:           session_compaction["enabled"]           = bool(sc_raw["enabled"])
+        if "maxSessionRuns" in sc_raw:    session_compaction["maxSessionRuns"]    = int(sc_raw["maxSessionRuns"])
+        if "maxRawInputTokens" in sc_raw: session_compaction["maxRawInputTokens"] = int(sc_raw["maxRawInputTokens"])
+        if "maxSessionAgeHours" in sc_raw: session_compaction["maxSessionAgeHours"] = int(sc_raw["maxSessionAgeHours"])
+    heartbeat_payload = {
+        "enabled":bool(hb.get("enabled",False)),
+        "intervalSec":int(hb.get("intervalSec",3600)),
+        "wakeOnDemand":bool(hb.get("wakeOnDemand",True)),
+    }
+    if session_compaction is not None:
+        heartbeat_payload["sessionCompaction"] = session_compaction
     agents.append({
         "slug":fm["slug"],
         "name":fm["name"],
@@ -226,11 +253,7 @@ for sub in sorted(os.listdir(adir)):
         "manifestPath":f"docs/organization/agents/{sub}/AGENTS.md",
         "adapterType":pc.get("adapterType","cursor"),
         "model":ac.get("model"),
-        "heartbeat":{
-            "enabled":bool(hb.get("enabled",False)),
-            "intervalSec":int(hb.get("intervalSec",3600)),
-            "wakeOnDemand":bool(hb.get("wakeOnDemand",True)),
-        },
+        "heartbeat":heartbeat_payload,
         "budgetMonthlyCents":int(pc.get("budgetMonthlyCents",0) or 0),
     })
 out["agents"]=agents
@@ -398,12 +421,12 @@ else
     warn "Paperclip repo not found at $PAPERCLIP_REPO_PATH — paperclip skill not installed"
 fi
 
-# 9b. Optional: register Cursor-local skills (~/.cursor/skills/<slug>) as
-#     company skills so they resolve in per-agent skill sync. Set
-#     INSTALL_CURSOR_SKILLS=1 to enable. We collect every skill referenced by
-#     any manifest, dedupe, and create company-local skills for any that
-#     aren't already installed and have a SKILL.md on disk.
-if [[ "${INSTALL_CURSOR_SKILLS:-0}" == "1" ]]; then
+# 9b. Register Cursor-local skills (~/.cursor/skills/<slug>) as company
+#     skills so they resolve in per-agent skill sync. ON by default —
+#     set INSTALL_CURSOR_SKILLS=0 to disable. We collect every skill
+#     referenced by any manifest, dedupe, and create company-local skills
+#     for any that aren't already installed and have a SKILL.md on disk.
+if [[ "${INSTALL_CURSOR_SKILLS:-1}" == "1" ]]; then
     info "Registering Cursor-local skills referenced by manifests..."
     REFERENCED_SKILLS="$(echo "$PARSED" | jq -r '[.agents[].skills[]?] | unique | .[]')"
     EXISTING_SKILLS="$(api GET "/api/companies/$COMPANY_ID/skills")"

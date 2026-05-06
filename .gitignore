@@ -54,3 +54,6 @@ dist/
 
 # Local Paperclip heartbeat run artifacts (blocker reports, run dumps, etc.)
 .paperclip-runs/
+
+# Local Paperclip org overlay (developer-local; not part of source manifests)
+docs/organization/.paperclip.yaml
