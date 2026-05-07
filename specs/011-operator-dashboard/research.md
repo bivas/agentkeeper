@@ -686,7 +686,7 @@ Per-story test responsibilities:
   `metadata.revoked_count=N`.
 - **us3_audit_query_test.go** — seed deterministic event stream, exercise
   every filter from FR-070, exercise CSV + JSONL export, assert 7-day
-  cap rejection (FR-71/FR-123), assert no audit-of-audit (FR-106), assert
+  cap rejection (FR-071, FR-123), assert no audit-of-audit (FR-106), assert
   CSV column header byte-identity, assert JSONL byte-identity to on-disk.
 - **us4_delete_client_test.go** — typed-confirmation path through the BFF
   (the test issues the underlying `DELETE /api/users/{id}` after the typed

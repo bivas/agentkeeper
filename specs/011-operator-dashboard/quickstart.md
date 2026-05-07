@@ -139,10 +139,10 @@ npm run typecheck
 npm run lint
 
 # Vitest watch mode
-npm run test:watch
+npm run watch-test
 
 # Coverage report
-npm run coverage
+npm run coverage-test
 # Opens coverage/index.html
 ```
 

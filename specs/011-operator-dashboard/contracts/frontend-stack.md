@@ -194,8 +194,8 @@ npm run typecheck    # tsc --noEmit
 
 # Test
 npm run test         # vitest run
-npm run test:watch   # vitest
-npm run coverage     # vitest run --coverage
+npm run watch-test    # vitest
+npm run coverage-test # vitest run --coverage
 ```
 
 `Makefile` adds the three FR-156-mandated targets plus a helper
@@ -213,7 +213,7 @@ dashboard-build: dashboard-install
 	cd web/dashboard && npm run build
 
 dashboard-test: dashboard-install
-	cd web/dashboard && npm run test:coverage
+	cd web/dashboard && npm run coverage-test
 
 dashboard-lint: dashboard-install
 	cd web/dashboard && npm run lint && npm run typecheck
