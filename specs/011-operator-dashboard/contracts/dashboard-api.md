@@ -283,7 +283,7 @@ otel:
 Boot order:
 1. Load `config.yaml` (viper).
 2. Apply CLI flag overrides (`--dev-operator`, `--config`).
-3. Build `pkg/audit.MultiAuditor(file=cfg.audit.output_path, http=cfg.auditor.*)` mirroring `cmd/client-admin/main.go::newAuditor`.
+3. Build `pkg/audit.NewHTTPAuditor(audit.HTTPConfig{BaseURL: cfg.auditor.base_url, Timeout: cfg.auditor.timeout, Service: cfg.auditor.service})` directly — the BFF is stateless (no `cfg.audit` block, no file sink, no PVC); operator-intent emission is HTTP-only and best-effort. `pkg/audit.MultiAuditor` is intentionally NOT used here because its constructor requires a `*FileWriter` primary (`pkg/audit/multi.go` Cross-Entity Invariant 3) and a file sink would contradict the BFF stateless invariant in `plan.md` §Storage. On `audit.NewHTTPAuditor` construction failure the BFF startup fails fast (it does NOT silently fall back to a no-op auditor — losing operator-intent emission would weaken the FR-100/FR-104 paired-audit guarantee). `cmd/client-admin/main.go::newAuditor` is NOT mirrored byte-for-byte for the same reason: `client-admin` owns service-primitive audit events that MUST be durably persisted to the file sink, whereas the BFF only emits operator-intent events whose durability is provided by the central `client-auditor`'s own file sink one HTTP hop away.
 4. Build OTel resources, then chi router with the standard middleware chain.
 5. Attach the identity middleware AFTER the chi `RequestID` middleware (so the request_id is available to the identity middleware's startup log path) and BEFORE the route handlers.
 

@@ -165,10 +165,18 @@ authority — the BFF is not a challenge issuer).
 
 ## R4 — Two-event audit pattern + correlation-id propagation
 
-**Decision**: Reuse the `pkg/audit.Auditor` interface and the
-`audit.NewMultiAuditor(logger, file, http)` composition shipped in
-010-kind-up-dev. The BFF emits its operator-intent event via the existing
-`pkg/audit` package (no new audit pipeline). Correlation_id reuses the
+**Decision**: Reuse the `pkg/audit.Auditor` interface and construct the
+BFF auditor via `audit.NewHTTPAuditor(audit.HTTPConfig{BaseURL,
+Timeout, Service})` directly — HTTP-only, no file sink — because the BFF
+is stateless per `plan.md` §Storage (no new persistent stores, no PVC).
+`audit.NewMultiAuditor(logger, file, http)` is the composition that
+`cmd/client-admin/main.go::newAuditor` uses, but it is NOT applicable to
+the BFF: `pkg/audit/multi.go` Cross-Entity Invariant 3 forbids non-`*FileWriter`
+primaries, so a BFF MultiAuditor would require introducing a file sink and
+contradict the no-new-persistent-store invariant. The BFF emits its
+operator-intent event via the existing `pkg/audit` HTTP-sink path (no new
+audit pipeline); the central `client-auditor` provides the durability
+tier one HTTP hop away. Correlation_id reuses the
 chi `RequestID` middleware value (already in the context); the BFF's chi
 router uses `middleware.RequestID` from chi's stdlib middleware (mirrors
 `internal/admin/transport/http/middleware.go`). The correlation_id is
@@ -197,11 +205,19 @@ present (FR-101).
   the correlation_id. This is the simplest design that satisfies the FR
   and avoids fan-out where the BFF's request_id and correlation_id would
   diverge (Constitution II).
-- FR-103 — operator-intent emission via `POST /v1/events` on the auditor.
-  This is what `audit.NewHTTPAuditor` already does (010-kind-up-dev §R3).
-  The BFF builds a `MultiAuditor(file, http)` at startup mirroring
-  `cmd/client-admin/main.go`'s `newAuditor` helper — same primary file
-  durability + best-effort HTTP secondary semantics.
+- FR-103 — operator-intent emission via `POST /v1/events` on the central
+  `client-auditor`. This is what `audit.NewHTTPAuditor` already does
+  (010-kind-up-dev §R3). The BFF constructs the auditor with
+  `audit.NewHTTPAuditor` directly at startup (no file sink — BFF is
+  stateless per §Storage). HTTP-sink failures are best-effort: they
+  increment `dashboard_operator_intent_emit_failures_total{reason}`,
+  log at ERROR, and proceed without failing the operator's request
+  (FR-104). The BFF deliberately does NOT mirror `cmd/client-admin/main.go`'s
+  `newAuditor` helper because its `MultiAuditor(file, http)` shape requires
+  a `*FileWriter` primary (`pkg/audit/multi.go` Cross-Entity Invariant 3)
+  and the BFF cannot provide one without violating the no-new-persistent-store
+  invariant. The durability tier for operator-intent events lives one HTTP
+  hop away in the central `client-auditor`'s own file sink.
 - FR-104 — failure-path emission. The `internal/dashboard/service/`
   layer wraps every downstream call in:
 
@@ -778,7 +794,7 @@ The FR-154 catching surface:
 | BFF placement | New 5th binary `cmd/dashboard-api/` + `internal/dashboard/` | R1 |
 | Backend HTTP client | stdlib `net/http` + `otelhttp.Transport`, no retry, per-call deadline 5 s | R2 |
 | Operator identity | Header trust + `--dev-operator` opt-in; OperatorExtractor seam | R3 |
-| Two-event audit pattern | Reuse `pkg/audit.MultiAuditor`; correlation_id = chi RequestID | R4 |
+| Two-event audit pattern | Reuse `pkg/audit.NewHTTPAuditor` (BFF stateless — no file sink, no `MultiAuditor`); correlation_id = chi RequestID | R4 |
 | Frontend stack | React 19 + TS 5.9 + Vite 7 + Mantine v8 + Tailwind v4 + SWR + Zod v4 + Vitest 4 + ESLint 9 + Prettier 3 | R5 |
 | Static-asset container | `nginx:alpine` multi-stage Dockerfile + `envsubst` | R6 |
 | `GET /v1/clients` (FR-120) | Cursor pagination on `(created_at DESC, id DESC)` + status multi-value + name ILIKE | R7 |

@@ -114,7 +114,7 @@ The operator-intent emit itself MUST NOT trigger another operator-intent emit. T
 
 ### 4.4 Best-effort emission
 
-`pkg/audit.MultiAuditor` is best-effort — if the HTTP sink fails (auditor down), the file sink still writes durably (010-kind-up-dev §R3). The BFF does NOT fail the operator's request on audit-emit failure; it logs at ERROR + increments `dashboard_operator_intent_emit_failures_total{reason}` and proceeds.
+The BFF auditor is built via `pkg/audit.NewHTTPAuditor` directly (HTTP-only, no file sink — BFF is stateless per `plan.md` §Storage; `pkg/audit.MultiAuditor` is NOT used here because its constructor requires a `*FileWriter` primary per `pkg/audit/multi.go` Cross-Entity Invariant 3). Operator-intent emission is therefore best-effort: if the HTTP sink fails (central `client-auditor` down, network partition, retry budget exhausted per the 010-kind-up-dev `pkg/audit` HTTP-sink contract — `MaxAttempts=4`, `Backoffs=[100ms,500ms,2s]` ±20% jitter), the BFF does NOT fail the operator's request; it logs at ERROR + increments `dashboard_operator_intent_emit_failures_total{reason}` and proceeds. The durability tier for operator-intent events lives one HTTP hop away in the central `client-auditor`'s own file sink — so a successful HTTP-sink delivery yields the same end-to-end durability guarantee as a file-sink write on the BFF would have, and a failed HTTP-sink delivery is the only loss surface (an operationally rare event surfaced via the failure counter + ERROR log).
 
 ---
 
