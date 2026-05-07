@@ -265,7 +265,10 @@ events themselves (audit-of-audit is out of scope per FR-106).
    correlation; the URL reflects every filter; the resulting query
    surfaces both the operator-intent and the service-primitive event.
 2. **AC-12 — Export**: streaming download with the
-   `audit-YYYYMMDD-HHMMSS-{csv|jsonl}.{csv|jsonl}` filename,
+   `audit-YYYYMMDD-HHMMSS-{format}.{csv|jsonl}` filename (the
+   `{format}` segment is `csv` or `jsonl`, byte-identical to the file
+   extension — i.e. only `csv.csv` or `jsonl.jsonl`, never a
+   mismatched combination such as `csv.jsonl`),
    `Content-Type: text/csv` or `application/x-ndjson`, and
    `Content-Disposition: attachment`; a 31-day range is rejected
    client-side; the server independently rejects ranges over 7 days.
