@@ -32,3 +32,8 @@ This project is bootstrapped with Spec Kit v0.6.1. Use the installed `speckit-*`
   for JWT signing key + OpenBao mTLS client (FR-104 / FR-105). No new
   external Go dependencies.
 - 004-secret-provider: Added Go 1.26+ (per go.mod; latest stable per constitution) + existing repo deps (viper, zap, OTel SDK, testify, Testcontainers-go, google/uuid) + Go stdlib `crypto/aes`, `crypto/cipher`, `crypto/rand`, `encoding/base64`, `os`, `path/filepath`, `sync` — no new external dependencies
+
+<!-- SPECKIT START -->
+For additional context about technologies to be used, project structure,
+shell commands, and other important information, read the current plan
+<!-- SPECKIT END -->

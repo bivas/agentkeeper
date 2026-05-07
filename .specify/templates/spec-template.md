@@ -28,8 +28,6 @@
 
 **Independent Test**: [Describe how this can be tested independently - e.g., "Can be fully tested by [specific action] and delivers [specific value]"]
 
-**System Test Requirement**: [Describe the end-to-end Testcontainers scenario that proves this story in a production-like environment]
-
 **Acceptance Scenarios**:
 
 1. **Given** [initial state], **When** [action], **Then** [expected outcome]
@@ -45,8 +43,6 @@
 
 **Independent Test**: [Describe how this can be tested independently]
 
-**System Test Requirement**: [Describe the end-to-end Testcontainers scenario for this story]
-
 **Acceptance Scenarios**:
 
 1. **Given** [initial state], **When** [action], **Then** [expected outcome]
@@ -60,8 +56,6 @@
 **Why this priority**: [Explain the value and why it has this priority level]
 
 **Independent Test**: [Describe how this can be tested independently]
-
-**System Test Requirement**: [Describe the end-to-end Testcontainers scenario for this story]
 
 **Acceptance Scenarios**:
 
@@ -95,17 +89,11 @@
 - **FR-003**: Users MUST be able to [key interaction, e.g., "reset their password"]
 - **FR-004**: System MUST [data requirement, e.g., "persist user preferences"]
 - **FR-005**: System MUST [behavior, e.g., "log all security events"]
-- **FR-006**: System MUST handle all errors explicitly and MUST NOT silently ignore,
-  suppress, or drop failures.
-- **FR-007**: System MUST emit structured logs, metrics, and traces for the primary flow
-  and critical failure paths.
-- **FR-008**: System MUST preserve clear separation between transport, application,
-  domain, and infrastructure concerns.
 
 *Example of marking unclear requirements:*
 
-- **FR-009**: System MUST authenticate users via [NEEDS CLARIFICATION: auth method not specified - email/password, SSO, OAuth?]
-- **FR-010**: System MUST retain user data for [NEEDS CLARIFICATION: retention period not specified]
+- **FR-006**: System MUST authenticate users via [NEEDS CLARIFICATION: auth method not specified - email/password, SSO, OAuth?]
+- **FR-007**: System MUST retain user data for [NEEDS CLARIFICATION: retention period not specified]
 
 ### Key Entities *(include if feature involves data)*
 
@@ -125,8 +113,6 @@
 - **SC-002**: [Measurable metric, e.g., "System handles 1000 concurrent users without degradation"]
 - **SC-003**: [User satisfaction metric, e.g., "90% of users successfully complete primary task on first attempt"]
 - **SC-004**: [Business metric, e.g., "Reduce support tickets related to [X] by 50%"]
-- **SC-005**: Each user story has at least one passing end-to-end system test using
-  Testcontainers.
 
 ## Assumptions
 
