@@ -27,6 +27,7 @@ resources:
   - ../../session-manager/base
   - ../../secret-broker/base
   - ../db-secrets/base
+  - seed-job.yaml
 
 # Per Cycle 1 / Finding 7 / CR-M1 + kustomize-layout.md §4 Note option
 # 1, the auditor.base_url stanza is injected via `configMapGenerator`
@@ -56,3 +57,9 @@ configMapGenerator:
     behavior: merge
     files:
       - config.yaml=configs/secret-broker-config.yaml
+  # seeds-config is consumed read-only by the secret-seeder Job.
+  # Edit seeds.yaml in this directory; keep examples/data/seeds.yaml in
+  # sync for documentation purposes (Kustomize security prevents out-of-tree refs).
+  - name: seeds-config
+    files:
+      - seeds.yaml=seeds.yaml

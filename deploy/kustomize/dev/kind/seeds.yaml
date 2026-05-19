@@ -1,0 +1,9 @@
+# seeds.yaml — demo secrets pre-seeded into the broker PVC by the secret-seeder Job.
+# Schema: specs/012-kind-poc-demo/contracts/seeds-yaml-schema.md
+seeds:
+  - path: demo/greeting
+    value: "hello-from-agentkeeper"
+
+  - path: demo/api-key
+    # Base64-encoded value (echo -n 'demo-api-key-value' | base64)
+    value_base64: "ZGVtby1hcGkta2V5LXZhbHVl"

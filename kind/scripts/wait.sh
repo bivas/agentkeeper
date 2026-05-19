@@ -22,9 +22,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 # shellcheck source=diagnose.sh
 source "$(dirname "${BASH_SOURCE[0]}")/diagnose.sh"
 
-# Total milestones the loop publishes. Hard-coded so the ">> [N/5]"
+# Total milestones the loop publishes. Hard-coded so the ">> [N/6]"
 # prefix stays stable for the system test regex.
-TOTAL_STEPS=5
+# Step 6 = secret-seeder Job completion (US-2 / 012-kind-poc-demo).
+TOTAL_STEPS=6
 
 # wait_for_pod waits for a pod with the given app label to reach Ready
 # within KIND_TIMEOUT. On timeout it invokes diagnose_label to emit the
@@ -66,6 +67,55 @@ wait_for_pod() {
     pt=$(format_pt_duration "${duration_ms}")
     echo ">> [${step}/${TOTAL_STEPS}] ${app} Ready (${pt})"
     echo "kind-wait: ${app} Ready (${pt})"
+}
+
+# wait_for_job waits for a Kubernetes Job named $2 to reach the Complete
+# condition within KIND_TIMEOUT. On timeout it emits a 3-line diagnostic
+# block (kubectl logs of the most recent failed pod) and returns non-zero.
+#
+# Args:
+#   $1 = step index (1..TOTAL_STEPS)
+#   $2 = Job name
+wait_for_job() {
+    local step="$1"
+    local job="$2"
+    local context="kind-${KIND_CLUSTER_NAME}"
+
+    echo "kind-wait: waiting for job/${job}"
+    local start_ms
+    start_ms=$(awk 'BEGIN{srand(); printf "%.0f", systime()*1000}' 2>/dev/null \
+        || python3 -c 'import time; print(int(time.time()*1000))' 2>/dev/null \
+        || echo 0)
+
+    if ! kubectl --context "${context}" -n "${KB_NAMESPACE}" \
+            wait --for=condition=Complete --timeout="${KIND_TIMEOUT}" \
+            "job/${job}" >/dev/null 2>&1; then
+        # Emit diagnostic: last pod logs for the job.
+        local pod
+        pod=$(kubectl --context "${context}" -n "${KB_NAMESPACE}" \
+            get pod -l "job-name=${job}" \
+            --sort-by=.metadata.creationTimestamp \
+            -o jsonpath='{.items[-1].metadata.name}' 2>/dev/null || true)
+        echo "kind-wait: job/${job} failed to complete within ${KIND_TIMEOUT}" >&2
+        if [[ -n "${pod}" ]]; then
+            echo "           reason: seed-job-failed" >&2
+            echo "           next:   kubectl --context ${context} -n ${KB_NAMESPACE} logs ${pod}" >&2
+        fi
+        return 1
+    fi
+
+    local end_ms
+    end_ms=$(awk 'BEGIN{srand(); printf "%.0f", systime()*1000}' 2>/dev/null \
+        || python3 -c 'import time; print(int(time.time()*1000))' 2>/dev/null \
+        || echo 0)
+    local duration_ms=$(( end_ms - start_ms ))
+    if (( duration_ms < 0 )); then
+        duration_ms=0
+    fi
+    local pt
+    pt=$(format_pt_duration "${duration_ms}")
+    echo ">> [${step}/${TOTAL_STEPS}] ${job} Complete (${pt})"
+    echo "kind-wait: ${job} Complete (${pt})"
 }
 
 # verify_fr026_labels enforces the FR-026 / Q1=A pod-template label
@@ -123,6 +173,7 @@ main() {
     wait_for_pod 3 session-manager Deployment
     wait_for_pod 4 secret-broker   Deployment
     wait_for_pod 5 client-auditor  Deployment
+    wait_for_job  6 secret-seeder
     verify_fr026_labels
 }
 

@@ -1,0 +1,14 @@
+# seeds.yaml — demo secrets pre-seeded into the broker PVC by the secret-seeder Job.
+# Schema: specs/012-kind-poc-demo/contracts/seeds-yaml-schema.md
+#
+# IMPORTANT: This file is for documentation / contributor reference only.
+# The Kubernetes ConfigMap is generated from the co-located copy at
+# deploy/kustomize/dev/kind/seeds.yaml. Keep both files in sync when adding
+# or modifying seed entries.
+seeds:
+  - path: demo/greeting
+    value: "hello-from-agentkeeper"
+
+  - path: demo/api-key
+    # Base64-encoded value (echo -n 'demo-api-key-value' | base64)
+    value_base64: "ZGVtby1hcGkta2V5LXZhbHVl"

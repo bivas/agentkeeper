@@ -11,7 +11,8 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
     go build -ldflags="-s -w" -o /bin/client-auditor ./cmd/client-auditor && \
     go build -ldflags="-s -w" -o /bin/client-admin ./cmd/client-admin && \
     go build -ldflags="-s -w" -o /bin/session-manager ./cmd/session-manager && \
-    go build -ldflags="-s -w" -o /bin/secret-broker ./cmd/secret-broker
+    go build -ldflags="-s -w" -o /bin/secret-broker ./cmd/secret-broker && \
+    go build -ldflags="-s -w" -o /bin/secret-seeder ./cmd/secret-seeder
 
 FROM alpine:3.23 AS runtime
 
@@ -52,3 +53,8 @@ COPY --from=builder /bin/secret-broker /usr/local/bin/secret-broker
 EXPOSE 8080
 ENTRYPOINT ["secret-broker"]
 CMD ["--config", "/etc/agentkeeper/config.yaml"]
+
+# secret-seeder image (Kubernetes Job — runs to completion, no exposed port)
+FROM runtime AS secret-seeder
+COPY --from=builder /bin/secret-seeder /usr/local/bin/secret-seeder
+ENTRYPOINT ["secret-seeder"]

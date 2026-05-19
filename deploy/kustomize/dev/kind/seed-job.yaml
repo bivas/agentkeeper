@@ -1,0 +1,69 @@
+---
+# seed-job.yaml — Kubernetes Job that pre-seeds demo secrets into the
+# secret-broker PVC via the secret-seeder binary.
+#
+# DEV-ONLY: consumed only by the kind aggregation overlay in
+# deploy/kustomize/dev/kind/kustomization.yaml.
+#
+# SC-004 compliance: the Job mounts the AES-256 encryption key from
+# the `seeder-enc-key` Secret so written files are encrypted at rest.
+#
+# Spec refs: specs/012-kind-poc-demo/contracts/seeder-cli.md
+#            specs/012-kind-poc-demo/spec.md  (US-2, SC-004)
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: secret-seeder
+  namespace: agentkeeper
+  labels:
+    app.kubernetes.io/component: seed-job
+    app.kubernetes.io/part-of: agentkeeper
+spec:
+  ttlSecondsAfterFinished: 300
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: seed-job
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: secret-seeder
+          image: secret-seeder:latest
+          imagePullPolicy: Never
+          env:
+            - name: AGENTKEEPER_SEEDER_BASE_DIR
+              value: /var/lib/agentkeeper/secrets
+            - name: AGENTKEEPER_SEEDER_ENCRYPTION_KEY_FILE
+              value: /etc/agentkeeper/enc-key/key
+            - name: AGENTKEEPER_SEEDER_SEEDS_FILE
+              value: /etc/agentkeeper/seeds/seeds.yaml
+            - name: AGENTKEEPER_SEEDER_LOG_LEVEL
+              value: info
+            - name: AGENTKEEPER_SEEDER_LOG_ENCODING
+              value: json
+          volumeMounts:
+            - name: secrets-store
+              mountPath: /var/lib/agentkeeper/secrets
+            - name: seeds-config
+              mountPath: /etc/agentkeeper/seeds
+              readOnly: true
+            - name: enc-key
+              mountPath: /etc/agentkeeper/enc-key
+              readOnly: true
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: secrets-store
+          persistentVolumeClaim:
+            claimName: secret-broker-pvc
+        - name: seeds-config
+          configMap:
+            name: seeds-config
+        - name: enc-key
+          secret:
+            secretName: seeder-enc-key

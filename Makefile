@@ -10,14 +10,17 @@ SESSION_CMD     := ./cmd/session-manager
 BROKER_BINARY   := secret-broker
 BROKER_CMD      := ./cmd/secret-broker
 
+SEEDER_BINARY   := secret-seeder
+SEEDER_CMD      := ./cmd/secret-seeder
+
 BUILD_DIR := ./bin
 
 GO := go
 GOFLAGS := -v
 LDFLAGS := -s -w
 
-.PHONY: all build build-auditor build-admin build-session build-broker \
-        docker-build docker-build-auditor docker-build-admin docker-build-session docker-build-broker \
+.PHONY: all build build-auditor build-admin build-session build-broker build-seeder \
+        docker-build docker-build-auditor docker-build-admin docker-build-session docker-build-broker docker-build-seeder \
         test test-unit test-system test-unit-session test-system-session test-kind \
         lint fmt vulncheck clean tools kustomize-check kustomize-regenerate \
         kind-create kind-build kind-load kind-load-infra kind-deploy-platform \
@@ -65,7 +68,7 @@ $(TOOL_SENTINEL): Makefile
 	GOBIN=$(TOOL_BIN) $(GO) install sigs.k8s.io/kustomize/kustomize/v5@$(KUSTOMIZE_VERSION)
 	@echo "$(TOOL_VERSIONS)" > $@
 
-build: build-auditor build-admin build-session build-broker
+build: build-auditor build-admin build-session build-broker build-seeder
 
 build-auditor:
 	CGO_ENABLED=0 $(GO) build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(AUDITOR_BINARY) $(AUDITOR_CMD)
@@ -79,7 +82,10 @@ build-session:
 build-broker:
 	CGO_ENABLED=0 $(GO) build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(BROKER_BINARY) $(BROKER_CMD)
 
-docker-build: docker-build-auditor docker-build-admin docker-build-session docker-build-broker
+build-seeder:
+	CGO_ENABLED=0 $(GO) build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(SEEDER_BINARY) $(SEEDER_CMD)
+
+docker-build: docker-build-auditor docker-build-admin docker-build-session docker-build-broker docker-build-seeder
 
 docker-build-auditor:
 	docker build -t $(AUDITOR_BINARY):latest --target client-auditor -f Dockerfile .
@@ -92,6 +98,9 @@ docker-build-session:
 
 docker-build-broker:
 	docker build -t $(BROKER_BINARY):latest --target secret-broker -f Dockerfile .
+
+docker-build-seeder:
+	docker build -t $(SEEDER_BINARY):latest --target secret-seeder -f Dockerfile .
 
 test: test-unit test-system
 
@@ -223,6 +232,8 @@ kind-build:
 	@$(MAKE) docker-build-session
 	@echo "kind-build: building secret-broker:latest"
 	@$(MAKE) docker-build-broker
+	@echo "kind-build: building secret-seeder:latest"
+	@$(MAKE) docker-build-seeder
 
 kind-load:
 	@echo "kind-load: loading client-auditor:latest into $(KIND_CLUSTER_NAME)"
@@ -233,6 +244,8 @@ kind-load:
 	kind load docker-image session-manager:latest --name $(KIND_CLUSTER_NAME)
 	@echo "kind-load: loading secret-broker:latest into $(KIND_CLUSTER_NAME)"
 	kind load docker-image secret-broker:latest --name $(KIND_CLUSTER_NAME)
+	@echo "kind-load: loading secret-seeder:latest into $(KIND_CLUSTER_NAME)"
+	kind load docker-image secret-seeder:latest --name $(KIND_CLUSTER_NAME)
 
 kind-load-infra:
 	@$(KIND_ENV) bash -c 'source kind/scripts/lib.sh && assert_provider'
