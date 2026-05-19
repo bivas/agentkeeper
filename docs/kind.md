@@ -189,9 +189,12 @@ still cleanly tears down all four children.
 ## 4. Walk the full HTTP demo
 
 With `make kind-port-forward` (or `make kind-port-forward-bg`) running,
-the eight-step flow below covers the complete agentkeeper path:
-register → role → assign-role → path-rule → credentials → session →
-secret-read → audit-ping.
+the flow below covers the complete agentkeeper path. The script first
+runs a **preflight** check (verifies `jq`/`curl` presence and probes
+`/healthz` on all four port-forwarded ports), then drives eight
+sequential steps:
+register-client → create-role → assign-role → grant-path-rule →
+mint-credentials → open-session → read-secret → ping-audit.
 
 The canonical **executable** form of this walkthrough is
 [`kind/scripts/example.sh`](../kind/scripts/example.sh) — run it with
