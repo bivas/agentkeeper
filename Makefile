@@ -25,7 +25,8 @@ LDFLAGS := -s -w
         lint fmt vulncheck clean tools kustomize-check kustomize-regenerate \
         kind-create kind-build kind-load kind-load-infra kind-deploy-platform \
         kind-deploy-stack kind-up-kustomize kind-wait kind-up kind-down \
-        kind-status kind-port-forward kind-example
+        kind-status kind-port-forward kind-example \
+        kind-port-forward-bg kind-port-forward-stop
 
 # --- Pinned dev tools (R4 / T126 — workspace-local self-bootstrap) -------
 # Pinned so every reviewer / CI runtime resolves the identical binary.
@@ -315,6 +316,17 @@ kind-status:
 
 kind-port-forward:
 	@$(KIND_ENV) bash kind/scripts/port-forward.sh
+
+# kind-port-forward-bg — background variant: forks four port-forward children,
+# records PIDs in .cache/kind/port-forward/pids, polls /healthz, returns
+# control once all four are ready (US-4, make-targets-delta.md).
+kind-port-forward-bg:
+	@$(KIND_ENV) bash kind/scripts/port-forward-bg.sh
+
+# kind-port-forward-stop — companion stop for kind-port-forward-bg.
+# Idempotent: exits 0 and prints a no-op message when no PIDs file exists.
+kind-port-forward-stop:
+	@$(KIND_ENV) bash kind/scripts/port-forward-stop.sh
 
 # kind-example — drives the full register → role+rule → credentials →
 # session → read-secret → audit-verify demo flow (US-1, FR-025).

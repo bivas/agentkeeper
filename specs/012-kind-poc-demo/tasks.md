@@ -147,19 +147,19 @@ description: "Task list for 012-kind-poc-demo"
 
 ### Tests for User Story 4 (write FIRST, verify FAIL)
 
-- [ ] T045 [P] [US4] Create system test `tests/system/kind/us4_port_forward_bg_test.go` (`//go:build kind`) `TestPortForwardBgStartStopHappyPath` — start bg, assert PIDs file + log files + all four `/healthz` 2xx within 10s; stop bg, assert PIDs file removed + zero processes from the recorded PIDs alive + no listener on the four host ports
-- [ ] T046 [P] [US4] Create system test `tests/system/kind/us4_port_forward_bg_test.go::TestPortForwardBgRefusesDoubleStart` — start bg, attempt to start bg again, assert second invocation exits 1 with diagnostic pointing at `kind-port-forward-stop`; cleanup
-- [ ] T047 [P] [US4] Create system test `tests/system/kind/us4_port_forward_bg_test.go::TestPortForwardBgRefusesPortCollision` — bind one of the four ports with a stub listener, attempt to start bg, assert exit 1 with diagnostic naming the conflicting port; cleanup stub + bg
-- [ ] T048 [P] [US4] Create system test `tests/system/kind/us4_port_forward_bg_test.go::TestPortForwardStopIdempotent` — call stop when no bg is running, assert exit 0 + the documented "no background forwards running, no-op" message
-- [ ] T049 [P] [US4] Create system test `tests/system/kind/us4_port_forward_bg_test.go::TestPortForwardStopHandlesDeadPIDs` — start bg, manually `kill -9` one child, then run stop, assert exit 0 with no error on the dead PID (FR-022 idempotency clause)
-- [ ] T050 [P] [US4] Create system test `tests/system/kind/us4_port_forward_bg_test.go::TestForegroundPortForwardUnchanged` regression check — invoke the existing `kind/scripts/port-forward.sh`, send `SIGINT` after readiness, assert clean shutdown matching the previous-release behaviour (FR-024, SC-006)
+- [X] T045 [P] [US4] Create system test `tests/system/kind/us4_port_forward_bg_test.go` (`//go:build kind`) `TestPortForwardBgStartStopHappyPath` — start bg, assert PIDs file + log files + all four `/healthz` 2xx within 10s; stop bg, assert PIDs file removed + zero processes from the recorded PIDs alive + no listener on the four host ports
+- [X] T046 [P] [US4] Create system test `tests/system/kind/us4_port_forward_bg_test.go::TestPortForwardBgRefusesDoubleStart` — start bg, attempt to start bg again, assert second invocation exits 1 with diagnostic pointing at `kind-port-forward-stop`; cleanup
+- [X] T047 [P] [US4] Create system test `tests/system/kind/us4_port_forward_bg_test.go::TestPortForwardBgRefusesPortCollision` — bind one of the four ports with a stub listener, attempt to start bg, assert exit 1 with diagnostic naming the conflicting port; cleanup stub + bg
+- [X] T048 [P] [US4] Create system test `tests/system/kind/us4_port_forward_bg_test.go::TestPortForwardStopIdempotent` — call stop when no bg is running, assert exit 0 + the documented "no background forwards running, no-op" message
+- [X] T049 [P] [US4] Create system test `tests/system/kind/us4_port_forward_bg_test.go::TestPortForwardStopHandlesDeadPIDs` — start bg, manually `kill -9` one child, then run stop, assert exit 0 with no error on the dead PID (FR-022 idempotency clause)
+- [X] T050 [P] [US4] Create system test `tests/system/kind/us4_port_forward_bg_test.go::TestForegroundPortForwardUnchanged` regression check — invoke the existing `kind/scripts/port-forward.sh`, send `SIGINT` after readiness, assert clean shutdown matching the previous-release behaviour (FR-024, SC-006)
 
 ### Implementation for User Story 4
 
-- [ ] T051 [US4] Create `kind/scripts/port-forward-bg.sh` implementing `contracts/make-targets-delta.md` §`kind-port-forward-bg`: refuse double-start, refuse port collision, create `.cache/kind/port-forward/{pids,logs/}`, fork four `kubectl port-forward` children with per-child log redirection, poll `/healthz` per port (250 ms inter-poll, 10 s total budget), cleanup-on-failure, emit the documented stdout. Source `kind/scripts/lib.sh`. Make T045/T046/T047 PASS.
-- [ ] T052 [US4] Create `kind/scripts/port-forward-stop.sh` implementing the companion stop contract: idempotent, no-op message when no `pids` file, `SIGTERM` then `SIGKILL` after 300 ms, removes `.cache/kind/port-forward/` entirely, emits the documented stdout. Make T048 + T049 PASS.
-- [ ] T053 [US4] Add `kind-port-forward-bg` and `kind-port-forward-stop` targets to `Makefile` (use `$(KIND_ENV)` like sibling targets); add both to the `.PHONY` list. Wire `KIND_PORT_*` overrides through.
-- [ ] T054 [US4] Verify the existing `kind-port-forward` (foreground) target is untouched in Makefile and `kind/scripts/port-forward.sh`. Make T050 PASS (regression check).
+- [X] T051 [US4] Create `kind/scripts/port-forward-bg.sh` implementing `contracts/make-targets-delta.md` §`kind-port-forward-bg`: refuse double-start, refuse port collision, create `.cache/kind/port-forward/{pids,logs/}`, fork four `kubectl port-forward` children with per-child log redirection, poll `/healthz` per port (250 ms inter-poll, 10 s total budget), cleanup-on-failure, emit the documented stdout. Source `kind/scripts/lib.sh`. Make T045/T046/T047 PASS.
+- [X] T052 [US4] Create `kind/scripts/port-forward-stop.sh` implementing the companion stop contract: idempotent, no-op message when no `pids` file, `SIGTERM` then `SIGKILL` after 300 ms, removes `.cache/kind/port-forward/` entirely, emits the documented stdout. Make T048 + T049 PASS.
+- [X] T053 [US4] Add `kind-port-forward-bg` and `kind-port-forward-stop` targets to `Makefile` (use `$(KIND_ENV)` like sibling targets); add both to the `.PHONY` list. Wire `KIND_PORT_*` overrides through.
+- [X] T054 [US4] Verify the existing `kind-port-forward` (foreground) target is untouched in Makefile and `kind/scripts/port-forward.sh`. Make T050 PASS (regression check).
 
 **Checkpoint**: US-4 complete. Background port-forward lifecycle ships without regressing the interactive foreground supervisor.
 
