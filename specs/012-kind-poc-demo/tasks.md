@@ -124,16 +124,16 @@ description: "Task list for 012-kind-poc-demo"
 
 ### Tests for User Story 3 (write FIRST, verify FAIL)
 
-- [ ] T038 [P] [US3] Create system test `tests/system/kind/us3_doc_parity_test.go` (`//go:build kind`) `TestDocSection4Parity` that: parses every `curl` invocation from `docs/kind.md` §4 ("Walk the full HTTP demo"), executes each in order against the port-forwarded cluster, asserts each returns 2xx, and asserts the final secret-read returns a value decoding to non-empty bytes
-- [ ] T039 [P] [US3] Create system test `tests/system/kind/us3_doc_parity_test.go::TestDocStepsMatchScriptSteps` ensuring every step name present in `kind/scripts/example.sh` stdout output is referenced in `docs/kind.md` §4 prose (cross-reference invariant — FR-007, FR-008)
+- [X] T038 [P] [US3] Create system test `tests/system/kind/us3_doc_parity_test.go` (`//go:build kind`) `TestDocSection4Parity` that: parses every `curl` invocation from `docs/kind.md` §4 ("Walk the full HTTP demo"), executes each in order against the port-forwarded cluster, asserts each returns 2xx, and asserts the final secret-read returns a value decoding to non-empty bytes
+- [X] T039 [P] [US3] Create system test `tests/system/kind/us3_doc_parity_test.go::TestDocStepsMatchScriptSteps` ensuring every step name present in `kind/scripts/example.sh` stdout output is referenced in `docs/kind.md` §4 prose (cross-reference invariant — FR-007, FR-008)
 
 ### Implementation for User Story 3
 
-- [ ] T040 [US3] Rewrite `docs/kind.md` §4 ("Walk the full HTTP demo") with the verified API shapes from T005–T012: correct `displayName` field, correct nested `/v1/clients/{id}/roles` and `/v1/clients/{id}/path-rules` routes, correct `/v1/credentials` and `/v1/sessions` shapes, correct `POST /v1/secrets/access` body, correct auditor query. Cross-reference `kind/scripts/example.sh` as the canonical executable form (FR-007).
-- [ ] T041 [US3] Add a top-of-script comment block to `kind/scripts/example.sh` cross-referencing `docs/kind.md` §4 as the explanatory form (FR-008). Make T038 + T039 PASS.
-- [ ] T042 [P] [US3] Edit `docs/kind.md` §1 (Prerequisites): add `jq` to the tool table with `brew install jq` reference; add a prominent macOS callout about Docker Desktop ≥ 4 GiB allocated memory (FR-031); link to `kind-port-forward-bg` once US-4 lands (or add a TODO if US-4 deferred)
-- [ ] T043 [P] [US3] Edit `docs/kind.md` §6 (Troubleshooting matrix) to add the `seed-job-failed` diagnostic class with cause ("seed Job did not reach Complete=True — usually a corrupt encryption-key Secret or invalid seeds.yaml") and first-step recovery (`kubectl --context kind-agentkeeper -n agentkeeper logs job/secret-seeder`)
-- [ ] T044 [P] [US3] Edit `docs/kind.md` §10 (Make-target reference) to list `kind-example` in the "contributor daily" table. Add `kind-port-forward-bg`/`kind-port-forward-stop` in the same table once US-4 lands (or add a TODO row).
+- [X] T040 [US3] Rewrite `docs/kind.md` §4 ("Walk the full HTTP demo") with the verified API shapes from T005–T012: correct `displayName` field, correct nested `/v1/clients/{id}/roles` and `/v1/clients/{id}/path-rules` routes, correct `/v1/credentials` and `/v1/sessions` shapes, correct `POST /v1/secrets/access` body, correct auditor query. Cross-reference `kind/scripts/example.sh` as the canonical executable form (FR-007).
+- [X] T041 [US3] Add a top-of-script comment block to `kind/scripts/example.sh` cross-referencing `docs/kind.md` §4 as the explanatory form (FR-008). Make T038 + T039 PASS.
+- [X] T042 [P] [US3] Edit `docs/kind.md` §1 (Prerequisites): add `jq` to the tool table with `brew install jq` reference; add a prominent macOS callout about Docker Desktop ≥ 4 GiB allocated memory (FR-031); link to `kind-port-forward-bg` once US-4 lands (or add a TODO if US-4 deferred)
+- [X] T043 [P] [US3] Edit `docs/kind.md` §6 (Troubleshooting matrix) to add the `seed-job-failed` diagnostic class with cause ("seed Job did not reach Complete=True — usually a corrupt encryption-key Secret or invalid seeds.yaml") and first-step recovery (`kubectl --context kind-agentkeeper -n agentkeeper logs job/secret-seeder`)
+- [X] T044 [P] [US3] Edit `docs/kind.md` §10 (Make-target reference) to list `kind-example` in the "contributor daily" table. Add `kind-port-forward-bg`/`kind-port-forward-stop` in the same table once US-4 lands (or add a TODO row).
 
 **Checkpoint**: US-3 complete. The doc is reliable; the demo flow is dual-sourced (script + doc, both authoritative for their format).
 
