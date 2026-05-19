@@ -105,10 +105,7 @@ func us5RunStreams(t *testing.T, ctx context.Context, root string, env map[strin
 	t.Helper()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = root
-	cmd.Env = os.Environ()
-	for k, v := range env {
-		cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", k, v))
-	}
+	cmd.Env = buildEnvOverride(env)
 	var outBuf, errBuf strings.Builder
 	cmd.Stdout = &outBuf
 	cmd.Stderr = &errBuf
@@ -195,10 +192,12 @@ func us5KindCreate(t *testing.T, ctx context.Context, root, cluster string) {
 	require.NoErrorf(t, err, "kind create cluster %s failed: %s", cluster, createOut)
 }
 
-// us5KindLoadImages loads the four service images that `make kind-build`
+// us5KindLoadImages loads all service images that `make kind-build`
 // produced into the per-row Kind cluster. Mirrors `Makefile` `kind-load`
 // recipe but pinned to the per-row cluster name so multiple rows can
 // load in parallel without collision.
+// secret-seeder:latest is included because row6_fr026_label_dropped
+// deploys the secret-seeder Job which uses imagePullPolicy: Never.
 func us5KindLoadImages(t *testing.T, ctx context.Context, root, cluster string) {
 	t.Helper()
 	for _, image := range []string{
@@ -206,6 +205,7 @@ func us5KindLoadImages(t *testing.T, ctx context.Context, root, cluster string) 
 		"client-admin:latest",
 		"session-manager:latest",
 		"secret-broker:latest",
+		"secret-seeder:latest",
 	} {
 		out, _, err := us5RunStreams(t, ctx, root, nil, "kind",
 			"load", "docker-image", image, "--name", cluster)

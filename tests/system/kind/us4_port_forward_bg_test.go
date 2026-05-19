@@ -61,13 +61,15 @@ func bgEnv() map[string]string {
 
 // bgPIDsFile returns the absolute path of the PIDs bookkeeping file
 // that port-forward-bg.sh creates inside the repo root.
+// The path is cluster-specific to avoid conflicts with other clusters
+// (e.g. the live agentkeeper cluster used by US-1 tests).
 func bgPIDsFile(root string) string {
-	return filepath.Join(root, ".cache", "kind", "port-forward", "pids")
+	return filepath.Join(root, ".cache", "kind", "port-forward", bgClusterName, "pids")
 }
 
 // bgLogsDir returns the absolute path of the per-child log directory.
 func bgLogsDir(root string) string {
-	return filepath.Join(root, ".cache", "kind", "port-forward", "logs")
+	return filepath.Join(root, ".cache", "kind", "port-forward", bgClusterName, "logs")
 }
 
 // waitForHealthz polls a single localhost port until its /healthz
@@ -241,6 +243,11 @@ func TestPortForwardBgRefusesPortCollision(t *testing.T) {
 	root := repoRoot(t)
 	env := bgEnv()
 
+	// Remove any stale pids file left by a previous test so the double-start guard
+	// does not fire before the port-collision check runs. Only remove the
+	// cluster-specific subdirectory so parallel agentkeeper forwards are unaffected.
+	_ = os.RemoveAll(filepath.Join(root, ".cache", "kind", "port-forward", bgClusterName))
+
 	// Bind the broker port before starting bg so there is a collision.
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", bgPorts.broker))
 	require.NoError(t, err, "could not bind test listener on :%d", bgPorts.broker)
@@ -276,7 +283,8 @@ func TestPortForwardStopIdempotent(t *testing.T) {
 	env := bgEnv()
 
 	// Remove any leftover pids file so the stop target starts from a clean slate.
-	_ = os.RemoveAll(filepath.Join(root, ".cache", "kind", "port-forward"))
+	// Only remove the cluster-specific subdirectory so agentkeeper forwards are unaffected.
+	_ = os.RemoveAll(filepath.Join(root, ".cache", "kind", "port-forward", bgClusterName))
 
 	stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer stopCancel()

@@ -47,6 +47,32 @@ func repoRoot(t *testing.T) string {
 	return ""
 }
 
+// buildEnvOverride returns a copy of the parent process environment
+// with the provided overrides applied. Each key in overrides replaces
+// any existing occurrence of that variable in os.Environ(), so
+// test-specific values win over any shell-inherited values (e.g. a
+// developer's KIND_CLUSTER_NAME=agentkeeper or KIND_PORT_BROKER=8080
+// from an interactive workspace session). Ranging over a nil map is
+// safe in Go and produces an empty override set.
+func buildEnvOverride(overrides map[string]string) []string {
+	skip := make(map[string]struct{}, len(overrides))
+	for k := range overrides {
+		skip[k] = struct{}{}
+	}
+	base := os.Environ()
+	out := make([]string, 0, len(base)+len(overrides))
+	for _, e := range base {
+		k := strings.SplitN(e, "=", 2)[0]
+		if _, drop := skip[k]; !drop {
+			out = append(out, e)
+		}
+	}
+	for k, v := range overrides {
+		out = append(out, k+"="+v)
+	}
+	return out
+}
+
 // runMake executes a make target with the given env overrides. stdout +
 // stderr are captured and returned together so a failure surfaces the
 // full command output to the test reporter.
@@ -55,10 +81,7 @@ func runMake(t *testing.T, ctx context.Context, root string, env map[string]stri
 	args := append([]string{target}, extra...)
 	cmd := exec.CommandContext(ctx, "make", args...)
 	cmd.Dir = root
-	cmd.Env = os.Environ()
-	for k, v := range env {
-		cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", k, v))
-	}
+	cmd.Env = buildEnvOverride(env)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
@@ -200,10 +223,7 @@ func TestKindUp_SmokeAndIdempotency(t *testing.T) {
 	defer pfCancel()
 	pfCmd := exec.CommandContext(pfCtx, "make", "kind-port-forward")
 	pfCmd.Dir = root
-	pfCmd.Env = os.Environ()
-	for k, v := range env {
-		pfCmd.Env = append(pfCmd.Env, fmt.Sprintf("%s=%s", k, v))
-	}
+	pfCmd.Env = buildEnvOverride(env)
 	// Detach from process group so SIGINT cleanup is reliable.
 	pfStdout, _ := pfCmd.StdoutPipe()
 	pfStderr, _ := pfCmd.StderrPipe()

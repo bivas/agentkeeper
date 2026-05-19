@@ -207,11 +207,18 @@ receives an event from each calling service via the FR-060 HTTP sink
 wired in by the dev/kind overlay.
 
 ```bash
+# Generate a unique suffix so this walkthrough can be re-run on the same
+# cluster without 409 Conflict from pre-existing resources.  Override SUFFIX
+# in your shell environment to pin a known value:  SUFFIX=mytest ./walkthrough.sh
+: "${SUFFIX:=$(date +%s)${RANDOM}}"
+```
+
+```bash
 # ── Step 1: register-client ───────────────────────────────────────────────────
 # POST /v1/clients  →  201  { id, displayName, status, createdAt, updatedAt }
 client_id=$(curl -fsS -X POST http://localhost:8081/v1/clients \
   -H 'Content-Type: application/json' \
-  -d '{"displayName":"kind-demo"}' | jq -r .id)
+  -d "{\"displayName\":\"kind-demo-${SUFFIX}\"}" | jq -r .id)
 echo "register-client: id=$client_id"
 ```
 
@@ -220,7 +227,7 @@ echo "register-client: id=$client_id"
 # POST /v1/roles  →  201  { id, name, createdAt }
 role_id=$(curl -fsS -X POST http://localhost:8081/v1/roles \
   -H 'Content-Type: application/json' \
-  -d '{"name":"demo-reader"}' | jq -r .id)
+  -d "{\"name\":\"demo-reader-${SUFFIX}\"}" | jq -r .id)
 echo "create-role: id=$role_id"
 ```
 
@@ -229,7 +236,7 @@ echo "create-role: id=$role_id"
 # POST /v1/clients/{id}/roles  →  200  { clientId, roleId }
 curl -fsS -X POST "http://localhost:8081/v1/clients/${client_id}/roles" \
   -H 'Content-Type: application/json' \
-  -d "{\"roleId\":\"${role_id}\",\"assignedBy\":\"kind-demo\"}" | jq .
+  -d "{\"roleId\":\"${role_id}\",\"assignedBy\":\"kind-demo-${SUFFIX}\"}" | jq .
 ```
 
 ```bash
@@ -239,7 +246,7 @@ curl -fsS -X POST "http://localhost:8081/v1/clients/${client_id}/roles" \
 # Note: pattern must not have a leading slash (matches the broker path namespace).
 rule_id=$(curl -fsS -X POST "http://localhost:8081/v1/clients/${client_id}/path-rules" \
   -H 'Content-Type: application/json' \
-  -d '{"pattern":"demo/*","createdBy":"kind-demo"}' | jq -r .id)
+  -d "{\"pattern\":\"demo/*\",\"createdBy\":\"kind-demo-${SUFFIX}\"}" | jq -r .id)
 echo "grant-path-rule: id=$rule_id"
 ```
 
@@ -277,7 +284,7 @@ curl -fsS -X POST http://localhost:8080/v1/secrets/access \
 # This step confirms the auditor service is reachable and ingesting events.
 curl -fsS -X POST http://localhost:8088/v1/events \
   -H 'Content-Type: application/json' \
-  -d "{\"schemaVersion\":\"1.0\",\"action\":\"secret.read\",\"actor\":{\"id\":\"${client_id}\",\"type\":\"agent\",\"name\":\"kind-demo\"},\"target\":{\"id\":\"demo/example\",\"type\":\"secret\",\"name\":\"demo/example\"},\"result\":{\"status\":\"success\"},\"source\":{\"service\":\"kind-demo\"},\"correlationId\":\"kind-demo\"}" | jq .
+  -d "{\"schemaVersion\":\"1.0\",\"action\":\"secret.read\",\"actor\":{\"id\":\"${client_id}\",\"type\":\"agent\",\"name\":\"kind-demo-${SUFFIX}\"},\"target\":{\"id\":\"demo/example\",\"type\":\"secret\",\"name\":\"demo/example\"},\"result\":{\"status\":\"success\"},\"source\":{\"service\":\"kind-demo-${SUFFIX}\"},\"correlationId\":\"kind-demo-${SUFFIX}\"}" | jq .
 ```
 
 > **Tip — one command instead of eight**: `make kind-example` drives the

@@ -28,8 +28,9 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 CONTEXT="kind-${KIND_CLUSTER_NAME}"
 
-# Bookkeeping paths (mirroring .cache/tools/ convention from plan.md R4).
-CACHE_DIR=".cache/kind/port-forward"
+# Bookkeeping paths per-cluster so different clusters can coexist (mirroring
+# .cache/tools/ convention from plan.md R4).
+CACHE_DIR=".cache/kind/port-forward/${KIND_CLUSTER_NAME}"
 PIDS_FILE="${CACHE_DIR}/pids"
 LOGS_DIR="${CACHE_DIR}/logs"
 
@@ -49,11 +50,12 @@ cleanup_on_failure() {
     rm -rf "${CACHE_DIR}"
 }
 
-# check_port_free exits 1 (with a diagnostic) if host port $1 is already bound.
+# check_port_free exits 2 (with a diagnostic on stderr) if host port $1
+# is already bound.  The TCP probe runs in a sub-process so fd 6 is never
+# opened in the outer shell — no cleanup needed here.
 check_port_free() {
     local port="$1"
     if bash -c "exec 6<>/dev/tcp/127.0.0.1/${port}" 2>/dev/null; then
-        exec 6>&- 2>/dev/null || true
         echo "kind-port-forward-bg: port ${port} is already bound — free it before starting" >&2
         echo "kind-port-forward-bg: ERROR: port collision on ${port}" >&2
         exit 2

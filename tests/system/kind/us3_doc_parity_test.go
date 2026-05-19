@@ -154,6 +154,9 @@ func TestDocSection4Parity(t *testing.T) {
 		fmt.Sprintf("KIND_PORT_ADMIN=%s", "8081"),
 		fmt.Sprintf("KIND_PORT_SESSION=%s", "8082"),
 		fmt.Sprintf("KIND_PORT_AUDITOR=%s", "8088"),
+		// Inject a unique suffix so the walkthrough can be re-run on the same
+		// cluster without hitting 409 Conflict on pre-existing resources.
+		fmt.Sprintf("SUFFIX=%d", time.Now().UnixNano()),
 	)
 	out, err := cmd.CombinedOutput()
 	require.NoErrorf(t, err,

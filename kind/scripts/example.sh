@@ -20,6 +20,7 @@
 #   KIND_PORT_AUDITOR   localhost port for client-auditor (default: 8088)
 #   EXAMPLE_SECRET_PATH logical path of the seeded secret (default: demo/example)
 #   EXAMPLE_CLIENT_DISPLAY_NAME display name for the demo client
+#   EXAMPLE_ROLE_NAME   role name for the demo role        (default: demo-reader-<epoch>)
 #   EXAMPLE_TIMEOUT_S   total wall-clock budget in seconds (default: 30, SC-001)
 #
 # Exit codes:
@@ -45,6 +46,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 TS=$(date +%s)
 : "${EXAMPLE_CLIENT_DISPLAY_NAME:=kind-demo-${TS}}"
+: "${EXAMPLE_ROLE_NAME:=demo-reader-${TS}}"
 
 PROG="kind-example"
 
@@ -194,7 +196,7 @@ do_register_client() {
 # ── Step 2: create-role ───────────────────────────────────────────────────────
 
 do_create_role() {
-    local role_name="demo-reader-${TS}"
+    local role_name="${EXAMPLE_ROLE_NAME}"
     step_start "create-role" "name=\"${role_name}\""
 
     local resp

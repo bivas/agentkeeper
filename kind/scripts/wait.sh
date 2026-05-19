@@ -27,14 +27,18 @@ source "$(dirname "${BASH_SOURCE[0]}")/diagnose.sh"
 # Step 6 = secret-seeder Job completion (US-2 / 012-kind-poc-demo).
 TOTAL_STEPS=6
 
-# wait_for_pod waits for a pod with the given app label to reach Ready
-# within KIND_TIMEOUT. On timeout it invokes diagnose_label to emit the
-# 3-line diagnostic block and returns non-zero.
+# wait_for_pod waits for a Deployment or StatefulSet rollout to complete
+# within KIND_TIMEOUT.  `kubectl rollout status` is used instead of
+# `kubectl wait pod -l` because the latter returns immediately (exit 1)
+# when no pods match the selector yet — a common race between
+# `kubectl apply -k` returning and the controller creating pods.
+# `rollout status` correctly waits for the controller to reconcile the
+# desired replica count before declaring failure.
 #
 # Args:
 #   $1 = step index (1..TOTAL_STEPS)
-#   $2 = app label
-#   $3 = workload kind ("Deployment" or "StatefulSet" — informational only)
+#   $2 = app label / resource name (must match the Deployment/StatefulSet name)
+#   $3 = workload kind ("Deployment" or "StatefulSet")
 wait_for_pod() {
     local step="$1"
     local app="$2"
@@ -47,9 +51,16 @@ wait_for_pod() {
         || python3 -c 'import time; print(int(time.time()*1000))' 2>/dev/null \
         || echo 0)
 
+    local resource
+    if [[ "${kind_str}" == "StatefulSet" ]]; then
+        resource="statefulset/${app}"
+    else
+        resource="deployment/${app}"
+    fi
+
     if ! kubectl --context "${context}" -n "${KB_NAMESPACE}" \
-            wait --for=condition=Ready --timeout="${KIND_TIMEOUT}" \
-            pod -l "app=${app}" >/dev/null 2>&1; then
+            rollout status "${resource}" --timeout="${KIND_TIMEOUT}" \
+            >/dev/null 2>&1; then
         diagnose_label "${app}"
         echo "kind-wait: ${kind_str}/${app} failed readiness within ${KIND_TIMEOUT}" >&2
         return 1
@@ -87,19 +98,50 @@ wait_for_job() {
         || python3 -c 'import time; print(int(time.time()*1000))' 2>/dev/null \
         || echo 0)
 
+    # find_job_pod resolves the most recent pod for a job, falling back to an
+    # empty string when no pod exists. {.items[-1]} is not supported in all
+    # kubectl jsonpath implementations — we use {.items[*]} and take the last
+    # token instead.
+    find_job_pod() {
+        kubectl --context "${context}" -n "${KB_NAMESPACE}" \
+            get pod -l "job-name=${job}" \
+            --sort-by=.metadata.creationTimestamp \
+            -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' \
+            2>/dev/null | tail -n1 || true
+    }
+
+    # Fast-fail: if the job is already in Failed condition, emit the diagnostic
+    # immediately instead of blocking for KIND_TIMEOUT.
+    local already_failed
+    already_failed=$(kubectl --context "${context}" -n "${KB_NAMESPACE}" \
+        get "job/${job}" \
+        -o "jsonpath={.status.conditions[?(@.type=='Failed')].status}" \
+        2>/dev/null || true)
+    if [[ "${already_failed}" == "True" ]]; then
+        local pod
+        pod=$(find_job_pod)
+        echo "kind-wait: job/${job} failed to complete within ${KIND_TIMEOUT}" >&2
+        echo "           reason: seed-job-failed" >&2
+        if [[ -n "${pod}" ]]; then
+            echo "           next:   kubectl --context ${context} -n ${KB_NAMESPACE} logs ${pod}" >&2
+        else
+            echo "           next:   kubectl --context ${context} -n ${KB_NAMESPACE} describe job/${job}" >&2
+        fi
+        return 1
+    fi
+
     if ! kubectl --context "${context}" -n "${KB_NAMESPACE}" \
             wait --for=condition=Complete --timeout="${KIND_TIMEOUT}" \
             "job/${job}" >/dev/null 2>&1; then
         # Emit diagnostic: last pod logs for the job.
         local pod
-        pod=$(kubectl --context "${context}" -n "${KB_NAMESPACE}" \
-            get pod -l "job-name=${job}" \
-            --sort-by=.metadata.creationTimestamp \
-            -o jsonpath='{.items[-1].metadata.name}' 2>/dev/null || true)
+        pod=$(find_job_pod)
         echo "kind-wait: job/${job} failed to complete within ${KIND_TIMEOUT}" >&2
+        echo "           reason: seed-job-failed" >&2
         if [[ -n "${pod}" ]]; then
-            echo "           reason: seed-job-failed" >&2
             echo "           next:   kubectl --context ${context} -n ${KB_NAMESPACE} logs ${pod}" >&2
+        else
+            echo "           next:   kubectl --context ${context} -n ${KB_NAMESPACE} describe job/${job}" >&2
         fi
         return 1
     fi

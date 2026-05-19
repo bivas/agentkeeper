@@ -15,7 +15,7 @@ set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-CACHE_DIR=".cache/kind/port-forward"
+CACHE_DIR=".cache/kind/port-forward/${KIND_CLUSTER_NAME}"
 PIDS_FILE="${CACHE_DIR}/pids"
 
 main() {

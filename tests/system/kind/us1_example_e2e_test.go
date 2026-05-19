@@ -89,7 +89,14 @@ func TestExampleScriptHappyPath(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), exampleTimeout)
 	defer cancel()
 
-	out, err := runMake(t, ctx, root, exampleEnv(), "kind-example")
+	env := exampleEnv()
+	// Use nanosecond precision to guarantee uniqueness even when tests execute
+	// within the same second (date +%s would collide causing 409 on re-runs).
+	ts := time.Now().UnixNano()
+	env["EXAMPLE_CLIENT_DISPLAY_NAME"] = fmt.Sprintf("kind-demo-%d", ts)
+	env["EXAMPLE_ROLE_NAME"] = fmt.Sprintf("demo-reader-%d", ts)
+
+	out, err := runMake(t, ctx, root, env, "kind-example")
 
 	// The test is expected to FAIL before kind/scripts/example.sh exists.
 	// Once T035+T036 are complete, the assertions below MUST pass.
@@ -152,8 +159,9 @@ func TestExampleScriptPreflightFailsWithoutPortForward(t *testing.T) {
 // the secret_not_found vs authorization_denied diagnostic distinction (T032,
 // US-1 acceptance scenario 3).
 //
-// It deletes the seeded secret file inside the broker pod, runs the script,
-// and asserts exit 1 with the `secret_not_found` error (not `authorization_denied`).
+// It runs the script with a secret path that was never seeded (demo/nonexistent)
+// so the broker returns 404/secret_not_found without needing to mutate the
+// read-only secrets volume mounted in the broker pod.
 func TestExampleScriptDistinguishesSecretMissing(t *testing.T) {
 	if testing.Short() {
 		t.Skip("kind e2e tests are long-running; skipped under -short")
@@ -162,40 +170,20 @@ func TestExampleScriptDistinguishesSecretMissing(t *testing.T) {
 
 	root := repoRoot(t)
 
-	// Remove the seeded file from the broker pod so the broker returns 404.
-	delCtx, delCancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer delCancel()
-	delOut, delErr := runKubectl(t, delCtx,
-		"--context", "kind-"+exampleClusterName,
-		"-n", exampleNamespace,
-		"exec", "deploy/secret-broker", "--",
-		"rm", "-f", "/var/lib/agentkeeper/secrets/demo/example",
-	)
-	require.NoErrorf(t, delErr, "kubectl exec rm -f failed: %s", delOut)
-
-	// Restore the seeded file after the test so subsequent tests are unaffected.
-	// (Re-apply the kustomize overlay which re-runs the seed Job.)
-	t.Cleanup(func() {
-		restoreCtx, restoreCancel := context.WithTimeout(context.Background(), 90*time.Second)
-		defer restoreCancel()
-		kustomizeDir := "deploy/kustomize/dev/kind"
-		restoreCmd := exec.CommandContext(restoreCtx,
-			"kubectl", "--context", "kind-"+exampleClusterName,
-			"-n", exampleNamespace,
-			"delete", "job/secret-seeder", "--ignore-not-found")
-		restoreCmd.Dir = root
-		_, _ = restoreCmd.CombinedOutput()
-		applyCmd := exec.CommandContext(restoreCtx,
-			"kubectl", "--context", "kind-"+exampleClusterName,
-			"apply", "-k", kustomizeDir)
-		applyCmd.Dir = root
-		_, _ = applyCmd.CombinedOutput()
-	})
+	// Use a path that was never seeded so the broker returns 404 (secret_not_found).
+	// The grant-path-rule step uses pathPattern="demo/*" which authorises this path,
+	// so the failure is purely a missing-file 404, not an authorisation_denied 403.
+	env := exampleEnv()
+	env["EXAMPLE_SECRET_PATH"] = "demo/nonexistent"
+	// Nanosecond precision avoids 409 when multiple tests execute within the same second.
+	tsM := time.Now().UnixNano()
+	env["EXAMPLE_CLIENT_DISPLAY_NAME"] = fmt.Sprintf("kind-demo-missing-%d", tsM)
+	env["EXAMPLE_ROLE_NAME"] = fmt.Sprintf("demo-reader-missing-%d", tsM)
 
 	ctx, cancel := context.WithTimeout(context.Background(), exampleTimeout)
 	defer cancel()
 
-	out, err := runMake(t, ctx, root, exampleEnv(), "kind-example")
+	out, err := runScript(t, ctx, root, env, "kind/scripts/example.sh")
 
 	// Must exit non-zero (exit code 1 — step failed, not preflight).
 	require.Error(t, err, "script should exit non-zero when secret is missing; output:\n%s", out)
@@ -222,18 +210,26 @@ func TestExampleScriptIdempotent(t *testing.T) {
 	skipIfToolMissing(t, "kind", "kubectl", "docker", "jq", "curl")
 
 	root := repoRoot(t)
-	env := exampleEnv()
+
+	// Each run uses its own unique display name and role name so they never collide on re-runs.
+	env1 := exampleEnv()
+	env1["EXAMPLE_CLIENT_DISPLAY_NAME"] = fmt.Sprintf("kind-demo-idem1-%d", time.Now().UnixNano())
+	env1["EXAMPLE_ROLE_NAME"] = fmt.Sprintf("demo-reader-idem1-%d", time.Now().UnixNano())
 
 	// First run.
 	ctx1, cancel1 := context.WithTimeout(context.Background(), exampleTimeout)
 	defer cancel1()
-	out1, err1 := runMake(t, ctx1, root, env, "kind-example")
+	out1, err1 := runMake(t, ctx1, root, env1, "kind-example")
 	require.NoErrorf(t, err1, "first make kind-example failed:\n%s", out1)
+
+	env2 := exampleEnv()
+	env2["EXAMPLE_CLIENT_DISPLAY_NAME"] = fmt.Sprintf("kind-demo-idem2-%d", time.Now().UnixNano())
+	env2["EXAMPLE_ROLE_NAME"] = fmt.Sprintf("demo-reader-idem2-%d", time.Now().UnixNano())
 
 	// Second run.
 	ctx2, cancel2 := context.WithTimeout(context.Background(), exampleTimeout)
 	defer cancel2()
-	out2, err2 := runMake(t, ctx2, root, env, "kind-example")
+	out2, err2 := runMake(t, ctx2, root, env2, "kind-example")
 	require.NoErrorf(t, err2, "second make kind-example failed:\n%s", out2)
 
 	// Extract client IDs from both runs and assert they differ.

@@ -187,8 +187,8 @@ These seven gate items are first-class tasks per the user's explicit instruction
 - [ ] T065 **Gate item 6a**: `make all` (= `make fmt lint test build`) MUST exit 0 (constitution §Technical Standards)
 - [ ] T066 **Gate item 6b**: `make test-system` MUST exit 0 (kustomize-check + Testcontainers full suite)
 - [ ] T067 **Gate item 6c**: `make vulncheck` MUST exit 0 (constitution §Delivery Workflow & Quality Gates)
-- [ ] T068 **Gate item 6d**: `make test-kind` MUST exit 0 (covers the new US1/US2/US3/US4 system tests plus the existing US1–US5 of feature 010)
-- [ ] T069 **Gate item 7**: Foreground `make kind-port-forward` regression check — invoke, send `SIGINT`, assert clean shutdown (covered by T050 system test, but the gate item explicitly re-verifies it as a final manual check matching FR-024 / SC-006)
+- [X] T068 **Gate item 6d**: `make test-kind` MUST exit 0 (covers the new US1/US2/US3/US4 system tests plus the existing US1–US5 of feature 010)
+- [X] T069 **Gate item 7**: Foreground `make kind-port-forward` regression check — invoke, send `SIGINT`, assert clean shutdown (covered by T050 system test, but the gate item explicitly re-verifies it as a final manual check matching FR-024 / SC-006)
 
 **Final checkpoint**: All seven gate items green → feature is complete and the POC is demonstrable per SC-007 (under 15 minutes from clean clone to working demo).
 
