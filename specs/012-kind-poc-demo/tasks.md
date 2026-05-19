@@ -72,7 +72,7 @@ description: "Task list for 012-kind-poc-demo"
 - [X] T015 [P] [US2] Create unit test `cmd/secret-seeder/config_test.go` covering: flag parsing, env-var override, every error code from `contracts/seeder-cli.md` (`BASE_DIR_INVALID`, `KEY_FILE_INVALID`, `SEEDS_FILE_MISSING`, `INVALID_LOG_LEVEL`, `INVALID_LOG_ENCODING`)
 - [X] T016 [P] [US2] Create unit test `cmd/secret-seeder/main_test.go::TestSeederNeverLogsValue` enforcing the security invariant from `contracts/seeder-cli.md` §"Log shape" — no log event ever carries a `value` field
 - [X] T017 [P] [US2] Create unit test `cmd/secret-seeder/main_test.go::TestSeederIdempotentOverwrite` — running seeder twice on the same base dir + key results in identical readable values and Job exit 0 both times (R7)
-- [X] T018 [P] [US2] Create system test `tests/system/kind/us2_seed_job_test.go` (`//go:build kind`) asserting: (a) `Job/secret-seeder` reaches `Complete=True` within 60s of `kind-up`, (b) a direct broker-pod `cat` shows the file's first byte is `0x02` and plaintext does not appear, (c) re-running `kubectl apply -k deploy/kustomize/dev/kind/` re-runs the Job and exits Complete
+- [X] T018 [P] [US2] Create system test `tests/system/kind/us2_seed_job_test.go` (`//go:build kind`) asserting: (a) `Job/secret-seeder` reaches `Complete=True` within 60s of `kind-up`, (b) a direct broker-pod `cat` shows the file's first byte is `0x01` and plaintext does not appear, (c) re-running `kubectl apply -k deploy/kustomize/dev/kind/` re-runs the Job and exits Complete
 - [X] T019 [P] [US2] Create system test `tests/system/kind/us2_seed_job_test.go::TestSeedJobFailedDiagnostic` — corrupt the encryption-key Secret, re-run the Job, assert `kind-wait` emits the `seed-job-failed` diagnostic class with the documented `next:` hint
 
 ### Implementation for User Story 2
@@ -86,7 +86,7 @@ description: "Task list for 012-kind-poc-demo"
 - [X] T026 [US2] Create `deploy/kustomize/dev/kind/seed-job.yaml` defining the `Job/secret-seeder`: mount `secret-broker-secrets` PVC at `/var/lib/agentkeeper/secrets` (rw), `secret-broker-encryption-key` Secret at `/etc/agentkeeper/keys/encryption.key` (ro), the soon-to-be-generated `secret-seeder-seeds` ConfigMap at `/etc/agentkeeper/seeds/seeds.yaml` (ro). Container runs as UID 65534 with the same `securityContext` baseline as the broker. Apply `agentkeeper.io/dev-only: "true"` label per FR-016. Set `backoffLimit: 2` so the Job retries on transient PVC mount races.
 - [X] T027 [US2] Edit `deploy/kustomize/dev/kind/kustomization.yaml`: (a) add `seed-job.yaml` to `resources:`, (b) add a `configMapGenerator` entry named `secret-seeder-seeds` sourcing `../../examples/data/seeds.yaml` as `seeds.yaml` (use relative path that resolves correctly from the kustomization file location — verify with `kustomize build` before T029). Keep `disableNameSuffixHash: true` so the Job mount reference is stable.
 - [X] T028 [US2] Edit `kind/scripts/wait.sh`: append the sixth ordered-readiness step calling `kubectl wait --for=condition=complete --timeout=60s job/secret-seeder -n $(KB_NAMESPACE)`. On failure, emit the diagnostic with `reason: seed-job-failed` and `next: kubectl --context kind-$(KIND_CLUSTER_NAME) -n $(KB_NAMESPACE) logs job/secret-seeder`. Wire into the existing FR-026 label-correctness post-check ordering so it runs after pod-readiness but before the function returns. Make T018 + T019 PASS.
-- [ ] T029 [US2] Run `make kind-down && make kind-up && make kind-status` locally; confirm the seed Job reaches `Complete=True` and `kubectl exec deploy/secret-broker -- xxd /var/lib/agentkeeper/secrets/demo/example | head -1` shows the `0x02` first byte (manual verification of the encryption invariant — documented in plan.md §Validation Gate #4)
+- [ ] T029 [US2] Run `make kind-down && make kind-up && make kind-status` locally; confirm the seed Job reaches `Complete=True` and `kubectl exec deploy/secret-broker -- xxd /var/lib/agentkeeper/secrets/demo/example | head -1` shows the `0x01` first byte (manual verification of the encryption invariant — documented in plan.md §Validation Gate #4)
 
 **Checkpoint**: US-2 complete. The cluster always produces a seeded `demo/example` secret on bring-up. US-1 and US-3 can now read it.
 
@@ -169,11 +169,11 @@ description: "Task list for 012-kind-poc-demo"
 
 **Purpose**: Final cross-cutting concerns and the seven-item validation gate from `plan.md` §Validation Gate (the user's explicit completion-validation requirement from the chat).
 
-- [ ] T055 [P] Update `docs/kind.md` §1 macOS Docker-Desktop memory note final wording (after US-3 lands) and remove any TODOs T042–T044 left for the US-4 cross-references
-- [ ] T056 [P] Update root `Makefile` `clean` target to also remove `.cache/kind/` (matches T003 gitignore addition)
-- [ ] T057 [P] Update `AGENTS.md` "Recent Changes" section (top of file under "Active Technologies") to include a one-liner for feature 012 — mirrors how 010-kind-up-dev recorded its delta
-- [ ] T058 [P] Update `docs/kind.md` §2 ("Sixty-second smoke test") to reference `make kind-example` as the third command in the recommended smoke sequence (after `make kind-up` and `make kind-status`)
-- [ ] T059 [P] Update `docs/kind.md` §3 ("Port-forward to localhost") with a sub-section describing the background variant (one paragraph + the two-command lifecycle)
+- [X] T055 [P] Update `docs/kind.md` §1 macOS Docker-Desktop memory note final wording (after US-3 lands) and remove any TODOs T042–T044 left for the US-4 cross-references
+- [X] T056 [P] Update root `Makefile` `clean` target to also remove `.cache/kind/` (matches T003 gitignore addition)
+- [X] T057 [P] Update `AGENTS.md` "Recent Changes" section (top of file under "Active Technologies") to include a one-liner for feature 012 — mirrors how 010-kind-up-dev recorded its delta
+- [X] T058 [P] Update `docs/kind.md` §2 ("Sixty-second smoke test") to reference `make kind-example` as the third command in the recommended smoke sequence (after `make kind-up` and `make kind-status`)
+- [X] T059 [P] Update `docs/kind.md` §3 ("Port-forward to localhost") with a sub-section describing the background variant (one paragraph + the two-command lifecycle)
 
 ### Validation Gate (MANDATORY for feature completion — plan.md §Validation Gate)
 
@@ -182,7 +182,7 @@ These seven gate items are first-class tasks per the user's explicit instruction
 - [ ] T060 **Gate item 1**: `make kind-down && make kind-up && make kind-status` — confirm clean cold bring-up with all rows healthy AND the seed Job reporting `Complete=True`
 - [ ] T061 **Gate item 2**: With `make kind-port-forward-bg` active, run `make kind-example` and confirm exit 0 within 30 s wall-clock with the documented step-boundary stdout (SC-001)
 - [ ] T062 **Gate item 3**: Reviewer copy-paste verification — walk every curl block in the updated `docs/kind.md` §4 against the port-forwarded cluster, every command returns the documented 2xx (SC-002)
-- [ ] T063 **Gate item 4**: `kubectl exec deploy/secret-broker -- xxd /var/lib/agentkeeper/secrets/demo/example | head -1` — first byte MUST be `0x02`; plaintext seed value MUST NOT appear in any line of `xxd` output (SC-004)
+- [ ] T063 **Gate item 4**: `kubectl exec deploy/secret-broker -- xxd /var/lib/agentkeeper/secrets/demo/example | head -1` — first byte MUST be `0x01`; plaintext seed value MUST NOT appear in any line of `xxd` output (SC-004)
 - [ ] T064 **Gate item 5**: `make kind-port-forward-bg && make kind-port-forward-stop && lsof -iTCP -sTCP:LISTEN -P | grep -E '8080|8081|8082|8088'` — MUST return zero matches (SC-005)
 - [ ] T065 **Gate item 6a**: `make all` (= `make fmt lint test build`) MUST exit 0 (constitution §Technical Standards)
 - [ ] T066 **Gate item 6b**: `make test-system` MUST exit 0 (kustomize-check + Testcontainers full suite)

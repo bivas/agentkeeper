@@ -16,3 +16,8 @@ This project is bootstrapped with Spec Kit v0.6.1. Use the installed `speckit-*`
 
 ## Recent Changes
 - 001-client-auditor: Added Go 1.24+ (latest stable per constitution) + chi (HTTP router), viper (config), zap (logging), OpenTelemetry SDK (metrics/traces), testify (assertions), Testcontainers-go (system tests), google/uuid (event IDs)
+
+<!-- SPECKIT START -->
+For additional context about technologies to be used, project structure,
+shell commands, and other important information, read the current plan
+<!-- SPECKIT END -->

@@ -35,7 +35,7 @@ spec:
             - name: AGENTKEEPER_SEEDER_BASE_DIR
               value: /var/lib/agentkeeper/secrets
             - name: AGENTKEEPER_SEEDER_ENCRYPTION_KEY_FILE
-              value: /etc/agentkeeper/enc-key/key
+              value: /etc/agentkeeper/enc-key/encryption.key
             - name: AGENTKEEPER_SEEDER_SEEDS_FILE
               value: /etc/agentkeeper/seeds/seeds.yaml
             - name: AGENTKEEPER_SEEDER_LOG_LEVEL
@@ -55,15 +55,16 @@ spec:
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             runAsNonRoot: true
+            runAsUser: 65534
             capabilities:
               drop: ["ALL"]
       volumes:
         - name: secrets-store
           persistentVolumeClaim:
-            claimName: secret-broker-pvc
+            claimName: secret-broker-secrets
         - name: seeds-config
           configMap:
             name: seeds-config
         - name: enc-key
           secret:
-            secretName: seeder-enc-key
+            secretName: secret-broker-encryption-key

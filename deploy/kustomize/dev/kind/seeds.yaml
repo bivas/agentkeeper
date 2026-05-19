@@ -7,3 +7,6 @@ seeds:
   - path: demo/api-key
     # Base64-encoded value (echo -n 'demo-api-key-value' | base64)
     value_base64: "ZGVtby1hcGkta2V5LXZhbHVl"
+
+  - path: demo/example
+    value: "hello-from-kind-demo"

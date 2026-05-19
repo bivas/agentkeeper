@@ -49,9 +49,10 @@ If the host falls below the RAM/disk budget, `kind-wait` will fail
 with a `pending-pvc` or `crashloop` diagnostic naming the resource
 pressure (see §6 Troubleshooting).
 
-> **TODO (US-4)**: Once `make kind-port-forward-bg` lands, link to §3
-> background port-forward sub-section here as an alternative to the
-> foreground supervisor for scripted / unattended runs.
+> **Background port-forward**: For scripted or unattended runs where a
+> blocking terminal is inconvenient, use `make kind-port-forward-bg` /
+> `make kind-port-forward-stop` instead of the foreground supervisor —
+> see §3 for the two-command lifecycle.
 
 `make kind-up` runs `kind/scripts/preflight.sh` first; any missing
 or below-version tool surfaces as a one-line diagnostic and exits
@@ -108,6 +109,20 @@ Exit 0 means every Deployment is `Available`, every StatefulSet has
 `readyReplicas == replicas`, every PVC is `Bound`, and every Service
 has at least one Endpoint.
 
+To run the full end-to-end demo after bring-up:
+
+```bash
+# Start background port-forwards (returns after /healthz 2xx on all four ports).
+make kind-port-forward-bg
+
+# Run the complete register → role → path-rule → credentials → session →
+# secret-read → audit-ping flow in one command (≤30 s).
+make kind-example
+
+# Clean up background port-forwards when done.
+make kind-port-forward-stop
+```
+
 ---
 
 ## 3. Port-forward to localhost
@@ -140,6 +155,34 @@ for port in 8080 8081 8082 8088; do
     "http://localhost:$port/healthz"
 done
 ```
+
+### Background port-forward variant
+
+For scripted or CI workflows where you cannot leave a terminal blocked,
+use the background variant:
+
+```bash
+# Start all four port-forwards in the background.
+# Returns control after /healthz 2xx on all four ports (≤5 s).
+make kind-port-forward-bg
+
+# ... run make kind-example or your own curl commands ...
+
+# Stop all four background children.
+# Idempotent — exits 0 with a no-op message if nothing is running.
+make kind-port-forward-stop
+```
+
+`make kind-port-forward-bg` writes child PIDs to
+`.cache/kind/port-forward/pids` and per-child logs to
+`.cache/kind/port-forward/logs/`. Both are `.gitignore`-d and cleaned
+by `make clean`. If a port is already bound, the command exits 1 with
+a diagnostic naming the conflicting port. If background port-forwards
+are already running, a second invocation exits 1 pointing at
+`make kind-port-forward-stop`.
+
+The foreground `make kind-port-forward` is **unchanged** — `Ctrl+C`
+still cleanly tears down all four children.
 
 ---
 
@@ -190,9 +233,10 @@ curl -fsS -X POST "http://localhost:8081/v1/clients/${client_id}/roles" \
 # ── Step 4: grant-path-rule ───────────────────────────────────────────────────
 # POST /v1/clients/{id}/path-rules  →  201  { id, pattern, createdBy, createdAt }
 # Note: request body is { pattern, createdBy } — no roleId / verbs fields.
+# Note: pattern must not have a leading slash (matches the broker path namespace).
 rule_id=$(curl -fsS -X POST "http://localhost:8081/v1/clients/${client_id}/path-rules" \
   -H 'Content-Type: application/json' \
-  -d '{"pattern":"/demo/*","createdBy":"kind-demo"}' | jq -r .id)
+  -d '{"pattern":"demo/*","createdBy":"kind-demo"}' | jq -r .id)
 echo "grant-path-rule: id=$rule_id"
 ```
 
@@ -230,7 +274,7 @@ curl -fsS -X POST http://localhost:8080/v1/secrets/access \
 # This step confirms the auditor service is reachable and ingesting events.
 curl -fsS -X POST http://localhost:8088/v1/events \
   -H 'Content-Type: application/json' \
-  -d "{\"sessionId\":\"${token}\",\"action\":\"demo.verify\",\"resource\":\"secret\",\"outcome\":\"ok\"}" | jq .
+  -d "{\"schemaVersion\":\"1.0\",\"action\":\"secret.read\",\"actor\":{\"id\":\"${client_id}\",\"type\":\"agent\",\"name\":\"kind-demo\"},\"target\":{\"id\":\"demo/example\",\"type\":\"secret\",\"name\":\"demo/example\"},\"result\":{\"status\":\"success\"},\"source\":{\"service\":\"kind-demo\"},\"correlationId\":\"kind-demo\"}" | jq .
 ```
 
 > **Tip — one command instead of eight**: `make kind-example` drives the
@@ -361,8 +405,8 @@ The targets a contributor calls daily:
 | `make kind-example` | One-command end-to-end demo: register → role → path-rule → credentials → session → read-secret → audit-ping. Requires port-forwards active. Exits 0 in ≤30 s. See §4 and [`kind/scripts/example.sh`](../kind/scripts/example.sh). | No (creates fresh resources) |
 | `make kind-deploy-stack` | Re-applies the dev/kind overlay against an existing cluster. | Yes |
 | `make test-kind` | Runs `tests/system/kind/*_test.go` (`//go:build kind`). Opt-in — NOT wired into `make test` or `make test-system`. | No (long-running) |
-| `make kind-port-forward-bg` | *(TODO — US-4)* Background port-forward variant; returns control after `/healthz` 2xx on all four ports. | No (daemon) |
-| `make kind-port-forward-stop` | *(TODO — US-4)* Stops background port-forward children; idempotent (no-op if not running). | Yes |
+| `make kind-port-forward-bg` | Background port-forward variant; returns control after `/healthz` 2xx on all four ports. PIDs and logs written to `.cache/kind/port-forward/`. See §3. | No (daemon) |
+| `make kind-port-forward-stop` | Stops background port-forward children and removes `.cache/kind/port-forward/`; idempotent (no-op if not running). See §3. | Yes |
 
 The other five (`kind-build`, `kind-load`, `kind-load-infra`,
 `kind-deploy-platform`, `kind-up-kustomize`) are composed by `kind-up`

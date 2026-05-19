@@ -14,6 +14,7 @@ This project is bootstrapped with Spec Kit v0.6.1. Use the installed `speckit-*`
 - Go 1.26+ (per `go.mod`; latest stable per constitution §Technical Standards) + no **new** external Go dependencies. New in-tree deltas: `pkg/audit` HTTP sink + `MultiAuditor` composition (additive — file-sink default preserved); per-service `auditor.base_url` config block in `cmd/{client-admin,session-manager,secret-broker}`; new `kind/` shell-helper tree (Bash); 12 `kind-*` Make targets; new `deploy/kustomize/postgres/base/` (DEV-only, `postgres:18-alpine` StatefulSet) + `deploy/kustomize/dev/{db-secrets,kind}/` aggregation overlay (DEV-only); 6 manifest fixes (image-name, FR-024 namespace pin, FR-025 `/readyz`, FR-023 broker base resource list, FR-026 pod labels, FR-027 OpenBao golden regen). No new Go module imports. (010-kind-up-dev)
 
 ## Recent Changes
+- 012-kind-poc-demo: Added one-command demo orchestrator (`make kind-example` / `kind/scripts/example.sh`), Kubernetes secret-seeder Job (`cmd/secret-seeder`) writing pre-seeded `demo/example` secret via the production AES-GCM codec, background port-forward lifecycle (`make kind-port-forward-bg` / `kind-port-forward-stop`), and `docs/kind.md` §1/§2/§3/§4 doc-parity fixes. New system tests cover all four user stories (`//go:build kind`). No new external Go dependencies.
 - 008-openbao-provider (AGE-341 closure / AGE-342): Reshaped OpenBao
   provider config to nested schema (FR-090 — `kv.mount`/`kv.version`/
   `kv.path_prefix`, per-method `auth.{jwt,approle,token}.mount_path`,
@@ -35,5 +36,6 @@ This project is bootstrapped with Spec Kit v0.6.1. Use the installed `speckit-*`
 
 <!-- SPECKIT START -->
 For additional context about technologies to be used, project structure,
-shell commands, and other important information, read the current plan
+shell commands, and other important information, read the current plan:
+`specs/012-kind-poc-demo/plan.md`.
 <!-- SPECKIT END -->

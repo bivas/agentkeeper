@@ -62,8 +62,8 @@ func TestSeedJobCompletesAfterKindUp(t *testing.T) {
 }
 
 // TestSeedJobEncryptedFileFirstByte verifies that the secret written by the
-// seed Job has its first byte == 0x02 (FormatVersionEncrypted) and that the
-// plaintext demo value does NOT appear in the raw file (T018b / SC-004).
+// seed Job has its first byte == 0x01 (FormatVersionEncrypted / AES-GCM) and
+// that the plaintext demo value does NOT appear in the raw file (T018b / SC-004).
 func TestSeedJobEncryptedFileFirstByte(t *testing.T) {
 	// Ensure the Job completed first.
 	TestSeedJobCompletesAfterKindUp(t)
@@ -80,19 +80,20 @@ func TestSeedJobEncryptedFileFirstByte(t *testing.T) {
 	lines := strings.SplitN(out, "\n", 2)
 	firstLine := lines[0]
 
-	// xxd format: "00000000: 0200 ..." — extract the first hex byte pair.
+	// xxd format: "00000000: 0174 ..." — extract the first hex byte pair.
 	// The first byte after the offset+colon is the format version byte.
+	// 0x01 = FormatVersionEncrypted (AES-GCM); defined in pkg/secret/format.go.
 	parts := strings.Fields(firstLine)
 	require.GreaterOrEqual(t, len(parts), 2,
 		"xxd output must have at least offset and one hex column")
-	// parts[0] = "00000000:", parts[1] = first hex word e.g. "0200"
+	// parts[0] = "00000000:", parts[1] = first hex word e.g. "0174"
 	hexWord := parts[1]
 	firstByteHex := hexWord[:2]
-	assert.Equal(t, "02", firstByteHex,
-		"first byte must be 0x02 (FormatVersionEncrypted); got %s", firstByteHex)
+	assert.Equal(t, "01", firstByteHex,
+		"first byte must be 0x01 (FormatVersionEncrypted/AES-GCM); got %s", firstByteHex)
 
 	// Confirm plaintext does not appear.
-	assert.NotContains(t, out, "hello from the agentkeeper POC demo",
+	assert.NotContains(t, out, "hello-from-kind-demo",
 		"plaintext seed value must not appear in xxd output")
 }
 

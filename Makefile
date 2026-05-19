@@ -182,7 +182,7 @@ vulncheck: $(TOOL_SENTINEL)
 	$(TOOL_BIN)/govulncheck ./...
 
 clean:
-	rm -rf $(BUILD_DIR) coverage.out coverage.html .cache
+	rm -rf $(BUILD_DIR) coverage.out coverage.html .cache/kind/ .cache
 
 # --- Kind contributor surface (010-kind-up-dev) ---------------------------
 # Twelve kind-* targets implementing the FR-002 contributor API. Tested

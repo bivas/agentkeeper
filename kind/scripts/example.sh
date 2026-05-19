@@ -94,7 +94,6 @@ step_fail() {
 # curl_json <step_name> <expected_http_status> <curl_args…>
 # Runs curl and returns the response body on stdout.
 # Exits via step_fail (exit 1) if the HTTP status does not match expected.
-# Uses --ipv6 to match Go's dual-stack binding on macOS.
 curl_json() {
     local step="$1"
     local expected_status="$2"
@@ -109,7 +108,6 @@ curl_json() {
     http_status=$(curl \
         --silent \
         --show-error \
-        --ipv6 \
         --max-time 10 \
         --write-out "%{http_code}" \
         --output "${tmpfile}" \
@@ -160,7 +158,7 @@ do_preflight() {
     local ports=("${KIND_PORT_BROKER}" "${KIND_PORT_ADMIN}" "${KIND_PORT_SESSION}" "${KIND_PORT_AUDITOR}")
     local ok_count=0
     for port in "${ports[@]}"; do
-        if curl --silent --fail --ipv6 --max-time 2 \
+        if curl --silent --fail --max-time 2 \
                "http://localhost:${port}/healthz" >/dev/null 2>&1; then
             ok_count=$((ok_count + 1))
         else
@@ -232,13 +230,13 @@ do_assign_role() {
 # ── Step 4: grant-path-rule ───────────────────────────────────────────────────
 
 do_grant_path_rule() {
-    step_start "grant-path-rule" "pathPattern=\"/demo/*\", verbs=[\"read\"]"
+    step_start "grant-path-rule" "pathPattern=\"demo/*\""
 
     local resp
     resp=$(curl_json "grant-path-rule" "201" \
         -X POST \
         -H "Content-Type: application/json" \
-        -d "{\"pattern\":\"/demo/*\",\"createdBy\":\"kind-example\"}" \
+        -d "{\"pattern\":\"demo/*\",\"createdBy\":\"kind-example\"}" \
         "http://localhost:${KIND_PORT_ADMIN}/v1/clients/${CLIENT_ID}/path-rules")
 
     local rule_id
@@ -332,7 +330,7 @@ do_ping_audit() {
     resp=$(curl_json "ping-audit" "202" \
         -X POST \
         -H "Content-Type: application/json" \
-        -d "{\"sessionId\":\"${SESSION_TOKEN}\",\"action\":\"demo.verify\",\"resource\":\"secret\",\"outcome\":\"ok\"}" \
+        -d "{\"schemaVersion\":\"1.0\",\"action\":\"secret.read\",\"actor\":{\"id\":\"${CLIENT_ID}\",\"type\":\"agent\",\"name\":\"kind-demo\"},\"target\":{\"id\":\"${EXAMPLE_SECRET_PATH}\",\"type\":\"secret\",\"name\":\"${EXAMPLE_SECRET_PATH}\"},\"result\":{\"status\":\"success\"},\"source\":{\"service\":\"kind-example\"},\"correlationId\":\"kind-example-demo\"}" \
         "http://localhost:${KIND_PORT_AUDITOR}/v1/events")
 
     local event_id
@@ -348,7 +346,8 @@ do_ping_audit() {
 
 main() {
     local start_ms
-    start_ms=$(date +%s%3N)
+    # date +%s%3N is Linux-only; fall back to seconds on macOS.
+    start_ms=$(date +%s%3N 2>/dev/null | grep -E '^[0-9]+$' || echo "$(date +%s)000")
 
     # Wrap entire flow in a timeout per SC-001 / EXAMPLE_TIMEOUT_S.
     # `timeout` exits 124 on timeout, matching our documented exit code.
@@ -379,7 +378,7 @@ main() {
     do_ping_audit
 
     local end_ms
-    end_ms=$(date +%s%3N)
+    end_ms=$(date +%s%3N 2>/dev/null | grep -E '^[0-9]+$' || echo "$(date +%s)000")
     local elapsed_ms=$(( end_ms - start_ms ))
     echo "${PROG}: ✓ all steps complete (${elapsed_ms}ms)"
 }
