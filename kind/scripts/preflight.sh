@@ -102,12 +102,28 @@ check_make() {
     require_cmd make
 }
 
+check_jq() {
+    if ! command -v jq >/dev/null 2>&1; then
+        echo "kind: required tool 'jq' not on PATH" >&2
+        echo "      install: brew install jq  (macOS)" >&2
+        echo "               apt-get install jq  (Debian/Ubuntu)" >&2
+        echo "               dnf install jq  (Fedora/RHEL)" >&2
+        exit 127
+    fi
+}
+
+check_curl() {
+    require_cmd curl
+}
+
 main() {
     check_bash
     check_make
     check_docker
     check_kind
     check_kubectl
+    check_jq
+    check_curl
 }
 
 main "$@"

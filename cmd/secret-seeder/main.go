@@ -14,33 +14,39 @@ import (
 
 // Exit codes per contracts/seeder-cli.md (sysexits.h conventions).
 const (
-	exitOK           = 0
-	exitUsage        = 64 // invalid usage / config
-	exitDataError    = 65 // seeds file invalid
-	exitSoftware     = 70 // write failure (I/O, codec)
-	exitCantCreate   = 78 // encryption key file unreadable
+	exitOK         = 0
+	exitUsage      = 64 // invalid usage / config
+	exitDataError  = 65 // seeds file invalid
+	exitSoftware   = 70 // write failure (I/O, codec)
+	exitCantCreate = 78 // encryption key file unreadable
 )
 
 func main() {
+	os.Exit(run())
+}
+
+// run executes the seeder and returns the process exit code.
+// Separated from main so deferred cleanup (logger.Sync) always runs.
+func run() int {
 	cfg := loadConfig()
 
 	// Bootstrap logger early so config validation errors are structured.
 	logger, err := buildLogger(cfg.LogLevel, cfg.LogEncoding)
 	if err != nil {
 		_, _ = fmt.Fprintf(os.Stderr, "failed to build logger: %v\n", err)
-		os.Exit(exitUsage)
+		return exitUsage
 	}
 	defer func() { _ = logger.Sync() }()
 
 	if err := validateConfig(cfg); err != nil {
 		logger.Error("seed.config.invalid", zap.String("error", err.Error()))
-		os.Exit(exitUsage)
+		return exitUsage
 	}
 
 	spec, err := LoadSeeds(cfg.SeedsFile)
 	if err != nil {
 		logger.Error("seed.load.failed", zap.String("error", err.Error()))
-		os.Exit(exitDataError)
+		return exitDataError
 	}
 
 	provider, err := secret.NewFileProvider(cfg.BaseDir,
@@ -50,15 +56,16 @@ func main() {
 	if err != nil {
 		logger.Error("seed.provider.init.failed", zap.String("error", err.Error()))
 		if isKeyFileError(err) {
-			os.Exit(exitCantCreate)
+			return exitCantCreate
 		}
-		os.Exit(exitUsage)
+		return exitUsage
 	}
 
 	ctx := context.Background()
 	if err := runSeeder(ctx, logger, provider, spec); err != nil {
-		os.Exit(exitSoftware)
+		return exitSoftware
 	}
+	return exitOK
 }
 
 // runSeeder drives the core seed-write loop. It is separated from main()

@@ -25,7 +25,7 @@ LDFLAGS := -s -w
         lint fmt vulncheck clean tools kustomize-check kustomize-regenerate \
         kind-create kind-build kind-load kind-load-infra kind-deploy-platform \
         kind-deploy-stack kind-up-kustomize kind-wait kind-up kind-down \
-        kind-status kind-port-forward
+        kind-status kind-port-forward kind-example
 
 # --- Pinned dev tools (R4 / T126 — workspace-local self-bootstrap) -------
 # Pinned so every reviewer / CI runtime resolves the identical binary.
@@ -315,6 +315,13 @@ kind-status:
 
 kind-port-forward:
 	@$(KIND_ENV) bash kind/scripts/port-forward.sh
+
+# kind-example — drives the full register → role+rule → credentials →
+# session → read-secret → audit-verify demo flow (US-1, FR-025).
+# MUST NOT depend on any other kind-* target — caller composes the
+# port-forward separately (make kind-port-forward or kind-port-forward-bg).
+kind-example:
+	@$(KIND_ENV) bash kind/scripts/example.sh
 
 # test-kind — opt-in gate for tests/system/kind/*_test.go (//go:build kind).
 # NOT wired into `make test` or `make test-system`; contributor calls it

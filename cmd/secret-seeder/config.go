@@ -1,3 +1,4 @@
+// Package main implements the secret-seeder CLI binary.
 package main
 
 import (
