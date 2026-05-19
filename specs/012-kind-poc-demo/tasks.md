@@ -44,15 +44,15 @@ description: "Task list for 012-kind-poc-demo"
 
 **⚠️ CRITICAL**: No user story work can begin until this phase is complete.
 
-- [ ] T005 Verify `POST /v1/clients` handler in `internal/admin/transport/http/handler.go` accepts `displayName` (not `name`), `description`, and returns `{id, displayName, status, createdAt, updatedAt}`. Update `specs/012-kind-poc-demo/contracts/example-script.md` step 1 if any field shape differs.
-- [ ] T006 [P] Verify `POST /v1/roles` handler in `internal/admin/transport/http/handler.go` accepts the documented request body and returns `{id}`. Update contract if differs.
-- [ ] T007 [P] Verify `POST /v1/clients/{clientId}/roles` handler in `internal/admin/transport/http/handler.go` accepts `{roleId}`. Update contract if differs.
-- [ ] T008 [P] Verify `POST /v1/clients/{clientId}/path-rules` handler in `internal/admin/transport/http/handler.go` accepts `{roleId, pathPattern, verbs}`. Update contract if differs.
-- [ ] T009 [P] Verify `POST /v1/credentials` handler in `internal/session/transport/http/handler.go` accepts `{clientId}` and returns `{credentialId, clientId, secret, createdAt}`. Update contract if differs.
-- [ ] T010 [P] Verify `POST /v1/sessions` handler in `internal/session/transport/http/handler.go` accepts `{clientId, secret}` and returns `{sessionId, token, expiresAt, clientId}`. Update contract if differs.
-- [ ] T011 [P] Verify `POST /v1/secrets/access` handler in `internal/broker/transport/http/handler.go` accepts `Authorization: Bearer <token>` + body `{path}` and returns `{value (base64), correlationId}`. Confirm the error codes the broker emits when path is unknown vs. unauthorised (so the example-script.md "secret missing vs auth denied" distinction is implementable).
-- [ ] T012 Verify `GET /v1/events?session_id=<token>` handler in `internal/auditor/transport/http/handler.go` returns at least the documented JSON shape, OR — if no such endpoint exists — update `contracts/example-script.md` step 8 with the actual auditor query surface (and reflect any change in `docs/kind.md` §4).
-- [ ] T013 Snapshot every contract update from T005–T012 into a short delta note appended to `specs/012-kind-poc-demo/contracts/example-script.md` (so reviewers can see exactly which fields differ from the spec-time draft).
+- [X] T005 Verify `POST /v1/clients` handler in `internal/admin/transport/http/handler.go` accepts `displayName` (not `name`), `description`, and returns `{id, displayName, status, createdAt, updatedAt}`. Update `specs/012-kind-poc-demo/contracts/example-script.md` step 1 if any field shape differs.
+- [X] T006 [P] Verify `POST /v1/roles` handler in `internal/admin/transport/http/handler.go` accepts the documented request body and returns `{id}`. Update contract if differs.
+- [X] T007 [P] Verify `POST /v1/clients/{clientId}/roles` handler in `internal/admin/transport/http/handler.go` accepts `{roleId}`. Update contract if differs.
+- [X] T008 [P] Verify `POST /v1/clients/{clientId}/path-rules` handler in `internal/admin/transport/http/handler.go` accepts `{roleId, pathPattern, verbs}`. Update contract if differs.
+- [X] T009 [P] Verify `POST /v1/credentials` handler in `internal/session/transport/http/handler.go` accepts `{clientId}` and returns `{credentialId, clientId, secret, createdAt}`. Update contract if differs.
+- [X] T010 [P] Verify `POST /v1/sessions` handler in `internal/session/transport/http/handler.go` accepts `{clientId, secret}` and returns `{sessionId, token, expiresAt, clientId}`. Update contract if differs.
+- [X] T011 [P] Verify `POST /v1/secrets/access` handler in `internal/broker/transport/http/handler.go` accepts `Authorization: Bearer <token>` + body `{path}` and returns `{value (base64), correlationId}`. Confirm the error codes the broker emits when path is unknown vs. unauthorised (so the example-script.md "secret missing vs auth denied" distinction is implementable).
+- [X] T012 Verify `GET /v1/events?session_id=<token>` handler in `internal/auditor/transport/http/handler.go` returns at least the documented JSON shape, OR — if no such endpoint exists — update `contracts/example-script.md` step 8 with the actual auditor query surface (and reflect any change in `docs/kind.md` §4).
+- [X] T013 Snapshot every contract update from T005–T012 into a short delta note appended to `specs/012-kind-poc-demo/contracts/example-script.md` (so reviewers can see exactly which fields differ from the spec-time draft).
 
 **Checkpoint**: Foundation ready — every HTTP shape used by US-1, US-3, and the validation gate is verified against current production code.
 
