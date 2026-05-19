@@ -324,7 +324,9 @@ func isMissingImageErr(err error) bool {
 	case strings.Contains(msg, "No such image"),
 		strings.Contains(msg, "no such image"),
 		strings.Contains(msg, "not found: manifest unknown"),
-		strings.Contains(msg, "image not known"):
+		strings.Contains(msg, "image not known"),
+		strings.Contains(msg, "pull access denied"),
+		strings.Contains(msg, "repository does not exist"):
 		return true
 	}
 	return errors.Is(err, errImageNotFoundSentinel)

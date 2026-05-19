@@ -79,6 +79,8 @@ func TestIsMissingImageErr(t *testing.T) {
 		{"docker no-such-image", errors.New("Error response from daemon: No such image: client-auditor:latest"), true},
 		{"docker lower no-such-image", errors.New("daemon: no such image: foo"), true},
 		{"manifest unknown", errors.New("not found: manifest unknown"), true},
+		{"pull access denied", errors.New("pull access denied for client-auditor, repository does not exist or may require 'docker login'"), true},
+		{"repository does not exist", errors.New("Error response from daemon: repository does not exist"), true},
 		{"sentinel", errImageNotFoundSentinel, true},
 		{"wrapped sentinel", errors.Join(errors.New("wrap"), errImageNotFoundSentinel), true},
 	}
