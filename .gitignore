@@ -44,6 +44,8 @@ dist/
 
 # Tool cache (Makefile pinned-tools sentinel)
 .cache/
+# Background port-forward bookkeeping (kind-port-forward-bg PID/log files)
+.cache/kind/port-forward/
 
 # Quickstart demo audit directory (specs/008-openbao-provider/quickstart.md §4)
 .audit/
