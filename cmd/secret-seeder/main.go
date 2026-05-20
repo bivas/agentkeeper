@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -55,7 +56,7 @@ func run() int {
 	)
 	if err != nil {
 		logger.Error("seed.provider.init.failed", zap.String("error", err.Error()))
-		if isKeyFileError(err) {
+		if errors.Is(err, secret.ErrKeyFileInvalid) {
 			return exitCantCreate
 		}
 		return exitUsage
@@ -119,22 +120,4 @@ func buildLogger(level, encoding string) (*zap.Logger, error) {
 	cfg.Encoding = encoding
 
 	return cfg.Build()
-}
-
-// isKeyFileError reports whether the error relates to the encryption key file.
-func isKeyFileError(err error) bool {
-	return err != nil && (contains(err.Error(), "KEY_FILE_INVALID") || contains(err.Error(), "key file"))
-}
-
-func contains(s, substr string) bool {
-	return len(s) >= len(substr) && (s == substr || len(s) > 0 && stringContains(s, substr))
-}
-
-func stringContains(s, substr string) bool {
-	for i := 0; i <= len(s)-len(substr); i++ {
-		if s[i:i+len(substr)] == substr {
-			return true
-		}
-	}
-	return false
 }
