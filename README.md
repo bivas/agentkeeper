@@ -136,6 +136,32 @@ make test-unit      # Run unit tests across ./pkg/..., ./internal/..., ./cmd/...
 make test-system    # Run system tests (requires Docker for Testcontainers)
 ```
 
+## Demo (local Kind cluster)
+
+The fastest way to see Agentkeeper in action is the one-command demo flow on a local [kind](https://kind.sigs.k8s.io/) cluster.
+
+**Prerequisites:** Docker (≥4 GiB memory on macOS), `kind` ≥ v0.20, `kubectl`, `jq`, Go 1.26+.
+
+```bash
+# 1. Bring up the full stack (Postgres + all four services + pre-seeded secret).
+make kind-up          # ~3-5 min on first run (image pull)
+
+# 2. Start background port-forwards (returns once all four /healthz endpoints are healthy).
+make kind-port-forward-bg
+
+# 3. Run the end-to-end demo: register client → create role → assign path rule →
+#    issue API key → open session → read secret → audit ping. Exits 0 in ≤30 s.
+make kind-example
+
+# 4. Stop port-forwards when done.
+make kind-port-forward-stop
+
+# 5. Tear down the cluster.
+make kind-down
+```
+
+See [docs/kind.md §4](docs/kind.md#4-walk-the-full-http-demo) for a step-by-step walkthrough of what each call does, and [`kind/scripts/example.sh`](kind/scripts/example.sh) for the full script.
+
 ## Development
 
 Local tooling (self-bootstrapping `fmt` / `lint` / `vulncheck`), running the
