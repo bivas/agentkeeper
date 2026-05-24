@@ -43,7 +43,7 @@ CTO intake triage (tracker label-based routing)
       ├─ Track A — Product Owner       (LLD Review: product/PRD alignment)
       └─ Track B — Codex LLD Reviewer  (LLD Audit: 11-item engineering-rigor)
   → CTO (board LLD approval, ONLY after BOTH tracks PASS)
-  → Task Owner (/speckit-tasks: task breakdown + `Tasks: {feature}`
+  → Task Owner (/speckit-tasks: task breakdown + `Tasks: {feature-name}`
     coordination sub-issue)
   → Software Engineer (implement phases SEQUENTIALLY in tasks.md order;
     Task Owner posts per-phase progress-table comment before assigning

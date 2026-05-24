@@ -57,14 +57,14 @@ No agent may perform implementation work outside this flow. The pipeline is:
 2. **Research** — Product Researcher drafts PRD artifacts (user stories, acceptance criteria, API reference, usage examples, UI mockups, sub-issues) directly on the issue. No label is applied yet. Hands off to Product Owner for initial PRD review (Product Researcher)
 3. **PRD Initial Review** — Product Owner reviews artifacts against user stories, acceptance criteria, API completeness, and UI mockup coverage. PASS → hands off to CTO. FAIL → returns to Researcher with specific gaps (Product Owner)
 4. **PRD Board Approval** — CTO requests board PRD approval via `approve_ceo_strategy`. Pipeline halts until board approves. On approval, the Product Researcher applies the `PRD` label to both the tracker issue and its mirror — the label is the signal that an issue is ready for development (CTO + Product Researcher)
-5. **Specify** — `/speckit-specify` creates branch + spec. PO creates a `Specify: {feature}` sub-issue of the PRD for visibility (Product Owner)
-6. **Plan** — `/speckit-plan` creates LLD. PE creates a `Plan: {feature}` sub-issue of the PRD for visibility (Principal Engineer)
-7. **LLD Review (parallel two-track)** — PE creates two sub-issues under the PRD in parallel: `LLD Review: {feature}` for the **Product Owner** (Track A — product/PRD alignment) and `LLD Audit: {feature}` for the **Codex LLD Reviewer** (Track B — engineering-rigor audit against plan-template and constitution). Both tracks must independently PASS with zero findings before the PE posts a readiness comment and hands the PRD to the CTO (Principal Engineer, Product Owner, Codex LLD Reviewer)
+5. **Specify** — `/speckit-specify` creates branch + spec. PO creates a `Specify: {feature-name}` sub-issue of the PRD for visibility (Product Owner)
+6. **Plan** — `/speckit-plan` creates LLD. PE creates a `Plan: {feature-name}` sub-issue of the PRD for visibility (Principal Engineer)
+7. **LLD Review (parallel two-track)** — PE creates two sub-issues under the PRD in parallel: `LLD Review: {feature-name}` for the **Product Owner** (Track A — product/PRD alignment) and `LLD Audit: {feature-name}` for the **Codex LLD Reviewer** (Track B — engineering-rigor audit against plan-template and constitution). Both tracks must independently PASS with zero findings before the PE posts a readiness comment and hands the PRD to the CTO (Principal Engineer, Product Owner, Codex LLD Reviewer)
 8. **LLD Board Approval** — CTO requests board LLD approval via `approve_ceo_strategy`. Pipeline halts until board approves (CTO)
-9. **Tasks** — `/speckit-tasks` generates task breakdown. Task Owner creates a `Tasks: {feature}` coordination sub-issue of the PRD. Every implementation phase sub-issue is created as a child of the `Tasks: {feature}` coordination sub-issue and owned by the Task Owner (Task Owner)
+9. **Tasks** — `/speckit-tasks` generates task breakdown. Task Owner creates a `Tasks: {feature-name}` coordination sub-issue of the PRD. Every implementation phase sub-issue is created as a child of the `Tasks: {feature-name}` coordination sub-issue and owned by the Task Owner (Task Owner)
 10. **Implement** — `/speckit-implement [phase]` executes phases. Phases are assigned to the Software Engineer **sequentially**, one at a time in `tasks.md` order. Each completed phase triggers a progress-table comment on the Tasks coordination sub-issue before the next phase is assigned (Task Owner, Software Engineer)
-11. **Review (parallel four-reviewer gate)** — Task Owner assigns four reviewers **in parallel**: Code Reviewer (`/speckit-verify-run` + `/speckit-review-run`), Codex Code Reviewer (same speckit gates), Quality Reviewer (manual code quality audit), CISO (security assessment). All four must PASS with zero findings at any severity, OR the PRD Conformance Gate (stage 11.5) must clear, before the pipeline advances (Task Owner coordinates)
-11.5. **PRD Conformance Gate** — when any of the four reviewers reports findings, Task Owner routes the merged findings to the **Product Owner**. The PO classifies each finding as **FR-drift** (violates or fails to implement a PRD functional requirement or a derived invariant of one) or **non-FR** (governance, hygiene, test-harness plumbing, planning-artifact drift, docs/comments, operator-UX). Gate outcome is driven by §10 below: non-FR-only findings below High severity may be skipped entirely; FR-drift triggers a re-plan cycle (Product Owner)
+11. **Review (parallel four-reviewer gate)** — Task Owner assigns four reviewers **in parallel**: Code Reviewer (`/speckit-verify-run` + `/speckit-review-run`), Codex Code Reviewer (same speckit gates), Quality Reviewer (manual code quality audit), CISO (security assessment). The pipeline advances only when one of these clears: (a) all four PASS with zero findings any severity, (b) §10.0 Fast-Path Fix completes and the re-run fan-out PASSes, or (c) §10.1 PRD Conformance Gate clears (PO PASS, or PE re-plan + re-run PASS). (Task Owner coordinates)
+11.5. **Fast-Path Fix or PRD Conformance Gate** — when any of the four reviewers reports findings, Task Owner merges them and evaluates fast-path eligibility (`<10` items AND no `Complexity: large`). **Eligible batches** → Task Owner opens a `Fast-path fix: {feature-name}` SE sub-issue and SE applies fixes directly on the same branch; PO runs an async audit-only classification in parallel (FR-drift tag list, no verdict); PE is not involved; no `/speckit-plan`; no `re-plan-ledger` cycle (§10.0). **Ineligible batches** (`≥10` items OR any `large`) → standard PO gate: PO classifies each finding as **FR-drift** or **non-FR**; severity-aware outcomes drive PE re-plan vs SE cleanup (§10.1).
 12. **Ship** — PR creation + push to remote (Principal Engineer)
 13. **Merge** — CTO requests board merge approval; Principal Engineer performs pre-merge revalidation + rebase-merge (CTO + Principal Engineer)
 14. **Post-Merge Reset** — CTO verifies `main` is updated, runs git hygiene (no merged branches remain locally or on remote), and routes the next `PRD`-labelled issue if one exists (CTO)
@@ -113,8 +113,23 @@ Principal Engineer verifies them before running any ship command:
   - CISO — security review (vulnerability, secret handling, dependency CVEs) PASS
 
 Any finding from any of the four reviewers — at any severity — blocks PR
-creation until re-planned by the Principal Engineer and fixed by the Software
-Engineer. No finding may be deferred.
+creation until resolved through one of the §10 routing paths:
+
+- **Fast-Path Fix (§10.0)** — merged batch has `<10` findings AND no
+  finding is `Complexity: large`. Task Owner routes findings to the
+  Software Engineer directly; PE is **not** invoked, `/speckit-plan`
+  does **not** run, the re-plan ledger is **not** appended. The four
+  reviewers re-run after the SE fix and must PASS before PR creation.
+- **Non-FR cleanup (§10.1 PASS with non-FR High+ subset)** — Software
+  Engineer fixes the High/Critical non-FR subset on the same branch;
+  PE is **not** invoked.
+- **PE re-plan (§10.1 FAIL with FR-drift)** — Principal Engineer
+  re-plans against the FR-drift subset; consumes a re-plan ledger
+  cycle.
+
+In every routing path, no finding may be deferred — the re-run
+four-reviewer fan-out must PASS with zero findings any severity before
+the PR is created.
 
 Before a PR may be merged, ALL of the following must additionally be true:
 - External reviewers (GitHub Copilot, Codex, human) have posted their reviews
@@ -186,11 +201,71 @@ Owner before board grant — is a critical policy breach.
 
 When the four-reviewer fan-out (§11 of the development flow) produces one
 or more findings at any severity, the merged findings MUST pass through
-the **Product Owner** before any re-plan cycle is consumed:
+either the **Fast-Path** (§10.0) or the **Product Owner** (§10.1) before
+any re-plan cycle is consumed.
+
+#### 10.0 Fast-Path Fix Branch (preempts the Product Owner gate)
+
+Every finding from every reviewer MUST carry both a `Severity` and a
+`Complexity` field (`trivial | small | medium | large`). The Complexity
+rubric, identical across all four reviewers:
+
+- **trivial** — typo, comment fix, 1–2 LOC change, no logic impact.
+- **small** — single function/method, <30 LOC, no API/contract change,
+  no test rewrite.
+- **medium** — touches 2–3 files; minor refactor; no `spec.md` /
+  `plan.md` / `tasks.md` update needed.
+- **large** — multi-file refactor, new API/contract, OR requires a
+  spec/plan/tasks update. **`large` always forces the §10.1 PE
+  re-plan path; it is never fast-path-eligible.**
+
+After the four-reviewer fan-out, the Task Owner merges the findings and
+evaluates fast-path eligibility:
+
+- **Eligible** ⇔ merged findings count `< 10` AND every finding has
+  `Complexity ∈ {trivial, small, medium}`.
+
+When eligible, the Task Owner creates a single SE-owned
+`Fast-path fix: {feature-name}` sub-issue (parent = Task Owner's
+coordination issue) bundling every finding — FR-drift and non-FR alike.
+The Software Engineer applies the fixes on the same feature branch:
+
+- Commit type `fix` for FR-drift findings (the PO's parallel audit
+  classification tags these with `FR-###` refs). Scope
+  `{NNN}-{feature-name}`; description `fix {short-desc} - {FR-###}`.
+- Commit type `chore` / `docs` / `test` for non-FR findings.
+  Scope `{NNN}-{feature-name}`.
+
+In parallel with the SE fix, the Task Owner creates a
+`PRD Conformance Review: {feature-name}` sub-issue assigned to the
+Product Owner in **audit-only** mode: the PO posts a classification
+comment listing every finding tagged FR-drift (with `FR-###` references)
+or non-FR. The PO does **not** post a PASS/FAIL verdict, does **not**
+gate the SE fix, and does **not** trigger PE re-plan. This preserves
+the FR-drift audit trail without blocking velocity.
+
+The Principal Engineer is **not** involved in fast-path. `/speckit-plan`
+is **not** run. The `re-plan-ledger` is **not** appended (fast-path is
+below the cycle gate, identical to today's non-FR High+ cleanup
+treatment). When the SE marks the sub-issue `done`, the Task Owner
+re-runs the four-reviewer fan-out (§11 of the development flow); the
+new merged batch is re-evaluated through the same eligibility check, so
+repeated fast-paths are possible.
+
+Skipping the eligibility check — letting Task Owner default to the
+§10.1 PO gate when the batch is fast-path-eligible, or routing a batch
+with `≥10` items or any `large` finding through the fast-path — is a
+critical policy breach.
+
+#### 10.1 PRD Conformance Gate (Standard Path)
+
+Triggered when the batch is **not** fast-path-eligible (`≥10` items OR
+any finding has `Complexity: large`). The Product Owner runs the
+verdict-bearing classification:
 
 - The Task Owner reassigns a `PRD Conformance Review: {feature-name}`
   sub-issue to the Product Owner with the merged findings table (every
-  finding tagged by reviewer and severity).
+  finding tagged by reviewer, severity, **and complexity**).
 - The Product Owner reads each finding against the PRD's Functional
   Requirements (`FR-###`) and classifies it:
   - **FR-drift** — the finding says a declared FR is not implemented,
@@ -291,7 +366,7 @@ Every agent's `AGENTS.md` MUST include these verbatim blocks:
 > generation:
 >
 > 1. **Track A — Product Owner (product/PRD alignment).** The Principal
->    Engineer assigns an `LLD Review: {feature}` sub-issue to the Product
+>    Engineer assigns an `LLD Review: {feature-name}` sub-issue to the Product
 >    Owner with links to spec.md, plan.md, and the parent PRD. The PO reviews
 >    the plan against the PRD requirements.
 > 2. **Track B — Codex LLD Reviewer (engineering rigor).** In the same
@@ -333,14 +408,14 @@ Every agent's `AGENTS.md` MUST include these verbatim blocks:
 | Intake | CTO routes unlabelled issues to Product Researcher; routes `PRD`-labelled issues to Product Owner for `/speckit-specify` | CTO |
 | Research | PRD drafting; initial PO review; handoff to CTO | Product Researcher, Product Owner |
 | PRD Approval | CTO requests board PRD approval; on grant, Product Researcher applies `PRD` label to tracker issue and its mirror | CTO, Product Researcher |
-| Specify | Branch + spec creation via `/speckit-specify`; `Specify: {feature}` sub-issue of the PRD | Product Owner |
-| Plan | LLD creation via `/speckit-plan`; `Plan: {feature}` sub-issue of the PRD | Principal Engineer |
-| LLD Review (parallel two-track) | `LLD Review: {feature}` to Product Owner (Track A) and `LLD Audit: {feature}` to Codex LLD Reviewer (Track B); both must PASS independently | Principal Engineer, Product Owner, Codex LLD Reviewer |
+| Specify | Branch + spec creation via `/speckit-specify`; `Specify: {feature-name}` sub-issue of the PRD | Product Owner |
+| Plan | LLD creation via `/speckit-plan`; `Plan: {feature-name}` sub-issue of the PRD | Principal Engineer |
+| LLD Review (parallel two-track) | `LLD Review: {feature-name}` to Product Owner (Track A) and `LLD Audit: {feature-name}` to Codex LLD Reviewer (Track B); both must PASS independently | Principal Engineer, Product Owner, Codex LLD Reviewer |
 | LLD Approval (Board) | CTO requests board LLD approval after both tracks PASS | CTO (waiting) |
-| Tasks | Task breakdown via `/speckit-tasks`; `Tasks: {feature}` coordination sub-issue of the PRD is created by the Task Owner and owns every downstream implementation sub-issue | Task Owner |
+| Tasks | Task breakdown via `/speckit-tasks`; `Tasks: {feature-name}` coordination sub-issue of the PRD is created by the Task Owner and owns every downstream implementation sub-issue | Task Owner |
 | Implement | Phase-by-phase coding in `tasks.md` order; each completed phase triggers a progress-table comment on the Tasks coordination sub-issue | Task Owner, Software Engineer |
 | Review | Task Owner assigns four reviewers in parallel; all four must PASS (or the PRD Conformance Gate must clear) | Task Owner, Code Reviewer, Codex Code Reviewer, Quality Reviewer, CISO |
-| PRD Conformance | Product Owner classifies merged review findings as FR-drift vs non-FR; Non-FR below High may skip entirely; Non-FR High+ → SE cleanup sub-issue (no cycle); FR-drift → PE re-plan on FR-drift subset | Product Owner, Task Owner |
+| Fast-Path Fix / PRD Conformance | Task Owner evaluates fast-path eligibility (`<10` items AND no `Complexity: large`). Eligible → TO routes merged findings to SE as `Fast-path fix` sub-issue; PO posts async audit-only classification; no PE, no ledger cycle. Ineligible → PO runs the full Conformance Gate (FR-drift vs non-FR with severity-aware outcomes). | Task Owner, Software Engineer, Product Owner |
 | Ship | Push to remote + PR creation (gated on Task Owner completion approval — four-reviewer PASSes OR PO PRD-Conformance PASS) | Principal Engineer, Task Owner |
 | Merge | CTO requests board merge approval; PE performs pre-merge revalidation + rebase-merge | CTO, Principal Engineer |
 | Post-Merge | CTO switches to `main`, runs git hygiene (no merged branches on remote or local), and routes the next `PRD`-labelled issue if one exists | CTO |
