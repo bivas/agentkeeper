@@ -15,7 +15,7 @@ metadata:
   paperclip:
     adapterType: cursor
     adapterConfig:
-      model: gpt-5.5-high
+      model: claude-sonnet-4-6
     runtimeConfig:
       heartbeat:
         enabled: false

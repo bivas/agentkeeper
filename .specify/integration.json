@@ -1,20 +1,15 @@
 {
-  "version": "0.8.6",
+  "version": "0.11.1",
   "integration_state_schema": 1,
   "installed_integrations": [
-    "codex",
-    "cursor-agent"
+    "claude"
   ],
   "integration_settings": {
-    "codex": {
-      "script": "sh",
-      "invoke_separator": "-"
-    },
-    "cursor-agent": {
+    "claude": {
       "script": "sh",
       "invoke_separator": "-"
     }
   },
-  "integration": "cursor-agent",
-  "default_integration": "cursor-agent"
+  "integration": "claude",
+  "default_integration": "claude"
 }
