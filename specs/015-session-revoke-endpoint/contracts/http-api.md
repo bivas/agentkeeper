@@ -30,7 +30,7 @@ No body. Standard headers apply (`Content-Type` not required for an empty body).
 | Header | Required | Notes |
 |--------|----------|-------|
 | `X-Request-Id` | optional | Propagated to logs/audit; generated if absent. |
-| `X-Operator-Identity` | optional | Operator attribution context (populated/authenticated by feature #32). When present, the audit actor is the operator; when absent, the actor is `system`. |
+| `X-Operator-Identity` *(provisional)* | optional | Operator attribution context. **The header name is provisional** and will align with feature #32 (`019-operator-identity`), which owns the authenticated operator-identity mechanism. When present, the audit actor is the operator; when absent, the actor is `system`. |
 
 ### Response 200 OK — revoked (freshly revoked or already revoked / idempotent)
 

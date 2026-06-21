@@ -35,7 +35,7 @@ stack; it adds one route, one service method (`Revoke`), one repository method
 
 **Constraints**: Idempotent outcome for repeat revokes (FR-007); explicit failure surfacing — no silent success (FR-009); audit event mandatory on every attempt that targets an existing session (FR-004); reuse standard request handling — request ID, request logging, panic recovery, OTel (FR-010).
 
-**Scale/Scope**: Adds 1 route, 1 service method, 1 repository method, 1 transport accessor, 1 cache helper (per-session eviction). Touches ~6 production files in `internal/session/**` plus tests; no cross-service changes.
+**Scale/Scope**: Adds 1 route, 1 service method, 1 repository method, and 1 transport accessor/middleware; cache eviction reuses the existing `InvalidateByClient` (no new cache helper in MVP — research Decision 4; a per-session `InvalidateBySession` is deferred). Touches ~6 production files in `internal/session/**` plus tests; no cross-service changes.
 
 ## Constitution Check
 
@@ -79,7 +79,7 @@ internal/session/
 ├── postgres/
 │   └── session_repo.go    # MODIFY: implement RevokeByID (conditional UPDATE … RETURNING + not-found distinction)
 ├── cache/
-│   └── session_cache.go   # MODIFY: add per-session eviction helper (InvalidateBySession) or reuse client invalidation
+│   └── session_cache.go   # (unchanged in MVP) Revoke reuses existing InvalidateByClient; per-session InvalidateBySession deferred (research Decision 4)
 ├── service/
 │   └── session_service.go # MODIFY: implement Revoke (idempotent, operator-attributed audit, cache evict, metrics)
 └── transport/http/

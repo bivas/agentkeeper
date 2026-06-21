@@ -83,9 +83,10 @@ Accessors:
 - `OperatorFromContext(ctx context.Context) OperatorIdentity` — returns `{ID:"system", Type:"system"}` when none is set.
 
 **Population**: the transport layer (an `OperatorIdentity` middleware reading the
-incoming request, e.g. header `X-Operator-Identity`) sets it; authenticated population is
-owned by feature #32 (`019-operator-identity`). Default-to-system guarantees FR-005 holds
-even before #32 lands.
+incoming request, e.g. the provisional header `X-Operator-Identity`) sets it; authenticated
+population is owned by feature #32 (`019-operator-identity`), and the provisional header
+name will align with #32 when it lands. Default-to-system guarantees FR-005 holds even
+before #32 lands.
 
 ---
 
@@ -95,7 +96,14 @@ even before #32 lands.
 |-----------|--------|
 | `domain.SessionService` | + `Revoke(ctx, sessionID uuid.UUID) (*Session, error)` |
 | `domain.SessionRepository` | + `RevokeByID(ctx, id uuid.UUID) (*Session, error)` |
-| `domain.SessionCache` | + `InvalidateBySession(sessionID uuid.UUID)` *(deferred per research Decision 4; MVP reuses `InvalidateByClient`)* |
+| `domain.SessionCache` | **No change in MVP** — `Revoke` reuses the existing `InvalidateByClient(clientID)` for post-revoke eviction (research Decision 4). |
+
+> **Deferred (out of scope for MVP)**: a dedicated per-session eviction method
+> (`SessionCache.InvalidateBySession(sessionID uuid.UUID)`) is intentionally **not** added
+> in this feature. The MVP reuses `InvalidateByClient` (already implemented and
+> race-tested); a per-session reverse index is deferred under YAGNI (research Decision 4)
+> until cache churn is a measured problem. There is **no `SessionCache` interface change**
+> in the MVP.
 
 No PostgreSQL migration is required; `status` and `revoked_at` already exist on
 `sessions`.

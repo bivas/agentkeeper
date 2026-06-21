@@ -105,8 +105,11 @@ func OperatorFromContext(ctx) OperatorIdentity // defaults to {ID:"system", Type
 ```
 
 The transport layer extracts operator identity from the incoming request (a header,
-e.g. `X-Operator-Identity`, read by a small `OperatorIdentity` middleware scoped to the
-service) and stores it on the request context. The service's `Revoke` reads it via
+`X-Operator-Identity` — **provisional name**, read by a small `OperatorIdentity`
+middleware scoped to the service) and stores it on the request context. The header name
+is a placeholder for this feature only; the authenticated operator-identity mechanism is
+owned by feature #32 (`019-operator-identity`), and the header name will align with #32
+when it lands. The service's `Revoke` reads it via
 `OperatorFromContext` and uses it as the audit event's actor: a present operator →
 `ActorType="operator"`, `ActorID=<operator>`; absent → `ActorType="system"`,
 `ActorID="system"` (FR-005).
