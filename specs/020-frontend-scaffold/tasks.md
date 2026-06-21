@@ -96,13 +96,13 @@
 
 ### Tests for User Story 3 ⚠️ (write first, MUST fail)
 
-- [ ] T021 [P] [US3] Write `web/dashboard/tests/lib/filterState.test.ts`: assert `parseFilters(serializeFilters(f), schema)` equals `f` for non-default fields, defaults are omitted from the query string and restored on parse, and a malformed URL yields defaults (AC US3#1; `contracts/lib-helpers.md` AC-URL1/2). **US3 test isolation (D1):** the pure `serializeFilters`/`parseFilters` functions need no Router, but any test that renders the `useFilterState` hook MUST wrap it in `MemoryRouter` (it uses React Router `useSearchParams`) to supply Router context — so US3 stays independently testable without depending on US1's app bootstrap (T007/T013).
-- [ ] T022 [P] [US3] Write `web/dashboard/tests/lib/preferences.test.ts`: assert set→get round-trip; a missing/corrupt key returns the fallback; a `localStorage.setItem` that throws is swallowed (app unaffected) (AC US3#2; `contracts/lib-helpers.md` AC-PREF1/2).
+- [X] T021 [P] [US3] Write `web/dashboard/tests/lib/filterState.test.ts`: assert `parseFilters(serializeFilters(f), schema)` equals `f` for non-default fields, defaults are omitted from the query string and restored on parse, and a malformed URL yields defaults (AC US3#1; `contracts/lib-helpers.md` AC-URL1/2). **US3 test isolation (D1):** the pure `serializeFilters`/`parseFilters` functions need no Router, but any test that renders the `useFilterState` hook MUST wrap it in `MemoryRouter` (it uses React Router `useSearchParams`) to supply Router context — so US3 stays independently testable without depending on US1's app bootstrap (T007/T013).
+- [X] T022 [P] [US3] Write `web/dashboard/tests/lib/preferences.test.ts`: assert set→get round-trip; a missing/corrupt key returns the fallback; a `localStorage.setItem` that throws is swallowed (app unaffected) (AC US3#2; `contracts/lib-helpers.md` AC-PREF1/2).
 
 ### Implementation for User Story 3
 
-- [ ] T023 [P] [US3] Create `web/dashboard/src/lib/url/filterState.ts` — `serializeFilters`, `parseFilters(params, schema)`, and `useFilterState(schema, defaults)` over React Router `useSearchParams`, omitting default/empty values (FR-008; research R8); make `filterState.test.ts` pass.
-- [ ] T024 [P] [US3] Create `web/dashboard/src/lib/storage/preferences.ts` — `getPreference<T>(key, fallback)`, `setPreference<T>(key, value)` (try/catch, never throws), `removePreference(key)` with `ak-*` namespaced JSON keys (FR-009; research R7); make `preferences.test.ts` pass.
+- [X] T023 [P] [US3] Create `web/dashboard/src/lib/url/filterState.ts` — `serializeFilters`, `parseFilters(params, schema)`, and `useFilterState(schema, defaults)` over React Router `useSearchParams`, omitting default/empty values (FR-008; research R8); make `filterState.test.ts` pass.
+- [X] T024 [P] [US3] Create `web/dashboard/src/lib/storage/preferences.ts` — `getPreference<T>(key, fallback)`, `setPreference<T>(key, value)` (try/catch, never throws), `removePreference(key)` with `ak-*` namespaced JSON keys (FR-009; research R7); make `preferences.test.ts` pass.
 
 **Checkpoint**: US1 + US2 + US3 independently functional.
 
