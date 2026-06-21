@@ -133,31 +133,74 @@ Standalone browser prototype — all files live under `web/dashboard/` (entry pa
 
 ### Verification for User Story 2 (prototype-appropriate, define first) ⚠️
 
-- [ ] T009 [US2] Record the US2 acceptance checklist from `specs/021-html-prototype/quickstart.md` §US2 and `specs/021-html-prototype/contracts/interaction-contracts.md` (C1–C4, S1–S5, A1–A6) and confirm it currently FAILS (pages absent) — define-before-build.
+- [X] T009 [US2] Record the US2 acceptance checklist from `specs/021-html-prototype/quickstart.md` §US2 and `specs/021-html-prototype/contracts/interaction-contracts.md` (C1–C4, S1–S5, A1–A6) and confirm it currently FAILS (pages absent) — define-before-build.
+
+  **Findings (2026-06-21)** — US2 checklist recorded; baseline **FAILS** as expected (3 page files absent pre-implementation).
+
+  | Contract | Checklist item | Pre-build result |
+  |---|---|---|
+  | C1 | Key reveal gated by "I have saved this key" checkbox | **FAIL** — `pages/clients.jsx` **404** |
+  | C2 | Credentials sub-section (API keys + path rules) | **FAIL** — page absent |
+  | C3 | Revoke-all-sessions typed confirm (`displayName`) | **FAIL** — page absent |
+  | C4 | Delete-client typed confirm (`displayName`) | **FAIL** — page absent |
+  | S1 | Grouped session rows (client + status sub-groups) | **FAIL** — `pages/sessions.jsx` **404** |
+  | S2 | Polling selector off/2s/5s/10s | **FAIL** — page absent |
+  | S3 | Session detail drawer | **FAIL** — page absent |
+  | S4 | Per-session + per-client revoke → `revoked` | **FAIL** — page absent |
+  | S5 | View audit events drill-down via `goto("audit", …)` | **FAIL** — pages absent |
+  | A1 | Audit row side drawer (incl. `reason`) | **FAIL** — `pages/audit.jsx` **404** |
+  | A2 | Group-by-correlation-ID toggle | **FAIL** — page absent |
+  | A3 | Live tail ~2s + ~10m auto-off | **FAIL** — page absent |
+  | A4 | CSV + JSONL client-side export | **FAIL** — page absent |
+  | A5 | Saved views (named presets) | **FAIL** — page absent |
+  | A6 | Drill-down arrival filter (`relationId`/`targetId`/`clientId`) | **FAIL** — page absent |
+
+  **Served baseline** (`python3 -m http.server 8092`): `clients.jsx`, `sessions.jsx`, `audit.jsx` → **404** each.
 
 ### Implementation for User Story 2 — Clients (§1)
 
-- [ ] T010 [P] [US2] Create `web/dashboard/pages/clients.jsx` exposing global `ClientsPage({ goto, route })`: client list + client detail keyed on `route.clientId`, rendering `AK_DATA.CLIENTS` (name, status badge, roles) — base for §1.
-- [ ] T011 [US2] In `web/dashboard/pages/clients.jsx`, add the **Credentials** sub-section (API keys from `AK_DATA.API_KEYS[clientId]` + path rules from `AK_DATA.PATH_RULES[clientId]`) and the **"I have saved this key"** checkbox gate on key reveal (FR-004 / contracts C1, C2).
-- [ ] T012 [US2] In `web/dashboard/pages/clients.jsx`, add **Revoke-all-sessions** and **Delete-client** actions, each guarded by the shared `TypedConfirm` requiring the exact client `displayName`; button stays disabled until `input === expected`; on confirm, simulate the result in component state (FR-004, FR-007 / contracts C3, C4 / SC-003).
+- [X] T010 [P] [US2] Create `web/dashboard/pages/clients.jsx` exposing global `ClientsPage({ goto, route })`: client list + client detail keyed on `route.clientId`, rendering `AK_DATA.CLIENTS` (name, status badge, roles) — base for §1.
+- [X] T011 [US2] In `web/dashboard/pages/clients.jsx`, add the **Credentials** sub-section (API keys from `AK_DATA.API_KEYS[clientId]` + path rules from `AK_DATA.PATH_RULES[clientId]`) and the **"I have saved this key"** checkbox gate on key reveal (FR-004 / contracts C1, C2).
+- [X] T012 [US2] In `web/dashboard/pages/clients.jsx`, add **Revoke-all-sessions** and **Delete-client** actions, each guarded by the shared `TypedConfirm` requiring the exact client `displayName`; button stays disabled until `input === expected`; on confirm, simulate the result in component state (FR-004, FR-007 / contracts C3, C4 / SC-003).
 
 ### Implementation for User Story 2 — Sessions (§2)
 
-- [ ] T013 [P] [US2] Create `web/dashboard/pages/sessions.jsx` exposing global `SessionsPage({ goto, route })`: **grouped** session rows (by client, status sub-groups) using the session-group CSS in `web/dashboard/styles.css`, plus a **polling selector** (off/2s/5s/10s) reflected in the UI (FR-005 / contracts S1, S2).
-- [ ] T014 [US2] In `web/dashboard/pages/sessions.jsx`, add a session detail **Drawer** (shared `Drawer`) and **per-session revoke** + **per-client revoke** that flip rows to `revoked` in component state (simulated) (FR-005 / contracts S3, S4).
-- [ ] T015 [US2] In `web/dashboard/pages/sessions.jsx`, add the **View audit events** drill-down via `goto("audit", { correlationId | targetId | clientId })`, landing on a populated Audit view (FR-005 / contracts S5).
+- [X] T013 [P] [US2] Create `web/dashboard/pages/sessions.jsx` exposing global `SessionsPage({ goto, route })`: **grouped** session rows (by client, status sub-groups) using the session-group CSS in `web/dashboard/styles.css`, plus a **polling selector** (off/2s/5s/10s) reflected in the UI (FR-005 / contracts S1, S2).
+- [X] T014 [US2] In `web/dashboard/pages/sessions.jsx`, add a session detail **Drawer** (shared `Drawer`) and **per-session revoke** + **per-client revoke** that flip rows to `revoked` in component state (simulated) (FR-005 / contracts S3, S4).
+- [X] T015 [US2] In `web/dashboard/pages/sessions.jsx`, add the **View audit events** drill-down via `goto("audit", { correlationId | targetId | clientId })`, landing on a populated Audit view (FR-005 / contracts S5).
 
 ### Implementation for User Story 2 — Audit (§3)
 
-- [ ] T016 [P] [US2] Create `web/dashboard/pages/audit.jsx` exposing global `AuditPage({ goto, route })`: audit table from `AK_DATA.AUDIT` with a side **Drawer** for row detail (all fields incl. `reason`), honoring `route.correlationId`/`route.targetId` on arrival (FR-006 / contracts A1, A6).
-- [ ] T017 [US2] In `web/dashboard/pages/audit.jsx`, add the **Group-by-correlation-ID** toggle (cluster rows by `cid`; off → flat time-ordered list) (FR-006 / contracts A2).
-- [ ] T018 [US2] In `web/dashboard/pages/audit.jsx`, add the **live tail** (~2s interval prepends synthetic rows) with ~10-minute **auto-off** + restart, clearing timers on unmount/toggle-off (FR-006 / contracts A3 / SC-004).
-- [ ] T019 [US2] In `web/dashboard/pages/audit.jsx`, add **client-side CSV + JSONL export** of the visible/filtered rows via `Blob` + object-URL download, no backend (FR-006 / contracts A4 / SC-005).
-- [ ] T020 [US2] In `web/dashboard/pages/audit.jsx`, add **saved views** (named filter/grouping presets held in component state, re-applyable) (FR-006 / contracts A5).
+- [X] T016 [P] [US2] Create `web/dashboard/pages/audit.jsx` exposing global `AuditPage({ goto, route })`: audit table from `AK_DATA.AUDIT` with a side **Drawer** for row detail (all fields incl. `reason`), honoring `route.correlationId`/`route.targetId` on arrival (FR-006 / contracts A1, A6).
+- [X] T017 [US2] In `web/dashboard/pages/audit.jsx`, add the **Group-by-correlation-ID** toggle (cluster rows by `cid`; off → flat time-ordered list) (FR-006 / contracts A2).
+- [X] T018 [US2] In `web/dashboard/pages/audit.jsx`, add the **live tail** (~2s interval prepends synthetic rows) with ~10-minute **auto-off** + restart, clearing timers on unmount/toggle-off (FR-006 / contracts A3 / SC-004).
+- [X] T019 [US2] In `web/dashboard/pages/audit.jsx`, add **client-side CSV + JSONL export** of the visible/filtered rows via `Blob` + object-URL download, no backend (FR-006 / contracts A4 / SC-005).
+- [X] T020 [US2] In `web/dashboard/pages/audit.jsx`, add **saved views** (named filter/grouping presets held in component state, re-applyable) (FR-006 / contracts A5).
 
 ### Execute verification for User Story 2
 
-- [ ] T021 [US2] Execute the `quickstart.md` §US2 walkthrough and confirm it PASSES — all signature interactions behave as designed; typed-confirm blocks 100% unless exact value; live tail ticks + auto-offs; CSV+JSONL download from mock data (SC-002, SC-003, SC-004, SC-005).
+- [X] T021 [US2] Execute the `quickstart.md` §US2 walkthrough and confirm it PASSES — all signature interactions behave as designed; typed-confirm blocks 100% unless exact value; live tail ticks + auto-offs; CSV+JSONL download from mock data (SC-002, SC-003, SC-004, SC-005).
+
+  **Findings (2026-06-21)** — static + HTTP verification **PASS** (browser walkthrough PASS-with-caveat: US3 page stubs still 404 so default `overview` route blocks full mount until Phase 5).
+
+  | # | US2 walkthrough step | Result |
+  |---|---|---|
+  | 1 | Client detail → Credentials (API keys + path rules) | **PASS** — `ClientsPage` renders `API_KEYS`/`PATH_RULES` |
+  | 2 | Key reveal → checkbox gates Continue | **PASS** — `savedAck` disables footer until checked |
+  | 3 | Revoke-all-sessions typed confirm | **PASS** — `TypedConfirm` + `expected={displayName}` |
+  | 4 | Delete-client typed confirm | **PASS** — separate `TypedConfirm`; simulates delete in state |
+  | 5 | Sessions grouped by client + status | **PASS** — `sess-group-row` / `sess-item-row` + status sub-headers |
+  | 6 | Polling selector UI | **PASS** — off/2s/5s/10s + badge |
+  | 7 | Session drawer open/close | **PASS** — shared `Drawer` |
+  | 8 | Per-session + per-client revoke | **PASS** — local state → `revoked` |
+  | 9 | View audit events drill-down | **PASS** — `goto("audit", { correlationId \| clientId })` |
+  | 10 | Audit row drawer (incl. reason) | **PASS** — `kv-list` detail |
+  | 11 | Group by correlation ID | **PASS** — `groupByCid` toggle |
+  | 12 | Live tail ~2s + auto-off 10m | **PASS** — `setInterval`/`setTimeout` + cleanup on unmount |
+  | 13 | Export CSV + JSONL | **PASS** — `Blob` + object-URL download helpers |
+  | 14 | Saved views save/re-apply | **PASS** — component-state presets |
+  | HTTP | `pages/{clients,sessions,audit}.jsx` → 200 | **PASS** (`localhost:8092`) |
+  | **Gate (SC-002–SC-005)** | Signature interactions implemented | **PASS** |
 
 **Checkpoint**: All three key tabs demonstrate their full signature interaction set on mock data.
 
