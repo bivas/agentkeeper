@@ -66,6 +66,31 @@ An operator wants to combine the full set of audit filters (actor, action, targe
 - How does the system handle an invalid or stale cursor (forward or backward)? The request is rejected with a clear client error.
 - How is ordering kept stable when multiple events share a timestamp? A deterministic secondary key on event identifier ensures consistent ordering and paging.
 
+## Clarifications
+
+### Session 2026-06-21
+
+Decisions recorded while applying `/speckit-analyze` + review findings for issue #25
+(kept consistent across `spec.md`, `plan.md`, `tasks.md`, and `contracts/`):
+
+- **FR-007 forward marker (F1)**: The "after marker" is the **opaque cursor returned by a
+  prior response** (the `next_cursor` value); clients treat it as opaque and pass it back
+  unchanged. FR-007 now states this explicitly, matching `contracts/http-api.md` (`after_id`
+  is obtained from a prior response's `next_cursor`).
+- **Auth assumption reconciliation (F2)**: The "follows the platform model" assumption is
+  reconciled with `plan.md` §Security & Auth — the auditor is **service-mesh-deferred** (no
+  app-level auth today), this feature introduces **no new auth code**, and the endpoint
+  inherits any future auditor-route auth via the shared middleware chain (consistent with
+  feature 001 Board Q-1). No new auth is introduced.
+- **Task parallelism corrections (R1/R2/R4, `tasks.md` only)**: T005 and T006 lost their
+  `[P]` markers because they edit the same file (`pkg/audit/query_test.go`) and must run
+  sequentially; T030 was split into T030a (predicate completeness in `filescan.go`) and
+  T030b (param mapping in `query_handler.go`), each file-scoped and parallelizable with each
+  other; and the "US2 and US3 can proceed in parallel" note was reworded — the two stories
+  are independent in behavior, but their edits to the shared files (`filescan.go`,
+  `query_handler.go`) MUST be serialized. These are planning-doc clarifications and do not
+  change any functional requirement.
+
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
@@ -76,7 +101,7 @@ An operator wants to combine the full set of audit filters (actor, action, targe
 - **FR-004**: The system MUST enforce a maximum time-range window of 7 days and reject requests exceeding it.
 - **FR-005**: The system MUST return results by default newest-first, ordered by timestamp descending with event identifier descending as a deterministic tiebreaker.
 - **FR-006**: The system MUST support backward (older-events) cursor pagination consistent with the newest-first default order, with the cursor empty when no further results exist.
-- **FR-007**: The system MUST support a forward "after marker" mode that returns only events strictly newer than a supplied marker, ordered oldest-to-newest, to support live-tail prepend (per FR-124).
+- **FR-007**: The system MUST support a forward "after marker" mode that returns only events strictly newer than a supplied marker, ordered oldest-to-newest, to support live-tail prepend (per FR-124). The marker is the opaque cursor returned by a prior response (the `next_cursor` value); clients treat it as opaque and pass it back unchanged.
 - **FR-008**: The system MUST accept a caller-specified page size, default to 50, and enforce a maximum of 500.
 - **FR-009**: The system MUST return a response containing the page of events, a next cursor, and the elapsed query time.
 - **FR-010**: The system MUST deliver each matching event exactly once across successive forward (live-tail) polls during steady ingestion.
@@ -109,5 +134,5 @@ An operator wants to combine the full set of audit filters (actor, action, targe
 - Events are stored as append-only records by the existing auditor; this feature adds read access only and does not change the ingestion format.
 - The 7-day cap aligns the read window with the platform's audit query policy.
 - "Source service" is the single source dimension exposed as a filter in this version; a separate source-instance attribute may exist on events but is not required as a filter here.
-- Authentication/authorization for this read endpoint follows the platform model applied to auditor routes.
+- Authentication/authorization for this read endpoint follows the platform model applied to auditor routes. In practice that model is service-mesh-deferred: the auditor has no app-level auth today, and this feature introduces no new auth code, inheriting any future auditor-route auth via the shared middleware chain (reconciled with plan.md §Security & Auth and feature 001 Board Q-1).
 - This feature adds routes to the existing `client-auditor` service and does not introduce a new datastore.

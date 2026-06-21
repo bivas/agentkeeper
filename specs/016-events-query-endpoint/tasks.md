@@ -54,8 +54,8 @@ bounded-heap infra, telemetry). These are required by ALL user stories.
 
 ### Tests (write first, must FAIL)
 
-- [ ] T005 [P] Unit tests for `Query.Validate()` in `pkg/audit/query_test.go`: missing range → `ErrTimeRangeRequired`; `start>end` → `ErrInvalidTimeRange`; window > 7d → `ErrWindowTooLarge`; both cursor+after_id → `ErrConflictingCursor`; page-size clamp (0→50, 600→500) (FR-003, FR-004, FR-008).
-- [ ] T006 [P] Unit tests for cursor codec in `pkg/audit/query_test.go`: `encodeCursor`/`decodeCursor` round-trip; malformed/empty/bad-timestamp token → `ErrInvalidCursor`; composite `less()` total order incl. equal-timestamp id tiebreak (FR-005, edge case).
+- [ ] T005 Unit tests for `Query.Validate()` in `pkg/audit/query_test.go`: missing range → `ErrTimeRangeRequired`; `start>end` → `ErrInvalidTimeRange`; window > 7d → `ErrWindowTooLarge`; both cursor+after_id → `ErrConflictingCursor`; page-size clamp (0→50, 600→500) (FR-003, FR-004, FR-008). (No `[P]`: shares `query_test.go` with T006 — run before T006.)
+- [ ] T006 Unit tests for cursor codec in `pkg/audit/query_test.go`: `encodeCursor`/`decodeCursor` round-trip; malformed/empty/bad-timestamp token → `ErrInvalidCursor`; composite `less()` total order incl. equal-timestamp id tiebreak (FR-005, edge case). (No `[P]`: shares `query_test.go` with T005 — run after T005.)
 - [ ] T007 [P] Unit tests for candidate-file selection + filter predicate + in-window check in `pkg/audit/filescan_test.go`: filename UTC-date pruning to `[floor(start),ceil(end)]`; each of the 11 filters matches/excludes; AND semantics; `[Start,End]` timestamp bound; ~1 MiB line is read without truncation (FR-002, FR-004, research D6/D7).
 
 ### Implementation
@@ -141,7 +141,8 @@ events sharing that id.
 
 ### Implementation for User Story 3
 
-- [ ] T030 [US3] Verify/complete all 11 filter fields are applied in the predicate in `pkg/audit/filescan.go` and all 11 params are mapped in `internal/auditor/transport/http/query_handler.go`; close any gap surfaced by T027/T028 (FR-002, FR-078 correlation grouping).
+- [ ] T030a [P] [US3] Verify/complete that all 11 filter fields are applied in the file-scan predicate in `pkg/audit/filescan.go`; close any gap surfaced by T027 (FR-002, FR-078 correlation grouping).
+- [ ] T030b [P] [US3] Verify/complete that all 11 query params are mapped to the corresponding `audit.Query` fields in `internal/auditor/transport/http/query_handler.go`; close any gap surfaced by T028 (FR-002).
 
 **Checkpoint**: All three stories independently functional; the full filter set is verified.
 
@@ -168,7 +169,11 @@ events sharing that id.
   - US1 (P1) is the MVP and adds the shared HTTP handler/route/wiring used by US2/US3.
   - US2 (P1) depends on Foundational + the `HandleQuery`/route/wiring delivered in US1.
   - US3 (P2) depends on Foundational + the `HandleQuery`/route/wiring delivered in US1.
-  - US2 and US3 are independent of each other and can proceed in parallel after US1.
+  - US2 and US3 are independent **in behavior** and can be planned/tested separately after
+    US1, but their implementation tasks edit the same two shared files
+    (`pkg/audit/filescan.go` via T025/T030a and
+    `internal/auditor/transport/http/query_handler.go` via T026/T030b), so those edits MUST
+    be serialized — they cannot be run in parallel.
 - **Polish (Phase 6)**: depends on the desired user stories being complete.
 
 ### User Story Dependencies
@@ -189,13 +194,20 @@ events sharing that id.
 ## Parallel Opportunities
 
 - Phase 1: T002, T003, T004 in parallel (different files).
-- Phase 2 tests: T005, T006, T007 in parallel (T005/T006 same file `query_test.go` —
-  coordinate or sequence those two; T007 is a separate file and fully parallel).
+- Phase 2 tests: T007 runs in parallel (separate file `filescan_test.go`). T005 and T006
+  are **not** `[P]` — they edit the same file (`pkg/audit/query_test.go`) and MUST run
+  sequentially (T005 then T006).
 - US1 tests: T013, T014, T015 in parallel (different files).
 - US2 tests: T022, T023, T024 in parallel (different files).
 - US3 tests: T027, T028, T029 in parallel (different files).
+- US3 implementation: T030a (`filescan.go`) and T030b (`query_handler.go`) in parallel
+  (different files); each closes the gap surfaced by its own test (T027 / T028).
 - Polish: T031, T032 in parallel (different files).
-- After US1 completes, US2 (Phase 4) and US3 (Phase 5) can be developed in parallel.
+- After US1 completes, US2 (Phase 4) and US3 (Phase 5) are independent in behavior and can
+  be picked up separately, but their implementation tasks must be **serialized**: US2's
+  T025 and US3's T030a both edit `pkg/audit/filescan.go`, and US2's T026 and US3's T030b both
+  edit `internal/auditor/transport/http/query_handler.go`. Do not run these two stories'
+  edits to those shared files in parallel.
 
 ### Parallel Example: User Story 1
 
