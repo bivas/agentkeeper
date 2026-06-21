@@ -51,16 +51,16 @@
 
 ### Tests for User Story 1 ⚠️ (write first, MUST fail)
 
-- [ ] T010 [P] [US1] Write `web/dashboard/tests/app/appshell.test.tsx` asserting the shell renders header (breadcrumb + operator-identity region) + navbar with three NavLinks, and that user-event clicks navigate between the three routes within the persistent shell with breadcrumb/active-link updates (AC US1#2; `contracts/app-shell.md` AC-AS1/AS3).
+- [X] T010 [P] [US1] Write `web/dashboard/tests/app/appshell.test.tsx` asserting the shell renders header (breadcrumb + operator-identity region) + navbar with three NavLinks, and that user-event clicks navigate between the three routes within the persistent shell with breadcrumb/active-link updates (AC US1#2; `contracts/app-shell.md` AC-AS1/AS3).
 
 ### Implementation for User Story 1
 
-- [ ] T011 [P] [US1] Create empty placeholder route components `web/dashboard/src/routes/UsersRoute.tsx`, `SessionsRoute.tsx`, `AuditRoute.tsx`.
-- [ ] T012 [P] [US1] Create `web/dashboard/src/app/OperatorIdentity.tsx` — header operator-identity widget placeholder (real `/api/me` wiring deferred to #30/#34).
-- [ ] T013 [US1] Create `web/dashboard/src/app/routes.tsx` — `createBrowserRouter` table: `/` → redirect `/users`, the three routes, and a `*` not-found rendered inside the shell (FR-004; `contracts/app-shell.md`).
-- [ ] T014 [US1] Create `web/dashboard/src/app/AppShell.tsx` — Mantine `AppShell` with `Header` (breadcrumb from active route + `OperatorIdentity`), `Navbar` (Users/Sessions/Audit `NavLink`s with `@tabler/icons-react` icons, active marking), and `Main` rendering `<Outlet />` (FR-003).
-- [ ] T015 [US1] Wire `RouterProvider` to `routes.tsx` in `web/dashboard/src/main.tsx`; make `appshell.test.tsx` pass.
-- [ ] T016 [US1] Verify the empty-shell gate: all eight scripts present and `npm run lint`, `npm run test`, `npm run build` exit 0 (FR-001/FR-002; SC-001; `contracts/dev-scripts.md` AC-DS1/2/3).
+- [X] T011 [P] [US1] Create empty placeholder route components `web/dashboard/src/routes/UsersRoute.tsx`, `SessionsRoute.tsx`, `AuditRoute.tsx`.
+- [X] T012 [P] [US1] Create `web/dashboard/src/app/OperatorIdentity.tsx` — header operator-identity widget placeholder (real `/api/me` wiring deferred to #30/#34).
+- [X] T013 [US1] Create `web/dashboard/src/app/routes.tsx` — `createBrowserRouter` table: `/` → redirect `/users`, the three routes, and a `*` not-found rendered inside the shell (FR-004; `contracts/app-shell.md`).
+- [X] T014 [US1] Create `web/dashboard/src/app/AppShell.tsx` — Mantine `AppShell` with `Header` (breadcrumb from active route + `OperatorIdentity`), `Navbar` (Users/Sessions/Audit `NavLink`s with `@tabler/icons-react` icons, active marking), and `Main` rendering `<Outlet />` (FR-003).
+- [X] T015 [US1] Wire `RouterProvider` to `routes.tsx` in `web/dashboard/src/main.tsx`; make `appshell.test.tsx` pass.
+- [X] T016 [US1] Verify the empty-shell gate: all eight scripts present and `npm run lint`, `npm run test`, `npm run build` exit 0 (FR-001/FR-002; SC-001; `contracts/dev-scripts.md` AC-DS1/2/3).
 
 **Checkpoint**: US1 fully functional and independently testable — this is the MVP.
 

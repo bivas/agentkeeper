@@ -1,0 +1,26 @@
+import { createBrowserRouter, Navigate, type RouteObject } from 'react-router-dom';
+
+import AuditRoute from '../routes/AuditRoute';
+import SessionsRoute from '../routes/SessionsRoute';
+import UsersRoute from '../routes/UsersRoute';
+import { AppShell } from './AppShell';
+
+function NotFoundRoute() {
+  return <div>Page not found</div>;
+}
+
+export const appRoutes: RouteObject[] = [
+  {
+    path: '/',
+    element: <AppShell />,
+    children: [
+      { index: true, element: <Navigate to="/users" replace /> },
+      { path: 'users', element: <UsersRoute /> },
+      { path: 'sessions', element: <SessionsRoute /> },
+      { path: 'audit', element: <AuditRoute /> },
+      { path: '*', element: <NotFoundRoute /> },
+    ],
+  },
+];
+
+export const router = createBrowserRouter(appRoutes);
