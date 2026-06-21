@@ -74,13 +74,13 @@
 
 ### Tests for User Story 2 ⚠️ (write first, MUST fail)
 
-- [ ] T017 [P] [US2] Write `web/dashboard/tests/lib/fetcher.test.ts`: stub `fetch` → valid payload returns parsed typed data; invalid payload invokes a Mantine notification, `console.error(rawPayload, issues)`, rejects with `ValidationError` and yields no `data`; assert `useValidatedSWR` forwards `refreshInterval` to SWR (AC US2#1/#2/#3; `contracts/fetch-boundary.md` AC-FB1/2/3).
+- [X] T017 [P] [US2] Write `web/dashboard/tests/lib/fetcher.test.ts`: stub `fetch` → valid payload returns parsed typed data; invalid payload invokes a Mantine notification, `console.error(rawPayload, issues)`, rejects with `ValidationError` and yields no `data`; assert `useValidatedSWR` forwards `refreshInterval` to SWR (AC US2#1/#2/#3; `contracts/fetch-boundary.md` AC-FB1/2/3).
 
 ### Implementation for User Story 2
 
-- [ ] T018 [US2] Create `web/dashboard/src/lib/api/fetcher.ts` — `fetcher<T>(url, schema)`: `fetch` → non-2xx throws `HttpError` → `res.json()` → `schema.parse`; on `ZodError` raise a Mantine notification + `console.error` the raw payload + throw `ValidationError` (FR-005/FR-006).
-- [ ] T019 [US2] Create `web/dashboard/src/lib/api/useValidatedSWR.ts` — `useValidatedSWR<T>(key, schema, options?)` wrapping `useSWR(key, url => fetcher(url, schema), options)`, exposing the `refreshInterval` seam and `key === null` conditional fetching (FR-007; `data-model.md` §3).
-- [ ] T020 [US2] Add a minimal example/health Zod schema (e.g. `web/dashboard/src/lib/api/schemas.example.ts`) used by `fetcher.test.ts` and as the reference pattern for tab schemas; make `fetcher.test.ts` pass.
+- [X] T018 [US2] Create `web/dashboard/src/lib/api/fetcher.ts` — `fetcher<T>(url, schema)`: `fetch` → non-2xx throws `HttpError` → `res.json()` → `schema.parse`; on `ZodError` raise a Mantine notification + `console.error` the raw payload + throw `ValidationError` (FR-005/FR-006).
+- [X] T019 [US2] Create `web/dashboard/src/lib/api/useValidatedSWR.ts` — `useValidatedSWR<T>(key, schema, options?)` wrapping `useSWR(key, url => fetcher(url, schema), options)`, exposing the `refreshInterval` seam and `key === null` conditional fetching (FR-007; `data-model.md` §3).
+- [X] T020 [US2] Add a minimal example/health Zod schema (e.g. `web/dashboard/src/lib/api/schemas.example.ts`) used by `fetcher.test.ts` and as the reference pattern for tab schemas; make `fetcher.test.ts` pass.
 
 **Checkpoint**: US1 + US2 both work independently.
 
