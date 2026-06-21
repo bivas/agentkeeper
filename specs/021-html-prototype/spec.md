@@ -8,6 +8,18 @@
 
 **Input**: GitHub issue #39 — `[web/dashboard prototype] Complete HTML design-reference prototype (§1–3)` (Parent epic #16, PRD ref §1–3 of the implementation plan; informs #34/#35/#36)
 
+## Clarifications
+
+### Session 2026-06-21
+
+Decisions recorded while applying `/speckit-analyze` review findings for #39:
+
+- **FR-008 had no measurable success criterion** → Added **SC-006**: the entry page and each tab visibly label the prototype a non-shipping design reference, confirmed by the T006 and T031 checks.
+- **FR-001 vs FR-009 read as near-duplicates** → Kept both, distinguished by scope: FR-001 governs the self-contained **load/packaging** (the artifact opens with no real backend); FR-009 governs **runtime interactions** (every in-app action runs on mock data). Added a distinguishing note; numbering left unchanged to avoid churn across plan.md/tasks.md/contracts.
+- **US1's final walkthrough (T008) depends on US2/US3 pages** (a P1 acceptance depending on P2 deliverables) → Kept the current structure; made the dependency explicit as an intentional **integration gate** in tasks.md and documented it in plan.md. No priority reshuffle (single-mount app makes the integration pass naturally last).
+- **T029 polish task spanned >3 files** (8 pages + styles.css) → Split into per-group consistency-check tasks (T029/T029a/T029b cover page groups, T029c owns styles.css) so no single task spans >3 files; DAG kept acyclic.
+- **components.jsx bundled many primitives in one task (T004)** → File stays single for script load-order simplicity; documented that the task may be reviewed/verified per-primitive. No file split.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Review the full dashboard UX before building the real SPA (Priority: P1)
@@ -78,6 +90,8 @@ A reviewer/contributor needs the prototype to include all its shared components 
 - **FR-008**: The prototype MUST be clearly identified as a visual/interaction design reference and MUST NOT be wired to real services or treated as the shipping artifact.
 - **FR-009**: All interactions MUST operate against mock data so the full experience can be reviewed offline from real dependencies.
 
+> **Note — FR-001 vs FR-009 (intentionally distinct, not duplicates)**: FR-001 governs the artifact's **load/packaging** (opening the entry page renders the prototype self-contained, with no real backend required). FR-009 governs **runtime interactions** (once loaded, every in-app action — revoke, export, live-tail, etc. — runs on mock data with no real dependency). One is about how it loads; the other is about how it behaves while in use.
+
 ### Key Entities *(include if feature involves data)*
 
 - **Prototype Entry Point**: The single page from which the whole prototype is launched and navigated.
@@ -93,6 +107,7 @@ A reviewer/contributor needs the prototype to include all its shared components 
 - **SC-003**: Typed-confirmation safeguards block destructive actions 100% of the time unless the exact confirmation is provided.
 - **SC-004**: The audit live tail updates on its interval and stops automatically at the auto-off timeout.
 - **SC-005**: CSV and JSONL exports are produced client-side and download successfully from mock data.
+- **SC-006**: The prototype's entry page and each tab visibly label it a non-shipping design reference (mock-data only, not wired to real services), confirmed by the T006 and T031 checks.
 
 ## Assumptions
 

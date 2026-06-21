@@ -36,7 +36,7 @@ Standalone browser prototype — all files live under `web/dashboard/` (entry pa
 **⚠️ CRITICAL**: No user story work can be verified until this phase is complete. (These two files also satisfy the "all shared component files present" portion of US3's acceptance — US3's verification re-checks them.)
 
 - [ ] T003 [P] Create `web/dashboard/tweaks-panel.jsx` exposing the globals `useTweaks`, `TweaksPanel`, `TweakSection`, `TweakRadio`, `TweakColor`, `TweakToggle` exactly per `specs/021-html-prototype/contracts/component-contracts.md` (so `app.jsx`'s Tweaks panel mounts).
-- [ ] T004 [P] Create `web/dashboard/components.jsx` exposing global `I` (icon map with all keys used in `app.jsx`: `dashboard, users, bolt, globe, shield, key, database, scroll, caret, cog, search, bell, external`), global `SystemHealth` (reads `AK_DATA.PROVIDERS`), and the shared UI primitives required by §1/§2/§3 whose CSS already ships in `styles.css`: `Badge`, `Drawer`, `Modal`/`ConfirmDialog`, `TypedConfirm`, and table primitives — per `specs/021-html-prototype/contracts/component-contracts.md`.
+- [ ] T004 [P] Create `web/dashboard/components.jsx` exposing global `I` (icon map with all keys used in `app.jsx`: `dashboard, users, bolt, globe, shield, key, database, scroll, caret, cog, search, bell, external`), global `SystemHealth` (reads `AK_DATA.PROVIDERS`), and the shared UI primitives required by §1/§2/§3 whose CSS already ships in `styles.css`: `Badge`, `Drawer`, `Modal`/`ConfirmDialog`, `TypedConfirm`, and table primitives — per `specs/021-html-prototype/contracts/component-contracts.md`. *(Note: `components.jsx` intentionally stays a single file so the ordered `<script>` loader keeps every shared global defined before its page consumers; the primitives may still be authored/reviewed/verified per-primitive within that one file — no file split.)*
 
 **Checkpoint**: `web/dashboard/app.jsx` mounts to `#root` on mock data with the sidebar/topbar/tweaks shell visible (pages still pending → page bodies may be empty/erroring until their phase).
 
@@ -54,12 +54,12 @@ Standalone browser prototype — all files live under `web/dashboard/` (entry pa
 
 ### Implementation for User Story 1
 
-- [ ] T006 [US1] In `web/dashboard/app.jsx`, confirm every Sidebar + Administration nav item routes via `goto()` to a rendering page with no dead-end, and ensure a visible "design reference · mock data" indicator is present (FR-002, FR-008).
+- [ ] T006 [US1] In `web/dashboard/app.jsx`, confirm every Sidebar + Administration nav item routes via `goto()` to a rendering page with no dead-end, and ensure a visible "design reference · mock data" indicator is present on the entry page and persists across every tab (FR-002, FR-008, SC-006).
 - [ ] T007 [US1] Confirm offline/mock-data load: opening `web/dashboard/AgentKeeper Console.html` renders entirely from `window.AK_DATA` (`web/dashboard/data.js`) with **no** request to any AgentKeeper service in the Network tab (FR-001, FR-009).
 
 ### Execute verification for User Story 1
 
-- [ ] T008 [US1] Execute the `quickstart.md` §US1 walkthrough end-to-end and confirm it PASSES — every tab reachable, zero broken links/errors (SC-001). *(Requires US2 + US3 pages to exist — see Dependencies.)*
+- [ ] T008 [US1] **Integration gate** — Execute the `quickstart.md` §US1 walkthrough end-to-end and confirm it PASSES — every tab reachable, zero broken links/errors (SC-001). **This task is the intentional integration gate: it runs *after* the US2 (`clients/sessions/audit.jsx`) and US3 (5 supporting pages) page files exist**, because the single-mount app can only be walked end-to-end once every tab renders. This is a documented, intentional priority/dependency inversion (a P1 acceptance task depending on P2 deliverables), not an oversight — see **Dependencies & Execution Order** and plan.md §"Phasing & Dependency Notes".
 
 **Checkpoint**: Full dashboard is navigable on mock data with no dead-ends (the integration acceptance for the prototype).
 
@@ -133,9 +133,14 @@ Standalone browser prototype — all files live under `web/dashboard/` (entry pa
 
 **Purpose**: Consistency and final acceptance across all tabs.
 
-- [ ] T029 [P] Cross-tab consistency pass (status badges, drawer behavior, typography, density) across `web/dashboard/pages/*.jsx` and `web/dashboard/styles.css`.
+> The cross-tab consistency pass is split into per-group tasks so no single task spans more than 3 files. T029 / T029a / T029b are **check-only** per page-group (record any shared-CSS deltas they surface); T029c then applies those deltas to the single global `web/dashboard/styles.css`. T029 ∥ T029a ∥ T029b ∥ T030 (all different files); T029c runs after the three page-group checks (it owns the only shared stylesheet, so it is not `[P]`).
+
+- [ ] T029 [P] Cross-tab consistency **check** for the signature tabs — status badges, drawer behavior, typography, density — across `web/dashboard/pages/clients.jsx`, `web/dashboard/pages/sessions.jsx`, `web/dashboard/pages/audit.jsx` (note any shared-CSS deltas for T029c).
+- [ ] T029a [P] Cross-tab consistency **check** for supporting pages (group A) across `web/dashboard/pages/overview.jsx`, `web/dashboard/pages/roles.jsx`, `web/dashboard/pages/secrets.jsx` (note any shared-CSS deltas for T029c).
+- [ ] T029b [P] Cross-tab consistency **check** for supporting pages (group B) across `web/dashboard/pages/environments.jsx`, `web/dashboard/pages/provider.jsx` (note any shared-CSS deltas for T029c).
+- [ ] T029c Apply the consolidated shared-styling deltas surfaced by T029/T029a/T029b to `web/dashboard/styles.css` (single global stylesheet; depends on the three page-group checks).
 - [ ] T030 [P] Accessibility/keyboard pass for the shared `Drawer` and `TypedConfirm`/`Modal` dialogs (focus management, ESC-to-close) in `web/dashboard/components.jsx`.
-- [ ] T031 Final full `specs/021-html-prototype/quickstart.md` walkthrough: confirm the Done/exit criteria — no console errors, no 404 for prototype assets, no AgentKeeper backend calls, and the artifact reads clearly as a design reference (FR-008).
+- [ ] T031 Final full `specs/021-html-prototype/quickstart.md` walkthrough: confirm the Done/exit criteria — no console errors, no 404 for prototype assets, no AgentKeeper backend calls, and the artifact reads clearly as a non-shipping design reference with its label visible on the entry page and every tab (FR-008, SC-006).
 
 ---
 
@@ -146,12 +151,12 @@ Standalone browser prototype — all files live under `web/dashboard/` (entry pa
 - **Setup (Phase 1)**: No dependencies — start immediately.
 - **Foundational (Phase 2)**: Depends on Setup — **BLOCKS all user stories** (app cannot mount without `components.jsx` + `tweaks-panel.jsx`).
 - **User Stories (Phase 3–5)**: All depend on Foundational.
-- **Polish (Phase 6)**: Depends on US2 + US3 page work being complete.
+- **Polish (Phase 6)**: Depends on US2 + US3 page work being complete. Within Polish, the page-group consistency checks (T029, T029a, T029b) and the accessibility pass (T030) are parallel; **T029c (styles.css) runs after** T029/T029a/T029b because it consolidates their shared-CSS deltas into the single global stylesheet. The final walkthrough (T031) runs last.
 
 ### User Story Dependencies & priority/dependency note
 
 - **US2 (P1)** and **US3 (P2)** each depend only on Foundational and are independent of each other → they can run **in parallel** (US2 creates `clients/sessions/audit.jsx`; US3 creates the 5 supporting pages).
-- **US1 (P1)** is the *integration* story. Its implementation tasks (T006, T007) depend only on Foundational, but its **execute-verification** task (T008 — "navigate every tab") cannot fully PASS until the pages from **US2 and US3** exist. This is an intentional, documented **priority/dependency inversion** (a P1 acceptance depends on a P2 deliverable) caused by the single-mount app + the spec assigning the supporting pages to US3. It is a DAG (no cycle): `Setup → Foundational → {US2 pages ∥ US3 pages} → T008 (US1 final pass) → Polish`.
+- **US1 (P1)** is the *integration* story. Its implementation tasks (T006, T007) depend only on Foundational, but its **execute-verification** task (T008 — the **integration gate**, "navigate every tab") cannot fully PASS until the pages from **US2 and US3** exist. This is an intentional, documented **priority/dependency inversion** (a P1 acceptance depends on P2 deliverables) caused by the single-mount app + the spec assigning the supporting pages to US3 — it is deliberate, not an oversight (also documented in plan.md §"Phasing & Dependency Notes"). It is a DAG (no cycle): `Setup → Foundational → {US2 pages ∥ US3 pages} → T008 (US1 integration gate) → {T029 ∥ T029a ∥ T029b ∥ T030} → T029c → T031`.
 
 ### Within Each User Story
 
@@ -164,7 +169,7 @@ Standalone browser prototype — all files live under `web/dashboard/` (entry pa
 - T003 ∥ T004 (different shared files).
 - Page-creation across stories: T010 ∥ T013 ∥ T016 ∥ T023 ∥ T024 ∥ T025 ∥ T026 ∥ T027 (all different files; after Foundational).
 - US3 supporting pages T023–T027 are fully parallel.
-- Polish T029 ∥ T030.
+- Polish T029 ∥ T029a ∥ T029b ∥ T030 (all different files). NOT parallel: T029c runs after T029/T029a/T029b (it owns the single global `styles.css`).
 - NOT parallel: tasks editing the same file (e.g. T010→T011→T012 on `clients.jsx`; T013→T014→T015 on `sessions.jsx`; T016→T017→T018→T019→T020 on `audit.jsx`).
 
 ## Parallel Example: Foundational + first page wave
@@ -216,6 +221,7 @@ The MVP is **Foundational + US3 supporting pages + US1 navigation** → a comple
 | SC-003 | T012 |
 | SC-004 | T018 |
 | SC-005 | T019 |
+| SC-006 | T006, T031 |
 
 ## Notes
 

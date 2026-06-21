@@ -120,3 +120,18 @@ web/dashboard/
 | No structured logs/metrics/traces (Principle V observability) | No production runtime exists to observe; the prototype only renders UI on mock data. | Adding telemetry to a throwaway browser mock has no operational consumer. |
 | Not Kubernetes-deployable | Opened directly in a browser as a design reference; the production SPA (#33) owns deployment. | Containerizing/serving the mock would imply it is a shipping artifact, contradicting FR-008. |
 | Third-party libraries via public CDN (no vendoring/SRI-pinned local copy beyond existing hashes) | Matches the pre-existing prototype approach and keeps it a single openable file set; SRI hashes already pin versions. | Vendoring a bundler/`node_modules` reintroduces the build step the prototype was created to avoid. |
+
+## Phasing & Dependency Notes
+
+### Intentional priority/dependency inversion (US1 integration gate)
+
+The prototype mounts as a **single React app**: `app.jsx` renders the whole shell and routes to every tab, so the experience cannot be walked end-to-end until *all* tab pages exist. This produces a deliberate inversion that `/speckit-analyze` correctly flags and which is documented here so it reads as intentional, not an oversight:
+
+- **US1 (P1)** owns the *integration* acceptance — "navigate every tab on mock data with no dead-ends" (`tasks.md` **T008**, the **integration gate**).
+- That gate can only PASS once the **US2** signature-tab pages (`clients/sessions/audit.jsx`) and the **US3 (P2)** supporting pages (`overview/roles/secrets/environments/provider.jsx`) exist.
+- So a **P1** acceptance task (T008) depends on **P2** deliverables (US3 pages). This is the lowest-churn resolution: we keep priorities as-is (US1 = the reviewer's full-walkthrough value; US3 = completeness) rather than reshuffling, because the single-mount architecture makes the integration pass naturally last regardless of label.
+- The ordering is a **DAG with no cycle**: `Setup → Foundational → {US2 pages ∥ US3 pages} → T008 (US1 integration gate) → {T029 ∥ T029a ∥ T029b ∥ T030} → T029c → T031`. See `tasks.md` §"Dependencies & Execution Order" for the per-task detail.
+
+### Verification is prototype-appropriate (manual/browser)
+
+Consistent with the Constitution Check above and Complexity Tracking, **all** acceptance and success criteria for this feature — including the new **SC-006** (the artifact visibly labels itself a non-shipping design reference on the entry page and every tab) — are validated by the **manual, browser-based** walkthrough in `quickstart.md`, not by an automated Go/JS test harness. The Go constitution's automated-test, Testcontainers, toolchain, and runtime-observability standards do **not** apply to this build-free, mock-data browser artifact; they are carved out explicitly (not silently ignored) in the Constitution Check table and Complexity Tracking. SC-006 specifically is exercised by tasks **T006** (label present and persists across tabs) and **T031** (final walkthrough confirms it reads clearly as a design reference).
