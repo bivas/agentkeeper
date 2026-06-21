@@ -1,1 +1,275 @@
 package audit
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func writeAuditFile(t *testing.T, dir, date string, seq int, lines ...string) string {
+	t.Helper()
+	name := fmt.Sprintf("audit-%s-%04d.jsonl", date, seq)
+	path := filepath.Join(dir, name)
+	content := strings.Join(lines, "\n")
+	if content != "" {
+		content += "\n"
+	}
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o640))
+	return path
+}
+
+func sampleEvent() Event {
+	return Event{
+		ID:            "evt-001",
+		Timestamp:     time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC),
+		SchemaVersion: "1.0",
+		Action:        "secret.read",
+		Actor: Actor{
+			ID:   "actor-1",
+			Type: ActorTypeAgent,
+			Name: "AgentOne",
+		},
+		Target: Target{
+			ID:   "target-1",
+			Type: TargetTypeSecret,
+			Name: "SecretOne",
+		},
+		Result:        Result{Status: ResultStatusSuccess},
+		Source:        Source{Service: "secret-broker", Instance: "pod-1"},
+		CorrelationID: "corr-abc",
+	}
+}
+
+func eventLine(t *testing.T, e Event) string {
+	t.Helper()
+	data, err := json.Marshal(e)
+	require.NoError(t, err)
+	return string(data)
+}
+
+// T007: candidate-file selection, filter predicate, in-window check, large lines.
+func TestCandidateFiles_PrunesByUTCDate(t *testing.T) {
+	dir := t.TempDir()
+
+	writeAuditFile(t, dir, "20260614", 1, `{}`)
+	writeAuditFile(t, dir, "20260615", 1, `{}`)
+	writeAuditFile(t, dir, "20260616", 1, `{}`)
+	writeAuditFile(t, dir, "20260617", 1, `{}`)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "other.txt"), []byte("x"), 0o640))
+
+	start := time.Date(2026, 6, 15, 10, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 6, 16, 23, 59, 59, 0, time.UTC)
+
+	files, err := candidateFiles(dir, start, end)
+	require.NoError(t, err)
+
+	names := make([]string, len(files))
+	for i, f := range files {
+		names[i] = filepath.Base(f)
+	}
+	assert.Equal(t, []string{
+		"audit-20260615-0001.jsonl",
+		"audit-20260616-0001.jsonl",
+	}, names)
+}
+
+func TestEventInWindow_InclusiveBounds(t *testing.T) {
+	start := time.Date(2026, 6, 15, 10, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 6, 15, 18, 0, 0, 0, time.UTC)
+
+	assert.True(t, eventInWindow(Event{Timestamp: start}, start, end))
+	assert.True(t, eventInWindow(Event{Timestamp: end}, start, end))
+	assert.False(t, eventInWindow(Event{Timestamp: start.Add(-time.Nanosecond)}, start, end))
+	assert.False(t, eventInWindow(Event{Timestamp: end.Add(time.Nanosecond)}, start, end))
+}
+
+func TestMatchesFilters_ANDSemantics(t *testing.T) {
+	base := sampleEvent()
+	start := base.Timestamp.Add(-time.Hour)
+	end := base.Timestamp.Add(time.Hour)
+
+	t.Run("empty filters match", func(t *testing.T) {
+		q := Query{Start: start, End: end}
+		assert.True(t, matchesFilters(q, base))
+	})
+
+	filterCases := []struct {
+		name   string
+		mutate func(*Query)
+		event  Event
+		match  bool
+	}{
+		{
+			name:   "actor type match",
+			mutate: func(q *Query) { q.ActorType = ActorTypeAgent },
+			event:  base,
+			match:  true,
+		},
+		{
+			name:   "actor type exclude",
+			mutate: func(q *Query) { q.ActorType = ActorTypeClient },
+			event:  base,
+			match:  false,
+		},
+		{
+			name:   "actor id match",
+			mutate: func(q *Query) { q.ActorID = "actor-1" },
+			event:  base,
+			match:  true,
+		},
+		{
+			name:   "actor id exclude",
+			mutate: func(q *Query) { q.ActorID = "other" },
+			event:  base,
+			match:  false,
+		},
+		{
+			name:   "actor name match",
+			mutate: func(q *Query) { q.ActorName = "AgentOne" },
+			event:  base,
+			match:  true,
+		},
+		{
+			name:   "actor name exclude",
+			mutate: func(q *Query) { q.ActorName = "Other" },
+			event:  base,
+			match:  false,
+		},
+		{
+			name:   "action match",
+			mutate: func(q *Query) { q.Action = "secret.read" },
+			event:  base,
+			match:  true,
+		},
+		{
+			name:   "action exclude",
+			mutate: func(q *Query) { q.Action = "secret.write" },
+			event:  base,
+			match:  false,
+		},
+		{
+			name:   "target type match",
+			mutate: func(q *Query) { q.TargetType = TargetTypeSecret },
+			event:  base,
+			match:  true,
+		},
+		{
+			name:   "target type exclude",
+			mutate: func(q *Query) { q.TargetType = TargetTypeClient },
+			event:  base,
+			match:  false,
+		},
+		{
+			name:   "target id match",
+			mutate: func(q *Query) { q.TargetID = "target-1" },
+			event:  base,
+			match:  true,
+		},
+		{
+			name:   "target id exclude",
+			mutate: func(q *Query) { q.TargetID = "other" },
+			event:  base,
+			match:  false,
+		},
+		{
+			name:   "target name match",
+			mutate: func(q *Query) { q.TargetName = "SecretOne" },
+			event:  base,
+			match:  true,
+		},
+		{
+			name:   "target name exclude",
+			mutate: func(q *Query) { q.TargetName = "Other" },
+			event:  base,
+			match:  false,
+		},
+		{
+			name:   "result status match",
+			mutate: func(q *Query) { q.ResultStatus = ResultStatusSuccess },
+			event:  base,
+			match:  true,
+		},
+		{
+			name:   "result status exclude",
+			mutate: func(q *Query) { q.ResultStatus = ResultStatusDenied },
+			event:  base,
+			match:  false,
+		},
+		{
+			name:   "correlation id match",
+			mutate: func(q *Query) { q.CorrelationID = "corr-abc" },
+			event:  base,
+			match:  true,
+		},
+		{
+			name:   "correlation id exclude",
+			mutate: func(q *Query) { q.CorrelationID = "other" },
+			event:  base,
+			match:  false,
+		},
+		{
+			name:   "source service match",
+			mutate: func(q *Query) { q.SourceService = "secret-broker" },
+			event:  base,
+			match:  true,
+		},
+		{
+			name:   "source service exclude",
+			mutate: func(q *Query) { q.SourceService = "other" },
+			event:  base,
+			match:  false,
+		},
+	}
+
+	for _, tc := range filterCases {
+		t.Run(tc.name, func(t *testing.T) {
+			q := Query{Start: start, End: end}
+			tc.mutate(&q)
+			assert.Equal(t, tc.match, matchesFilters(q, tc.event))
+		})
+	}
+
+	t.Run("multiple filters AND", func(t *testing.T) {
+		q := Query{
+			Start:         start,
+			End:           end,
+			ActorType:     ActorTypeAgent,
+			Action:        "secret.read",
+			SourceService: "secret-broker",
+		}
+		assert.True(t, matchesFilters(q, base))
+
+		q.ActorType = ActorTypeClient
+		assert.False(t, matchesFilters(q, base))
+	})
+}
+
+func TestReadLineFromFile_LargeEventLine(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "large.jsonl")
+
+	padding := strings.Repeat("x", 1024*1024)
+	line := fmt.Sprintf(`{"id":"large","timestamp":"2026-06-15T12:00:00Z","schemaVersion":"1.0","action":"secret.read","actor":{"id":"a","type":"agent"},"target":{"id":"t","type":"secret"},"result":{"status":"success"},"source":{"service":"s"},"metadata":{"pad":"%s"}}`, padding)
+
+	require.NoError(t, os.WriteFile(path, []byte(line+"\n"), 0o640))
+
+	f, err := os.Open(path)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = f.Close() })
+
+	reader := newLargeLineReader(f)
+	got, err := readLine(reader)
+	require.NoError(t, err)
+	assert.GreaterOrEqual(t, len(got), 1024*1024)
+
+	var ev Event
+	require.NoError(t, json.Unmarshal(got, &ev))
+	assert.Equal(t, "large", ev.ID)
+}

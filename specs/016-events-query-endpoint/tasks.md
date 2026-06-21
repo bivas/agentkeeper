@@ -54,17 +54,17 @@ bounded-heap infra, telemetry). These are required by ALL user stories.
 
 ### Tests (write first, must FAIL)
 
-- [ ] T005 Unit tests for `Query.Validate()` in `pkg/audit/query_test.go`: missing range → `ErrTimeRangeRequired`; `start>end` → `ErrInvalidTimeRange`; window > 7d → `ErrWindowTooLarge`; both cursor+after_id → `ErrConflictingCursor`; page-size clamp (0→50, 600→500) (FR-003, FR-004, FR-008). (No `[P]`: shares `query_test.go` with T006 — run before T006.)
-- [ ] T006 Unit tests for cursor codec in `pkg/audit/query_test.go`: `encodeCursor`/`decodeCursor` round-trip; malformed/empty/bad-timestamp token → `ErrInvalidCursor`; composite `less()` total order incl. equal-timestamp id tiebreak (FR-005, edge case). (No `[P]`: shares `query_test.go` with T005 — run after T005.)
-- [ ] T007 [P] Unit tests for candidate-file selection + filter predicate + in-window check in `pkg/audit/filescan_test.go`: filename UTC-date pruning to `[floor(start),ceil(end)]`; each of the 11 filters matches/excludes; AND semantics; `[Start,End]` timestamp bound; ~1 MiB line is read without truncation (FR-002, FR-004, research D6/D7).
+- [X] T005 Unit tests for `Query.Validate()` in `pkg/audit/query_test.go`: missing range → `ErrTimeRangeRequired`; `start>end` → `ErrInvalidTimeRange`; window > 7d → `ErrWindowTooLarge`; both cursor+after_id → `ErrConflictingCursor`; page-size clamp (0→50, 600→500) (FR-003, FR-004, FR-008). (No `[P]`: shares `query_test.go` with T006 — run before T006.)
+- [X] T006 Unit tests for cursor codec in `pkg/audit/query_test.go`: `encodeCursor`/`decodeCursor` round-trip; malformed/empty/bad-timestamp token → `ErrInvalidCursor`; composite `less()` total order incl. equal-timestamp id tiebreak (FR-005, edge case). (No `[P]`: shares `query_test.go` with T005 — run after T005.)
+- [X] T007 [P] Unit tests for candidate-file selection + filter predicate + in-window check in `pkg/audit/filescan_test.go`: filename UTC-date pruning to `[floor(start),ceil(end)]`; each of the 11 filters matches/excludes; AND semantics; `[Start,End]` timestamp bound; ~1 MiB line is read without truncation (FR-002, FR-004, research D6/D7).
 
 ### Implementation
 
-- [ ] T008 Implement `Query`, `EventPage`, `PageItem`, constants (`DefaultPageSize=50`, `MaxPageSize=500`, `MaxQueryWindow=7*24h`), typed errors, and `Query.Validate()` (with page-size clamp) + `Query.Forward()` in `pkg/audit/query.go` (FR-002, FR-003, FR-004, FR-008).
-- [ ] T009 Implement the opaque cursor codec `encodeCursor`/`decodeCursor` and composite `less()` comparison in `pkg/audit/query.go` (research D4; FR-005, FR-006, FR-007).
-- [ ] T010 Define the `Querier` interface in `pkg/audit/query.go` per `contracts/query-engine.md` (FR-012/FR-127 replaceable seam).
-- [ ] T011 Implement `FileScanQuerier` scaffold in `pkg/audit/filescan.go`: `NewFileScanQuerier(dir, logger)`, candidate-file selection by filename date, line streaming via `bufio.Reader` sized for ~1 MiB events, JSON decode, the 11-filter predicate, and `[Start,End]` window check (FR-002, FR-004, research D6/D7).
-- [ ] T012 Add query observability scaffolding in `pkg/audit/filescan.go`: OTel instruments (`audit_query_total`, `audit_query_duration_seconds`, `audit_query_results`, `audit_query_files_scanned`), a `FileScanQuerier.Query` span, and zap events (`audit.query.completed` / `.rejected` / `.error`); honor `ctx` cancellation (plan §Observability; constitution §V).
+- [X] T008 Implement `Query`, `EventPage`, `PageItem`, constants (`DefaultPageSize=50`, `MaxPageSize=500`, `MaxQueryWindow=7*24h`), typed errors, and `Query.Validate()` (with page-size clamp) + `Query.Forward()` in `pkg/audit/query.go` (FR-002, FR-003, FR-004, FR-008).
+- [X] T009 Implement the opaque cursor codec `encodeCursor`/`decodeCursor` and composite `less()` comparison in `pkg/audit/query.go` (research D4; FR-005, FR-006, FR-007).
+- [X] T010 Define the `Querier` interface in `pkg/audit/query.go` per `contracts/query-engine.md` (FR-012/FR-127 replaceable seam).
+- [X] T011 Implement `FileScanQuerier` scaffold in `pkg/audit/filescan.go`: `NewFileScanQuerier(dir, logger)`, candidate-file selection by filename date, line streaming via `bufio.Reader` sized for ~1 MiB events, JSON decode, the 11-filter predicate, and `[Start,End]` window check (FR-002, FR-004, research D6/D7).
+- [X] T012 Add query observability scaffolding in `pkg/audit/filescan.go`: OTel instruments (`audit_query_total`, `audit_query_duration_seconds`, `audit_query_results`, `audit_query_files_scanned`), a `FileScanQuerier.Query` span, and zap events (`audit.query.completed` / `.rejected` / `.error`); honor `ctx` cancellation (plan §Observability; constitution §V).
 
 **Checkpoint**: Domain validates, cursors round-trip, and the engine can scan + filter +
 window-bound events. Ordering/paging modes are added per story next.

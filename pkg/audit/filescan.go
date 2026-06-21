@@ -1,2 +1,354 @@
-// Package audit provides a file-scan implementation of audit event queries.
 package audit
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
+	"go.uber.org/zap"
+)
+
+const maxScanTokenSize = 2 * 1024 * 1024 // ~1 MiB events with headroom
+
+var auditFilePattern = regexp.MustCompile(`^audit-(\d{8})-\d{4}\.jsonl$`)
+
+// FileScanQuerier scans append-only JSON Lines audit files.
+type FileScanQuerier struct {
+	dir    string
+	logger *zap.Logger
+	tracer trace.Tracer
+
+	queryTotal         metric.Int64Counter
+	queryDuration      metric.Float64Histogram
+	queryResults       metric.Int64Histogram
+	queryFilesScanned  metric.Int64Histogram
+}
+
+var _ Querier = (*FileScanQuerier)(nil)
+
+// NewFileScanQuerier returns a Querier that reads audit files from dir.
+func NewFileScanQuerier(dir string, logger *zap.Logger) (*FileScanQuerier, error) {
+	if logger == nil {
+		logger = zap.NewNop()
+	}
+
+	q := &FileScanQuerier{
+		dir:    dir,
+		logger: logger,
+		tracer: otel.Tracer(tracerName),
+	}
+
+	if err := q.initMetrics(); err != nil {
+		return nil, fmt.Errorf("initializing query metrics: %w", err)
+	}
+
+	return q, nil
+}
+
+func (fsq *FileScanQuerier) initMetrics() error {
+	meter := otel.Meter(meterName)
+
+	var err error
+	fsq.queryTotal, err = meter.Int64Counter("audit_query_total",
+		metric.WithDescription("Total audit queries executed"),
+		metric.WithUnit("{query}"))
+	if err != nil {
+		return err
+	}
+
+	fsq.queryDuration, err = meter.Float64Histogram("audit_query_duration_seconds",
+		metric.WithDescription("End-to-end audit query latency"),
+		metric.WithUnit("s"))
+	if err != nil {
+		return err
+	}
+
+	fsq.queryResults, err = meter.Int64Histogram("audit_query_results",
+		metric.WithDescription("Number of events returned per query"),
+		metric.WithUnit("{event}"))
+	if err != nil {
+		return err
+	}
+
+	fsq.queryFilesScanned, err = meter.Int64Histogram("audit_query_files_scanned",
+		metric.WithDescription("Candidate audit files scanned per query"),
+		metric.WithUnit("{file}"))
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// Query scans audit files for events matching q. Paging modes are added in later phases.
+func (fsq *FileScanQuerier) Query(ctx context.Context, q Query) (EventPage, error) {
+	start := time.Now()
+	mode := "backward"
+	if q.Forward() {
+		mode = "forward"
+	}
+
+	ctx, span := fsq.tracer.Start(ctx, "FileScanQuerier.Query",
+		trace.WithAttributes(
+			attribute.String("query.mode", mode),
+		))
+	defer span.End()
+
+	if err := q.Validate(); err != nil {
+		fsq.recordRejected(ctx, mode, err)
+		return EventPage{}, err
+	}
+
+	files, err := candidateFiles(fsq.dir, q.Start, q.End)
+	if err != nil {
+		fsq.recordError(ctx, mode, err)
+		return EventPage{}, err
+	}
+
+	var matchCount int64
+	for _, path := range files {
+		if err := ctx.Err(); err != nil {
+			fsq.recordError(ctx, mode, err)
+			return EventPage{}, err
+		}
+
+		n, err := fsq.scanFile(ctx, q, path)
+		if err != nil {
+			fsq.recordError(ctx, mode, err)
+			return EventPage{}, err
+		}
+		matchCount += int64(n)
+	}
+
+	elapsed := time.Since(start)
+	page := EventPage{
+		Items:     nil,
+		ElapsedMS: elapsed.Milliseconds(),
+	}
+
+	fsq.recordCompleted(ctx, mode, q, len(files), matchCount, elapsed)
+	span.SetAttributes(
+		attribute.Int("query.files_scanned", len(files)),
+		attribute.Int64("query.results", matchCount),
+	)
+
+	return page, nil
+}
+
+func (fsq *FileScanQuerier) scanFile(ctx context.Context, q Query, path string) (int, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, fmt.Errorf("opening audit file %s: %w", filepath.Base(path), err)
+	}
+	defer func() { _ = f.Close() }()
+
+	reader := newLargeLineReader(f)
+	matches := 0
+
+	for {
+		if err := ctx.Err(); err != nil {
+			return matches, err
+		}
+
+		line, err := readLine(reader)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return matches, fmt.Errorf("reading audit file %s: %w", filepath.Base(path), err)
+		}
+
+		var event Event
+		if err := json.Unmarshal(line, &event); err != nil {
+			return matches, fmt.Errorf("decoding event in %s: %w", filepath.Base(path), err)
+		}
+
+		if !eventInWindow(event, q.Start, q.End) {
+			continue
+		}
+		if !matchesFilters(q, event) {
+			continue
+		}
+		matches++
+	}
+
+	return matches, nil
+}
+
+func (fsq *FileScanQuerier) recordRejected(ctx context.Context, mode string, err error) {
+	fsq.queryTotal.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("status", "rejected"),
+		attribute.String("mode", mode),
+	))
+	fsq.logger.Warn("audit.query.rejected", zap.Error(err))
+}
+
+func (fsq *FileScanQuerier) recordError(ctx context.Context, mode string, err error) {
+	fsq.queryTotal.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("status", "error"),
+		attribute.String("mode", mode),
+	))
+	fsq.logger.Error("audit.query.error", zap.Error(err))
+}
+
+func (fsq *FileScanQuerier) recordCompleted(ctx context.Context, mode string, q Query, files int, results int64, elapsed time.Duration) {
+	fsq.queryTotal.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("status", "ok"),
+		attribute.String("mode", mode),
+	))
+	fsq.queryDuration.Record(ctx, elapsed.Seconds())
+	fsq.queryResults.Record(ctx, results)
+	fsq.queryFilesScanned.Record(ctx, int64(files))
+
+	fsq.logger.Info("audit.query.completed",
+		zap.String("mode", mode),
+		zap.Time("start", q.Start),
+		zap.Time("end", q.End),
+		zap.Int("filter_count", countActiveFilters(q)),
+		zap.Int("files_scanned", files),
+		zap.Int64("result_count", results),
+		zap.Int64("elapsed_ms", elapsed.Milliseconds()),
+	)
+}
+
+func countActiveFilters(q Query) int {
+	n := 0
+	if q.ActorType != "" {
+		n++
+	}
+	if q.ActorID != "" {
+		n++
+	}
+	if q.ActorName != "" {
+		n++
+	}
+	if q.Action != "" {
+		n++
+	}
+	if q.TargetType != "" {
+		n++
+	}
+	if q.TargetID != "" {
+		n++
+	}
+	if q.TargetName != "" {
+		n++
+	}
+	if q.ResultStatus != "" {
+		n++
+	}
+	if q.CorrelationID != "" {
+		n++
+	}
+	if q.SourceService != "" {
+		n++
+	}
+	return n
+}
+
+func candidateFiles(dir string, start, end time.Time) ([]string, error) {
+	startDate := utcDate(start)
+	endDate := utcDate(end)
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("reading audit dir: %w", err)
+	}
+
+	var files []string
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+
+		matches := auditFilePattern.FindStringSubmatch(entry.Name())
+		if matches == nil {
+			continue
+		}
+
+		fileDate := matches[1]
+		if fileDate < startDate || fileDate > endDate {
+			continue
+		}
+
+		files = append(files, filepath.Join(dir, entry.Name()))
+	}
+
+	return files, nil
+}
+
+func utcDate(t time.Time) string {
+	return t.UTC().Format("20060102")
+}
+
+func eventInWindow(e Event, start, end time.Time) bool {
+	ts := e.Timestamp.UTC()
+	return !ts.Before(start.UTC()) && !ts.After(end.UTC())
+}
+
+func matchesFilters(q Query, e Event) bool {
+	if q.ActorType != "" && e.Actor.Type != q.ActorType {
+		return false
+	}
+	if q.ActorID != "" && e.Actor.ID != q.ActorID {
+		return false
+	}
+	if q.ActorName != "" && e.Actor.Name != q.ActorName {
+		return false
+	}
+	if q.Action != "" && e.Action != q.Action {
+		return false
+	}
+	if q.TargetType != "" && e.Target.Type != q.TargetType {
+		return false
+	}
+	if q.TargetID != "" && e.Target.ID != q.TargetID {
+		return false
+	}
+	if q.TargetName != "" && e.Target.Name != q.TargetName {
+		return false
+	}
+	if q.ResultStatus != "" && e.Result.Status != q.ResultStatus {
+		return false
+	}
+	if q.CorrelationID != "" && e.CorrelationID != q.CorrelationID {
+		return false
+	}
+	if q.SourceService != "" && e.Source.Service != q.SourceService {
+		return false
+	}
+	return true
+}
+
+func newLargeLineReader(r io.Reader) *bufio.Reader {
+	return bufio.NewReaderSize(r, maxScanTokenSize)
+}
+
+func readLine(r *bufio.Reader) ([]byte, error) {
+	line, err := r.ReadBytes('\n')
+	if err != nil {
+		if err == io.EOF && len(line) > 0 {
+			return bytesTrimNewline(line), nil
+		}
+		return nil, err
+	}
+	return bytesTrimNewline(line), nil
+}
+
+func bytesTrimNewline(b []byte) []byte {
+	return []byte(strings.TrimSuffix(string(b), "\n"))
+}
