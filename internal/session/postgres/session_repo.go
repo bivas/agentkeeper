@@ -138,7 +138,31 @@ func (r *SessionRepository) RevokeByClient(ctx context.Context, clientID uuid.UU
 
 // RevokeByID revokes a single session by primary key.
 func (r *SessionRepository) RevokeByID(ctx context.Context, id uuid.UUID) (*domain.Session, error) {
-	return nil, domain.ErrNotFound
+	var s *domain.Session
+	err := r.inst.observe(ctx, "UPDATE", "sessions", func(ctx context.Context) error {
+		row := r.pool.QueryRow(ctx,
+			`UPDATE sessions SET status = 'revoked', revoked_at = now()
+			 WHERE id = $1 AND status <> 'revoked'
+			 RETURNING id, client_id, token_hash, status, created_at, expires_at, last_activity_at, revoked_at`,
+			id,
+		)
+		session, scanErr := scanSession(row)
+		if scanErr == nil {
+			s = session
+			return nil
+		}
+		if !errors.Is(scanErr, domain.ErrNotFound) {
+			return fmt.Errorf("revoke session by id: %w", scanErr)
+		}
+
+		existing, getErr := r.GetByID(ctx, id)
+		if getErr != nil {
+			return getErr
+		}
+		s = existing
+		return nil
+	})
+	return s, err
 }
 
 // SweepExpired marks active sessions past their expiry as expired, returning

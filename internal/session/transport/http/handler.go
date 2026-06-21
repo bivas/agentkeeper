@@ -256,6 +256,34 @@ func (h *Handler) GetSession(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+type revokeSessionResponse struct {
+	SessionID string `json:"sessionId"`
+	Status    string `json:"status"`
+}
+
+// RevokeSession revokes the session identified by sessionId in the URL path.
+func (h *Handler) RevokeSession(w http.ResponseWriter, r *http.Request) {
+	sessionIDStr := chi.URLParam(r, "sessionId")
+	sessionID, err := uuid.Parse(sessionIDStr)
+	if err != nil {
+		writeServiceError(w, domain.NewValidationError(domain.FieldError{
+			Field: "sessionId", Message: "must be a valid UUID",
+		}))
+		return
+	}
+
+	session, err := h.sessions.Revoke(r.Context(), sessionID)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, revokeSessionResponse{
+		SessionID: session.ID.String(),
+		Status:    string(session.Status),
+	})
+}
+
 type createCredentialRequest struct {
 	ClientID  string `json:"clientId"`
 	CreatedBy string `json:"createdBy,omitempty"`

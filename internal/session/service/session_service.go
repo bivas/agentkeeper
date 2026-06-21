@@ -537,14 +537,78 @@ func (s *SessionServiceImpl) RevokeByClient(ctx context.Context, clientID uuid.U
 		zap.String("client_id", clientID.String()),
 		zap.Int("revoked_count", count),
 	)
-	s.revokeCounter.Add(ctx, 1)
+	s.revokeCounter.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("scope", "client"),
+		attribute.String("result", "success"),
+	))
 
 	return count, nil
 }
 
 // Revoke revokes a single session by ID.
 func (s *SessionServiceImpl) Revoke(ctx context.Context, sessionID uuid.UUID) (*domain.Session, error) {
-	return nil, domain.ErrNotFound
+	ctx, span := s.tracer.Start(ctx, "session.revoke_by_id", trace.WithAttributes(attribute.String("session_id", sessionID.String())))
+	defer span.End()
+
+	wasAlreadyRevoked := false
+	existing, err := s.sessions.GetByID(ctx, sessionID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			s.revokeCounter.Add(ctx, 1, metric.WithAttributes(
+				attribute.String("scope", "session"),
+				attribute.String("result", "not_found"),
+			))
+			s.logger.Info("session.revoke.not_found",
+				zap.String("session_id", sessionID.String()),
+			)
+			return nil, domain.ErrNotFound
+		}
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "session lookup failed")
+		return nil, err
+	}
+	if existing.Status == domain.SessionStatusRevoked {
+		wasAlreadyRevoked = true
+	}
+
+	session, err := s.sessions.RevokeByID(ctx, sessionID)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "session revoke failed")
+		return nil, err
+	}
+
+	s.cache.InvalidateByClient(session.ClientID)
+
+	operator := domain.OperatorFromContext(ctx)
+	metadata := map[string]string{
+		"client_id": session.ClientID.String(),
+	}
+	if wasAlreadyRevoked {
+		metadata["idempotent"] = "true"
+	}
+
+	s.audit.Emit(ctx, domain.AuditEvent{
+		Action:     "session.revoke",
+		ActorID:    operator.ID,
+		ActorType:  operator.Type,
+		TargetID:   sessionID.String(),
+		TargetType: "session",
+		Result:     "success",
+		Metadata:   metadata,
+	})
+
+	s.logger.Info("session.revoke.success",
+		zap.String("session_id", sessionID.String()),
+		zap.String("client_id", session.ClientID.String()),
+		zap.Bool("idempotent", wasAlreadyRevoked),
+	)
+	s.revokeCounter.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("scope", "session"),
+		attribute.String("result", "success"),
+	))
+
+	return session, nil
 }
 
 // Get loads a session by ID from persistent storage.
