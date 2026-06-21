@@ -1,6 +1,21 @@
 package audit
 
-import "time"
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
+	"go.uber.org/zap"
+)
 
 // RetentionConfig is the retention policy for the audit storage directory.
 type RetentionConfig struct {
@@ -40,5 +55,217 @@ type CurrentFileProvider interface {
 	CurrentFile() string
 }
 
-// TODO(T004): add compile-time assertion after FileWriter.CurrentFile() lands:
-// var _ CurrentFileProvider = (*FileWriter)(nil)
+type auditFile struct {
+	name string
+	date time.Time
+	seq  int
+	size int64
+}
+
+// Cleaner runs scheduled retention sweeps over an audit storage directory.
+type Cleaner struct {
+	dir       string
+	cfg       RetentionConfig
+	protected CurrentFileProvider
+	logger    *zap.Logger
+	now       func() time.Time
+
+	stop     chan struct{}
+	stopOnce sync.Once
+
+	filesDeleted    metric.Int64Counter
+	bytesDeleted    metric.Int64Counter
+	retentionErrors metric.Int64Counter
+	sweepDuration   metric.Float64Histogram
+	storageBytes    metric.Int64Gauge
+}
+
+// NewCleaner builds a Cleaner. dir is the audit output directory; protected
+// supplies the open-file name to skip; logger is required.
+func NewCleaner(dir string, cfg RetentionConfig, protected CurrentFileProvider, logger *zap.Logger) (*Cleaner, error) {
+	if dir == "" {
+		return nil, errors.New("audit.NewCleaner: dir is required")
+	}
+	if logger == nil {
+		return nil, errors.New("audit.NewCleaner: logger is required")
+	}
+	if protected == nil {
+		return nil, errors.New("audit.NewCleaner: protected CurrentFileProvider is required")
+	}
+
+	cfg.Validate()
+
+	c := &Cleaner{
+		dir:       dir,
+		cfg:       cfg,
+		protected: protected,
+		logger:    logger,
+		now:       func() time.Time { return time.Now().UTC() },
+		stop:      make(chan struct{}),
+	}
+
+	if err := c.initMetrics(); err != nil {
+		return nil, fmt.Errorf("initializing retention metrics: %w", err)
+	}
+
+	return c, nil
+}
+
+func (c *Cleaner) initMetrics() error {
+	meter := otel.Meter(meterName)
+
+	var err error
+	c.filesDeleted, err = meter.Int64Counter("audit_files_deleted_total",
+		metric.WithDescription("Total audit files deleted by retention sweeps"),
+		metric.WithUnit("{file}"))
+	if err != nil {
+		return err
+	}
+
+	c.bytesDeleted, err = meter.Int64Counter("audit_bytes_deleted_total",
+		metric.WithDescription("Total audit bytes freed by retention sweeps"),
+		metric.WithUnit("By"))
+	if err != nil {
+		return err
+	}
+
+	c.retentionErrors, err = meter.Int64Counter("audit_retention_errors_total",
+		metric.WithDescription("Total retention sweep deletion errors"),
+		metric.WithUnit("{error}"))
+	if err != nil {
+		return err
+	}
+
+	c.sweepDuration, err = meter.Float64Histogram("audit_retention_sweep_duration_seconds",
+		metric.WithDescription("Wall time of retention sweeps"),
+		metric.WithUnit("s"))
+	if err != nil {
+		return err
+	}
+
+	c.storageBytes, err = meter.Int64Gauge("audit_storage_bytes",
+		metric.WithDescription("Total audit bytes on disk after a sweep"),
+		metric.WithUnit("By"))
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// Start launches the background sweep loop. The ticker loop body lands in T018.
+func (c *Cleaner) Start(ctx context.Context) {
+	// TODO(T018): launch ticker loop running sweep inline (no overlap, recover guard).
+	_ = ctx
+}
+
+// Stop signals the loop to exit; safe to call once, idempotent.
+func (c *Cleaner) Stop() {
+	c.stopOnce.Do(func() {
+		close(c.stop)
+	})
+}
+
+func (c *Cleaner) sweep(ctx context.Context) error {
+	// TODO(T012/T015): age and size passes in Phase 3/4.
+	_ = ctx
+	return nil
+}
+
+func parseAuditFile(name string) (time.Time, int, bool) {
+	if !strings.HasPrefix(name, filePrefix) || !strings.HasSuffix(name, fileExtension) {
+		return time.Time{}, 0, false
+	}
+
+	middle := strings.TrimSuffix(strings.TrimPrefix(name, filePrefix), fileExtension)
+	parts := strings.Split(middle, "-")
+	if len(parts) != 2 {
+		return time.Time{}, 0, false
+	}
+
+	dateStr, seqStr := parts[0], parts[1]
+	if len(dateStr) != 8 {
+		return time.Time{}, 0, false
+	}
+
+	date, err := time.Parse("20060102", dateStr)
+	if err != nil {
+		return time.Time{}, 0, false
+	}
+
+	seq, err := strconv.Atoi(seqStr)
+	if err != nil || seq < 0 {
+		return time.Time{}, 0, false
+	}
+
+	return date.UTC(), seq, true
+}
+
+func (c *Cleaner) listAuditFiles() ([]auditFile, int64, error) {
+	entries, err := os.ReadDir(c.dir)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	var files []auditFile
+	var total int64
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+
+		name := entry.Name()
+		date, seq, ok := parseAuditFile(name)
+		if !ok {
+			continue
+		}
+
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+
+		size := info.Size()
+		files = append(files, auditFile{
+			name: name,
+			date: date,
+			seq:  seq,
+			size: size,
+		})
+		total += size
+	}
+
+	return files, total, nil
+}
+
+// deleteAndObserve removes one audit file, emitting logs and metrics. Returns true when
+// the file was deleted. On os.Remove failure it logs ERROR, increments the error counter,
+// and returns false without panicking.
+func (c *Cleaner) deleteAndObserve(ctx context.Context, f auditFile, reason string, remaining *int64) bool {
+	if f.name == c.protected.CurrentFile() {
+		c.logger.Debug("audit.retention.skipped_open_file", zap.String("file", f.name))
+		return false
+	}
+
+	path := filepath.Join(c.dir, f.name)
+	if err := os.Remove(path); err != nil {
+		c.logger.Error("audit.retention.delete_failed",
+			zap.String("file", f.name),
+			zap.Error(err),
+		)
+		c.retentionErrors.Add(ctx, 1)
+		return false
+	}
+
+	*remaining -= f.size
+	c.logger.Info("audit.retention.deleted",
+		zap.String("file", f.name),
+		zap.String("date_partition", f.date.Format("20060102")),
+		zap.String("reason", reason),
+		zap.Int64("bytes_deleted", f.size),
+		zap.Int64("remaining_bytes", *remaining),
+	)
+	c.filesDeleted.Add(ctx, 1, metric.WithAttributes(attribute.String("reason", reason)))
+	c.bytesDeleted.Add(ctx, f.size)
+	return true
+}
