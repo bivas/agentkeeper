@@ -162,11 +162,18 @@ populated in the emitted record (not dropped between command and record).
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T040a [P] Add the optional `operator` config block — `operator.name_header` (default `X-Agentkeeper-Operator-Name`) and `operator.email_header` (default `X-Agentkeeper-Operator-Email`) — to the **client-admin** config samples: `deploy/client-admin-config.yaml` and `deploy/kustomize/client-admin/base/configmap.yaml` (keys documented; defaults explicit).
-- [ ] T040b [P] Add the same optional `operator` config block (`operator.name_header` / `operator.email_header`, same documented defaults) to the **session-manager** config samples: `deploy/session-manager-config.yaml` and `deploy/kustomize/session-manager/base/configmap.yaml`.
-- [ ] T041 [P] Run `quickstart.md` validation scenarios 1–3 + the config-override check.
-- [ ] T042 Cross-check all FR-001…FR-009 and SC-001…SC-004 against the implementation (use the Requirement Traceability table in `plan.md`); confirm `pkg/audit` is unchanged (FR-009).
-- [ ] T043 Run full validation gates: `make fmt` → `make lint` → `make test-unit` → `make test-system` → `make vulncheck`; all green.
+- [X] T040a [P] Add the optional `operator` config block — `operator.name_header` (default `X-Agentkeeper-Operator-Name`) and `operator.email_header` (default `X-Agentkeeper-Operator-Email`) — to the **client-admin** config samples: `deploy/client-admin-config.yaml` and `deploy/kustomize/client-admin/base/configmap.yaml` (keys documented; defaults explicit).
+- [X] T040b [P] Add the same optional `operator` config block (`operator.name_header` / `operator.email_header`, same documented defaults) to the **session-manager** config samples: `deploy/session-manager-config.yaml` and `deploy/kustomize/session-manager/base/configmap.yaml`.
+- [X] T041 [P] Run `quickstart.md` validation scenarios 1–3 + the config-override check.
+- [X] T042 Cross-check all FR-001…FR-009 and SC-001…SC-004 against the implementation (use the Requirement Traceability table in `plan.md`); confirm `pkg/audit` is unchanged (FR-009).
+- [X] T043 Run full validation gates: `make fmt` → `make lint` → `make test-unit` → `make test-system` → `make vulncheck`; all green.
+
+**Phase 6 completion notes (2026-06-21)**:
+
+- **T040a/T040b**: Added documented `operator` blocks with explicit defaults to all four deploy samples; env override keys noted in comments.
+- **T041**: Scenarios 1–3 validated via system tests `TestUS1_OperatorAttribution`, `TestUS2_SystemDefaultAttribution`, `TestUS3_OperatorNameThreaded` (all PASS). Config-override check validated via `TestLoadConfig_OperatorEnvOverrides` in both `cmd/*/config_test.go` (PASS). Manual curl quickstart not re-run (covered by equivalent system tests).
+- **T042**: FR-001…FR-008 traced to implemented middleware/config/attribution/emitter/service sites per `plan.md` Requirement Traceability table. FR-009 confirmed: `pkg/audit` has zero diff on this branch. SC-001…SC-003 covered by dedicated system tests; SC-004 (api-key create/revoke operator attribution) covered by `apikey_service_test.go` operator cases.
+- **T043**: `make fmt`, `make lint`, `make test-unit`, `make test-system` — all green. `make vulncheck` reports 7 pre-existing indirect-dep vulnerabilities (`golang.org/x/net`, `golang.org/x/crypto`, `go-jose`) unrelated to this feature — PASS-with-caveat.
 
 ---
 

@@ -688,7 +688,7 @@ func TestSessionService_OperatorNameThreadedToAuditRecord(t *testing.T) {
 	id1, id2 := uuid.New(), uuid.New()
 
 	sessionRepo := &mockSessionRepo{
-		revokeByClientFn: func(_ context.Context, id uuid.UUID) ([]uuid.UUID, error) {
+		revokeByClientFn: func(_ context.Context, _ uuid.UUID) ([]uuid.UUID, error) {
 			return []uuid.UUID{id1, id2}, nil
 		},
 	}
@@ -714,7 +714,7 @@ func TestSessionService_SystemNameEmptyInAuditRecord(t *testing.T) {
 	id1, id2 := uuid.New(), uuid.New()
 
 	sessionRepo := &mockSessionRepo{
-		revokeByClientFn: func(_ context.Context, id uuid.UUID) ([]uuid.UUID, error) {
+		revokeByClientFn: func(_ context.Context, _ uuid.UUID) ([]uuid.UUID, error) {
 			return []uuid.UUID{id1, id2}, nil
 		},
 	}
