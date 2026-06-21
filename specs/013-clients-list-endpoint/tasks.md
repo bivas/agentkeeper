@@ -81,14 +81,14 @@ Single Go module (`github.com/bivas/agentkeeper`), `client-admin` layered layout
 
 ### Tests for User Story 2 (write FIRST; ensure they FAIL) ⚠️
 
-- [ ] T015 [P] [US2] Handler unit tests in `internal/admin/transport/http/handler_test.go`: repeated `?status=active&status=suspended` parsed into `Statuses`, invalid `status` value → 400 `validation_failed`, absent `status` → no constraint.
-- [ ] T016 [P] [US2] Repository system test (`//go:build system`) in `internal/admin/postgres/client_repo_test.go`: single-status filter returns only that status; multi-status returns the union; an **absent status filter returns clients of all statuses, including `deleted`** (FR-005 default); combined with paging stays consistent.
-- [ ] T017 [P] [US2] End-to-end system test (`//go:build system`) in `tests/system/us2_list_clients_status_test.go`: seed clients in different statuses, filter by one status then by multiple, assert only matching clients returned (SC-002).
+- [X] T015 [P] [US2] Handler unit tests in `internal/admin/transport/http/handler_test.go`: repeated `?status=active&status=suspended` parsed into `Statuses`, invalid `status` value → 400 `validation_failed`, absent `status` → no constraint.
+- [X] T016 [P] [US2] Repository system test (`//go:build system`) in `internal/admin/postgres/client_repo_test.go`: single-status filter returns only that status; multi-status returns the union; an **absent status filter returns clients of all statuses, including `deleted`** (FR-005 default); combined with paging stays consistent.
+- [X] T017 [P] [US2] End-to-end system test (`//go:build system`) in `tests/system/us2_list_clients_status_test.go`: seed clients in different statuses, filter by one status then by multiple, assert only matching clients returned (SC-002).
 
 ### Implementation for User Story 2
 
-- [ ] T018 [US2] Add `status` parsing to `ListClients` in `internal/admin/transport/http/handler.go`: read repeated `r.URL.Query()["status"]`, validate each via `domain.IsValidClientStatus`, populate `ListClientsQuery.Statuses`, 400 on invalid (depends on T014).
-- [ ] T019 [US2] Extend `ClientRepository.List` in `internal/admin/postgres/client_repo.go` to add `status = ANY($n)` to the WHERE clause when `q.Statuses` is non-empty (depends on T013a).
+- [X] T018 [US2] Add `status` parsing to `ListClients` in `internal/admin/transport/http/handler.go`: read repeated `r.URL.Query()["status"]`, validate each via `domain.IsValidClientStatus`, populate `ListClientsQuery.Statuses`, 400 on invalid (depends on T014).
+- [X] T019 [US2] Extend `ClientRepository.List` in `internal/admin/postgres/client_repo.go` to add `status = ANY($n)` to the WHERE clause when `q.Statuses` is non-empty (depends on T013a).
 
 **Checkpoint**: US1 + US2 both work independently.
 

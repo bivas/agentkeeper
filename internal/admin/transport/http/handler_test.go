@@ -1172,6 +1172,58 @@ func TestHandler_ListClients_CursorAndOffsetBothSuppliedReturns400(t *testing.T)
 	assert.Equal(t, http.StatusBadRequest, rr.Code)
 }
 
+// --- US2: ListClients status filter handler tests (T015) ---
+
+func TestHandler_ListClients_StatusFilterMultiple(t *testing.T) {
+	h := newTestHandler()
+	var gotStatuses []domain.ClientStatus
+	h.clients = &mockClientService{
+		ListFunc: func(_ context.Context, q domain.ListClientsQuery) (*domain.ClientPage, error) {
+			gotStatuses = q.Statuses
+			return &domain.ClientPage{Clients: []domain.ClientProfile{}}, nil
+		},
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/clients?status=active&status=suspended", nil)
+	rr := httptest.NewRecorder()
+	h.ListClients(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+	require.Len(t, gotStatuses, 2)
+	assert.Equal(t, domain.ClientStatusActive, gotStatuses[0])
+	assert.Equal(t, domain.ClientStatusSuspended, gotStatuses[1])
+}
+
+func TestHandler_ListClients_InvalidStatusReturns400(t *testing.T) {
+	h := newTestHandler()
+	req := httptest.NewRequest(http.MethodGet, "/v1/clients?status=invalid", nil)
+	rr := httptest.NewRecorder()
+	h.ListClients(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+	var resp errorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "validation_failed", resp.Error)
+}
+
+func TestHandler_ListClients_NoStatusFilter(t *testing.T) {
+	h := newTestHandler()
+	var gotStatuses []domain.ClientStatus
+	h.clients = &mockClientService{
+		ListFunc: func(_ context.Context, q domain.ListClientsQuery) (*domain.ClientPage, error) {
+			gotStatuses = q.Statuses
+			return &domain.ClientPage{Clients: []domain.ClientProfile{}}, nil
+		},
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/clients", nil)
+	rr := httptest.NewRecorder()
+	h.ListClients(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+	assert.Empty(t, gotStatuses)
+}
+
 func TestHandler_CheckAuthorization_ServiceError(t *testing.T) {
 	h := newTestHandler()
 	h.authz = &mockAuthorizationService{

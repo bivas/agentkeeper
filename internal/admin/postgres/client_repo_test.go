@@ -416,6 +416,149 @@ func TestClientRepository_List_KeysetBoundedWork(t *testing.T) {
 	assert.LessOrEqual(t, maxRows, limit, "subsequent keyset query should scan at most pageSize+1 rows")
 }
 
+func setClientStatus(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, status domain.ClientStatus) {
+	t.Helper()
+	_, err := pool.Exec(context.Background(), `UPDATE clients SET status = $1 WHERE id = $2`, string(status), id)
+	require.NoError(t, err)
+}
+
+func seedClientsWithStatuses(t *testing.T, repo *adminpg.ClientRepository, pool *pgxpool.Pool, statuses []domain.ClientStatus) []domain.Client {
+	t.Helper()
+	ctx := context.Background()
+	clients := make([]domain.Client, 0, len(statuses))
+	for i, status := range statuses {
+		client := &domain.Client{
+			ID:          uuid.New(),
+			DisplayName: fmt.Sprintf("status-client-%d-%s", i, status),
+			Status:      domain.ClientStatusActive,
+		}
+		require.NoError(t, repo.Create(ctx, client))
+		if status != domain.ClientStatusActive {
+			setClientStatus(t, pool, client.ID, status)
+			client.Status = status
+		}
+		clients = append(clients, *client)
+	}
+	return clients
+}
+
+func TestClientRepository_List_StatusFilterSingle(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newClientRepo(t, pool)
+	ctx := context.Background()
+
+	seedClientsWithStatuses(t, repo, pool, []domain.ClientStatus{
+		domain.ClientStatusActive,
+		domain.ClientStatusSuspended,
+		domain.ClientStatusDeleted,
+	})
+
+	page, err := repo.List(ctx, domain.ListClientsQuery{
+		PageSize: 10,
+		Statuses: []domain.ClientStatus{domain.ClientStatusActive},
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, page.Clients)
+	for _, profile := range page.Clients {
+		assert.Equal(t, domain.ClientStatusActive, profile.Client.Status)
+	}
+}
+
+func TestClientRepository_List_StatusFilterMultiple(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newClientRepo(t, pool)
+	ctx := context.Background()
+
+	seeded := seedClientsWithStatuses(t, repo, pool, []domain.ClientStatus{
+		domain.ClientStatusActive,
+		domain.ClientStatusSuspended,
+		domain.ClientStatusDeleted,
+	})
+
+	page, err := repo.List(ctx, domain.ListClientsQuery{
+		PageSize: 10,
+		Statuses: []domain.ClientStatus{domain.ClientStatusActive, domain.ClientStatusSuspended},
+	})
+	require.NoError(t, err)
+	require.Len(t, page.Clients, 2)
+
+	got := make(map[uuid.UUID]bool)
+	for _, profile := range page.Clients {
+		got[profile.Client.ID] = true
+		assert.Contains(t, []domain.ClientStatus{domain.ClientStatusActive, domain.ClientStatusSuspended}, profile.Client.Status)
+	}
+	for _, c := range seeded {
+		if c.Status == domain.ClientStatusActive || c.Status == domain.ClientStatusSuspended {
+			assert.True(t, got[c.ID], "expected client %s with status %s", c.ID, c.Status)
+		}
+	}
+}
+
+func TestClientRepository_List_NoStatusFilterIncludesDeleted(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newClientRepo(t, pool)
+	ctx := context.Background()
+
+	seeded := seedClientsWithStatuses(t, repo, pool, []domain.ClientStatus{
+		domain.ClientStatusActive,
+		domain.ClientStatusSuspended,
+		domain.ClientStatusDeleted,
+	})
+
+	page, err := repo.List(ctx, domain.ListClientsQuery{PageSize: 10})
+	require.NoError(t, err)
+	require.Len(t, page.Clients, len(seeded))
+
+	got := make(map[uuid.UUID]domain.ClientStatus)
+	for _, profile := range page.Clients {
+		got[profile.Client.ID] = profile.Client.Status
+	}
+	for _, c := range seeded {
+		assert.Equal(t, c.Status, got[c.ID])
+	}
+}
+
+func TestClientRepository_List_StatusFilterWithPaging(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newClientRepo(t, pool)
+	ctx := context.Background()
+
+	var statuses []domain.ClientStatus
+	for i := 0; i < 8; i++ {
+		statuses = append(statuses, domain.ClientStatusActive)
+	}
+	for i := 0; i < 4; i++ {
+		statuses = append(statuses, domain.ClientStatusSuspended)
+	}
+	seedClientsWithStatuses(t, repo, pool, statuses)
+
+	pageSize := 3
+	seen := make(map[uuid.UUID]bool)
+	var cursor *domain.ClientCursor
+
+	for pageNum := 0; pageNum < 10; pageNum++ {
+		page, err := repo.List(ctx, domain.ListClientsQuery{
+			PageSize: pageSize,
+			Cursor:   cursor,
+			Statuses: []domain.ClientStatus{domain.ClientStatusActive},
+		})
+		require.NoError(t, err)
+
+		for _, profile := range page.Clients {
+			assert.Equal(t, domain.ClientStatusActive, profile.Client.Status)
+			assert.False(t, seen[profile.Client.ID], "duplicate on page %d", pageNum)
+			seen[profile.Client.ID] = true
+		}
+
+		if page.NextCursor == nil {
+			break
+		}
+		cursor = page.NextCursor
+	}
+
+	assert.Len(t, seen, 8, "all active clients should appear exactly once across pages")
+}
+
 func maxActualRowsFromExplain(t *testing.T, pool *pgxpool.Pool, ctx context.Context, query string, args ...any) int {
 	t.Helper()
 	rows, err := pool.Query(ctx, query, args...)

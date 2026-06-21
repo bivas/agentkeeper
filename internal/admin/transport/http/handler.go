@@ -155,6 +155,17 @@ func (h *Handler) ListClients(w http.ResponseWriter, r *http.Request) {
 		listQuery.Offset = &offset
 	}
 
+	if statusParams := q["status"]; len(statusParams) > 0 {
+		for _, s := range statusParams {
+			status := domain.ClientStatus(s)
+			if !domain.IsValidClientStatus(status) {
+				writeError(w, http.StatusBadRequest, "validation_failed", "invalid status")
+				return
+			}
+			listQuery.Statuses = append(listQuery.Statuses, status)
+		}
+	}
+
 	page, err := h.clients.List(r.Context(), listQuery)
 	if err != nil {
 		writeServiceError(w, err)

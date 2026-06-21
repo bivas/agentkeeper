@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -103,29 +104,49 @@ func (r *ClientRepository) List(ctx context.Context, q domain.ListClientsQuery) 
 
 	var rows []domain.Client
 	err := r.inst.observe(ctx, "SELECT", "clients", func(ctx context.Context) error {
-		var query string
+		var query strings.Builder
 		var args []any
+		argIdx := 1
+
+		var where []string
+
+		if len(q.Statuses) > 0 {
+			statuses := make([]string, len(q.Statuses))
+			for i, s := range q.Statuses {
+				statuses[i] = string(s)
+			}
+			where = append(where, fmt.Sprintf("status = ANY($%d)", argIdx))
+			args = append(args, statuses)
+			argIdx++
+		}
 
 		if q.Cursor != nil {
-			query = `SELECT id, display_name, status, metadata, created_at, updated_at, deleted_at
-			         FROM clients
-			         WHERE (created_at, id) > ($1, $2)
-			         ORDER BY created_at ASC, id ASC
-			         LIMIT $3`
-			args = []any{q.Cursor.CreatedAt, q.Cursor.ID, limit}
+			where = append(where, fmt.Sprintf("(created_at, id) > ($%d, $%d)", argIdx, argIdx+1))
+			args = append(args, q.Cursor.CreatedAt, q.Cursor.ID)
+			argIdx += 2
+		}
+
+		query.WriteString(`SELECT id, display_name, status, metadata, created_at, updated_at, deleted_at
+		         FROM clients`)
+		if len(where) > 0 {
+			query.WriteString(" WHERE ")
+			query.WriteString(strings.Join(where, " AND "))
+		}
+		query.WriteString(" ORDER BY created_at ASC, id ASC")
+
+		if q.Cursor != nil {
+			fmt.Fprintf(&query, " LIMIT $%d", argIdx)
+			args = append(args, limit)
 		} else {
 			offset := 0
 			if q.Offset != nil {
 				offset = *q.Offset
 			}
-			query = `SELECT id, display_name, status, metadata, created_at, updated_at, deleted_at
-			         FROM clients
-			         ORDER BY created_at ASC, id ASC
-			         LIMIT $1 OFFSET $2`
-			args = []any{limit, offset}
+			fmt.Fprintf(&query, " LIMIT $%d OFFSET $%d", argIdx, argIdx+1)
+			args = append(args, limit, offset)
 		}
 
-		result, err := r.pool.Query(ctx, query, args...)
+		result, err := r.pool.Query(ctx, query.String(), args...)
 		if err != nil {
 			return fmt.Errorf("list clients: %w", err)
 		}
