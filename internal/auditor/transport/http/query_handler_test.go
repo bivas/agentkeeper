@@ -169,12 +169,12 @@ func TestHandleQuery_ForwardAfterID_Ascending(t *testing.T) {
 			return audit.EventPage{
 				Items: []audit.Event{
 					{ID: "evt-old", Timestamp: ts1, SchemaVersion: "1.0", Action: "a.read",
-						Actor: audit.Actor{ID: "a", Type: audit.ActorTypeAgent},
+						Actor:  audit.Actor{ID: "a", Type: audit.ActorTypeAgent},
 						Target: audit.Target{ID: "t", Type: audit.TargetTypeSecret},
 						Result: audit.Result{Status: audit.ResultStatusSuccess},
 						Source: audit.Source{Service: "svc"}},
 					{ID: "evt-new", Timestamp: ts2, SchemaVersion: "1.0", Action: "a.read",
-						Actor: audit.Actor{ID: "a", Type: audit.ActorTypeAgent},
+						Actor:  audit.Actor{ID: "a", Type: audit.ActorTypeAgent},
 						Target: audit.Target{ID: "t", Type: audit.TargetTypeSecret},
 						Result: audit.Result{Status: audit.ResultStatusSuccess},
 						Source: audit.Source{Service: "svc"}},
@@ -271,18 +271,18 @@ func TestHandleQuery_AllFilterParamsMapped(t *testing.T) {
 
 	handler := transporthttp.NewHandler(healthyMock(), mockQ, zap.NewNop())
 	params := url.Values{
-		"start":           {"2026-06-14T00:00:00Z"},
-		"end":             {"2026-06-21T00:00:00Z"},
-		"actor_type":      {"agent"},
-		"actor_id":        {"actor-1"},
-		"actor_name":      {"AgentOne"},
-		"action":          {"secret.read"},
-		"target_type":     {"secret"},
-		"target_id":       {"target-1"},
-		"target_name":     {"SecretOne"},
-		"result_status":   {"success"},
-		"correlation_id":  {"corr-abc"},
-		"source_service":  {"secret-broker"},
+		"start":          {"2026-06-14T00:00:00Z"},
+		"end":            {"2026-06-21T00:00:00Z"},
+		"actor_type":     {"agent"},
+		"actor_id":       {"actor-1"},
+		"actor_name":     {"AgentOne"},
+		"action":         {"secret.read"},
+		"target_type":    {"secret"},
+		"target_id":      {"target-1"},
+		"target_name":    {"SecretOne"},
+		"result_status":  {"success"},
+		"correlation_id": {"corr-abc"},
+		"source_service": {"secret-broker"},
 	}
 	req := httptest.NewRequest(http.MethodGet, queryURL(params), nil)
 	rec := httptest.NewRecorder()

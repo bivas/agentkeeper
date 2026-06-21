@@ -589,21 +589,21 @@ func us3FilterEvents(base time.Time) []Event {
 	return []Event{
 		{
 			ID: "evt-alpha", Timestamp: base, SchemaVersion: "1.0", Action: "secret.read",
-			Actor: Actor{ID: "actor-1", Type: ActorTypeAgent, Name: "AgentOne"},
+			Actor:  Actor{ID: "actor-1", Type: ActorTypeAgent, Name: "AgentOne"},
 			Target: Target{ID: "target-1", Type: TargetTypeSecret, Name: "SecretOne"},
 			Result: Result{Status: ResultStatusSuccess}, Source: Source{Service: "broker-a"},
 			CorrelationID: "corr-group-a",
 		},
 		{
 			ID: "evt-beta", Timestamp: base.Add(time.Minute), SchemaVersion: "1.0", Action: "session.create",
-			Actor: Actor{ID: "actor-2", Type: ActorTypeClient, Name: "ClientTwo"},
+			Actor:  Actor{ID: "actor-2", Type: ActorTypeClient, Name: "ClientTwo"},
 			Target: Target{ID: "target-2", Type: TargetTypeClient, Name: "ClientTwo"},
 			Result: Result{Status: ResultStatusDenied}, Source: Source{Service: "broker-b"},
 			CorrelationID: "corr-group-a",
 		},
 		{
 			ID: "evt-gamma", Timestamp: base.Add(2 * time.Minute), SchemaVersion: "1.0", Action: "secret.write",
-			Actor: Actor{ID: "actor-3", Type: ActorTypeAgent, Name: "AgentThree"},
+			Actor:  Actor{ID: "actor-3", Type: ActorTypeAgent, Name: "AgentThree"},
 			Target: Target{ID: "target-3", Type: TargetTypeSecret, Name: "SecretThree"},
 			Result: Result{Status: ResultStatusSuccess}, Source: Source{Service: "broker-a"},
 			CorrelationID: "corr-group-b",
@@ -620,10 +620,10 @@ func TestFileScanQuerier_US3_IndividualFilters(t *testing.T) {
 	querier := newTestQuerier(t, dir)
 
 	filterCases := []struct {
-		name     string
-		query    Query
-		wantIDs  []string
-		exclude  string
+		name    string
+		query   Query
+		wantIDs []string
+		exclude string
 	}{
 		{
 			name:    "actor_type",

@@ -30,10 +30,10 @@ type FileScanQuerier struct {
 	logger *zap.Logger
 	tracer trace.Tracer
 
-	queryTotal         metric.Int64Counter
-	queryDuration      metric.Float64Histogram
-	queryResults       metric.Int64Histogram
-	queryFilesScanned  metric.Int64Histogram
+	queryTotal        metric.Int64Counter
+	queryDuration     metric.Float64Histogram
+	queryResults      metric.Int64Histogram
+	queryFilesScanned metric.Int64Histogram
 }
 
 var _ Querier = (*FileScanQuerier)(nil)

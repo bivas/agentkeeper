@@ -9,12 +9,14 @@ import (
 	"time"
 )
 
+// Default paging and window limits for event queries.
 const (
 	DefaultPageSize = 50
 	MaxPageSize     = 500
 	MaxQueryWindow  = 7 * 24 * time.Hour
 )
 
+// Query validation errors returned by Query.Validate and the cursor codec.
 var (
 	ErrTimeRangeRequired = errors.New("time range required")
 	ErrInvalidTimeRange  = errors.New("invalid time range")
@@ -27,8 +29,8 @@ var (
 type Query struct {
 	Start, End time.Time
 
-	ActorType, ActorID, ActorName string
-	Action                        string
+	ActorType, ActorID, ActorName    string
+	Action                           string
 	TargetType, TargetID, TargetName string
 	ResultStatus                     string
 	CorrelationID                    string

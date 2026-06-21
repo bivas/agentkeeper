@@ -152,10 +152,10 @@ events sharing that id.
 
 **Purpose**: Reconciliation, docs, and validation gates that span the feature.
 
-- [ ] T031 [P] FR-015: add a cross-reference note to `specs/001-client-auditor/spec.md` §201 stating that feature 016 (this feature) overturns the read-API exclusion (FR-128).
-- [ ] T032 [P] Update `docs/` if an auditor endpoint list exists, adding `GET /v1/events` (skip if no such doc).
-- [ ] T033 Run `quickstart.md` Scenarios 1–3 against a locally running auditor and confirm expected outputs.
-- [ ] T034 Run all constitution validation gates from repo root: `make fmt`, `make lint`, `make test`, `make test-system`, `make vulncheck`; fix any failures.
+- [X] T031 [P] FR-015: add a cross-reference note to `specs/001-client-auditor/spec.md` §201 stating that feature 016 (this feature) overturns the read-API exclusion (FR-128).
+- [X] T032 [P] Update `docs/` if an auditor endpoint list exists, adding `GET /v1/events` (skip if no such doc).
+- [X] T033 Run `quickstart.md` Scenarios 1–3 against a locally running auditor and confirm expected outputs.
+- [X] T034 Run all constitution validation gates from repo root: `make fmt`, `make lint`, `make test`, `make test-system`, `make vulncheck`; fix any failures.
 
 ---
 
