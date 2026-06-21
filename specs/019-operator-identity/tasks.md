@@ -29,8 +29,8 @@ system tests under `tests/system/`.
 
 **Purpose**: Confirm a green baseline and create the new package directory.
 
-- [ ] T001 Confirm baseline: run `make fmt lint test-unit` and record current green state (no code change).
-- [ ] T002 Create the new package directory `pkg/operator/` (empty, ready for foundational tasks).
+- [X] T001 Confirm baseline: run `make fmt lint test-unit` and record current green state (no code change).
+- [X] T002 Create the new package directory `pkg/operator/` (empty, ready for foundational tasks).
 
 ---
 
