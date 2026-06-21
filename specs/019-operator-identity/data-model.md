@@ -84,17 +84,19 @@ audit.Actor{ ID: evt.ActorID, Type: evt.ActorType, Name: evt.ActorName }
 
 ---
 
-## Entity: Identity Config (NEW — `cmd/*/config.go` `IdentityConfig`)
+## Entity: Operator Config (NEW — `cmd/*/config.go` `OperatorConfig`)
 
-Per-service config block making header names overridable (FR-002).
+Per-service config block making header names overridable (FR-002). Keyed
+`operator` to match the `pkg/operator` package and the `X-Agentkeeper-Operator-*`
+headers (single canonical name — see spec Clarifications 2026-06-21).
 
 | Field | mapstructure | Env | Default |
 |---|---|---|---|
-| `NameHeader` | `name_header` | `AGENTKEEPER_IDENTITY_NAME_HEADER` | `X-Agentkeeper-Operator-Name` |
-| `EmailHeader` | `email_header` | `AGENTKEEPER_IDENTITY_EMAIL_HEADER` | `X-Agentkeeper-Operator-Email` |
+| `NameHeader` | `name_header` | `AGENTKEEPER_OPERATOR_NAME_HEADER` | `X-Agentkeeper-Operator-Name` |
+| `EmailHeader` | `email_header` | `AGENTKEEPER_OPERATOR_EMAIL_HEADER` | `X-Agentkeeper-Operator-Email` |
 
-Added to each service's top-level `AppConfig` as `Identity IdentityConfig
-\`mapstructure:"identity"\``.
+Added to each service's top-level `AppConfig` as `Operator OperatorConfig
+\`mapstructure:"operator"\``.
 
 ---
 

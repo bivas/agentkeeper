@@ -8,6 +8,16 @@
 
 **Input**: GitHub issue #32 — `[client-admin + session-manager] Operator-identity header consumption + actor attribution` (Parent epic #16, PRD ref FR-014/FR-107, chunk 7.1/7.3, acceptance AC-01)
 
+## Clarifications
+
+### Session 2026-06-21
+
+Decisions recorded while applying the `/speckit-analyze` & `/speckit-review` remediation pass:
+
+- **Attribution scope wording (FR-007)**: "Attribution applies to every mutating action" was too broad — some flows are genuinely non-operator (client/agent-driven `session.create`/`refresh`/`validate`, broker-driven `mcp.identity.*` resolve, the background `session.expire` sweep). FR-007 is tightened to "every **operator-attributable** mutating action", and the **Attribution Scope** table in `plan.md` is the single authoritative emit-site list (Convert vs. Keep). Spec, plan, and tasks defer to that table.
+- **API-key endpoints are operator-attributable**: `apikey.created` / `apikey.revoked` (`POST`/`DELETE /v1/api-keys`) are operator-facing dashboard mutations that previously hardcoded `system`. They are converted to context-derived attribution even though they are broader than issue #32's originally enumerated sites, because leaving them would violate FR-007/SC-004 when an operator performs them. This is now reflected in the spec Assumptions so the spec scope matches the plan/tasks scope.
+- **Single consistent name — `operator`**: the feature mixed the package/concept noun `operator` (package `pkg/operator`, `OperatorIdentity` middleware, `X-Agentkeeper-Operator-*` headers, branch `019-operator-identity`) with a config block keyed `identity`. To remove the mismatch, **`operator` is the one canonical name**: the per-service config block is keyed `operator` (`operator.name_header` / `operator.email_header`), its struct is `OperatorConfig` on `AppConfig.Operator`, and its env overrides are `AGENTKEEPER_OPERATOR_NAME_HEADER` / `AGENTKEEPER_OPERATOR_EMAIL_HEADER`. The Go value type stays `operator.Identity` (idiomatic, no stutter) inside `pkg/operator`; only the previously-divergent config key changed. This is aligned across `plan.md`, `tasks.md`, `data-model.md`, `research.md`, `quickstart.md`, and the contracts.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Attribute mutating actions to the acting operator (Priority: P1)
@@ -73,7 +83,7 @@ The audit record produced by both services must include a dedicated operator/act
 - **FR-004**: When operator identity is absent (or effectively empty), mutating actions MUST attribute their audit event to the system by default.
 - **FR-005**: The services' audit command MUST carry an actor name, and the emitters MUST map that name into the emitted audit record's actor.
 - **FR-006**: Existing hardcoded actor-type values in the service layer MUST be replaced by attribution derived from request context.
-- **FR-007**: Attribution MUST apply consistently to every mutating action that emits an audit event in both services.
+- **FR-007**: Attribution MUST apply consistently to every **operator-attributable** mutating action that emits an audit event in both services. The authoritative list of operator-attributable emit sites — and the genuinely non-operator flows that intentionally retain their existing attribution (`session.create`/`session.refresh`/`session.validate`, `mcp.identity.*` resolve, and the `session.expire` sweep) — is the **Attribution Scope** table in `plan.md`.
 - **FR-008**: Identity extraction MUST be applied as part of standard request handling alongside the services' existing request middleware.
 - **FR-009**: The actor representation used MUST be the existing audit actor model (which already supports operator and system actor types); no change to that shared model is required.
 
@@ -98,5 +108,6 @@ The audit record produced by both services must include a dedicated operator/act
 - Identifying the operator by name and email is sufficient; no new identity/authentication system is introduced.
 - The shared audit actor model already supports operator and system actor types and needs no change.
 - "Mutating actions" are the existing operations in client-admin and session-manager that already emit audit events.
+- The **operator-attributable** mutating actions are client-admin's client create/delete, role assign/revoke, and path-rule grant/revoke, plus session-manager's session revoke and **API-key create/revoke** (`POST`/`DELETE /v1/api-keys`). API-key create/revoke are operator-facing dashboard mutations that previously hardcoded `system`; they are in scope here (beyond issue #32's originally enumerated sites) because FR-007 and SC-004 require operator attribution wherever an operator performs the action. Genuinely client/agent/automated flows (session create/refresh/validate, MCP identity resolve, the session-expiry sweep) are not operator-attributable and keep their existing attribution. The per-site decisions are enumerated in the **Attribution Scope** table in `plan.md`.
 - Default attribution when identity is absent is "system" per platform policy.
 - This feature modifies the existing `client-admin` and `session-manager` services and crosses both service boundaries; it introduces no new service or datastore.

@@ -86,8 +86,8 @@ matches across services for a paired action.
 Override the header names and confirm extraction follows config:
 
 ```bash
-AGENTKEEPER_IDENTITY_NAME_HEADER='X-Op-Name' \
-AGENTKEEPER_IDENTITY_EMAIL_HEADER='X-Op-Mail' \
+AGENTKEEPER_OPERATOR_NAME_HEADER='X-Op-Name' \
+AGENTKEEPER_OPERATOR_EMAIL_HEADER='X-Op-Mail' \
   ./bin/client-admin --config deploy/client-admin-config.yaml
 ```
 

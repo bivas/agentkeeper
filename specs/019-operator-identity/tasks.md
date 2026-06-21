@@ -61,10 +61,10 @@ name-mapping, per-service config, and the extraction middleware + wiring.
 
 ### Per-service config (FR-002 — research R3)
 
-- [ ] T011 [P] Extend `cmd/client-admin/config_test.go`: assert `identity.name_header`/`identity.email_header` defaults and env overrides (`AGENTKEEPER_IDENTITY_NAME_HEADER`/`_EMAIL_HEADER`). (Fail first.)
+- [ ] T011 [P] Extend `cmd/client-admin/config_test.go`: assert `operator.name_header`/`operator.email_header` defaults and env overrides (`AGENTKEEPER_OPERATOR_NAME_HEADER`/`_EMAIL_HEADER`). (Fail first.)
 - [ ] T012 [P] Extend `cmd/session-manager/config_test.go`: same assertions. (Fail first.)
-- [ ] T013 Add `IdentityConfig{NameHeader,EmailHeader}` + `Identity` field on `AppConfig` + defaults in `cmd/client-admin/config.go`. Make T011 pass.
-- [ ] T014 Add `IdentityConfig{NameHeader,EmailHeader}` + `Identity` field on `AppConfig` + defaults in `cmd/session-manager/config.go`. Make T012 pass.
+- [ ] T013 Add `OperatorConfig{NameHeader,EmailHeader}` + `Operator` field (`mapstructure:"operator"`) on `AppConfig` + defaults in `cmd/client-admin/config.go`. Make T011 pass.
+- [ ] T014 Add `OperatorConfig{NameHeader,EmailHeader}` + `Operator` field (`mapstructure:"operator"`) on `AppConfig` + defaults in `cmd/session-manager/config.go`. Make T012 pass.
 
 ### Extraction middleware + wiring (FR-001/FR-008 — research R5/R8)
 
@@ -72,8 +72,8 @@ name-mapping, per-service config, and the extraction middleware + wiring.
 - [ ] T016 [P] Extend `internal/session/transport/http/middleware_test.go`: same cases. (Fail first.)
 - [ ] T017 Implement `OperatorIdentity(nameHeader, emailHeader string) func(http.Handler) http.Handler` in `internal/admin/transport/http/middleware.go` (bounded-value guard; `operator.WithIdentity`; add `operator_present`/`operator_name` to the request log). Make T015 pass.
 - [ ] T018 Implement the same `OperatorIdentity` middleware in `internal/session/transport/http/middleware.go`. Make T016 pass.
-- [ ] T019 Thread header config into `internal/admin/transport/http/routes.go` `NewRouter` and register `OperatorIdentity` after `RequestID`; update `cmd/client-admin/main.go` to pass `cfg.Identity`.
-- [ ] T020 Thread header config into `internal/session/transport/http/routes.go` `NewRouter` and register `OperatorIdentity` after `RequestID`; update `cmd/session-manager/main.go` to pass `cfg.Identity`.
+- [ ] T019 Thread header config into `internal/admin/transport/http/routes.go` `NewRouter` and register `OperatorIdentity` after `RequestID`; update `cmd/client-admin/main.go` to pass `cfg.Operator`.
+- [ ] T020 Thread header config into `internal/session/transport/http/routes.go` `NewRouter` and register `OperatorIdentity` after `RequestID`; update `cmd/session-manager/main.go` to pass `cfg.Operator`.
 
 **Checkpoint**: shared mechanism compiles and is unit-tested; user stories can begin.
 
@@ -131,7 +131,7 @@ relevant Foundational/US1 file.
 
 ### Implementation for User Story 2
 
-- [ ] T034 [US2] Reconcile any failing absent-path assertion by adjusting the relevant `pkg/operator`/service/middleware code (expected: none — verification only). Make T030–T032 pass.
+- [ ] T034 [US2] Verify the absent-path tests (T030–T032) pass with **no production change** — the `system` default is already produced by the Foundational `Attribution()` helper (T004) and the US1 emit-site conversions (T026–T028), so US2 adds coverage only. Record the verification outcome. If (and only if) an assertion fails, the fix belongs in `pkg/operator` (the attribution default) or the already-converted service files (`internal/admin/service/client_service.go`, `internal/session/service/session_service.go`, `internal/session/service/apikey_service.go`) or the middleware (`internal/{admin,session}/transport/http/middleware.go`) — never in newly-introduced code.
 - [ ] T035 [US2] Run `tests/system/us2_system_default_test.go` green.
 
 **Checkpoint**: attribution correctly defaults to system; US1 and US2 both pass.
@@ -162,7 +162,8 @@ populated in the emitted record (not dropped between command and record).
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T040 [P] Update `deploy/` config samples / Kustomize configmaps for both services with the optional `identity.{name_header,email_header}` keys (documented defaults).
+- [ ] T040a [P] Add the optional `operator` config block — `operator.name_header` (default `X-Agentkeeper-Operator-Name`) and `operator.email_header` (default `X-Agentkeeper-Operator-Email`) — to the **client-admin** config samples: `deploy/client-admin-config.yaml` and `deploy/kustomize/client-admin/base/configmap.yaml` (keys documented; defaults explicit).
+- [ ] T040b [P] Add the same optional `operator` config block (`operator.name_header` / `operator.email_header`, same documented defaults) to the **session-manager** config samples: `deploy/session-manager-config.yaml` and `deploy/kustomize/session-manager/base/configmap.yaml`.
 - [ ] T041 [P] Run `quickstart.md` validation scenarios 1–3 + the config-override check.
 - [ ] T042 Cross-check all FR-001…FR-009 and SC-001…SC-004 against the implementation (use the Requirement Traceability table in `plan.md`); confirm `pkg/audit` is unchanged (FR-009).
 - [ ] T043 Run full validation gates: `make fmt` → `make lint` → `make test-unit` → `make test-system` → `make vulncheck`; all green.
@@ -208,7 +209,7 @@ sites. This is inherent to the feature and is called out explicitly here.
   service's routes+main — keep within-service serial.)
 - US1 tests T021/T022/T023 [P] (different files).
 - US2 tests T030/T031/T032 [P].
-- Polish T040/T041 [P].
+- Polish T040a/T040b/T041 [P] (different files: client-admin samples, session-manager samples, quickstart run).
 
 ---
 

@@ -151,14 +151,14 @@ internal/session/
     └── routes.go                        # MODIFY: NewRouter accepts header cfg; wire middleware
 
 cmd/client-admin/
-├── config.go                            # MODIFY: + IdentityConfig{NameHeader,EmailHeader} + defaults
+├── config.go                            # MODIFY: + OperatorConfig{NameHeader,EmailHeader} (mapstructure:"operator") + defaults
 ├── config_test.go                       # MODIFY: defaults + env override assertions
-└── main.go                              # MODIFY: pass cfg.Identity into NewRouter
+└── main.go                              # MODIFY: pass cfg.Operator into NewRouter
 
 cmd/session-manager/
-├── config.go                            # MODIFY: + IdentityConfig{NameHeader,EmailHeader} + defaults
+├── config.go                            # MODIFY: + OperatorConfig{NameHeader,EmailHeader} (mapstructure:"operator") + defaults
 ├── config_test.go                       # MODIFY: defaults + env override assertions
-└── main.go                              # MODIFY: pass cfg.Identity into NewRouter
+└── main.go                              # MODIFY: pass cfg.Operator into NewRouter
 
 tests/system/
 ├── us1_operator_attribution_test.go     # NEW: US1 — operator-present → operator + name (both services)
@@ -207,7 +207,7 @@ review notes in `tasks.md` for the explicit decomposition into per-service work.
 | Req | Component | Design Element |
 |---|---|---|
 | FR-001 | `transport/http/middleware.go` (both) | `OperatorIdentity` reads name+email headers into request context |
-| FR-002 | `cmd/*/config.go` `IdentityConfig` | `name_header` / `email_header` overridable; defaults `X-Agentkeeper-Operator-Name` / `-Email` |
+| FR-002 | `cmd/*/config.go` `OperatorConfig` (`mapstructure:"operator"`) | `operator.name_header` / `operator.email_header` overridable; defaults `X-Agentkeeper-Operator-Name` / `-Email` |
 | FR-003 | `pkg/operator/identity.go` `Attribution()` | Identity present → type=`operator`, name=Name, id=Name-or-Email |
 | FR-004 | `pkg/operator/identity.go` `Attribution()` | Identity absent/blank → type=`system` default |
 | FR-005 | `internal/*/domain/service.go` + `audit_emitter.go` | `AuditEvent.ActorName` added and mapped to `audit.Actor.Name` |
@@ -272,8 +272,8 @@ Per Constitution §I, each phase writes failing tests first, then implementation
 ### Phase 3: Config (both services)
 
 1. Write/extend `config_test.go` (both): default header names; env override
-   (`AGENTKEEPER_IDENTITY_NAME_HEADER` etc.).
-2. Add `IdentityConfig{NameHeader,EmailHeader}` to both `AppConfig` + defaults.
+   (`AGENTKEEPER_OPERATOR_NAME_HEADER` etc.).
+2. Add `OperatorConfig{NameHeader,EmailHeader}` (`mapstructure:"operator"`) to both `AppConfig` + defaults.
 
 ### Phase 4: Middleware extraction (both services)
 

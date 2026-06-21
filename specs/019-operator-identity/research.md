@@ -71,8 +71,10 @@ into the service call, so no signature changes are needed.
 
 **Decision**: Two headers, defaulting to `X-Agentkeeper-Operator-Name` and
 `X-Agentkeeper-Operator-Email`, each overridable per service via viper config
-keys `identity.name_header` / `identity.email_header` (env:
-`AGENTKEEPER_IDENTITY_NAME_HEADER`, `AGENTKEEPER_IDENTITY_EMAIL_HEADER`).
+keys `operator.name_header` / `operator.email_header` (env:
+`AGENTKEEPER_OPERATOR_NAME_HEADER`, `AGENTKEEPER_OPERATOR_EMAIL_HEADER`). The
+config block is keyed `operator` to match the `pkg/operator` package and the
+header names — one canonical name (see spec Clarifications 2026-06-21).
 
 **Rationale**:
 

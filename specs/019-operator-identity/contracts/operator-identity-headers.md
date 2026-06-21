@@ -26,20 +26,25 @@ attribution to `system`.
 
 ## Configuration
 
-Per-service viper block (defaults shown):
+Per-service viper block (defaults shown). The block is keyed `operator` to
+match the `pkg/operator` package, the `OperatorIdentity` middleware, and the
+`X-Agentkeeper-Operator-*` header names (single canonical name — see spec
+Clarifications 2026-06-21):
 
 ```yaml
-identity:
+operator:
   name_header: "X-Agentkeeper-Operator-Name"
   email_header: "X-Agentkeeper-Operator-Email"
 ```
+
+Bound to `AppConfig.Operator` of type `OperatorConfig` (`mapstructure:"operator"`).
 
 Environment overrides (existing `AGENTKEEPER_` prefix, `.`→`_` replacer):
 
 | Key | Env var | Default |
 |---|---|---|
-| `identity.name_header` | `AGENTKEEPER_IDENTITY_NAME_HEADER` | `X-Agentkeeper-Operator-Name` |
-| `identity.email_header` | `AGENTKEEPER_IDENTITY_EMAIL_HEADER` | `X-Agentkeeper-Operator-Email` |
+| `operator.name_header` | `AGENTKEEPER_OPERATOR_NAME_HEADER` | `X-Agentkeeper-Operator-Name` |
+| `operator.email_header` | `AGENTKEEPER_OPERATOR_EMAIL_HEADER` | `X-Agentkeeper-Operator-Email` |
 
 ## Middleware Behavior
 
