@@ -163,6 +163,11 @@ func (r *SessionRepository) SweepExpired(ctx context.Context) ([]uuid.UUID, erro
 	return ids, err
 }
 
+// List returns a paginated slice of sessions matching the filter.
+func (r *SessionRepository) List(ctx context.Context, filter domain.SessionFilter) (*domain.SessionPage, error) {
+	return nil, errors.New("not implemented")
+}
+
 func scanSession(row pgx.Row) (*domain.Session, error) {
 	var s domain.Session
 	var status string

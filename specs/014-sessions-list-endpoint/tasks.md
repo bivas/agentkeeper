@@ -40,12 +40,12 @@ gain `List`.
 
 **⚠️ CRITICAL**: No user story work can begin until this phase is complete.
 
-- [ ] T003 [P] Write unit tests for `SessionFilter.Validate()` — required `start`/`end` (FR-002), `end >= start`, window ≤ 7 days (FR-003), valid statuses (FR-005), `limit` within 1–200 (R7), aggregated field errors — in `internal/session/domain/session_list_test.go`
-- [ ] T004 Implement list constants (`DefaultPageSize=50`, `MaxPageSize=200`, `MaxListWindow=7*24h`), `SessionFilter`, `SessionCursor`, `SessionPage` types, and `SessionFilter.Validate()` per data-model.md in `internal/session/domain/session_list.go`
-- [ ] T005 [P] Add `List(ctx context.Context, filter SessionFilter) (*SessionPage, error)` to the `SessionRepository` interface in `internal/session/domain/repository.go`
-- [ ] T006 [P] Add `List(ctx context.Context, filter SessionFilter) (*SessionPage, error)` to the `SessionService` interface in `internal/session/domain/service.go`
-- [ ] T007 [P] Add a `List` method to `mockSessionRepo` (configurable return page/error) so the service test suite compiles, in `internal/session/service/session_service_test.go`
-- [ ] T008 [P] Add a `List` method to `mockSessionService` (configurable return page/error) so the handler test suite compiles, in `internal/session/transport/http/mock_test.go`
+- [X] T003 [P] Write unit tests for `SessionFilter.Validate()` — required `start`/`end` (FR-002), `end >= start`, window ≤ 7 days (FR-003), valid statuses (FR-005), `limit` within 1–200 (R7), aggregated field errors — in `internal/session/domain/session_list_test.go`
+- [X] T004 Implement list constants (`DefaultPageSize=50`, `MaxPageSize=200`, `MaxListWindow=7*24h`), `SessionFilter`, `SessionCursor`, `SessionPage` types, and `SessionFilter.Validate()` per data-model.md in `internal/session/domain/session_list.go`
+- [X] T005 [P] Add `List(ctx context.Context, filter SessionFilter) (*SessionPage, error)` to the `SessionRepository` interface in `internal/session/domain/repository.go`
+- [X] T006 [P] Add `List(ctx context.Context, filter SessionFilter) (*SessionPage, error)` to the `SessionService` interface in `internal/session/domain/service.go`
+- [X] T007 [P] Add a `List` method to `mockSessionRepo` (configurable return page/error) so the service test suite compiles, in `internal/session/service/session_service_test.go`
+- [X] T008 [P] Add a `List` method to `mockSessionService` (configurable return page/error) so the handler test suite compiles, in `internal/session/transport/http/mock_test.go`
 
 **Checkpoint**: Domain types, interfaces, and mocks ready. Per-story work can begin. (The real repository/service/handler implementations land in US1; the `cmd/session-manager` build goes green at the end of Phase 3.)
 

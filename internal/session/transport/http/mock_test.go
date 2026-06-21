@@ -16,6 +16,7 @@ type mockSessionService struct {
 	revokeByClientFn func(ctx context.Context, clientID uuid.UUID) (int, error)
 	getFn            func(ctx context.Context, sessionID uuid.UUID) (*domain.Session, error)
 	sweepExpiredFn   func(ctx context.Context) (int, error)
+	listFn           func(ctx context.Context, filter domain.SessionFilter) (*domain.SessionPage, error)
 }
 
 func (m *mockSessionService) Create(ctx context.Context, clientID uuid.UUID, secret string, ttl time.Duration) (*domain.Session, string, error) {
@@ -58,6 +59,13 @@ func (m *mockSessionService) SweepExpired(ctx context.Context) (int, error) {
 		return m.sweepExpiredFn(ctx)
 	}
 	return 0, nil
+}
+
+func (m *mockSessionService) List(ctx context.Context, filter domain.SessionFilter) (*domain.SessionPage, error) {
+	if m.listFn != nil {
+		return m.listFn(ctx, filter)
+	}
+	return nil, nil
 }
 
 type mockCredentialService struct {

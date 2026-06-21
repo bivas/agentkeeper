@@ -574,3 +574,8 @@ func (s *SessionServiceImpl) SweepExpired(ctx context.Context) (int, error) {
 
 	return n, nil
 }
+
+// List returns a paginated slice of sessions matching the filter.
+func (s *SessionServiceImpl) List(ctx context.Context, filter domain.SessionFilter) (*domain.SessionPage, error) {
+	return nil, errors.New("not implemented")
+}

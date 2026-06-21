@@ -16,6 +16,7 @@ type SessionRepository interface {
 	RefreshExpiry(ctx context.Context, id uuid.UUID, newExpiresAt time.Time) error
 	RevokeByClient(ctx context.Context, clientID uuid.UUID) ([]uuid.UUID, error)
 	SweepExpired(ctx context.Context) ([]uuid.UUID, error)
+	List(ctx context.Context, filter SessionFilter) (*SessionPage, error)
 }
 
 // CredentialRepository defines persistence operations for ClientCredential entities.
