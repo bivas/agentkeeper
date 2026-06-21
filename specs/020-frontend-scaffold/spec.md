@@ -8,6 +8,17 @@
 
 **Input**: GitHub issue #33 — `[web/dashboard] Frontend scaffold — Vite + React 19 + Mantine + Tailwind + tooling` (Parent epic #16, PRD ref FR-002/003/013/020–029, chunk 7.4)
 
+## Clarifications
+
+### Session 2026-06-21 (analyze/review remediation)
+
+Decisions recorded while applying `/speckit-analyze` and review findings for issue #33. Each keeps spec.md, plan.md, tasks.md, and contracts internally consistent.
+
+- **C1 — Constitution §I Testcontainers system test & `make` gates (MEDIUM)**: The constitution is Go-microservice-centric. Its Principle I "system test with Testcontainers using realistic runtime dependencies" clause and the Go `make` gate set do **not** literally apply to this TypeScript/React SPA. Decision: keep the frontend approach and treat this as a **justified, bounded deviation** documented in plan.md's Constitution Check + Complexity Tracking. The frontend equivalents are: per-story Vitest/Testing-Library tests, and a container build + `docker run` + `curl` smoke test that covers the US4 container story end-to-end. The repo-level full-stack Testcontainers integration suite (dashboard against the live BFF + backends) is **deferred to epic sub-issue #38** and is out of scope for this scaffold.
+- **D1 — US3 Router context for `useFilterState` (LOW)**: `useFilterState` (T023) builds on React Router `useSearchParams`, which needs Router context that US1 mounts at runtime. Decision: US3 tests wrap the unit under test with `MemoryRouter` so US3 stays **independently testable** without depending on US1's app bootstrap. Noted on T021 and in the US3 phase.
+- **F1/U1 — Terminology vs. concrete names (LOW)**: The spec deliberately uses abstract terms ("forwarded-identity headers", "runtime-configurable backend API base address"). Decision: these are realized by concrete names pinned by parent epic #16 — `X-Forwarded-*` for the forwarded-identity header family, and `DASHBOARD_API_URL` (default upstream `dashboard-api:8084`) for the runtime API base. These concrete names derive from epic #16, not from this spec; a reconciling note is recorded in Assumptions.
+- **T002 — Scaffold task scope (optional)**: T002 creates the conventional Vite config-file set (`package.json`, `index.html`, three `tsconfig*.json`, `vite.config.ts`, `src/main.tsx`). Decision: keep T002 as a **single atomic one-shot scaffold step** (lower churn than splitting) and annotate it as such; splitting was rejected to avoid task renumbering and keep the dependency DAG acyclic.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - A buildable, navigable SPA shell (Priority: P1)
@@ -125,3 +136,4 @@ A platform operator needs to run the dashboard as a container that serves the bu
 - This feature delivers an empty, production-ready foundation only; tab content (Users/Sessions/Audit) is delivered by later features and is explicitly out of scope.
 - Runtime deployment targets Kubernetes, consistent with the platform's deployment model.
 - This feature creates a new frontend project in the repository's web/dashboard area and does not modify backend services.
+- **Terminology ↔ concrete names (from epic #16, not this spec)**: This spec uses abstract terms that are realized by concrete identifiers pinned by parent epic #16. "Forwarded-identity headers" (FR-012, US4, SC-005) are realized as the `X-Forwarded-*` request-header family. The "runtime-configurable backend API base address" (FR-011, US4) is realized as the `DASHBOARD_API_URL` environment variable, defaulting to the `dashboard-api:8084` service. plan.md and tasks.md use these concrete names; they derive from epic #16 and do not change the spec's intent.

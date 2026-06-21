@@ -25,6 +25,7 @@ Rules:
 ### Test contract (`tests/lib/filterState.test.ts`, US3)
 - Round-trip a representative filter object; assert equality after serialize→parse.
 - Assert defaults are omitted from the query string and restored on parse.
+- **Router context (D1)**: `serializeFilters`/`parseFilters` are pure and need no Router. Tests that render the `useFilterState` hook MUST wrap it in `MemoryRouter` (it builds on `useSearchParams`) so US3 is testable independently of US1's app bootstrap.
 
 ## B. localStorage preferences (`src/lib/storage/preferences.ts`)
 

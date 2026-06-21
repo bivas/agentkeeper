@@ -21,7 +21,7 @@
 **Purpose**: Stand up the Vite project skeleton and tooling so every later phase has a buildable base.
 
 - [ ] T001 Relocate the four CDN prototype files (`AgentKeeper Console.html`, `app.jsx`, `data.js`, `styles.css`) into `web/dashboard/prototype/` (reference-only, FR-014; research R1) and add a one-line `web/dashboard/prototype/README.md` noting they are the #39 visual reference, not the shipping artifact.
-- [ ] T002 Scaffold the Vite + React 19 + TypeScript ~5.9 project at `web/dashboard/`: create `package.json` with the eight scripts from `contracts/dev-scripts.md` (`dev`, `build`=`tsc -b && vite build`, `lint`, `format`, `preview`, `test`, `test:watch`, `test:coverage`), `index.html`, `tsconfig.json` + `tsconfig.app.json` + `tsconfig.node.json` (strict), `vite.config.ts`, and a minimal `src/main.tsx` placeholder.
+- [ ] T002 **Standard one-shot scaffold step** (atomic; not split — the conventional Vite config-file set is created together by the `npm create vite@latest` template, so splitting would only add churn and risk a partial/non-buildable tree). Scaffold the Vite + React 19 + TypeScript ~5.9 project at `web/dashboard/`: create `package.json` with the eight scripts from `contracts/dev-scripts.md` (`dev`, `build`=`tsc -b && vite build`, `lint`, `format`, `preview`, `test`, `test:watch`, `test:coverage`), `index.html`, `tsconfig.json` + `tsconfig.app.json` + `tsconfig.node.json` (strict), `vite.config.ts`, and a minimal `src/main.tsx` placeholder.
 - [ ] T003 [P] Install the epic #16-pinned dependencies into `web/dashboard/package.json` and commit `package-lock.json`: Mantine v8 (`@mantine/core`, `@mantine/hooks`, `@mantine/dates`, `@mantine/notifications`), `@tabler/icons-react`, Tailwind v4 + `@tailwindcss/vite`, `react-router-dom` v7, `swr`, `zod` v4, `dayjs`, plus reserved-for-tabs libs (`framer-motion`, `recharts`, `@xyflow/react`, `dagre`, `@dnd-kit/core` + `/sortable` + `/utilities`, `react-markdown`, `remark-gfm`).
 - [ ] T004 [P] Configure ESLint 9 flat config (`web/dashboard/eslint.config.js`) with `typescript-eslint`, `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh`, and Prettier 3 (`web/dashboard/.prettierrc.json` + `.prettierignore`); both MUST exclude `prototype/**` (research R1).
 - [ ] T005 [P] Configure Vitest 4 in `web/dashboard/vite.config.ts` (`environment: 'jsdom'`, `@vitest/coverage-v8`) and create `web/dashboard/vitest.setup.ts` polyfilling `window.matchMedia` + `ResizeObserver` and importing `@testing-library/jest-dom` (research R9).
@@ -92,9 +92,11 @@
 
 **Independent Test**: Round-trip filter state through serialize→parse and a preference through set→get; confirm fidelity and that a throwing `localStorage` degrades gracefully (`contracts/lib-helpers.md`).
 
+> **Test isolation note (D1)**: `useFilterState` (T023) depends on React Router `useSearchParams`, i.e. on the Router context that US1 mounts at runtime (T007/T013). To keep US3 **independently testable**, US3 hook tests render the unit wrapped in `MemoryRouter` rather than relying on the full app shell. The pure `serializeFilters`/`parseFilters` functions require no Router.
+
 ### Tests for User Story 3 ⚠️ (write first, MUST fail)
 
-- [ ] T021 [P] [US3] Write `web/dashboard/tests/lib/filterState.test.ts`: assert `parseFilters(serializeFilters(f), schema)` equals `f` for non-default fields, defaults are omitted from the query string and restored on parse, and a malformed URL yields defaults (AC US3#1; `contracts/lib-helpers.md` AC-URL1/2).
+- [ ] T021 [P] [US3] Write `web/dashboard/tests/lib/filterState.test.ts`: assert `parseFilters(serializeFilters(f), schema)` equals `f` for non-default fields, defaults are omitted from the query string and restored on parse, and a malformed URL yields defaults (AC US3#1; `contracts/lib-helpers.md` AC-URL1/2). **US3 test isolation (D1):** the pure `serializeFilters`/`parseFilters` functions need no Router, but any test that renders the `useFilterState` hook MUST wrap it in `MemoryRouter` (it uses React Router `useSearchParams`) to supply Router context — so US3 stays independently testable without depending on US1's app bootstrap (T007/T013).
 - [ ] T022 [P] [US3] Write `web/dashboard/tests/lib/preferences.test.ts`: assert set→get round-trip; a missing/corrupt key returns the fallback; a `localStorage.setItem` that throws is swallowed (app unaffected) (AC US3#2; `contracts/lib-helpers.md` AC-PREF1/2).
 
 ### Implementation for User Story 3
@@ -159,7 +161,7 @@ Frontend equivalents of the constitution's Go `make` gates (run from `web/dashbo
 - **Foundational (P2)**: depends on Setup. T007 depends on T002/T003/T006; T008–T009 [P] after T002. **Blocks all user stories.**
 - **US1 (P3)**: depends on Foundational. MVP.
 - **US2 (P4)**: depends on Foundational (uses T007 SWRConfig, T008 config, T009 errors). Independent of US1.
-- **US3 (P5)**: depends on Foundational; `useFilterState` needs the Router from T007/T013 (router context). Independent of US2.
+- **US3 (P5)**: depends on Foundational; `useFilterState` needs Router context. At runtime that comes from T007/T013, but US3 **tests** supply it via `MemoryRouter` (D1), so US3 stays independently testable and is Independent of US2.
 - **US4 (P6)**: depends on a buildable app (US1 build output) for the image; otherwise independent.
 - **Polish (P7)**: after the desired user stories.
 
