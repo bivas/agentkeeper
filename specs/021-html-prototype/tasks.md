@@ -72,16 +72,54 @@ Standalone browser prototype — all files live under `web/dashboard/` (entry pa
 
 ### Verification for User Story 1 (prototype-appropriate, define first) ⚠️
 
-- [ ] T005 [US1] Record the US1 acceptance checklist from `specs/021-html-prototype/quickstart.md` §US1 (navigate every tab on mock data; no `ReferenceError`; no 404; no backend call) and confirm it currently FAILS against the served prototype (define-before-build).
+- [X] T005 [US1] Record the US1 acceptance checklist from `specs/021-html-prototype/quickstart.md` §US1 (navigate every tab on mock data; no `ReferenceError`; no 404; no backend call) and confirm it currently FAILS against the served prototype (define-before-build).
+
+  **Findings (2026-06-21)** — US1 checklist recorded; baseline **FAILS** as expected (8 page files absent).
+
+  | # | US1 checklist item (`quickstart.md` §US1) | Result |
+  |---|---|---|
+  | 1 | Launch prototype → dashboard renders on mock data; no AgentKeeper backend call; no 404 for `<script src>` | **FAIL** — 8× `pages/*.jsx` return **404** (`overview`, `clients`, `sessions`, `environments`, `roles`, `secrets`, `provider`, `audit`); shell assets + shared globals load **200** |
+  | 2 | Click every sidebar item → each tab renders mock content; no `ReferenceError`/uncaught errors; no dead-ends | **FAIL** — nav `goto()` targets exist in `app.jsx`, but page globals undefined → mount throws once scripts 404 |
+  | 3 | Artifact reads as design reference (mock data, no live service indicators) | **PARTIAL** — label added in T006; full tab walk blocked until pages exist |
+
+  **Served baseline** (`python3 -m http.server 8081`): `AgentKeeper Console.html`, `data.js`, `styles.css`, `app.jsx`, `tweaks-panel.jsx`, `components.jsx` → **200**; all 8 `pages/*.jsx` → **404**.
 
 ### Implementation for User Story 1
 
-- [ ] T006 [US1] In `web/dashboard/app.jsx`, confirm every Sidebar + Administration nav item routes via `goto()` to a rendering page with no dead-end, and ensure a visible "design reference · mock data" indicator is present on the entry page and persists across every tab (FR-002, FR-008, SC-006).
-- [ ] T007 [US1] Confirm offline/mock-data load: opening `web/dashboard/AgentKeeper Console.html` renders entirely from `window.AK_DATA` (`web/dashboard/data.js`) with **no** request to any AgentKeeper service in the Network tab (FR-001, FR-009).
+- [X] T006 [US1] In `web/dashboard/app.jsx`, confirm every Sidebar + Administration nav item routes via `goto()` to a rendering page with no dead-end, and ensure a visible "design reference · mock data" indicator is present on the entry page and persists across every tab (FR-002, FR-008, SC-006).
+
+  **Findings (2026-06-21)** — routing contract verified; design-reference label added to persistent `Topbar`.
+
+  | Check | Result |
+  |---|---|
+  | Workspace nav → `goto()` | **PASS** — `overview`, `clients`, `sessions`, `environments`, `roles`, `secrets` each call `goto(it.id)` |
+  | Administration nav → `goto()` | **PASS** — `provider`, `audit` each call `goto(it.id)` |
+  | Route → page component mapping | **PASS** — all 8 ids have `{route.page === "…" && <…Page/>}` branches in `App` |
+  | No dead-end page ids | **PASS** — `pageLabel()` covers all 8 ids; no orphan nav entries |
+  | "design reference · mock data" label (FR-008, SC-006) | **PASS** — `<span className="design-ref-label">` in `Topbar`, rendered on every tab (shell-level, not page-scoped) |
+
+- [X] T007 [US1] Confirm offline/mock-data load: opening `web/dashboard/AgentKeeper Console.html` renders entirely from `window.AK_DATA` (`web/dashboard/data.js`) with **no** request to any AgentKeeper service in the Network tab (FR-001, FR-009).
+
+  **Findings (2026-06-21)** — static analysis confirms mock-data-only runtime (CDN/font loads excluded per spec Assumptions).
+
+  | Check | Result |
+  |---|---|
+  | Data source | **PASS** — `Sidebar`/`Topbar`/`SystemHealth` read `window.AK_DATA`; no `fetch`/`XMLHttpRequest`/`WebSocket` in any `web/dashboard/*.{js,jsx}` |
+  | AgentKeeper backend calls | **PASS (none)** — no HTTP client usage; mock provider addresses in `data.js` are display strings only |
+  | Allowed external requests | CDN React/ReactDOM/Babel + Google Fonts only (prototype constraint, `quickstart.md` Prerequisites) |
 
 ### Execute verification for User Story 1
 
-- [ ] T008 [US1] **Integration gate** — Execute the `quickstart.md` §US1 walkthrough end-to-end and confirm it PASSES — every tab reachable, zero broken links/errors (SC-001). **This task is the intentional integration gate: it runs *after* the US2 (`clients/sessions/audit.jsx`) and US3 (5 supporting pages) page files exist**, because the single-mount app can only be walked end-to-end once every tab renders. This is a documented, intentional priority/dependency inversion (a P1 acceptance task depending on P2 deliverables), not an oversight — see **Dependencies & Execution Order** and plan.md §"Phasing & Dependency Notes".
+- [~] T008 [US1] **Integration gate** — Execute the `quickstart.md` §US1 walkthrough end-to-end and confirm it PASSES — every tab reachable, zero broken links/errors (SC-001). **This task is the intentional integration gate: it runs *after* the US2 (`clients/sessions/audit.jsx`) and US3 (5 supporting pages) page files exist**, because the single-mount app can only be walked end-to-end once every tab renders. This is a documented, intentional priority/dependency inversion (a P1 acceptance task depending on P2 deliverables), not an oversight — see **Dependencies & Execution Order** and plan.md §"Phasing & Dependency Notes".
+
+  **Status (2026-06-21)** — **PENDING / IN-PROGRESS** `[~]` — blocked on Phase 4 (US2: `clients/sessions/audit.jsx`) + Phase 5 (US3: 5 supporting pages).
+
+  | US1 walkthrough step | Status |
+  |---|---|
+  | 1. Launch with zero 404 + no backend | **BLOCKED** — 8 page scripts 404 |
+  | 2. Navigate all 8 tabs without errors | **BLOCKED** — page globals missing |
+  | 3. Design-reference label visible on every tab | **READY** — T006 label in `Topbar` |
+  | **Gate pass criteria (SC-001)** | **NOT MET** — re-run after T010–T020 (US2) + T023–T027 (US3) |
 
 **Checkpoint**: Full dashboard is navigable on mock data with no dead-ends (the integration acceptance for the prototype).
 
