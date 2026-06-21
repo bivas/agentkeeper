@@ -128,9 +128,9 @@ is logged and counted.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T021 [P] Add the `retention` defaults block (`enabled/max_age/max_total_size/interval`) to `deploy/kustomize/client-auditor/base/configmap.yaml` (FR-001, K8s deployability)
-- [ ] T022 [P] Add a retention runbook note (defaults, env overrides, observed log/metric names) to `docs/` referencing `specs/018-audit-retention/contracts/observability.md`
-- [ ] T023 Run validation gates and fix any findings: `make fmt && make lint && make test-unit && make test-system && make vulncheck`
+- [X] T021 [P] Add the `retention` defaults block (`enabled/max_age/max_total_size/interval`) to `deploy/kustomize/client-auditor/base/configmap.yaml` (FR-001, K8s deployability)
+- [X] T022 [P] Add a retention runbook note (defaults, env overrides, observed log/metric names) to `docs/` referencing `specs/018-audit-retention/contracts/observability.md`
+- [X] T023 Run validation gates and fix any findings: `make fmt && make lint && make test-unit && make test-system && make vulncheck`
 
 ---
 

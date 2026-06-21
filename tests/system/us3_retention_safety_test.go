@@ -213,7 +213,7 @@ func TestUS3_RetentionSafety(t *testing.T) {
 		require.NoError(t, err)
 		audit.SetRetentionNowFunc(c, func() time.Time { return fixedNow })
 
-		require.NoError(t, audit.RunRetentionSweep(c, context.Background()))
+		require.NoError(t, audit.RunRetentionSweep(context.Background(), c))
 
 		require.Equal(t, 1, logs.FilterMessage("audit.retention.deleted").Len())
 		entry := logs.FilterMessage("audit.retention.deleted").All()[0]

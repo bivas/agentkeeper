@@ -13,6 +13,12 @@ data:
       fsync_per_event: true
       batch_fsync_interval: 0s
 
+    retention:
+      enabled: true
+      max_age: 2160h
+      max_total_size: 10737418240
+      interval: 24h
+
     server:
       address: ":8088"
       read_timeout: 10s

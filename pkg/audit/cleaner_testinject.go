@@ -6,7 +6,7 @@ import (
 )
 
 // RunRetentionSweep executes one retention sweep. Exported for system tests.
-func RunRetentionSweep(c *Cleaner, ctx context.Context) error {
+func RunRetentionSweep(ctx context.Context, c *Cleaner) error {
 	_, err := c.sweep(ctx)
 	return err
 }

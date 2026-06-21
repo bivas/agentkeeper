@@ -59,7 +59,7 @@ func TestUS2_RetentionSize(t *testing.T) {
 	require.NoError(t, err)
 	audit.SetRetentionNowFunc(c, func() time.Time { return fixedNow })
 
-	require.NoError(t, audit.RunRetentionSweep(c, context.Background()))
+	require.NoError(t, audit.RunRetentionSweep(context.Background(), c))
 
 	for i, d := range dates[:2] {
 		name := fmt.Sprintf("audit-%s-%04d.jsonl", d.Format("20060102"), i+1)

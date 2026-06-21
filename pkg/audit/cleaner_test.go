@@ -239,7 +239,7 @@ func newAgeTestCleaner(t *testing.T, dir string, maxAge time.Duration, protected
 	}
 	c, err := NewCleaner(dir, cfg, protected, zap.New(core))
 	require.NoError(t, err)
-	c.now = func() time.Time { return now.UTC() }
+	c.now = now.UTC
 	return c, logs, reader
 }
 
@@ -380,7 +380,7 @@ func newSizeTestCleaner(t *testing.T, dir string, maxTotalSize int64, maxAge tim
 	}
 	c, err := NewCleaner(dir, cfg, protected, zap.New(core))
 	require.NoError(t, err)
-	c.now = func() time.Time { return now.UTC() }
+	c.now = now.UTC
 	return c, logs, reader
 }
 
@@ -390,7 +390,7 @@ func TestSizePass_OldestFirstEvictionUntilUnderCap(t *testing.T) {
 	now := time.Date(2026, 6, 21, 12, 0, 0, 0, time.UTC)
 	maxAge := 365 * 24 * time.Hour
 	const fileSize = 80
-	const cap = int64(100)
+	const maxCap = int64(100)
 
 	oldestSameDate := auditFileName(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), 1)
 	newerSameDate := auditFileName(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), 2)
@@ -399,7 +399,7 @@ func TestSizePass_OldestFirstEvictionUntilUnderCap(t *testing.T) {
 	writeAuditFile(t, dir, newerSameDate, fileSize)
 	writeAuditFile(t, dir, newest, fileSize)
 
-	c, logs, reader := newSizeTestCleaner(t, dir, cap, maxAge, fakeCurrentFile{}, now)
+	c, logs, reader := newSizeTestCleaner(t, dir, maxCap, maxAge, fakeCurrentFile{}, now)
 	_, err := c.sweep(context.Background())
 	require.NoError(t, err)
 
@@ -425,7 +425,7 @@ func TestSizePass_NoDeletionsWhenUnderCap(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Date(2026, 6, 21, 12, 0, 0, 0, time.UTC)
 	maxAge := 365 * 24 * time.Hour
-	const cap = int64(500)
+	const maxCap = int64(500)
 
 	names := []string{
 		auditFileName(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), 1),
@@ -435,7 +435,7 @@ func TestSizePass_NoDeletionsWhenUnderCap(t *testing.T) {
 		writeAuditFile(t, dir, name, 64)
 	}
 
-	c, logs, reader := newSizeTestCleaner(t, dir, cap, maxAge, fakeCurrentFile{}, now)
+	c, logs, reader := newSizeTestCleaner(t, dir, maxCap, maxAge, fakeCurrentFile{}, now)
 	_, err := c.sweep(context.Background())
 	require.NoError(t, err)
 
@@ -451,7 +451,7 @@ func TestSizePass_AgeThenSizeCombinedSweep(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Date(2026, 6, 21, 12, 0, 0, 0, time.UTC)
 	maxAge := 30 * 24 * time.Hour
-	const cap = int64(250)
+	const maxCap = int64(250)
 
 	oldName := auditFileName(time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC), 1)
 	midName := auditFileName(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), 1)
@@ -460,7 +460,7 @@ func TestSizePass_AgeThenSizeCombinedSweep(t *testing.T) {
 	writeAuditFile(t, dir, midName, 150)
 	writeAuditFile(t, dir, newName, 150)
 
-	c, logs, _ := newSizeTestCleaner(t, dir, cap, maxAge, fakeCurrentFile{}, now)
+	c, logs, _ := newSizeTestCleaner(t, dir, maxCap, maxAge, fakeCurrentFile{}, now)
 	_, err := c.sweep(context.Background())
 	require.NoError(t, err)
 
@@ -483,7 +483,7 @@ func TestSizePass_UnreachableCapKeepsOpenFile(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Date(2026, 6, 21, 12, 0, 0, 0, time.UTC)
 	maxAge := 365 * 24 * time.Hour
-	const cap = int64(100)
+	const maxCap = int64(100)
 	const openSize, safeSize = 200, 50
 
 	protectedName := auditFileName(now, 1)
@@ -491,7 +491,7 @@ func TestSizePass_UnreachableCapKeepsOpenFile(t *testing.T) {
 	writeAuditFile(t, dir, protectedName, openSize)
 	writeAuditFile(t, dir, safeName, safeSize)
 
-	c, logs, _ := newSizeTestCleaner(t, dir, cap, maxAge, fakeCurrentFile{name: protectedName}, now)
+	c, logs, _ := newSizeTestCleaner(t, dir, maxCap, maxAge, fakeCurrentFile{name: protectedName}, now)
 	_, err := c.sweep(context.Background())
 	require.NoError(t, err)
 
@@ -601,7 +601,7 @@ func TestScheduling_NoOverlappingSweeps(t *testing.T) {
 
 	var active atomic.Int32
 	var maxActive atomic.Int32
-	SetRetentionSweepHook(c, func(ctx context.Context) error {
+	SetRetentionSweepHook(c, func(_ context.Context) error {
 		cur := active.Add(1)
 		for {
 			prev := maxActive.Load()
@@ -629,7 +629,7 @@ func TestScheduling_PanicRecoveredLoopSurvives(t *testing.T) {
 	c, logs := newSchedulingCleaner(t, dir, 10*time.Millisecond)
 
 	var attempts atomic.Int32
-	SetRetentionSweepHook(c, func(ctx context.Context) error {
+	SetRetentionSweepHook(c, func(_ context.Context) error {
 		n := attempts.Add(1)
 		if n == 1 {
 			panic("injected sweep panic")
