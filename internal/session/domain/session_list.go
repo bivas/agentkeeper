@@ -7,8 +7,10 @@ import (
 )
 
 const (
+	// DefaultPageSize is the list page size when the caller omits limit.
 	DefaultPageSize = 50
-	MaxPageSize     = 200
+	// MaxPageSize is the upper bound for limit on list requests.
+	MaxPageSize = 200
 )
 
 // MaxListWindow is the maximum allowed span between Start and End on a list query.

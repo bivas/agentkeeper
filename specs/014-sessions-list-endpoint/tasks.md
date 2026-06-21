@@ -140,9 +140,9 @@ range → 400 (SC-003).
 
 **Purpose**: Final quality gates and traceability.
 
-- [ ] T026 [P] Append a concrete, checked FR/SC traceability list to `specs/014-sessions-list-endpoint/quickstart.md` — one checkbox per FR-001…FR-011 and SC-001…SC-005, each marked covered with the asserting test(s)/section (and any gap explicitly called out) — then run the `quickstart.md` manual smoke checks
-- [ ] T027 Run and green all gates: `make fmt`, `make lint`, `make test-unit`, `make test-system`, `make vulncheck`, `make build`
-- [ ] T028 [P] Update session-manager endpoint documentation (route list / README or `docs/`) to include `GET /v1/sessions` if such a list exists
+- [X] T026 [P] Append a concrete, checked FR/SC traceability list to `specs/014-sessions-list-endpoint/quickstart.md` — one checkbox per FR-001…FR-011 and SC-001…SC-005, each marked covered with the asserting test(s)/section (and any gap explicitly called out) — then run the `quickstart.md` manual smoke checks
+- [X] T027 Run and green all gates: `make fmt`, `make lint`, `make test-unit`, `make test-system`, `make vulncheck`, `make build`
+- [X] T028 [P] Update session-manager endpoint documentation (route list / README or `docs/`) to include `GET /v1/sessions` if such a list exists
 
 ---
 
