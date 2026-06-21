@@ -28,7 +28,7 @@ Single Go module (`github.com/bivas/agentkeeper`), `client-admin` layered layout
 
 **Purpose**: Confirm baseline before additive work.
 
-- [ ] T001 Confirm branch `013-clients-list-endpoint` baseline builds and no new external Go dependencies are required (cursor codec uses stdlib `encoding/base64`+`encoding/json`); run `make build` from repo root and record green baseline.
+- [X] T001 Confirm branch `013-clients-list-endpoint` baseline builds and no new external Go dependencies are required (cursor codec uses stdlib `encoding/base64`+`encoding/json`); run `make build` from repo root and record green baseline.
 
 ---
 
