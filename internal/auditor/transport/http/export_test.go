@@ -1,0 +1,320 @@
+package http_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+
+	"github.com/bivas/agentkeeper/internal/auditor/query"
+	"github.com/bivas/agentkeeper/pkg/audit"
+	transporthttp "github.com/bivas/agentkeeper/internal/auditor/transport/http"
+)
+
+type exportEvent struct {
+	ev  audit.Event
+	raw []byte
+}
+
+type mockExportReader struct {
+	events         []exportEvent
+	capturedFilter query.Filter
+	readFunc       func(ctx context.Context, filter query.Filter, yield query.YieldFunc) error
+}
+
+func (m *mockExportReader) Read(ctx context.Context, f query.Filter, yield query.YieldFunc) error {
+	m.capturedFilter = f
+	if m.readFunc != nil {
+		return m.readFunc(ctx, f, yield)
+	}
+	for _, e := range m.events {
+		if err := yield(e.ev, e.raw); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+const (
+	exportFrom = "2026-06-21T10:00:00Z"
+	exportTo   = "2026-06-21T12:00:00Z"
+)
+
+func sampleExportEvent(t *testing.T) (audit.Event, []byte) {
+	t.Helper()
+	raw := []byte(`{"id":"550e8400-e29b-41d4-a716-446655440000","timestamp":"2026-06-21T10:30:00Z","schemaVersion":"1.0","action":"secret.read","actor":{"id":"agent-001","type":"agent"},"target":{"id":"secret-42","type":"secret"},"result":{"status":"success"},"source":{"service":"secret-broker"}}`)
+	var ev audit.Event
+	require.NoError(t, json.Unmarshal(raw, &ev))
+	return ev, raw
+}
+
+func exportRequestURL(base string, params url.Values) string {
+	u, _ := url.Parse(base + "/v1/events/export")
+	u.RawQuery = params.Encode()
+	return u.String()
+}
+
+func baseExportParams() url.Values {
+	return url.Values{
+		"format": {"jsonl"},
+		"from":   {exportFrom},
+		"to":     {exportTo},
+	}
+}
+
+func newExportHandler(reader query.Reader, maxWindow time.Duration) *transporthttp.ExportHandler {
+	return transporthttp.NewExportHandler(reader, maxWindow, zap.NewNop())
+}
+
+func assertPreStreamJSONError(t *testing.T, rec *httptest.ResponseRecorder, wantCode int, wantError string) {
+	t.Helper()
+	assert.Equal(t, wantCode, rec.Code)
+	assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+	assert.Empty(t, rec.Header().Get("Content-Disposition"))
+	assert.NotContains(t, rec.Header().Get("Content-Type"), "ndjson")
+
+	var resp map[string]any
+	require.NoError(t, json.NewDecoder(rec.Body).Decode(&resp))
+	assert.Equal(t, wantError, resp["error"])
+}
+
+func TestHandleExport_JSONL_Returns200WithAttachmentHeaders(t *testing.T) {
+	ev, raw := sampleExportEvent(t)
+	reader := &mockExportReader{events: []exportEvent{{ev: ev, raw: raw}}}
+	handler := newExportHandler(reader, 168*time.Hour)
+
+	req := httptest.NewRequest(http.MethodGet, exportRequestURL("", baseExportParams()), nil)
+	rec := httptest.NewRecorder()
+	handler.HandleExport(rec, req)
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "application/x-ndjson", rec.Header().Get("Content-Type"))
+	assert.Equal(t, `attachment; filename="audit-export.jsonl"`, rec.Header().Get("Content-Disposition"))
+	assert.Equal(t, string(raw)+"\n", rec.Body.String())
+}
+
+func TestHandleExport_JSONL_EmptyResult_Returns200WithEmptyBody(t *testing.T) {
+	reader := &mockExportReader{events: nil}
+	handler := newExportHandler(reader, 168*time.Hour)
+
+	req := httptest.NewRequest(http.MethodGet, exportRequestURL("", baseExportParams()), nil)
+	rec := httptest.NewRecorder()
+	handler.HandleExport(rec, req)
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "application/x-ndjson", rec.Header().Get("Content-Type"))
+	assert.Equal(t, `attachment; filename="audit-export.jsonl"`, rec.Header().Get("Content-Disposition"))
+	assert.Empty(t, rec.Body.String())
+}
+
+func TestHandleExport_FilterParamsPassedToReader(t *testing.T) {
+	reader := &mockExportReader{}
+	handler := newExportHandler(reader, 168*time.Hour)
+
+	params := baseExportParams()
+	params.Set("action", "secret.read")
+	params.Set("actor.id", "agent-001")
+	params.Set("actor.type", "agent")
+	params.Set("target.id", "secret-42")
+	params.Set("target.type", "secret")
+	params.Set("result.status", "success")
+	params.Set("source.service", "secret-broker")
+	params.Set("correlationId", "req-789")
+
+	req := httptest.NewRequest(http.MethodGet, exportRequestURL("", params), nil)
+	rec := httptest.NewRecorder()
+	handler.HandleExport(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	from, err := time.Parse(time.RFC3339, exportFrom)
+	require.NoError(t, err)
+	to, err := time.Parse(time.RFC3339, exportTo)
+	require.NoError(t, err)
+
+	assert.Equal(t, from, reader.capturedFilter.From)
+	assert.Equal(t, to, reader.capturedFilter.To)
+	assert.Equal(t, "secret.read", reader.capturedFilter.Action)
+	assert.Equal(t, "agent-001", reader.capturedFilter.ActorID)
+	assert.Equal(t, "agent", reader.capturedFilter.ActorType)
+	assert.Equal(t, "secret-42", reader.capturedFilter.TargetID)
+	assert.Equal(t, "secret", reader.capturedFilter.TargetType)
+	assert.Equal(t, "success", reader.capturedFilter.ResultStatus)
+	assert.Equal(t, "secret-broker", reader.capturedFilter.SourceService)
+	assert.Equal(t, "req-789", reader.capturedFilter.CorrelationID)
+}
+
+func TestHandleExport_UnsupportedFormat_Returns400PreStream(t *testing.T) {
+	reader := &mockExportReader{}
+	handler := newExportHandler(reader, 168*time.Hour)
+
+	cases := []struct {
+		name   string
+		params url.Values
+	}{
+		{
+			name: "missing format",
+			params: url.Values{
+				"from": {exportFrom},
+				"to":   {exportTo},
+			},
+		},
+		{
+			name: "invalid format",
+			params: url.Values{
+				"format": {"xml"},
+				"from":   {exportFrom},
+				"to":     {exportTo},
+			},
+		},
+		{
+			name: "csv temporarily unsupported",
+			params: url.Values{
+				"format": {"csv"},
+				"from":   {exportFrom},
+				"to":     {exportTo},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, exportRequestURL("", tc.params), nil)
+			rec := httptest.NewRecorder()
+			handler.HandleExport(rec, req)
+			assertPreStreamJSONError(t, rec, http.StatusBadRequest, "unsupported_format")
+			assert.Empty(t, reader.capturedFilter.From)
+		})
+	}
+}
+
+func TestHandleExport_MissingRange_Returns400PreStream(t *testing.T) {
+	reader := &mockExportReader{}
+	handler := newExportHandler(reader, 168*time.Hour)
+
+	params := url.Values{"format": {"jsonl"}, "from": {exportFrom}}
+	req := httptest.NewRequest(http.MethodGet, exportRequestURL("", params), nil)
+	rec := httptest.NewRecorder()
+	handler.HandleExport(rec, req)
+
+	assertPreStreamJSONError(t, rec, http.StatusBadRequest, "missing_range")
+}
+
+func TestHandleExport_InvalidTimestamp_Returns400PreStream(t *testing.T) {
+	reader := &mockExportReader{}
+	handler := newExportHandler(reader, 168*time.Hour)
+
+	params := url.Values{
+		"format": {"jsonl"},
+		"from":   {"not-a-date"},
+		"to":     {exportTo},
+	}
+	req := httptest.NewRequest(http.MethodGet, exportRequestURL("", params), nil)
+	rec := httptest.NewRecorder()
+	handler.HandleExport(rec, req)
+
+	assertPreStreamJSONError(t, rec, http.StatusBadRequest, "invalid_timestamp")
+}
+
+func TestHandleExport_InvalidRange_Returns400PreStream(t *testing.T) {
+	reader := &mockExportReader{}
+	handler := newExportHandler(reader, 168*time.Hour)
+
+	params := url.Values{
+		"format": {"jsonl"},
+		"from":   {exportTo},
+		"to":     {exportFrom},
+	}
+	req := httptest.NewRequest(http.MethodGet, exportRequestURL("", params), nil)
+	rec := httptest.NewRecorder()
+	handler.HandleExport(rec, req)
+
+	assertPreStreamJSONError(t, rec, http.StatusBadRequest, "invalid_range")
+}
+
+func TestHandleExport_WindowTooLarge_Returns400PreStream(t *testing.T) {
+	reader := &mockExportReader{}
+	handler := newExportHandler(reader, 168*time.Hour)
+
+	params := url.Values{
+		"format": {"jsonl"},
+		"from":   {"2026-06-01T00:00:00Z"},
+		"to":     {"2026-06-15T00:00:01Z"},
+	}
+	req := httptest.NewRequest(http.MethodGet, exportRequestURL("", params), nil)
+	rec := httptest.NewRecorder()
+	handler.HandleExport(rec, req)
+
+	assertPreStreamJSONError(t, rec, http.StatusBadRequest, "window_too_large")
+}
+
+func TestHandleExport_PreStreamErrorDoesNotWriteStreamBody(t *testing.T) {
+	reader := &mockExportReader{}
+	handler := newExportHandler(reader, 168*time.Hour)
+
+	params := url.Values{"format": {"jsonl"}, "from": {exportFrom}}
+	req := httptest.NewRequest(http.MethodGet, exportRequestURL("", params), nil)
+
+	sw := &preStreamTracker{ResponseWriter: httptest.NewRecorder()}
+	handler.HandleExport(sw, req)
+
+	assert.False(t, sw.bodyWrittenBeforeHeader, "stream body must not be written before status on validation error")
+	assert.Equal(t, http.StatusBadRequest, sw.status)
+}
+
+type preStreamTracker struct {
+	http.ResponseWriter
+	status                  int
+	bodyWrittenBeforeHeader bool
+	headerWritten           bool
+}
+
+func (p *preStreamTracker) WriteHeader(code int) {
+	if !p.headerWritten {
+		p.status = code
+		p.headerWritten = true
+	}
+	p.ResponseWriter.WriteHeader(code)
+}
+
+func (p *preStreamTracker) Write(b []byte) (int, error) {
+	if !p.headerWritten {
+		p.bodyWrittenBeforeHeader = true
+	}
+	return p.ResponseWriter.Write(b)
+}
+
+func TestHandleExport_MultipleEvents_BodyContainsAllLines(t *testing.T) {
+	ev1, raw1 := sampleExportEvent(t)
+	ev2, raw2 := sampleExportEvent(t)
+	ev2.ID = "660e8400-e29b-41d4-a716-446655440001"
+	raw2 = []byte(strings.Replace(string(raw2), ev1.ID, ev2.ID, 1))
+
+	reader := &mockExportReader{
+		events: []exportEvent{
+			{ev: ev1, raw: raw1},
+			{ev: ev2, raw: raw2},
+		},
+	}
+	handler := newExportHandler(reader, 168*time.Hour)
+
+	req := httptest.NewRequest(http.MethodGet, exportRequestURL("", baseExportParams()), nil)
+	rec := httptest.NewRecorder()
+	handler.HandleExport(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	body, err := io.ReadAll(rec.Body)
+	require.NoError(t, err)
+	lines := strings.Split(strings.TrimSuffix(string(body), "\n"), "\n")
+	require.Len(t, lines, 2)
+	assert.JSONEq(t, string(raw1), lines[0])
+	assert.JSONEq(t, string(raw2), lines[1])
+}

@@ -2,14 +2,49 @@
 package http
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
+	"github.com/bivas/agentkeeper/internal/auditor/export"
 	"github.com/bivas/agentkeeper/internal/auditor/query"
+	"github.com/bivas/agentkeeper/pkg/audit"
+	"github.com/go-chi/chi/v5/middleware"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 	"go.uber.org/zap"
 )
 
-// ExportHandler serves GET /v1/events/export (streaming export stub for Phase 2).
+var exportMeter = otel.Meter("agentkeeper/auditor/export")
+
+var (
+	exportRequestsTotal metric.Int64Counter
+	exportRowsTotal     metric.Int64Counter
+	exportDurationHist  metric.Float64Histogram
+)
+
+func init() {
+	exportRequestsTotal, _ = exportMeter.Int64Counter(
+		"audit_export_requests_total",
+		metric.WithDescription("Total audit export requests by format and outcome"),
+		metric.WithUnit("{request}"),
+	)
+	exportRowsTotal, _ = exportMeter.Int64Counter(
+		"audit_export_rows_total",
+		metric.WithDescription("Total audit events emitted by export format"),
+		metric.WithUnit("{row}"),
+	)
+	exportDurationHist, _ = exportMeter.Float64Histogram(
+		"audit_export_duration_seconds",
+		metric.WithDescription("End-to-end audit export stream duration in seconds"),
+		metric.WithUnit("s"),
+	)
+}
+
+// ExportHandler serves GET /v1/events/export (streaming export).
 type ExportHandler struct {
 	reader    query.Reader
 	maxWindow time.Duration
@@ -18,6 +53,9 @@ type ExportHandler struct {
 
 // NewExportHandler constructs an ExportHandler backed by the given reader.
 func NewExportHandler(reader query.Reader, maxWindow time.Duration, logger *zap.Logger) *ExportHandler {
+	if logger == nil {
+		logger = zap.NewNop()
+	}
 	return &ExportHandler{
 		reader:    reader,
 		maxWindow: maxWindow,
@@ -25,7 +63,192 @@ func NewExportHandler(reader query.Reader, maxWindow time.Duration, logger *zap.
 	}
 }
 
-// HandleExport is a Phase 2 stub; full streaming logic lands in Phase 3.
-func (h *ExportHandler) HandleExport(w http.ResponseWriter, _ *http.Request) {
-	http.Error(w, "not implemented", http.StatusNotImplemented)
+// HandleExport streams matching audit events as a downloadable attachment.
+func (h *ExportHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	start := time.Now()
+	reqID := middleware.GetReqID(ctx)
+	formatParam := r.URL.Query().Get("format")
+	formatLabel := formatParam
+	if formatLabel == "" {
+		formatLabel = "unknown"
+	}
+
+	format, err := export.ParseFormat(formatParam)
+	if err != nil {
+		h.logExportRejected(formatLabel, "unsupported_format", reqID, r.URL.Query())
+		writeExportUnsupportedFormat(w, h.logger)
+		recordExportRequest(formatLabel, "rejected", start)
+		return
+	}
+
+	formatLabel = format.FileExtension()
+
+	// US1 interim: CSV encoder lands in US2 (T023); reject before streaming.
+	if format == export.FormatCSV {
+		h.logExportRejected(formatLabel, "unsupported_format", reqID, r.URL.Query())
+		writeExportUnsupportedFormat(w, h.logger)
+		recordExportRequest(formatLabel, "rejected", start)
+		return
+	}
+
+	filter, err := query.ParseFilter(r.URL.Query(), h.maxWindow)
+	if err != nil {
+		var fe *query.FilterError
+		if errors.As(err, &fe) {
+			h.logExportRejected(formatLabel, fe.Code, reqID, r.URL.Query())
+			writeExportFilterError(w, h.logger, fe.Code, fe.Message)
+			recordExportRequest(formatLabel, "rejected", start)
+			return
+		}
+		h.logger.Error("audit.export.rejected",
+			zap.String("reason", "internal"),
+			zap.String("request_id", reqID),
+			zap.Error(err),
+		)
+		writeBadRequest(w, h.logger, "invalid_request", err.Error())
+		recordExportRequest(formatLabel, "rejected", start)
+		return
+	}
+
+	enc, err := export.NewEncoder(format)
+	if err != nil {
+		h.logExportRejected(formatLabel, "unsupported_format", reqID, r.URL.Query())
+		writeExportUnsupportedFormat(w, h.logger)
+		recordExportRequest(formatLabel, "rejected", start)
+		return
+	}
+
+	h.logger.Info("audit.export.started",
+		zap.String("format", formatLabel),
+		zap.Time("from", filter.From),
+		zap.Time("to", filter.To),
+		zap.Any("filter", filterSummary(filter)),
+		zap.String("request_id", reqID),
+	)
+
+	w.Header().Set("Content-Type", format.ContentType())
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="audit-export.%s"`, format.FileExtension()))
+	w.WriteHeader(http.StatusOK)
+
+	var rows int64
+	var bytesWritten int64
+
+	if err := enc.WriteHeader(w); err != nil {
+		h.logExportReadError(formatLabel, reqID, err)
+		recordExportRequest(formatLabel, "error", start)
+		return
+	}
+
+	readErr := h.reader.Read(ctx, filter, func(ev audit.Event, raw []byte) error {
+		if err := enc.WriteEvent(w, ev, raw); err != nil {
+			return err
+		}
+		rows++
+		bytesWritten += int64(len(raw) + 1)
+		return nil
+	})
+
+	if flushErr := enc.Flush(w); flushErr != nil && readErr == nil {
+		readErr = flushErr
+	}
+
+	duration := time.Since(start)
+
+	if readErr != nil {
+		h.logExportReadError(formatLabel, reqID, readErr)
+		recordExportRequest(formatLabel, "error", start)
+		return
+	}
+
+	h.logger.Info("audit.export.completed",
+		zap.String("format", formatLabel),
+		zap.Int64("rows", rows),
+		zap.Int64("bytes", bytesWritten),
+		zap.Duration("duration", duration),
+		zap.String("request_id", reqID),
+	)
+	recordExportAccepted(formatLabel, rows, duration)
+}
+
+func (h *ExportHandler) logExportRejected(format, reason, reqID string, q map[string][]string) {
+	h.logger.Warn("audit.export.rejected",
+		zap.String("format", format),
+		zap.String("reason", reason),
+		zap.Any("query", q),
+		zap.String("request_id", reqID),
+	)
+}
+
+func (h *ExportHandler) logExportReadError(format, reqID string, err error) {
+	h.logger.Error("audit.export.read_error",
+		zap.String("format", format),
+		zap.String("request_id", reqID),
+		zap.Error(err),
+	)
+}
+
+func filterSummary(f query.Filter) map[string]string {
+	summary := map[string]string{
+		"from": f.From.Format(time.RFC3339),
+		"to":   f.To.Format(time.RFC3339),
+	}
+	if f.Action != "" {
+		summary["action"] = f.Action
+	}
+	if f.ActorID != "" {
+		summary["actor.id"] = f.ActorID
+	}
+	if f.ActorType != "" {
+		summary["actor.type"] = f.ActorType
+	}
+	if f.TargetID != "" {
+		summary["target.id"] = f.TargetID
+	}
+	if f.TargetType != "" {
+		summary["target.type"] = f.TargetType
+	}
+	if f.ResultStatus != "" {
+		summary["result.status"] = f.ResultStatus
+	}
+	if f.SourceService != "" {
+		summary["source.service"] = f.SourceService
+	}
+	if f.CorrelationID != "" {
+		summary["correlationId"] = f.CorrelationID
+	}
+	return summary
+}
+
+func recordExportRequest(format, outcome string, start time.Time) {
+	if exportRequestsTotal != nil {
+		exportRequestsTotal.Add(context.Background(), 1, metric.WithAttributes(
+			attribute.String("format", format),
+			attribute.String("outcome", outcome),
+		))
+	}
+	if exportDurationHist != nil && outcome != "rejected" {
+		exportDurationHist.Record(context.Background(), time.Since(start).Seconds(), metric.WithAttributes(
+			attribute.String("format", format),
+		))
+	}
+}
+
+func recordExportAccepted(format string, rows int64, duration time.Duration) {
+	if exportRequestsTotal != nil {
+		exportRequestsTotal.Add(context.Background(), 1, metric.WithAttributes(
+			attribute.String("format", format),
+			attribute.String("outcome", "accepted"),
+		))
+	}
+	if exportRowsTotal != nil && rows > 0 {
+		exportRowsTotal.Add(context.Background(), rows, metric.WithAttributes(
+			attribute.String("format", format),
+		))
+	}
+	if exportDurationHist != nil {
+		exportDurationHist.Record(context.Background(), duration.Seconds(), metric.WithAttributes(
+			attribute.String("format", format),
+		))
+	}
 }
