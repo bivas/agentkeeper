@@ -559,6 +559,128 @@ func TestClientRepository_List_StatusFilterWithPaging(t *testing.T) {
 	assert.Len(t, seen, 8, "all active clients should appear exactly once across pages")
 }
 
+func seedClientsWithDisplayNames(t *testing.T, repo *adminpg.ClientRepository, pool *pgxpool.Pool, specs []struct {
+	name   string
+	status domain.ClientStatus
+}) []domain.Client {
+	t.Helper()
+	ctx := context.Background()
+	clients := make([]domain.Client, 0, len(specs))
+	for _, spec := range specs {
+		client := &domain.Client{
+			ID:          uuid.New(),
+			DisplayName: spec.name,
+			Status:      domain.ClientStatusActive,
+		}
+		require.NoError(t, repo.Create(ctx, client))
+		if spec.status != domain.ClientStatusActive {
+			setClientStatus(t, pool, client.ID, spec.status)
+			client.Status = spec.status
+		}
+		clients = append(clients, *client)
+	}
+	return clients
+}
+
+func displayNamesFromPage(page *domain.ClientPage) []string {
+	names := make([]string, len(page.Clients))
+	for i, profile := range page.Clients {
+		names[i] = profile.Client.DisplayName
+	}
+	return names
+}
+
+func TestClientRepository_List_NameSearchCaseInsensitive(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newClientRepo(t, pool)
+	ctx := context.Background()
+
+	seedClientsWithDisplayNames(t, repo, pool, []struct {
+		name   string
+		status domain.ClientStatus
+	}{
+		{name: "Alpha Bot", status: domain.ClientStatusActive},
+		{name: "beta-agent", status: domain.ClientStatusActive},
+		{name: "Gamma Service", status: domain.ClientStatusActive},
+	})
+
+	page, err := repo.List(ctx, domain.ListClientsQuery{PageSize: 10, NameQuery: "BOT"})
+	require.NoError(t, err)
+	require.Len(t, page.Clients, 1)
+	assert.Equal(t, "Alpha Bot", page.Clients[0].Client.DisplayName)
+}
+
+func TestClientRepository_List_NameSearchMetacharactersLiteral(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newClientRepo(t, pool)
+	ctx := context.Background()
+
+	seedClientsWithDisplayNames(t, repo, pool, []struct {
+		name   string
+		status domain.ClientStatus
+	}{
+		{name: "100% complete", status: domain.ClientStatusActive},
+		{name: "agent_v1", status: domain.ClientStatusActive},
+		{name: `path\backslash`, status: domain.ClientStatusActive},
+		{name: "plain-agent", status: domain.ClientStatusActive},
+	})
+
+	for _, tc := range []struct {
+		query    string
+		wantName string
+	}{
+		{query: "100%", wantName: "100% complete"},
+		{query: "_v1", wantName: "agent_v1"},
+		{query: `\back`, wantName: `path\backslash`},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			page, err := repo.List(ctx, domain.ListClientsQuery{PageSize: 10, NameQuery: tc.query})
+			require.NoError(t, err)
+			names := displayNamesFromPage(page)
+			assert.Contains(t, names, tc.wantName)
+			for _, name := range names {
+				assert.Contains(t, strings.ToLower(name), strings.ToLower(tc.query))
+			}
+		})
+	}
+
+	page, err := repo.List(ctx, domain.ListClientsQuery{PageSize: 10, NameQuery: "%"})
+	require.NoError(t, err)
+	assert.Len(t, page.Clients, 1)
+	assert.Equal(t, "100% complete", page.Clients[0].Client.DisplayName)
+}
+
+func TestClientRepository_List_NameSearchWithStatusFilter(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newClientRepo(t, pool)
+	ctx := context.Background()
+
+	seeded := seedClientsWithDisplayNames(t, repo, pool, []struct {
+		name   string
+		status domain.ClientStatus
+	}{
+		{name: "search-bot-active", status: domain.ClientStatusActive},
+		{name: "search-bot-suspended", status: domain.ClientStatusSuspended},
+		{name: "other-agent", status: domain.ClientStatusActive},
+	})
+
+	page, err := repo.List(ctx, domain.ListClientsQuery{
+		PageSize: 10,
+		NameQuery: "search-bot",
+		Statuses:  []domain.ClientStatus{domain.ClientStatusActive},
+	})
+	require.NoError(t, err)
+	require.Len(t, page.Clients, 1)
+	assert.Equal(t, "search-bot-active", page.Clients[0].Client.DisplayName)
+	assert.Equal(t, domain.ClientStatusActive, page.Clients[0].Client.Status)
+
+	for _, c := range seeded {
+		if c.DisplayName == "search-bot-suspended" {
+			assert.NotEqual(t, c.ID, page.Clients[0].Client.ID)
+		}
+	}
+}
+
 func maxActualRowsFromExplain(t *testing.T, pool *pgxpool.Pool, ctx context.Context, query string, args ...any) int {
 	t.Helper()
 	rows, err := pool.Query(ctx, query, args...)

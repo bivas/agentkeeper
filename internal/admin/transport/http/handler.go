@@ -166,6 +166,10 @@ func (h *Handler) ListClients(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if name := q.Get("name"); name != "" {
+		listQuery.NameQuery = name
+	}
+
 	page, err := h.clients.List(r.Context(), listQuery)
 	if err != nil {
 		writeServiceError(w, err)

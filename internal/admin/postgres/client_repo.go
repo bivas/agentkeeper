@@ -120,6 +120,12 @@ func (r *ClientRepository) List(ctx context.Context, q domain.ListClientsQuery) 
 			argIdx++
 		}
 
+		if q.NameQuery != "" {
+			where = append(where, fmt.Sprintf("display_name ILIKE '%%' || $%d || '%%' ESCAPE '\\'", argIdx))
+			args = append(args, escapeILIKEPattern(q.NameQuery))
+			argIdx++
+		}
+
 		if q.Cursor != nil {
 			where = append(where, fmt.Sprintf("(created_at, id) > ($%d, $%d)", argIdx, argIdx+1))
 			args = append(args, q.Cursor.CreatedAt, q.Cursor.ID)
@@ -382,4 +388,11 @@ func metadataToJSON(m map[string]string) ([]byte, error) {
 		return nil, nil
 	}
 	return json.Marshal(m)
+}
+
+func escapeILIKEPattern(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `%`, `\%`)
+	s = strings.ReplaceAll(s, `_`, `\_`)
+	return s
 }

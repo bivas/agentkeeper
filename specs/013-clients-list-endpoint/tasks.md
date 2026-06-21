@@ -102,14 +102,14 @@ Single Go module (`github.com/bivas/agentkeeper`), `client-admin` layered layout
 
 ### Tests for User Story 3 (write FIRST; ensure they FAIL) ⚠️
 
-- [ ] T020 [P] [US3] Handler unit tests in `internal/admin/transport/http/handler_test.go`: `name` populates `NameQuery`; empty/absent `name` → no name constraint.
-- [ ] T021 [P] [US3] Repository system test (`//go:build system`) in `internal/admin/postgres/client_repo_test.go`: case-insensitive substring match on `display_name`, LIKE metacharacters (`%`, `_`) treated literally, and `name` combined with a status filter (SC-003).
-- [ ] T022 [P] [US3] End-to-end system test (`//go:build system`) in `tests/system/us3_list_clients_search_test.go`: seed varied display names, search by substring alone and combined with status, assert exact matches only.
+- [X] T020 [P] [US3] Handler unit tests in `internal/admin/transport/http/handler_test.go`: `name` populates `NameQuery`; empty/absent `name` → no name constraint.
+- [X] T021 [P] [US3] Repository system test (`//go:build system`) in `internal/admin/postgres/client_repo_test.go`: case-insensitive substring match on `display_name`, LIKE metacharacters (`%`, `_`) treated literally, and `name` combined with a status filter (SC-003).
+- [X] T022 [P] [US3] End-to-end system test (`//go:build system`) in `tests/system/us3_list_clients_search_test.go`: seed varied display names, search by substring alone and combined with status, assert exact matches only.
 
 ### Implementation for User Story 3
 
-- [ ] T023 [US3] Add `name` parsing to `ListClients` in `internal/admin/transport/http/handler.go` (populate `ListClientsQuery.NameQuery`; empty stays empty) (depends on T014).
-- [ ] T024 [US3] Extend `ClientRepository.List` in `internal/admin/postgres/client_repo.go` to add escaped `display_name ILIKE '%'||$n||'%'` (escape `%`,`_`,`\`) when `q.NameQuery != ""` (depends on T013a).
+- [X] T023 [US3] Add `name` parsing to `ListClients` in `internal/admin/transport/http/handler.go` (populate `ListClientsQuery.NameQuery`; empty stays empty) (depends on T014).
+- [X] T024 [US3] Extend `ClientRepository.List` in `internal/admin/postgres/client_repo.go` to add escaped `display_name ILIKE '%'||$n||'%'` (escape `%`,`_`,`\`) when `q.NameQuery != ""` (depends on T013a).
 
 **Checkpoint**: All three user stories independently functional.
 

@@ -1224,6 +1224,48 @@ func TestHandler_ListClients_NoStatusFilter(t *testing.T) {
 	assert.Empty(t, gotStatuses)
 }
 
+// --- US3: ListClients name search handler tests (T020) ---
+
+func TestHandler_ListClients_NameQueryPopulated(t *testing.T) {
+	h := newTestHandler()
+	var gotNameQuery string
+	h.clients = &mockClientService{
+		ListFunc: func(_ context.Context, q domain.ListClientsQuery) (*domain.ClientPage, error) {
+			gotNameQuery = q.NameQuery
+			return &domain.ClientPage{Clients: []domain.ClientProfile{}}, nil
+		},
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/clients?name=foo", nil)
+	rr := httptest.NewRecorder()
+	h.ListClients(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+	assert.Equal(t, "foo", gotNameQuery)
+}
+
+func TestHandler_ListClients_NoNameFilter(t *testing.T) {
+	h := newTestHandler()
+	var gotNameQuery string
+	h.clients = &mockClientService{
+		ListFunc: func(_ context.Context, q domain.ListClientsQuery) (*domain.ClientPage, error) {
+			gotNameQuery = q.NameQuery
+			return &domain.ClientPage{Clients: []domain.ClientProfile{}}, nil
+		},
+	}
+
+	for _, query := range []string{"/v1/clients", "/v1/clients?name="} {
+		t.Run(query, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, query, nil)
+			rr := httptest.NewRecorder()
+			h.ListClients(rr, req)
+
+			assert.Equal(t, http.StatusOK, rr.Code)
+			assert.Empty(t, gotNameQuery)
+		})
+	}
+}
+
 func TestHandler_CheckAuthorization_ServiceError(t *testing.T) {
 	h := newTestHandler()
 	h.authz = &mockAuthorizationService{
