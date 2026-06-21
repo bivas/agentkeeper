@@ -124,15 +124,15 @@ relevant Foundational/US1 file.
 
 ### Tests for User Story 2 (write first, MUST fail) ⚠️
 
-- [ ] T030 [P] [US2] Extend `internal/admin/service/client_service_test.go`: each mutating method with **no** operator identity in ctx → assert `ActorType="system"`, empty `ActorName`, `ActorID="system"`.
-- [ ] T031 [P] [US2] Extend `internal/session/service/session_service_test.go` and `apikey_service_test.go`: converted methods with no operator identity → system attribution.
-- [ ] T032 [P] [US2] Extend `internal/{admin,session}/transport/http/middleware_test.go`: blank/whitespace header values → no identity stored (yields system downstream).
-- [ ] T033 [US2] Write system test `tests/system/us2_system_default_test.go`: mutate without operator headers → `actor.type="system"`, empty name; mixed-traffic loop (alternating with/without headers) → each event matches its own request (SC-002). (Fail first.)
+- [X] T030 [P] [US2] Extend `internal/admin/service/client_service_test.go`: each mutating method with **no** operator identity in ctx → assert `ActorType="system"`, empty `ActorName`, `ActorID="system"`.
+- [X] T031 [P] [US2] Extend `internal/session/service/session_service_test.go` and `apikey_service_test.go`: converted methods with no operator identity → system attribution.
+- [X] T032 [P] [US2] Extend `internal/{admin,session}/transport/http/middleware_test.go`: blank/whitespace header values → no identity stored (yields system downstream).
+- [X] T033 [US2] Write system test `tests/system/us2_system_default_test.go`: mutate without operator headers → `actor.type="system"`, empty name; mixed-traffic loop (alternating with/without headers) → each event matches its own request (SC-002). (Fail first.)
 
 ### Implementation for User Story 2
 
-- [ ] T034 [US2] Verify the absent-path tests (T030–T032) pass with **no production change** — the `system` default is already produced by the Foundational `Attribution()` helper (T004) and the US1 emit-site conversions (T026–T028), so US2 adds coverage only. Record the verification outcome. If (and only if) an assertion fails, the fix belongs in `pkg/operator` (the attribution default) or the already-converted service files (`internal/admin/service/client_service.go`, `internal/session/service/session_service.go`, `internal/session/service/apikey_service.go`) or the middleware (`internal/{admin,session}/transport/http/middleware.go`) — never in newly-introduced code.
-- [ ] T035 [US2] Run `tests/system/us2_system_default_test.go` green.
+- [X] T034 [US2] Verify the absent-path tests (T030–T032) pass with **no production change** — the `system` default is already produced by the Foundational `Attribution()` helper (T004) and the US1 emit-site conversions (T026–T028), so US2 adds coverage only. Record the verification outcome. If (and only if) an assertion fails, the fix belongs in `pkg/operator` (the attribution default) or the already-converted service files (`internal/admin/service/client_service.go`, `internal/session/service/session_service.go`, `internal/session/service/apikey_service.go`) or the middleware (`internal/{admin,session}/transport/http/middleware.go`) — never in newly-introduced code.
+- [X] T035 [US2] Run `tests/system/us2_system_default_test.go` green.
 
 **Checkpoint**: attribution correctly defaults to system; US1 and US2 both pass.
 

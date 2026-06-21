@@ -76,3 +76,10 @@ func assertOperatorActor(t *testing.T, actor audit.Actor, name string) {
 	require.Equal(t, name, actor.Name)
 	require.Equal(t, name, actor.ID)
 }
+
+func assertSystemActor(t *testing.T, actor audit.Actor) {
+	t.Helper()
+	require.Equal(t, audit.ActorTypeSystem, actor.Type)
+	require.Empty(t, actor.Name)
+	require.Equal(t, audit.ActorTypeSystem, actor.ID)
+}

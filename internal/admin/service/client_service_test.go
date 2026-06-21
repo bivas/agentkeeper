@@ -981,3 +981,126 @@ func TestClientService_OperatorAttribution_RevokePathRule(t *testing.T) {
 	assert.Equal(t, "client.path.revoke", audit.events[0].Action)
 	assertOperatorAuditEvent(t, audit.events[0], "alice")
 }
+
+// --- T030 (US2): system attribution when no operator identity in ctx ---
+
+func assertSystemAuditEvent(t *testing.T, evt domain.AuditEvent) {
+	t.Helper()
+	assert.Equal(t, "system", evt.ActorType)
+	assert.Empty(t, evt.ActorName)
+	assert.Equal(t, "system", evt.ActorID)
+}
+
+func TestClientService_SystemAttribution_Create(t *testing.T) {
+	audit := &mockAuditEmitter{}
+	svc := newTestClientService(func(d *clientServiceDeps) { d.auditEmitter = audit })
+
+	_, err := svc.Create(context.Background(), domain.CreateClientRequest{DisplayName: "sys-client"})
+	require.NoError(t, err)
+	require.Len(t, audit.events, 1)
+	assert.Equal(t, "client.create", audit.events[0].Action)
+	assertSystemAuditEvent(t, audit.events[0])
+}
+
+func TestClientService_SystemAttribution_Delete(t *testing.T) {
+	clientID := uuid.New()
+	audit := &mockAuditEmitter{}
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, id uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: id, Status: domain.ClientStatusActive}, nil
+			},
+		}
+		d.auditEmitter = audit
+	})
+
+	require.NoError(t, svc.Delete(context.Background(), clientID))
+	require.Len(t, audit.events, 1)
+	assert.Equal(t, "client.delete", audit.events[0].Action)
+	assertSystemAuditEvent(t, audit.events[0])
+}
+
+func TestClientService_SystemAttribution_AssignRole(t *testing.T) {
+	clientID := uuid.New()
+	roleID := uuid.New()
+	audit := &mockAuditEmitter{}
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		}
+		d.auditEmitter = audit
+	})
+
+	require.NoError(t, svc.AssignRole(context.Background(), clientID, roleID, "operator-1"))
+	require.Len(t, audit.events, 1)
+	assert.Equal(t, "client.role.assign", audit.events[0].Action)
+	assertSystemAuditEvent(t, audit.events[0])
+}
+
+func TestClientService_SystemAttribution_RevokeRole(t *testing.T) {
+	clientID := uuid.New()
+	roleID := uuid.New()
+	audit := &mockAuditEmitter{}
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		}
+		d.auditEmitter = audit
+	})
+
+	require.NoError(t, svc.RevokeRole(context.Background(), clientID, roleID))
+	require.Len(t, audit.events, 1)
+	assert.Equal(t, "client.role.revoke", audit.events[0].Action)
+	assertSystemAuditEvent(t, audit.events[0])
+}
+
+func TestClientService_SystemAttribution_GrantPathRule(t *testing.T) {
+	clientID := uuid.New()
+	audit := &mockAuditEmitter{}
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		}
+		d.auditEmitter = audit
+	})
+
+	_, err := svc.GrantPathRule(context.Background(), domain.GrantPathRuleRequest{
+		ClientID:  clientID,
+		Pattern:   "secrets/*",
+		CreatedBy: "rule-author",
+	})
+	require.NoError(t, err)
+	require.Len(t, audit.events, 1)
+	assert.Equal(t, "client.path.grant", audit.events[0].Action)
+	assertSystemAuditEvent(t, audit.events[0])
+}
+
+func TestClientService_SystemAttribution_RevokePathRule(t *testing.T) {
+	ruleID := uuid.New()
+	clientID := uuid.New()
+	audit := &mockAuditEmitter{}
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		}
+		d.pathRuleRepo = &mockPathRuleRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.PathRule, error) {
+				return &domain.PathRule{ID: ruleID, ClientID: clientID, Pattern: "secrets/*"}, nil
+			},
+		}
+		d.auditEmitter = audit
+	})
+
+	require.NoError(t, svc.RevokePathRule(context.Background(), clientID, ruleID))
+	require.Len(t, audit.events, 1)
+	assert.Equal(t, "client.path.revoke", audit.events[0].Action)
+	assertSystemAuditEvent(t, audit.events[0])
+}

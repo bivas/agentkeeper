@@ -319,6 +319,56 @@ func TestOperatorIdentity_TreatsWhitespaceAsAbsent(t *testing.T) {
 	assert.Equal(t, http.StatusOK, rr.Code)
 }
 
+// --- T032 (US2): blank/whitespace headers yield system attribution downstream ---
+
+func TestOperatorIdentity_BlankHeaders_YieldsSystemAttribution(t *testing.T) {
+	nameHeader := "X-Agentkeeper-Operator-Name"
+	emailHeader := "X-Agentkeeper-Operator-Email"
+
+	handler := OperatorIdentity(nameHeader, emailHeader)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		identity, ok := operator.FromContext(r.Context())
+		assert.False(t, ok, "blank headers must not store identity")
+		actorType, actorID, actorName := identity.Attribution()
+		assert.Equal(t, "system", actorType)
+		assert.Equal(t, "system", actorID)
+		assert.Empty(t, actorName)
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil)
+	require.NoError(t, err)
+	req.Header.Set(nameHeader, "")
+	req.Header.Set(emailHeader, "")
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+}
+
+func TestOperatorIdentity_WhitespaceHeaders_YieldsSystemAttribution(t *testing.T) {
+	nameHeader := "X-Agentkeeper-Operator-Name"
+	emailHeader := "X-Agentkeeper-Operator-Email"
+
+	handler := OperatorIdentity(nameHeader, emailHeader)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		identity, ok := operator.FromContext(r.Context())
+		assert.False(t, ok, "whitespace headers must not store identity")
+		actorType, actorID, actorName := identity.Attribution()
+		assert.Equal(t, "system", actorType)
+		assert.Equal(t, "system", actorID)
+		assert.Empty(t, actorName)
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil)
+	require.NoError(t, err)
+	req.Header.Set(nameHeader, "   ")
+	req.Header.Set(emailHeader, "\t\n")
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+}
+
 func TestOperatorIdentity_TreatsNonPrintableAsAbsent(t *testing.T) {
 	nameHeader := "X-Agentkeeper-Operator-Name"
 	emailHeader := "X-Agentkeeper-Operator-Email"

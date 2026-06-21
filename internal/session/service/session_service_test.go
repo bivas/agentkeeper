@@ -637,6 +637,35 @@ func TestSessionService_RevokeByClient_OperatorAttribution(t *testing.T) {
 	}
 }
 
+// --- T031 (US2): system attribution when no operator identity in ctx ---
+
+func TestSessionService_RevokeByClient_SystemAttribution(t *testing.T) {
+	clientID := uuid.New()
+	id1, id2 := uuid.New(), uuid.New()
+
+	sessionRepo := &mockSessionRepo{
+		revokeByClientFn: func(_ context.Context, id uuid.UUID) ([]uuid.UUID, error) {
+			assert.Equal(t, clientID, id)
+			return []uuid.UUID{id1, id2}, nil
+		},
+	}
+
+	emitter := &mockEmitter{}
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
+
+	count, err := svc.RevokeByClient(context.Background(), clientID)
+	require.NoError(t, err)
+	assert.Equal(t, 2, count)
+
+	require.Len(t, emitter.events, 2)
+	for _, evt := range emitter.events {
+		assert.Equal(t, "session.revoke", evt.Action)
+		assert.Equal(t, "system", evt.ActorType)
+		assert.Empty(t, evt.ActorName)
+		assert.Equal(t, "system", evt.ActorID)
+	}
+}
+
 func TestSessionService_RevokeByClient_CacheInvalidated(t *testing.T) {
 	clientID := uuid.New()
 

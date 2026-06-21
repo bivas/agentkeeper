@@ -566,6 +566,52 @@ func TestAPIKeyService_Revoke_OperatorAttribution(t *testing.T) {
 	assert.Equal(t, "alice", emitter.events[0].ActorID)
 }
 
+// --- T031 (US2): system attribution when no operator identity in ctx ---
+
+func TestAPIKeyService_Create_SystemAttribution(t *testing.T) {
+	clientID := uuid.New()
+	repo := &mockAPIKeyRepo{
+		countActiveByClientFn: func(_ context.Context, _ uuid.UUID) (int, error) { return 0, nil },
+	}
+	registry := &mockRegistryClient{
+		getClientFn: func(_ context.Context, id uuid.UUID) (*domain.RegistryClient, error) {
+			return &domain.RegistryClient{ID: id, Status: "active"}, nil
+		},
+	}
+	emitter := &mockEmitter{}
+	svc := newTestAPIKeyService(t, repo, registry, emitter, 5)
+
+	_, _, err := svc.Create(context.Background(), clientID, nil)
+	require.NoError(t, err)
+	require.Len(t, emitter.events, 1)
+	assert.Equal(t, "system", emitter.events[0].ActorType)
+	assert.Empty(t, emitter.events[0].ActorName)
+	assert.Equal(t, "system", emitter.events[0].ActorID)
+}
+
+func TestAPIKeyService_Revoke_SystemAttribution(t *testing.T) {
+	keyID := uuid.New()
+	clientID := uuid.New()
+	repo := &mockAPIKeyRepo{
+		revokeFn: func(_ context.Context, id uuid.UUID, _ time.Time) (*domain.APIKey, error) {
+			return &domain.APIKey{
+				ID:        id,
+				ClientID:  clientID,
+				KeyPrefix: "abcdef01",
+				Status:    domain.APIKeyStatusRevoked,
+			}, nil
+		},
+	}
+	emitter := &mockEmitter{}
+	svc := newTestAPIKeyService(t, repo, &mockRegistryClient{}, emitter, 5)
+
+	require.NoError(t, svc.Revoke(context.Background(), keyID))
+	require.Len(t, emitter.events, 1)
+	assert.Equal(t, "system", emitter.events[0].ActorType)
+	assert.Empty(t, emitter.events[0].ActorName)
+	assert.Equal(t, "system", emitter.events[0].ActorID)
+}
+
 func TestAPIKeyService_Resolve_StillSystemAttribution(t *testing.T) {
 	clientID := uuid.New()
 	now := time.Now().UTC()
