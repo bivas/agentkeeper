@@ -29,7 +29,7 @@ are ordered US1 → US2 → US3 for incremental delivery. US1 is the MVP.
 
 **Purpose**: Create the new package skeletons the feature adds.
 
-- [ ] T001 Create new packages `internal/auditor/query/` and `internal/auditor/export/` with package doc files (`internal/auditor/query/doc.go`, `internal/auditor/export/doc.go`)
+- [X] T001 Create new packages `internal/auditor/query/` and `internal/auditor/export/` with package doc files (`internal/auditor/query/doc.go`, `internal/auditor/export/doc.go`)
 
 ---
 
