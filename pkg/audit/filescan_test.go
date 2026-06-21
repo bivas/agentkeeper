@@ -437,3 +437,147 @@ func uniqueStrings(in []string) map[string]struct{} {
 	}
 	return out
 }
+
+func appendEventsToFile(t *testing.T, dir string, events ...Event) {
+	t.Helper()
+	if len(events) == 0 {
+		return
+	}
+	date := events[0].Timestamp.UTC().Format("20060102")
+	path := filepath.Join(dir, fmt.Sprintf("audit-%s-%04d.jsonl", date, 1))
+	var b strings.Builder
+	for _, e := range events {
+		b.WriteString(eventLine(t, e))
+		b.WriteByte('\n')
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o640)
+	require.NoError(t, err)
+	_, err = f.WriteString(b.String())
+	require.NoError(t, err)
+	require.NoError(t, f.Close())
+}
+
+func markerFor(event Event) string {
+	return encodeCursor(event.Timestamp, event.ID)
+}
+
+func minimalEvent(id string, ts time.Time) Event {
+	return Event{
+		ID:            id,
+		Timestamp:     ts,
+		SchemaVersion: "1.0",
+		Action:        "a.read",
+		Actor:         Actor{ID: "a", Type: ActorTypeAgent},
+		Target:        Target{ID: "t", Type: TargetTypeSecret},
+		Result:        Result{Status: ResultStatusSuccess},
+		Source:        Source{Service: "svc"},
+	}
+}
+
+// T022: forward mode ordering, bounded heap, empty poll echo, sequential exactly-once.
+func TestFileScanQuerier_ForwardStrictlyAfterMarkerAscending(t *testing.T) {
+	dir := t.TempDir()
+	base := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	events := []Event{
+		minimalEvent("evt-a", base),
+		minimalEvent("evt-b", base.Add(time.Minute)),
+		minimalEvent("evt-c", base.Add(2*time.Minute)),
+		minimalEvent("evt-d", base.Add(3*time.Minute)),
+	}
+	writeEventsToFile(t, dir, events...)
+
+	start, end := queryWindow(base.Add(2 * time.Minute))
+	marker := markerFor(events[1]) // evt-b
+
+	page, err := newTestQuerier(t, dir).Query(t.Context(), Query{
+		Start: start, End: end, PageSize: 10, AfterID: marker,
+	})
+	require.NoError(t, err)
+	require.Len(t, page.Items, 2)
+	assert.Equal(t, []string{"evt-c", "evt-d"}, idsOf(page.Items))
+}
+
+func TestFileScanQuerier_ForwardBoundedHeapKeepsSmallest(t *testing.T) {
+	dir := t.TempDir()
+	base := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	var events []Event
+	for i := 0; i < 10; i++ {
+		events = append(events, minimalEvent(fmt.Sprintf("evt-%02d", i), base.Add(time.Duration(i)*time.Second)))
+	}
+	writeEventsToFile(t, dir, events...)
+
+	start, end := queryWindow(base.Add(5 * time.Second))
+	marker := markerFor(minimalEvent("before", base.Add(-time.Minute)))
+
+	page, err := newTestQuerier(t, dir).Query(t.Context(), Query{
+		Start: start, End: end, PageSize: 3, AfterID: marker,
+	})
+	require.NoError(t, err)
+	require.Len(t, page.Items, 3)
+	assert.Equal(t, []string{"evt-00", "evt-01", "evt-02"}, idsOf(page.Items))
+}
+
+func TestFileScanQuerier_ForwardEmptyPollEchoesMarker(t *testing.T) {
+	dir := t.TempDir()
+	base := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	events := []Event{
+		minimalEvent("evt-a", base),
+		minimalEvent("evt-b", base.Add(time.Minute)),
+	}
+	writeEventsToFile(t, dir, events...)
+
+	start, end := queryWindow(base)
+	marker := markerFor(events[1])
+
+	page, err := newTestQuerier(t, dir).Query(t.Context(), Query{
+		Start: start, End: end, PageSize: 10, AfterID: marker,
+	})
+	require.NoError(t, err)
+	assert.Empty(t, page.Items)
+	assert.Equal(t, marker, page.NextCursor)
+}
+
+func TestFileScanQuerier_ForwardSequentialPollsExactlyOnce(t *testing.T) {
+	dir := t.TempDir()
+	base := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	initial := []Event{
+		minimalEvent("evt-0", base),
+		minimalEvent("evt-1", base.Add(time.Minute)),
+	}
+	writeEventsToFile(t, dir, initial...)
+
+	start, end := queryWindow(base.Add(time.Hour))
+	querier := newTestQuerier(t, dir)
+	marker := markerFor(initial[1])
+
+	page1, err := querier.Query(t.Context(), Query{
+		Start: start, End: end, PageSize: 10, AfterID: marker,
+	})
+	require.NoError(t, err)
+	assert.Empty(t, page1.Items)
+	assert.Equal(t, marker, page1.NextCursor)
+
+	appendEventsToFile(t, dir,
+		minimalEvent("evt-2", base.Add(2*time.Minute)),
+		minimalEvent("evt-3", base.Add(3*time.Minute)),
+	)
+
+	page2, err := querier.Query(t.Context(), Query{
+		Start: start, End: end, PageSize: 10, AfterID: marker,
+	})
+	require.NoError(t, err)
+	require.Len(t, page2.Items, 2)
+	assert.Equal(t, []string{"evt-2", "evt-3"}, idsOf(page2.Items))
+	assert.Equal(t, markerFor(page2.Items[1]), page2.NextCursor)
+
+	page3, err := querier.Query(t.Context(), Query{
+		Start: start, End: end, PageSize: 10, AfterID: page2.NextCursor,
+	})
+	require.NoError(t, err)
+	assert.Empty(t, page3.Items)
+	assert.Equal(t, page2.NextCursor, page3.NextCursor)
+
+	collected := append(idsOf(page2.Items), idsOf(page3.Items)...)
+	assert.Equal(t, []string{"evt-2", "evt-3"}, collected)
+	assert.Equal(t, len(collected), len(uniqueStrings(collected)))
+}

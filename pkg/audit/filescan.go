@@ -112,10 +112,7 @@ func (fsq *FileScanQuerier) Query(ctx context.Context, q Query) (EventPage, erro
 	}
 
 	if q.Forward() {
-		elapsed := time.Since(start)
-		page := EventPage{ElapsedMS: elapsed.Milliseconds()}
-		fsq.recordCompleted(ctx, mode, q, 0, 0, elapsed)
-		return page, nil
+		return fsq.queryForward(ctx, q, start, mode)
 	}
 
 	files, err := candidateFiles(fsq.dir, q.Start, q.End)
@@ -164,6 +161,166 @@ func (fsq *FileScanQuerier) Query(ctx context.Context, q Query) (EventPage, erro
 	)
 
 	return page, nil
+}
+
+func (fsq *FileScanQuerier) queryForward(ctx context.Context, q Query, start time.Time, mode string) (EventPage, error) {
+	markerTs, markerID, err := decodeCursor(q.AfterID)
+	if err != nil {
+		fsq.recordRejected(ctx, mode, err)
+		return EventPage{}, err
+	}
+
+	files, err := candidateFiles(fsq.dir, q.Start, q.End)
+	if err != nil {
+		fsq.recordError(ctx, mode, err)
+		return EventPage{}, err
+	}
+
+	h := &forwardHeap{}
+	heap.Init(h)
+
+	for _, path := range files {
+		if err := ctx.Err(); err != nil {
+			fsq.recordError(ctx, mode, err)
+			return EventPage{}, err
+		}
+
+		if err := fsq.scanFileForward(ctx, q, path, h, markerTs, markerID); err != nil {
+			fsq.recordError(ctx, mode, err)
+			return EventPage{}, err
+		}
+	}
+
+	items := drainForwardHeap(h)
+	page := buildForwardPage(items, q.AfterID)
+
+	elapsed := time.Since(start)
+	page.ElapsedMS = elapsed.Milliseconds()
+
+	fsq.recordCompleted(ctx, mode, q, len(files), int64(len(page.Items)), elapsed)
+
+	return page, nil
+}
+
+type forwardHeap struct {
+	items []PageItem
+}
+
+func (h forwardHeap) Len() int { return len(h.items) }
+
+func (h forwardHeap) Less(i, j int) bool {
+	a, b := h.items[i].Event, h.items[j].Event
+	return greater(a.Timestamp, a.ID, b.Timestamp, b.ID)
+}
+
+func (h forwardHeap) Swap(i, j int) { h.items[i], h.items[j] = h.items[j], h.items[i] }
+
+func (h *forwardHeap) Push(x any) {
+	h.items = append(h.items, x.(PageItem))
+}
+
+func (h *forwardHeap) Pop() any {
+	old := h.items
+	n := len(old)
+	item := old[n-1]
+	h.items = old[:n-1]
+	return item
+}
+
+func (fsq *FileScanQuerier) scanFileForward(
+	ctx context.Context,
+	q Query,
+	path string,
+	h *forwardHeap,
+	markerTs time.Time,
+	markerID string,
+) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("opening audit file %s: %w", filepath.Base(path), err)
+	}
+	defer func() { _ = f.Close() }()
+
+	reader := newLargeLineReader(f)
+
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+
+		line, err := readLine(reader)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("reading audit file %s: %w", filepath.Base(path), err)
+		}
+
+		var event Event
+		if err := json.Unmarshal(line, &event); err != nil {
+			return fmt.Errorf("decoding event in %s: %w", filepath.Base(path), err)
+		}
+
+		considerForward(h, q, event, markerTs, markerID)
+	}
+
+	return nil
+}
+
+func considerForward(
+	h *forwardHeap,
+	q Query,
+	event Event,
+	markerTs time.Time,
+	markerID string,
+) {
+	if !eventInWindow(event, q.Start, q.End) || !matchesFilters(q, event) {
+		return
+	}
+	if !greater(event.Timestamp, event.ID, markerTs, markerID) {
+		return
+	}
+
+	item := PageItem{Event: event}
+	if h.Len() < q.PageSize {
+		heap.Push(h, item)
+		return
+	}
+
+	root := h.items[0].Event
+	if greater(root.Timestamp, root.ID, event.Timestamp, event.ID) {
+		heap.Pop(h)
+		heap.Push(h, item)
+	}
+}
+
+func drainForwardHeap(h *forwardHeap) []Event {
+	n := h.Len()
+	if n == 0 {
+		return nil
+	}
+
+	items := make([]Event, n)
+	for i := n - 1; i >= 0; i-- {
+		item := heap.Pop(h).(PageItem)
+		items[i] = item.Event
+	}
+	return items
+}
+
+func buildForwardPage(items []Event, marker string) EventPage {
+	if len(items) == 0 {
+		return EventPage{Items: []Event{}, NextCursor: marker}
+	}
+
+	page := EventPage{Items: items}
+	newest := items[len(items)-1]
+	page.NextCursor = encodeCursor(newest.Timestamp, newest.ID)
+	return page
+}
+
+func greater(tsA time.Time, idA string, tsB time.Time, idB string) bool {
+	return less(tsB, idB, tsA, idA)
 }
 
 type backwardHeap struct {

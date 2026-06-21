@@ -11,7 +11,7 @@ import (
 	"go.uber.org/zap"
 )
 
-// HandleQuery handles GET /v1/events for backward event queries.
+// HandleQuery handles GET /v1/events for backward and forward event queries.
 func (h *Handler) HandleQuery(w http.ResponseWriter, r *http.Request) {
 	q, err := parseQueryRequest(r)
 	if err != nil {

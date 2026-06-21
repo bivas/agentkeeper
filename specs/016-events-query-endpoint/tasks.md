@@ -111,14 +111,14 @@ and confirm only newer events return oldest-first; repeated polls never duplicat
 
 ### Tests for User Story 2 (write first, must FAIL) ⚠️
 
-- [ ] T022 [P] [US2] Engine unit tests in `pkg/audit/filescan_test.go`: forward mode returns only `(ts,id) > marker` ascending; max-heap keeps smallest `page_size`; empty poll → `Items:[]` and `NextCursor` echoes the marker; sequential polls during simulated ingestion deliver each event exactly once (FR-007, FR-010, SC-003).
-- [ ] T023 [P] [US2] Handler unit tests in `internal/auditor/transport/http/query_handler_test.go`: `after_id` forward path 200 ascending; `cursor`+`after_id` together → 400 `conflicting_cursor`; malformed `after_id` → 400 `invalid_cursor` (FR-007, edge cases).
-- [ ] T024 [P] [US2] System test in `tests/system/us2_events_livetail_test.go` (Testcontainers): obtain marker via initial query, ingest more events, poll `after_id` and assert only-newer + ascending + exactly-once across two polls (SC-003).
+- [X] T022 [P] [US2] Engine unit tests in `pkg/audit/filescan_test.go`: forward mode returns only `(ts,id) > marker` ascending; max-heap keeps smallest `page_size`; empty poll → `Items:[]` and `NextCursor` echoes the marker; sequential polls during simulated ingestion deliver each event exactly once (FR-007, FR-010, SC-003).
+- [X] T023 [P] [US2] Handler unit tests in `internal/auditor/transport/http/query_handler_test.go`: `after_id` forward path 200 ascending; `cursor`+`after_id` together → 400 `conflicting_cursor`; malformed `after_id` → 400 `invalid_cursor` (FR-007, edge cases).
+- [X] T024 [P] [US2] System test in `tests/system/us2_events_livetail_test.go` (Testcontainers): obtain marker via initial query, ingest more events, poll `after_id` and assert only-newer + ascending + exactly-once across two polls (SC-003).
 
 ### Implementation for User Story 2
 
-- [ ] T025 [US2] Implement forward query mode in `pkg/audit/filescan.go`: decode `after_id`, max-heap of size `page_size` keeping smallest `(ts,id) > marker`, drain ASC, set `NextCursor` to newest item (echo marker on empty poll) (FR-007, FR-010).
-- [ ] T026 [US2] Add the `after_id` branch + `cursor`/`after_id` mutual-exclusion handling to `HandleQuery` in `internal/auditor/transport/http/query_handler.go` (FR-007; `ErrConflictingCursor`/`ErrInvalidCursor` → 400).
+- [X] T025 [US2] Implement forward query mode in `pkg/audit/filescan.go`: decode `after_id`, max-heap of size `page_size` keeping smallest `(ts,id) > marker`, drain ASC, set `NextCursor` to newest item (echo marker on empty poll) (FR-007, FR-010).
+- [X] T026 [US2] Add the `after_id` branch + `cursor`/`after_id` mutual-exclusion handling to `HandleQuery` in `internal/auditor/transport/http/query_handler.go` (FR-007; `ErrConflictingCursor`/`ErrInvalidCursor` → 400).
 
 **Checkpoint**: Live-tail works; US1 and US2 are both independently testable.
 

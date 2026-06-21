@@ -2,6 +2,7 @@ package http_test
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -152,6 +153,97 @@ func TestHandleQuery_InvalidPageSize_Returns400(t *testing.T) {
 	var resp map[string]any
 	require.NoError(t, json.NewDecoder(rec.Body).Decode(&resp))
 	assert.Equal(t, "invalid_page_size", resp["error"])
+}
+
+// T023: forward after_id path, conflicting cursor, malformed after_id.
+func TestHandleQuery_ForwardAfterID_Ascending(t *testing.T) {
+	ts1 := time.Date(2026, 6, 20, 10, 0, 0, 0, time.UTC)
+	ts2 := time.Date(2026, 6, 20, 11, 0, 0, 0, time.UTC)
+	marker := base64.RawURLEncoding.EncodeToString([]byte("2026-06-20T09:00:00Z|evt-marker"))
+
+	mockQ := &mockQuerier{
+		queryFunc: func(_ context.Context, q audit.Query) (audit.EventPage, error) {
+			assert.True(t, q.Forward())
+			assert.Equal(t, marker, q.AfterID)
+			assert.Empty(t, q.Cursor)
+			return audit.EventPage{
+				Items: []audit.Event{
+					{ID: "evt-old", Timestamp: ts1, SchemaVersion: "1.0", Action: "a.read",
+						Actor: audit.Actor{ID: "a", Type: audit.ActorTypeAgent},
+						Target: audit.Target{ID: "t", Type: audit.TargetTypeSecret},
+						Result: audit.Result{Status: audit.ResultStatusSuccess},
+						Source: audit.Source{Service: "svc"}},
+					{ID: "evt-new", Timestamp: ts2, SchemaVersion: "1.0", Action: "a.read",
+						Actor: audit.Actor{ID: "a", Type: audit.ActorTypeAgent},
+						Target: audit.Target{ID: "t", Type: audit.TargetTypeSecret},
+						Result: audit.Result{Status: audit.ResultStatusSuccess},
+						Source: audit.Source{Service: "svc"}},
+				},
+				NextCursor: "next-forward-marker",
+				ElapsedMS:  5,
+			}, nil
+		},
+	}
+
+	handler := transporthttp.NewHandler(healthyMock(), mockQ, zap.NewNop())
+	params := url.Values{
+		"start":    {"2026-06-14T00:00:00Z"},
+		"end":      {"2026-06-21T00:00:00Z"},
+		"after_id": {marker},
+	}
+	req := httptest.NewRequest(http.MethodGet, queryURL(params), nil)
+	rec := httptest.NewRecorder()
+
+	handler.HandleQuery(rec, req)
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	var resp map[string]any
+	require.NoError(t, json.NewDecoder(rec.Body).Decode(&resp))
+	items, ok := resp["items"].([]any)
+	require.True(t, ok)
+	require.Len(t, items, 2)
+	first := items[0].(map[string]any)
+	second := items[1].(map[string]any)
+	assert.Equal(t, "evt-old", first["id"])
+	assert.Equal(t, "evt-new", second["id"])
+	assert.Equal(t, "next-forward-marker", resp["next_cursor"])
+}
+
+func TestHandleQuery_ConflictingCursorAndAfterID_Returns400(t *testing.T) {
+	handler := transporthttp.NewHandler(healthyMock(), &mockQuerier{}, zap.NewNop())
+	params := url.Values{
+		"start":    {"2026-06-14T00:00:00Z"},
+		"end":      {"2026-06-21T00:00:00Z"},
+		"cursor":   {"some-cursor"},
+		"after_id": {"some-after-id"},
+	}
+	req := httptest.NewRequest(http.MethodGet, queryURL(params), nil)
+	rec := httptest.NewRecorder()
+
+	handler.HandleQuery(rec, req)
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	var resp map[string]any
+	require.NoError(t, json.NewDecoder(rec.Body).Decode(&resp))
+	assert.Equal(t, "conflicting_cursor", resp["error"])
+}
+
+func TestHandleQuery_InvalidAfterID_Returns400(t *testing.T) {
+	handler := transporthttp.NewHandler(healthyMock(), &mockQuerier{}, zap.NewNop())
+	params := url.Values{
+		"start":    {"2026-06-14T00:00:00Z"},
+		"end":      {"2026-06-21T00:00:00Z"},
+		"after_id": {"not-a-valid-cursor"},
+	}
+	req := httptest.NewRequest(http.MethodGet, queryURL(params), nil)
+	rec := httptest.NewRecorder()
+
+	handler.HandleQuery(rec, req)
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	var resp map[string]any
+	require.NoError(t, json.NewDecoder(rec.Body).Decode(&resp))
+	assert.Equal(t, "invalid_cursor", resp["error"])
 }
 
 func TestHandleQuery_OverMaxPageSize_Clamped(t *testing.T) {
