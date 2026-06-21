@@ -84,14 +84,6 @@ func (h *ExportHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 
 	formatLabel = format.FileExtension()
 
-	// US1 interim: CSV encoder lands in US2 (T023); reject before streaming.
-	if format == export.FormatCSV {
-		h.logExportRejected(formatLabel, "unsupported_format", reqID, r.URL.Query())
-		writeExportUnsupportedFormat(w, h.logger)
-		recordExportRequest(formatLabel, "rejected", start)
-		return
-	}
-
 	filter, err := query.ParseFilter(r.URL.Query(), h.maxWindow)
 	if err != nil {
 		var fe *query.FilterError

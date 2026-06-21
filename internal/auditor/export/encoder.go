@@ -67,7 +67,7 @@ func NewEncoder(format ExportFormat) (Encoder, error) {
 	case FormatJSONL:
 		return NewJSONLEncoder(), nil
 	case FormatCSV:
-		return nil, ErrUnsupportedFormat
+		return NewCSVEncoder(), nil
 	default:
 		return nil, ErrUnsupportedFormat
 	}

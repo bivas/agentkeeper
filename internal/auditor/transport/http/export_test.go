@@ -2,6 +2,7 @@ package http_test
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -175,14 +176,6 @@ func TestHandleExport_UnsupportedFormat_Returns400PreStream(t *testing.T) {
 				"to":     {exportTo},
 			},
 		},
-		{
-			name: "csv temporarily unsupported",
-			params: url.Values{
-				"format": {"csv"},
-				"from":   {exportFrom},
-				"to":     {exportTo},
-			},
-		},
 	}
 
 	for _, tc := range cases {
@@ -290,6 +283,66 @@ func (p *preStreamTracker) Write(b []byte) (int, error) {
 		p.bodyWrittenBeforeHeader = true
 	}
 	return p.ResponseWriter.Write(b)
+}
+
+func TestHandleExport_CSV_Returns200WithCSVContentTypeAndHeaderRow(t *testing.T) {
+	ev, _ := sampleExportEvent(t)
+	reader := &mockExportReader{events: []exportEvent{{ev: ev, raw: nil}}}
+	handler := newExportHandler(reader, 168*time.Hour)
+
+	params := baseExportParams()
+	params.Set("format", "csv")
+
+	req := httptest.NewRequest(http.MethodGet, exportRequestURL("", params), nil)
+	rec := httptest.NewRecorder()
+	handler.HandleExport(rec, req)
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "text/csv; charset=utf-8", rec.Header().Get("Content-Type"))
+	assert.Equal(t, `attachment; filename="audit-export.csv"`, rec.Header().Get("Content-Disposition"))
+
+	records, err := csv.NewReader(rec.Body).ReadAll()
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(records), 1)
+	assert.Equal(t, []string{
+		"id", "timestamp", "schemaVersion", "action",
+		"actor.id", "actor.type", "actor.name", "actor.roles",
+		"target.id", "target.type", "target.name",
+		"result.status", "result.reason",
+		"source.service", "source.instance",
+		"correlationId", "metadata",
+	}, records[0])
+}
+
+func TestHandleExport_CSV_EmptyResult_Returns200HeaderOnly(t *testing.T) {
+	reader := &mockExportReader{events: nil}
+	handler := newExportHandler(reader, 168*time.Hour)
+
+	params := baseExportParams()
+	params.Set("format", "csv")
+
+	req := httptest.NewRequest(http.MethodGet, exportRequestURL("", params), nil)
+	rec := httptest.NewRecorder()
+	handler.HandleExport(rec, req)
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "text/csv; charset=utf-8", rec.Header().Get("Content-Type"))
+
+	records, err := csv.NewReader(rec.Body).ReadAll()
+	require.NoError(t, err)
+	require.Len(t, records, 1, "empty CSV export must contain header row only")
+}
+
+func TestHandleExport_JSONL_ContentTypeIsNDJSON(t *testing.T) {
+	reader := &mockExportReader{events: nil}
+	handler := newExportHandler(reader, 168*time.Hour)
+
+	req := httptest.NewRequest(http.MethodGet, exportRequestURL("", baseExportParams()), nil)
+	rec := httptest.NewRecorder()
+	handler.HandleExport(rec, req)
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "application/x-ndjson", rec.Header().Get("Content-Type"))
 }
 
 func TestHandleExport_MultipleEvents_BodyContainsAllLines(t *testing.T) {
