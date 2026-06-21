@@ -68,7 +68,7 @@ curl -s 'localhost:8081/v1/clients?pageSize=2&offset=2' | jq '.clients[].display
 curl -s 'localhost:8081/v1/clients?status=active&status=suspended' | jq '.clients[].status'
 
 # US3 — name substring (case-insensitive), combinable with status
-curl -s 'localhost:8081/v1/clients?q=alph&status=active' | jq '.clients[].displayName'
+curl -s 'localhost:8081/v1/clients?name=alph&status=active' | jq '.clients[].displayName'
 
 # Edge — oversized pageSize is capped (success), not rejected
 curl -s -o /dev/null -w '%{http_code}\n' 'localhost:8081/v1/clients?pageSize=9999'   # 200
@@ -77,7 +77,7 @@ curl -s -o /dev/null -w '%{http_code}\n' 'localhost:8081/v1/clients?pageSize=999
 curl -s -o /dev/null -w '%{http_code}\n' 'localhost:8081/v1/clients?cursor=not-a-cursor'  # 400
 
 # Edge — no matches → empty list + 200 (not 404)
-curl -s 'localhost:8081/v1/clients?q=zzzz-no-match' | jq '{count:(.clients|length), code:200}'
+curl -s 'localhost:8081/v1/clients?name=zzzz-no-match' | jq '{count:(.clients|length), code:200}'
 ```
 
 ### Expected outcomes

@@ -8,6 +8,17 @@
 
 **Input**: GitHub issue #22 — `[client-admin] GET /v1/clients — paginated, filterable client list` (Parent epic #16, PRD ref FR-120, chunk 7.1)
 
+## Clarifications
+
+### Session 2026-06-21
+
+These decisions resolve `/speckit-analyze` and review findings and are reflected consistently across `spec.md`, `plan.md`, `tasks.md`, and `contracts/list-clients.md`.
+
+- Q: Does the default view (no status filter) include `deleted` clients? → A: Yes. The default view returns clients of **all** statuses, including `deleted`; no implicit status filter is applied (FR-005). This aligns with the existing plan/research default ("absent ⇒ all statuses").
+- Q: What does "stale cursor" mean in the cursor edge case? → A: A malformed/unparseable or tampered cursor is a client error (rejected). A *stale* cursor — well-formed but whose position is past the end of the data — is NOT an error: it returns an empty page with an empty cursor and a success status.
+- Q: Does the bounded-work guarantee (SC-005) apply to offset paging? → A: No. SC-005 is scoped to the cursor (keyset) path. Offset paging (FR-002) is a caller-convenience mode that is best-effort and carries the standard offset trade-off (deep offsets scan offset+limit rows).
+- Q: What is the query-parameter name for the name-substring filter — `q` or `name`? → A: `name`, matching the spec's "name substring" wording. The contract and tasks use `name` consistently.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Enumerate clients for the operator dashboard (Priority: P1)
@@ -60,7 +71,7 @@ An operator typing part of a client's display name wants the list narrowed to ma
 
 - What happens when no clients match the supplied filters? The endpoint returns an empty list with an empty cursor and a success status (not an error).
 - How does the system handle a page-size request above the maximum? The page size is capped at the maximum rather than rejected.
-- How does the system handle an invalid or stale cursor? The request is rejected with a clear client error rather than returning arbitrary data.
+- How does the system distinguish a malformed cursor from a stale one? A malformed/unparseable or tampered cursor is rejected with a clear client error (rather than returning arbitrary data). A *stale* cursor — one that is well-formed but whose position is past the end of the data — is NOT an error: it returns an empty page with an empty cursor and a success status.
 - How does the system handle a name substring with no matches versus an empty name filter? An empty/absent name filter applies no name constraint; a non-matching substring returns an empty list.
 - What ordering guarantees hold while clients are being created or deleted concurrently? The list provides a stable, deterministic order so pagination remains consistent.
 
@@ -69,10 +80,10 @@ An operator typing part of a client's display name wants the list narrowed to ma
 ### Functional Requirements
 
 - **FR-001**: The system MUST expose a read endpoint that returns the list of registered clients.
-- **FR-002**: The system MUST support paginating results via a cursor returned with each page, and MUST also support offset-based paging so callers can choose either mode.
+- **FR-002**: The system MUST support paginating results via a cursor returned with each page, and MUST also support offset-based paging so callers can choose either mode. Offset paging is a caller-convenience mode; the bounded-work guarantee in SC-005 applies to the cursor (keyset) path (see SC-005).
 - **FR-003**: The system MUST return a response envelope containing the page of client items and a next-page cursor, where the cursor is empty when no further results exist.
 - **FR-004**: Each returned client item MUST use the same representation as the existing single-client fetch so the dashboard reuses one client shape.
-- **FR-005**: The system MUST support filtering by client status, accepting multiple status values (`active`, `suspended`, `deleted`) in a single request and returning clients matching any selected value.
+- **FR-005**: The system MUST support filtering by client status, accepting multiple status values (`active`, `suspended`, `deleted`) in a single request and returning clients matching any selected value. When no status filter is supplied, the default view MUST return clients of **all** statuses, including `deleted` clients — no implicit status filter is applied.
 - **FR-006**: The system MUST support a free-text substring filter on the client display name.
 - **FR-007**: The system MUST accept a caller-specified page size, default to 50 when unspecified, and enforce a maximum of 200.
 - **FR-008**: The system MUST return results in a stable, deterministic order so cursor pagination yields no gaps or duplicates across pages.
@@ -94,7 +105,7 @@ An operator typing part of a client's display name wants the list narrowed to ma
 - **SC-002**: Filtering by one or more statuses returns only clients in those statuses, verified across all status combinations.
 - **SC-003**: A display-name substring search returns exactly the clients whose names contain the substring and no others.
 - **SC-004**: Requests asking for more than the maximum page size still succeed and return at most the maximum number of items per page.
-- **SC-005**: Listing the full client set requires only bounded memory and bounded per-request work proportional to page size, independent of total client count.
+- **SC-005**: When paginating via the returned cursor (the keyset path), listing the full client set requires only bounded memory and bounded per-request work proportional to page size, independent of total client count. Offset-based paging (FR-002) is best-effort and exempt from this guarantee: deep offsets scan offset+limit rows per the standard offset trade-off.
 
 ## Assumptions
 

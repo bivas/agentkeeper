@@ -137,19 +137,20 @@ selected value. Reusing `IsValidClientStatus` keeps validation in one place (the
 is the source of truth). Defaulting to "all statuses" matches FR-005's plain wording and is
 predictable; operators narrow to `active` explicitly when triaging.
 
-**Open note (non-blocking)**: Whether the dashboard's *default* view should implicitly hide
-`deleted` clients is a product/UX choice the spec does not state. This plan applies no
-implicit filter (all statuses by default); revisit via `/speckit-clarify` only if the
-dashboard requires a different default. Recorded so it is a conscious decision, not a silent one.
+**Resolved (2026-06-21 clarification)**: The spec now states explicitly (FR-005, see
+Clarifications) that the default view (no status filter) returns clients of **all** statuses,
+**including `deleted`** — no implicit filter is applied. This research decision (all statuses
+by default) is unchanged; the spec was made explicit to match it.
 
 ---
 
 ## D7 — Name search semantics (FR-006)
 
-**Decision**: `q` query param performs a **case-insensitive substring** match on
+**Decision**: `name` query param performs a **case-insensitive substring** match on
 `display_name` via `display_name ILIKE '%' || $1 || '%'`, with LIKE metacharacters (`%`, `_`,
-`\`) in the user input **escaped** so they are matched literally. Absent or empty `q` ⇒ no
-name constraint. A non-matching substring ⇒ empty list + success (FR-011, edge case).
+`\`) in the user input **escaped** so they are matched literally. Absent or empty `name` ⇒ no
+name constraint. A non-matching substring ⇒ empty list + success (FR-011, edge case). (Param
+named `name` — not `q` — to match the spec's "name substring" wording.)
 
 **Rationale**: The spec's Assumptions state case-insensitive substring on the display name.
 Escaping metacharacters preserves true substring semantics and avoids accidental wildcard

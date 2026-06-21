@@ -14,15 +14,15 @@ authz introduced).
 ### Request
 
 ```
-GET /v1/clients?status={status}&q={substring}&pageSize={n}&cursor={token}&offset={m}
+GET /v1/clients?status={status}&name={substring}&pageSize={n}&cursor={token}&offset={m}
 ```
 
 | Param | In | Type | Default | Rules |
 |-------|----|------|---------|-------|
-| `status` | query (repeatable) | string enum | — (all) | One of `active`, `suspended`, `deleted`. Repeat for OR: `?status=active&status=suspended`. Any invalid value → 400. Absent ⇒ no status constraint. |
-| `q` | query | string | "" | Case-insensitive **substring** match on `displayName`. LIKE metacharacters escaped (literal). Empty/absent ⇒ no name constraint. |
+| `status` | query (repeatable) | string enum | — (all) | One of `active`, `suspended`, `deleted`. Repeat for OR: `?status=active&status=suspended`. Any invalid value → 400. Absent ⇒ no status constraint (all statuses, **including `deleted`**). |
+| `name` | query | string | "" | Case-insensitive **substring** match on `displayName`. LIKE metacharacters escaped (literal). Empty/absent ⇒ no name constraint. |
 | `pageSize` | query | integer | 50 | `> 200` ⇒ capped to 200 (success). Non-integer or `< 1` → 400. |
-| `cursor` | query | opaque string | — | Opaque `nextCursor` from a prior response. Unparseable/tampered → 400. Mutually exclusive with `offset`. |
+| `cursor` | query | opaque string | — | Opaque `nextCursor` from a prior response. Unparseable/tampered → 400. A well-formed cursor positioned past the end of the data → empty page + 200 (not an error). Mutually exclusive with `offset`. |
 | `offset` | query | integer | 0 | `>= 0`. Non-integer or `< 0` → 400. Mutually exclusive with `cursor`. |
 
 Route registration order: `GET /v1/clients` MUST be registered **before**
@@ -78,6 +78,7 @@ on infrastructure errors, `500` on unexpected errors, `499` on client cancellati
 |-----------|--------|
 | Bounded page + next cursor with no gaps/duplicates | FR-002, FR-003, FR-008, SC-001 |
 | Empty cursor on final page | FR-003 / AS US1-2 |
+| Stale (well-formed, past-end) cursor → empty page + 200 | Edge Cases / FR-011 |
 | Item shape == fetch-by-id | FR-004 / AS US1-3 |
 | Multi-status OR filter | FR-005 / AS US2-1, US2-2, SC-002 |
 | Name substring filter (+ combinable with status) | FR-006 / AS US3-1, US3-2, SC-003 |
