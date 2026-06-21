@@ -167,8 +167,20 @@ func (c *Cleaner) Stop() {
 }
 
 func (c *Cleaner) sweep(ctx context.Context) error {
-	// TODO(T012/T015): age and size passes in Phase 3/4.
-	_ = ctx
+	files, total, err := c.listAuditFiles()
+	if err != nil {
+		return err
+	}
+
+	cutoff := c.now().Add(-c.cfg.MaxAge)
+	for _, f := range files {
+		if !f.date.Before(cutoff) {
+			continue
+		}
+		c.deleteAndObserve(ctx, f, "age", &total)
+	}
+
+	c.storageBytes.Record(ctx, total)
 	return nil
 }
 

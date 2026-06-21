@@ -71,12 +71,12 @@ assert files older than the limit are deleted and newer ones remain.
 
 ### Tests for User Story 1 ⚠️ (write FIRST, must fail before T012)
 
-- [ ] T011 [P] [US1] Unit tests for the age pass in `pkg/audit/cleaner_test.go`: (a) files with `datePartition < now-MaxAge` are deleted with `reason=age`; (b) all-within-limit ⇒ no deletions; (c) mixed ages ⇒ only old deleted; (d) the protected file is never deleted even if old; using an injected `now func()` clock and a fake `CurrentFileProvider` over `t.TempDir()` (AC1-3, FR-003, FR-005)
+- [X] T011 [P] [US1] Unit tests for the age pass in `pkg/audit/cleaner_test.go`: (a) files with `datePartition < now-MaxAge` are deleted with `reason=age`; (b) all-within-limit ⇒ no deletions; (c) mixed ages ⇒ only old deleted; (d) the protected file is never deleted even if old; using an injected `now func()` clock and a fake `CurrentFileProvider` over `t.TempDir()` (AC1-3, FR-003, FR-005)
 
 ### Implementation for User Story 1
 
-- [ ] T012 [US1] Implement the age pass in `Cleaner.sweep` (`cutoff = now()-MaxAge`; delete non-protected files with `datePartition < cutoff` via the T008 helper; decrement running total) in `pkg/audit/cleaner.go` (FR-003)
-- [ ] T013 [P] [US1] System test `tests/system/us1_retention_age_test.go` (`//go:build system`): build a dir of dated files, run a sweep, assert old files removed + recent files retained + total bytes reflect freed space; reuse the `readAuditFiles` fixture pattern (AC1-3, SC-001)
+- [X] T012 [US1] Implement the age pass in `Cleaner.sweep` (`cutoff = now()-MaxAge`; delete non-protected files with `datePartition < cutoff` via the T008 helper; decrement running total) in `pkg/audit/cleaner.go` (FR-003)
+- [X] T013 [P] [US1] System test `tests/system/us1_retention_age_test.go` (`//go:build system`): build a dir of dated files, run a sweep, assert old files removed + recent files retained + total bytes reflect freed space; reuse the `readAuditFiles` fixture pattern (AC1-3, SC-001)
 
 **Checkpoint**: Age-based cleanup works end-to-end and is independently demoable (MVP).
 

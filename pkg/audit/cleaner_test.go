@@ -2,6 +2,7 @@ package audit
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -210,4 +212,154 @@ func TestDeleteAndObserve(t *testing.T) {
 		assert.NotEmpty(t, entry.ContextMap()["error"])
 		assert.Equal(t, int64(1), counterTotal(t, reader, "audit_retention_errors_total"))
 	})
+}
+
+func auditFileName(date time.Time, seq int) string {
+	return fmt.Sprintf("audit-%s-%04d.jsonl", date.Format("20060102"), seq)
+}
+
+func writeAuditFile(t *testing.T, dir, name string, size int) {
+	t.Helper()
+	content := make([]byte, size)
+	for i := range content {
+		content[i] = 'x'
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(dir, name), content, 0o644))
+}
+
+func newAgeTestCleaner(t *testing.T, dir string, maxAge time.Duration, protected CurrentFileProvider, now time.Time) (*Cleaner, *observer.ObservedLogs, sdkmetric.Reader) {
+	t.Helper()
+	reader := installManualReader(t)
+	core, logs := observer.New(zapcore.InfoLevel)
+	cfg := RetentionConfig{
+		Enabled:      true,
+		MaxAge:       maxAge,
+		MaxTotalSize: 10 << 30,
+	}
+	c, err := NewCleaner(dir, cfg, protected, zap.New(core))
+	require.NoError(t, err)
+	c.now = func() time.Time { return now.UTC() }
+	return c, logs, reader
+}
+
+// T011: age pass deletes files whose date partition is older than MaxAge.
+func TestAgePass_DeletesFilesOlderThanMaxAge(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 6, 21, 12, 0, 0, 0, time.UTC)
+	maxAge := 30 * 24 * time.Hour
+
+	oldName := auditFileName(time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC), 1)
+	recentName := auditFileName(time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC), 1)
+	const oldSize, recentSize = 100, 200
+	writeAuditFile(t, dir, oldName, oldSize)
+	writeAuditFile(t, dir, recentName, recentSize)
+
+	c, logs, reader := newAgeTestCleaner(t, dir, maxAge, fakeCurrentFile{}, now)
+	require.NoError(t, c.sweep(context.Background()))
+
+	_, err := os.Stat(filepath.Join(dir, oldName))
+	assert.True(t, os.IsNotExist(err))
+	_, err = os.Stat(filepath.Join(dir, recentName))
+	require.NoError(t, err)
+
+	require.Equal(t, 1, logs.FilterMessage("audit.retention.deleted").Len())
+	entry := logs.FilterMessage("audit.retention.deleted").All()[0]
+	assert.Equal(t, oldName, entry.ContextMap()["file"])
+	assert.Equal(t, "20260501", entry.ContextMap()["date_partition"])
+	assert.Equal(t, "age", entry.ContextMap()["reason"])
+	assert.EqualValues(t, oldSize, entry.ContextMap()["bytes_deleted"])
+	assert.EqualValues(t, recentSize, entry.ContextMap()["remaining_bytes"])
+
+	assert.Equal(t, int64(1), counterValue(t, reader, "audit_files_deleted_total", "reason", "age"))
+	assert.Equal(t, int64(oldSize), counterTotal(t, reader, "audit_bytes_deleted_total"))
+}
+
+func TestAgePass_NoDeletionsWhenAllWithinLimit(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 6, 21, 12, 0, 0, 0, time.UTC)
+	maxAge := 30 * 24 * time.Hour
+
+	names := []string{
+		auditFileName(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), 1),
+		auditFileName(time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC), 2),
+	}
+	for _, name := range names {
+		writeAuditFile(t, dir, name, 64)
+	}
+
+	c, logs, reader := newAgeTestCleaner(t, dir, maxAge, fakeCurrentFile{}, now)
+	require.NoError(t, c.sweep(context.Background()))
+
+	for _, name := range names {
+		_, err := os.Stat(filepath.Join(dir, name))
+		require.NoError(t, err, "file %s should be retained", name)
+	}
+	assert.Equal(t, 0, logs.FilterMessage("audit.retention.deleted").Len())
+	assert.Equal(t, int64(0), counterValue(t, reader, "audit_files_deleted_total", "reason", "age"))
+}
+
+func TestAgePass_MixedAgesDeletesOnlyOld(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 6, 21, 12, 0, 0, 0, time.UTC)
+	maxAge := 30 * 24 * time.Hour
+
+	oldNames := []string{
+		auditFileName(time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), 1),
+		auditFileName(time.Date(2026, 5, 10, 0, 0, 0, 0, time.UTC), 1),
+	}
+	recentNames := []string{
+		auditFileName(time.Date(2026, 5, 25, 0, 0, 0, 0, time.UTC), 1),
+		auditFileName(time.Date(2026, 6, 20, 0, 0, 0, 0, time.UTC), 2),
+	}
+	var recentBytes int64
+	for _, name := range oldNames {
+		writeAuditFile(t, dir, name, 50)
+	}
+	for _, name := range recentNames {
+		writeAuditFile(t, dir, name, 75)
+		recentBytes += 75
+	}
+
+	c, logs, _ := newAgeTestCleaner(t, dir, maxAge, fakeCurrentFile{}, now)
+	require.NoError(t, c.sweep(context.Background()))
+
+	for _, name := range oldNames {
+		_, err := os.Stat(filepath.Join(dir, name))
+		assert.True(t, os.IsNotExist(err), "old file %s should be deleted", name)
+	}
+	for _, name := range recentNames {
+		_, err := os.Stat(filepath.Join(dir, name))
+		require.NoError(t, err, "recent file %s should be retained", name)
+	}
+
+	deleted := logs.FilterMessage("audit.retention.deleted").All()
+	require.Len(t, deleted, len(oldNames))
+	for _, entry := range deleted {
+		assert.Equal(t, "age", entry.ContextMap()["reason"])
+	}
+	last := deleted[len(deleted)-1]
+	assert.EqualValues(t, recentBytes, last.ContextMap()["remaining_bytes"])
+}
+
+func TestAgePass_ProtectedFileNeverDeletedEvenIfOld(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 6, 21, 12, 0, 0, 0, time.UTC)
+	maxAge := 30 * 24 * time.Hour
+
+	protectedName := auditFileName(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), 1)
+	otherOldName := auditFileName(time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), 1)
+	writeAuditFile(t, dir, protectedName, 128)
+	writeAuditFile(t, dir, otherOldName, 64)
+
+	c, logs, _ := newAgeTestCleaner(t, dir, maxAge, fakeCurrentFile{name: protectedName}, now)
+	require.NoError(t, c.sweep(context.Background()))
+
+	_, err := os.Stat(filepath.Join(dir, protectedName))
+	require.NoError(t, err, "protected open file must survive age pass")
+	_, err = os.Stat(filepath.Join(dir, otherOldName))
+	assert.True(t, os.IsNotExist(err))
+
+	deleted := logs.FilterMessage("audit.retention.deleted").All()
+	require.Len(t, deleted, 1)
+	assert.Equal(t, otherOldName, deleted[0].ContextMap()["file"])
 }
