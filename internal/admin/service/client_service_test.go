@@ -17,6 +17,7 @@ import (
 
 	"github.com/bivas/agentkeeper/internal/admin/cache"
 	"github.com/bivas/agentkeeper/internal/admin/domain"
+	"github.com/bivas/agentkeeper/pkg/operator"
 )
 
 func mustNewCache(ttl time.Duration, maxSize int) *cache.AuthorizationCache {
@@ -844,4 +845,139 @@ func TestClientService_OTel_CreatedCounterNotIncrementedOnError(t *testing.T) {
 
 	val := findCounterSum(rm, "admin_clients_created_total")
 	assert.Equal(t, int64(-1), val, "counter should not be incremented on error")
+}
+
+// --- T021 (US1): operator attribution on mutating methods ---
+
+func testCtxWithOperator(name string) context.Context {
+	return operator.WithIdentity(context.Background(), operator.Identity{Name: name})
+}
+
+func assertOperatorAuditEvent(t *testing.T, evt domain.AuditEvent, operatorName string) {
+	t.Helper()
+	assert.Equal(t, "operator", evt.ActorType)
+	assert.Equal(t, operatorName, evt.ActorName)
+	assert.Equal(t, operatorName, evt.ActorID)
+}
+
+func TestClientService_OperatorAttribution_Create(t *testing.T) {
+	audit := &mockAuditEmitter{}
+	svc := newTestClientService(func(d *clientServiceDeps) { d.auditEmitter = audit })
+
+	ctx := testCtxWithOperator("alice")
+	_, err := svc.Create(ctx, domain.CreateClientRequest{DisplayName: "op-client"})
+	require.NoError(t, err)
+	require.Len(t, audit.events, 1)
+	assert.Equal(t, "client.create", audit.events[0].Action)
+	assertOperatorAuditEvent(t, audit.events[0], "alice")
+}
+
+func TestClientService_OperatorAttribution_Delete(t *testing.T) {
+	clientID := uuid.New()
+	audit := &mockAuditEmitter{}
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, id uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: id, Status: domain.ClientStatusActive}, nil
+			},
+		}
+		d.auditEmitter = audit
+	})
+
+	ctx := testCtxWithOperator("alice")
+	require.NoError(t, svc.Delete(ctx, clientID))
+	require.Len(t, audit.events, 1)
+	assert.Equal(t, "client.delete", audit.events[0].Action)
+	assertOperatorAuditEvent(t, audit.events[0], "alice")
+}
+
+func TestClientService_OperatorAttribution_AssignRole(t *testing.T) {
+	clientID := uuid.New()
+	roleID := uuid.New()
+	audit := &mockAuditEmitter{}
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		}
+		d.auditEmitter = audit
+	})
+
+	ctx := testCtxWithOperator("alice")
+	require.NoError(t, svc.AssignRole(ctx, clientID, roleID, "operator-1"))
+	require.Len(t, audit.events, 1)
+	assert.Equal(t, "client.role.assign", audit.events[0].Action)
+	assertOperatorAuditEvent(t, audit.events[0], "alice")
+	assert.Equal(t, "operator-1", audit.events[0].Metadata["assigned_by"])
+}
+
+func TestClientService_OperatorAttribution_RevokeRole(t *testing.T) {
+	clientID := uuid.New()
+	roleID := uuid.New()
+	audit := &mockAuditEmitter{}
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		}
+		d.auditEmitter = audit
+	})
+
+	ctx := testCtxWithOperator("alice")
+	require.NoError(t, svc.RevokeRole(ctx, clientID, roleID))
+	require.Len(t, audit.events, 1)
+	assert.Equal(t, "client.role.revoke", audit.events[0].Action)
+	assertOperatorAuditEvent(t, audit.events[0], "alice")
+}
+
+func TestClientService_OperatorAttribution_GrantPathRule(t *testing.T) {
+	clientID := uuid.New()
+	audit := &mockAuditEmitter{}
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		}
+		d.auditEmitter = audit
+	})
+
+	ctx := testCtxWithOperator("alice")
+	_, err := svc.GrantPathRule(ctx, domain.GrantPathRuleRequest{
+		ClientID:  clientID,
+		Pattern:   "secrets/*",
+		CreatedBy: "rule-author",
+	})
+	require.NoError(t, err)
+	require.Len(t, audit.events, 1)
+	assert.Equal(t, "client.path.grant", audit.events[0].Action)
+	assertOperatorAuditEvent(t, audit.events[0], "alice")
+	assert.Equal(t, "rule-author", audit.events[0].Metadata["created_by"])
+}
+
+func TestClientService_OperatorAttribution_RevokePathRule(t *testing.T) {
+	ruleID := uuid.New()
+	clientID := uuid.New()
+	audit := &mockAuditEmitter{}
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.clientRepo = &mockClientRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Client, error) {
+				return &domain.Client{ID: clientID, Status: domain.ClientStatusActive}, nil
+			},
+		}
+		d.pathRuleRepo = &mockPathRuleRepository{
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.PathRule, error) {
+				return &domain.PathRule{ID: ruleID, ClientID: clientID, Pattern: "secrets/*"}, nil
+			},
+		}
+		d.auditEmitter = audit
+	})
+
+	ctx := testCtxWithOperator("alice")
+	require.NoError(t, svc.RevokePathRule(ctx, clientID, ruleID))
+	require.Len(t, audit.events, 1)
+	assert.Equal(t, "client.path.revoke", audit.events[0].Action)
+	assertOperatorAuditEvent(t, audit.events[0], "alice")
 }

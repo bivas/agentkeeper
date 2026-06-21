@@ -38,7 +38,7 @@ func startTestServer(t *testing.T) (*httptest.Server, string) {
 	require.NoError(t, err)
 
 	handler := transporthttp.NewHandler(auditor, logger)
-	router := transporthttp.NewRouter(handler, logger, "", "")
+	router := transporthttp.NewRouter(handler, logger)
 	srv := httptest.NewServer(router)
 
 	t.Cleanup(func() {

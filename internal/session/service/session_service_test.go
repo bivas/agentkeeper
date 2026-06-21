@@ -14,6 +14,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/bivas/agentkeeper/internal/session/domain"
+	"github.com/bivas/agentkeeper/pkg/operator"
 )
 
 type mockSessionRepo struct {
@@ -606,6 +607,34 @@ func TestSessionService_RevokeByClient_RepoError(t *testing.T) {
 	_, err := svc.RevokeByClient(context.Background(), uuid.New())
 	require.Error(t, err)
 	assert.ErrorIs(t, err, domain.ErrInfrastructure)
+}
+
+func TestSessionService_RevokeByClient_OperatorAttribution(t *testing.T) {
+	clientID := uuid.New()
+	id1, id2 := uuid.New(), uuid.New()
+
+	sessionRepo := &mockSessionRepo{
+		revokeByClientFn: func(_ context.Context, id uuid.UUID) ([]uuid.UUID, error) {
+			assert.Equal(t, clientID, id)
+			return []uuid.UUID{id1, id2}, nil
+		},
+	}
+
+	emitter := &mockEmitter{}
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
+
+	ctx := operator.WithIdentity(context.Background(), operator.Identity{Name: "alice"})
+	count, err := svc.RevokeByClient(ctx, clientID)
+	require.NoError(t, err)
+	assert.Equal(t, 2, count)
+
+	require.Len(t, emitter.events, 2)
+	for _, evt := range emitter.events {
+		assert.Equal(t, "session.revoke", evt.Action)
+		assert.Equal(t, "operator", evt.ActorType)
+		assert.Equal(t, "alice", evt.ActorName)
+		assert.Equal(t, "alice", evt.ActorID)
+	}
 }
 
 func TestSessionService_RevokeByClient_CacheInvalidated(t *testing.T) {

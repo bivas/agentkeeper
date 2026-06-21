@@ -91,18 +91,18 @@ operator's name, and an operator identifier.
 
 ### Tests for User Story 1 (write first, MUST fail) ⚠️
 
-- [ ] T021 [P] [US1] Extend `internal/admin/service/client_service_test.go`: for all six mutating methods (Create, Delete, AssignRole, RevokeRole, GrantPathRule, RevokePathRule) with operator identity in ctx → assert `ActorType="operator"`, `ActorName`=name, `ActorID`=name; assert `assigned_by`/`created_by` preserved in metadata (R6).
-- [ ] T022 [P] [US1] Extend `internal/session/service/session_service_test.go`: `RevokeByClient` with operator identity in ctx → assert each emitted `session.revoke` event is `operator` with name/id.
-- [ ] T023 [P] [US1] Extend `internal/session/service/apikey_service_test.go`: `Create`/`Revoke` with operator identity in ctx → assert `operator` attribution with name/id (resolve path unchanged = system).
-- [ ] T024 [US1] Create system-test helper `tests/system/operator_helpers_test.go`: start service(s) with file audit sink; helpers to send operator headers and read the latest emitted `actor` from JSONL.
-- [ ] T025 [US1] Write system test `tests/system/us1_operator_attribution_test.go`: operator headers → mutate on client-admin and on session-manager → assert `actor.type="operator"`, `actor.name="alice"`, `actor.id="alice"` (SC-001). (Fail first.)
+- [X] T021 [P] [US1] Extend `internal/admin/service/client_service_test.go`: for all six mutating methods (Create, Delete, AssignRole, RevokeRole, GrantPathRule, RevokePathRule) with operator identity in ctx → assert `ActorType="operator"`, `ActorName`=name, `ActorID`=name; assert `assigned_by`/`created_by` preserved in metadata (R6).
+- [X] T022 [P] [US1] Extend `internal/session/service/session_service_test.go`: `RevokeByClient` with operator identity in ctx → assert each emitted `session.revoke` event is `operator` with name/id.
+- [X] T023 [P] [US1] Extend `internal/session/service/apikey_service_test.go`: `Create`/`Revoke` with operator identity in ctx → assert `operator` attribution with name/id (resolve path unchanged = system).
+- [X] T024 [US1] Create system-test helper `tests/system/operator_helpers_test.go`: start service(s) with file audit sink; helpers to send operator headers and read the latest emitted `actor` from JSONL.
+- [X] T025 [US1] Write system test `tests/system/us1_operator_attribution_test.go`: operator headers → mutate on client-admin and on session-manager → assert `actor.type="operator"`, `actor.name="alice"`, `actor.id="alice"` (SC-001). (Fail first.)
 
 ### Implementation for User Story 1
 
-- [ ] T026 [US1] Convert all six methods in `internal/admin/service/client_service.go` to derive `ActorType/ActorID/ActorName` from `operator.FromContext(ctx).Attribution()`; move `assignedBy`/`createdBy` into `Metadata` (`assigned_by`/`created_by`). Make T021 pass.
-- [ ] T027 [US1] Convert `RevokeByClient` in `internal/session/service/session_service.go` to context-derived attribution (drop the `operator` literal). Make T022 pass.
-- [ ] T028 [US1] Convert `Create`/`Revoke` emit sites in `internal/session/service/apikey_service.go` to context-derived attribution (leave `Resolve` = system). Make T023 pass.
-- [ ] T029 [US1] Run `tests/system/us1_operator_attribution_test.go` green.
+- [X] T026 [US1] Convert all six methods in `internal/admin/service/client_service.go` to derive `ActorType/ActorID/ActorName` from `operator.FromContext(ctx).Attribution()`; move `assignedBy`/`createdBy` into `Metadata` (`assigned_by`/`created_by`). Make T021 pass.
+- [X] T027 [US1] Convert `RevokeByClient` in `internal/session/service/session_service.go` to context-derived attribution (drop the `operator` literal). Make T022 pass.
+- [X] T028 [US1] Convert `Create`/`Revoke` emit sites in `internal/session/service/apikey_service.go` to context-derived attribution (leave `Resolve` = system). Make T023 pass.
+- [X] T029 [US1] Run `tests/system/us1_operator_attribution_test.go` green.
 
 **Checkpoint**: operator attribution works end-to-end on both services (MVP).
 
