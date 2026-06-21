@@ -106,7 +106,7 @@ func ingestExportBatchEvents(t *testing.T, baseURL string, total int) {
 			ev["correlationId"] = event["correlationId"]
 			batch[i] = ev
 		}
-		body, err := json.Marshal(batch)
+		body, err := json.Marshal(map[string]any{"events": batch})
 		require.NoError(t, err)
 
 		resp, err := http.Post(baseURL+"/v1/events/batch", "application/json", bytes.NewReader(body))
