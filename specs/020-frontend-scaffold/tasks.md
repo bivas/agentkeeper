@@ -35,9 +35,9 @@
 
 **⚠️ CRITICAL**: No user story work begins until this phase is complete.
 
-- [ ] T007 Bootstrap providers in `web/dashboard/src/main.tsx`: mount `MantineProvider` (theme), `@mantine/notifications` `<Notifications />`, and a root `<SWRConfig>` with `revalidateOnFocus: true` + `revalidateOnReconnect: true` (FR-007; `contracts/fetch-boundary.md`), and a `RouterProvider` mount point; import `src/index.css`.
-- [ ] T008 [P] Create `web/dashboard/src/config/runtime.ts` per `data-model.md` §1: `apiBasePath` constant `'/api'` (must start with `/`), `defaultRefreshMs` (`null`), `liveRefreshChoicesMs` (`[5000,15000,30000,60000]`).
-- [ ] T009 [P] Create `web/dashboard/src/lib/api/errors.ts` per `data-model.md` §3: typed `ValidationError` (`name`, `message`, `url`, `issues`, `rawPayload`) and `HttpError` (`status`, `url`).
+- [X] T007 Bootstrap providers in `web/dashboard/src/main.tsx`: mount `MantineProvider` (theme), `@mantine/notifications` `<Notifications />`, and a root `<SWRConfig>` with `revalidateOnFocus: true` + `revalidateOnReconnect: true` (FR-007; `contracts/fetch-boundary.md`), and a `RouterProvider` mount point; import `src/index.css`.
+- [X] T008 [P] Create `web/dashboard/src/config/runtime.ts` per `data-model.md` §1: `apiBasePath` constant `'/api'` (must start with `/`), `defaultRefreshMs` (`null`), `liveRefreshChoicesMs` (`[5000,15000,30000,60000]`).
+- [X] T009 [P] Create `web/dashboard/src/lib/api/errors.ts` per `data-model.md` §3: typed `ValidationError` (`name`, `message`, `url`, `issues`, `rawPayload`) and `HttpError` (`status`, `url`).
 
 **Checkpoint**: Foundation ready — user stories can proceed.
 
