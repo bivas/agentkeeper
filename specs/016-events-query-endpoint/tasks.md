@@ -135,14 +135,14 @@ events sharing that id.
 
 ### Tests for User Story 3 (write first, must FAIL) ⚠️
 
-- [ ] T027 [P] [US3] Engine unit tests in `pkg/audit/filescan_test.go`: each of the 11 filters individually returns exactly matching events and excludes non-matching; multi-filter AND combinations; `correlation_id` returns the full correlated group within the window (FR-002, SC-002).
-- [ ] T028 [P] [US3] Handler unit test in `internal/auditor/transport/http/query_handler_test.go`: all 11 query params parse into the corresponding `audit.Query` fields (param→field mapping) (FR-002).
-- [ ] T029 [P] [US3] System test in `tests/system/us3_events_filters_test.go` (Testcontainers): ingest events differing across every dimension, apply filter combinations + a correlation-id grouping query, assert exact matches (SC-002).
+- [X] T027 [P] [US3] Engine unit tests in `pkg/audit/filescan_test.go`: each of the 11 filters individually returns exactly matching events and excludes non-matching; multi-filter AND combinations; `correlation_id` returns the full correlated group within the window (FR-002, SC-002).
+- [X] T028 [P] [US3] Handler unit test in `internal/auditor/transport/http/query_handler_test.go`: all 11 query params parse into the corresponding `audit.Query` fields (param→field mapping) (FR-002).
+- [X] T029 [P] [US3] System test in `tests/system/us3_events_filters_test.go` (Testcontainers): ingest events differing across every dimension, apply filter combinations + a correlation-id grouping query, assert exact matches (SC-002).
 
 ### Implementation for User Story 3
 
-- [ ] T030a [P] [US3] Verify/complete that all 11 filter fields are applied in the file-scan predicate in `pkg/audit/filescan.go`; close any gap surfaced by T027 (FR-002, FR-078 correlation grouping).
-- [ ] T030b [P] [US3] Verify/complete that all 11 query params are mapped to the corresponding `audit.Query` fields in `internal/auditor/transport/http/query_handler.go`; close any gap surfaced by T028 (FR-002).
+- [X] T030a [P] [US3] Verify/complete that all 11 filter fields are applied in the file-scan predicate in `pkg/audit/filescan.go`; close any gap surfaced by T027 (FR-002, FR-078 correlation grouping).
+- [X] T030b [P] [US3] Verify/complete that all 11 query params are mapped to the corresponding `audit.Query` fields in `internal/auditor/transport/http/query_handler.go`; close any gap surfaced by T028 (FR-002).
 
 **Checkpoint**: All three stories independently functional; the full filter set is verified.
 

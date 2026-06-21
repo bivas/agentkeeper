@@ -581,3 +581,213 @@ func TestFileScanQuerier_ForwardSequentialPollsExactlyOnce(t *testing.T) {
 	assert.Equal(t, []string{"evt-2", "evt-3"}, collected)
 	assert.Equal(t, len(collected), len(uniqueStrings(collected)))
 }
+
+// T027: US3 — engine-level filter precision, AND combinations, correlation grouping.
+// Predicate-level coverage for all 11 filters is in TestMatchesFilters_ANDSemantics (T007).
+
+func us3FilterEvents(base time.Time) []Event {
+	return []Event{
+		{
+			ID: "evt-alpha", Timestamp: base, SchemaVersion: "1.0", Action: "secret.read",
+			Actor: Actor{ID: "actor-1", Type: ActorTypeAgent, Name: "AgentOne"},
+			Target: Target{ID: "target-1", Type: TargetTypeSecret, Name: "SecretOne"},
+			Result: Result{Status: ResultStatusSuccess}, Source: Source{Service: "broker-a"},
+			CorrelationID: "corr-group-a",
+		},
+		{
+			ID: "evt-beta", Timestamp: base.Add(time.Minute), SchemaVersion: "1.0", Action: "session.create",
+			Actor: Actor{ID: "actor-2", Type: ActorTypeClient, Name: "ClientTwo"},
+			Target: Target{ID: "target-2", Type: TargetTypeClient, Name: "ClientTwo"},
+			Result: Result{Status: ResultStatusDenied}, Source: Source{Service: "broker-b"},
+			CorrelationID: "corr-group-a",
+		},
+		{
+			ID: "evt-gamma", Timestamp: base.Add(2 * time.Minute), SchemaVersion: "1.0", Action: "secret.write",
+			Actor: Actor{ID: "actor-3", Type: ActorTypeAgent, Name: "AgentThree"},
+			Target: Target{ID: "target-3", Type: TargetTypeSecret, Name: "SecretThree"},
+			Result: Result{Status: ResultStatusSuccess}, Source: Source{Service: "broker-a"},
+			CorrelationID: "corr-group-b",
+		},
+	}
+}
+
+func TestFileScanQuerier_US3_IndividualFilters(t *testing.T) {
+	dir := t.TempDir()
+	base := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	events := us3FilterEvents(base)
+	writeEventsToFile(t, dir, events...)
+	start, end := queryWindow(base.Add(time.Minute))
+	querier := newTestQuerier(t, dir)
+
+	filterCases := []struct {
+		name     string
+		query    Query
+		wantIDs  []string
+		exclude  string
+	}{
+		{
+			name:    "actor_type",
+			query:   Query{Start: start, End: end, PageSize: 10, ActorType: ActorTypeAgent},
+			wantIDs: []string{"evt-gamma", "evt-alpha"},
+			exclude: "evt-beta",
+		},
+		{
+			name:    "actor_id",
+			query:   Query{Start: start, End: end, PageSize: 10, ActorID: "actor-2"},
+			wantIDs: []string{"evt-beta"},
+			exclude: "evt-alpha",
+		},
+		{
+			name:    "actor_name",
+			query:   Query{Start: start, End: end, PageSize: 10, ActorName: "AgentThree"},
+			wantIDs: []string{"evt-gamma"},
+			exclude: "evt-beta",
+		},
+		{
+			name:    "action",
+			query:   Query{Start: start, End: end, PageSize: 10, Action: "session.create"},
+			wantIDs: []string{"evt-beta"},
+			exclude: "evt-alpha",
+		},
+		{
+			name:    "target_type",
+			query:   Query{Start: start, End: end, PageSize: 10, TargetType: TargetTypeClient},
+			wantIDs: []string{"evt-beta"},
+			exclude: "evt-alpha",
+		},
+		{
+			name:    "target_id",
+			query:   Query{Start: start, End: end, PageSize: 10, TargetID: "target-3"},
+			wantIDs: []string{"evt-gamma"},
+			exclude: "evt-alpha",
+		},
+		{
+			name:    "target_name",
+			query:   Query{Start: start, End: end, PageSize: 10, TargetName: "SecretOne"},
+			wantIDs: []string{"evt-alpha"},
+			exclude: "evt-beta",
+		},
+		{
+			name:    "result_status",
+			query:   Query{Start: start, End: end, PageSize: 10, ResultStatus: ResultStatusDenied},
+			wantIDs: []string{"evt-beta"},
+			exclude: "evt-alpha",
+		},
+		{
+			name:    "correlation_id",
+			query:   Query{Start: start, End: end, PageSize: 10, CorrelationID: "corr-group-b"},
+			wantIDs: []string{"evt-gamma"},
+			exclude: "evt-alpha",
+		},
+		{
+			name:    "source_service",
+			query:   Query{Start: start, End: end, PageSize: 10, SourceService: "broker-b"},
+			wantIDs: []string{"evt-beta"},
+			exclude: "evt-alpha",
+		},
+	}
+
+	for _, tc := range filterCases {
+		t.Run(tc.name, func(t *testing.T) {
+			page, err := querier.Query(t.Context(), tc.query)
+			require.NoError(t, err)
+			assert.ElementsMatch(t, tc.wantIDs, idsOf(page.Items))
+
+			nonMatch := tc.query
+			switch tc.name {
+			case "actor_type":
+				nonMatch.ActorType = ActorTypeClient
+				nonMatch.ActorID = "actor-1"
+			case "actor_id":
+				nonMatch.ActorID = "missing"
+			case "actor_name":
+				nonMatch.ActorName = "missing"
+			case "action":
+				nonMatch.Action = "missing.action"
+			case "target_type":
+				nonMatch.TargetType = TargetTypeSecret
+				nonMatch.TargetID = "target-2"
+			case "target_id":
+				nonMatch.TargetID = "missing"
+			case "target_name":
+				nonMatch.TargetName = "missing"
+			case "result_status":
+				nonMatch.ResultStatus = ResultStatusSuccess
+				nonMatch.ActorID = "actor-2"
+			case "correlation_id":
+				nonMatch.CorrelationID = "corr-missing"
+			case "source_service":
+				nonMatch.SourceService = "missing"
+			}
+
+			excluded, err := querier.Query(t.Context(), nonMatch)
+			require.NoError(t, err)
+			assert.NotContains(t, idsOf(excluded.Items), tc.exclude)
+		})
+	}
+}
+
+func TestFileScanQuerier_US3_MultiFilterAND(t *testing.T) {
+	dir := t.TempDir()
+	base := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	writeEventsToFile(t, dir, us3FilterEvents(base)...)
+	start, end := queryWindow(base.Add(time.Minute))
+
+	page, err := newTestQuerier(t, dir).Query(t.Context(), Query{
+		Start:         start,
+		End:           end,
+		PageSize:      10,
+		ActorType:     ActorTypeAgent,
+		Action:        "secret.read",
+		ResultStatus:  ResultStatusSuccess,
+		SourceService: "broker-a",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"evt-alpha"}, idsOf(page.Items))
+
+	page, err = newTestQuerier(t, dir).Query(t.Context(), Query{
+		Start:         start,
+		End:           end,
+		PageSize:      10,
+		ActorType:     ActorTypeAgent,
+		SourceService: "broker-a",
+		ResultStatus:  ResultStatusDenied,
+	})
+	require.NoError(t, err)
+	assert.Empty(t, page.Items)
+}
+
+func TestFileScanQuerier_US3_CorrelationIDGrouping(t *testing.T) {
+	dir := t.TempDir()
+	base := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	writeEventsToFile(t, dir, us3FilterEvents(base)...)
+	start, end := queryWindow(base.Add(time.Minute))
+
+	page, err := newTestQuerier(t, dir).Query(t.Context(), Query{
+		Start:         start,
+		End:           end,
+		PageSize:      10,
+		CorrelationID: "corr-group-a",
+	})
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"evt-alpha", "evt-beta"}, idsOf(page.Items))
+
+	outOfWindow := time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC)
+	writeAuditFile(t, dir, outOfWindow.UTC().Format("20060102"), 2,
+		eventLine(t, Event{
+			ID: "evt-outside", Timestamp: outOfWindow, SchemaVersion: "1.0", Action: "a.read",
+			Actor: Actor{ID: "a", Type: ActorTypeAgent}, Target: Target{ID: "t", Type: TargetTypeSecret},
+			Result: Result{Status: ResultStatusSuccess}, Source: Source{Service: "svc"},
+			CorrelationID: "corr-group-a",
+		}),
+	)
+
+	page, err = newTestQuerier(t, dir).Query(t.Context(), Query{
+		Start:         start,
+		End:           end,
+		PageSize:      10,
+		CorrelationID: "corr-group-a",
+	})
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"evt-alpha", "evt-beta"}, idsOf(page.Items))
+}

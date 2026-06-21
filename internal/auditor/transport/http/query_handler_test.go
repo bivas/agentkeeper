@@ -246,6 +246,52 @@ func TestHandleQuery_InvalidAfterID_Returns400(t *testing.T) {
 	assert.Equal(t, "invalid_cursor", resp["error"])
 }
 
+// T028: US3 — all 11 query params map to audit.Query fields.
+func TestHandleQuery_AllFilterParamsMapped(t *testing.T) {
+	start := parseRFC3339(t, "2026-06-14T00:00:00Z")
+	end := parseRFC3339(t, "2026-06-21T00:00:00Z")
+
+	mockQ := &mockQuerier{
+		queryFunc: func(_ context.Context, q audit.Query) (audit.EventPage, error) {
+			assert.Equal(t, start, q.Start)
+			assert.Equal(t, end, q.End)
+			assert.Equal(t, "agent", q.ActorType)
+			assert.Equal(t, "actor-1", q.ActorID)
+			assert.Equal(t, "AgentOne", q.ActorName)
+			assert.Equal(t, "secret.read", q.Action)
+			assert.Equal(t, "secret", q.TargetType)
+			assert.Equal(t, "target-1", q.TargetID)
+			assert.Equal(t, "SecretOne", q.TargetName)
+			assert.Equal(t, "success", q.ResultStatus)
+			assert.Equal(t, "corr-abc", q.CorrelationID)
+			assert.Equal(t, "secret-broker", q.SourceService)
+			return audit.EventPage{Items: []audit.Event{}, ElapsedMS: 1}, nil
+		},
+	}
+
+	handler := transporthttp.NewHandler(healthyMock(), mockQ, zap.NewNop())
+	params := url.Values{
+		"start":           {"2026-06-14T00:00:00Z"},
+		"end":             {"2026-06-21T00:00:00Z"},
+		"actor_type":      {"agent"},
+		"actor_id":        {"actor-1"},
+		"actor_name":      {"AgentOne"},
+		"action":          {"secret.read"},
+		"target_type":     {"secret"},
+		"target_id":       {"target-1"},
+		"target_name":     {"SecretOne"},
+		"result_status":   {"success"},
+		"correlation_id":  {"corr-abc"},
+		"source_service":  {"secret-broker"},
+	}
+	req := httptest.NewRequest(http.MethodGet, queryURL(params), nil)
+	rec := httptest.NewRecorder()
+
+	handler.HandleQuery(rec, req)
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+}
+
 func TestHandleQuery_OverMaxPageSize_Clamped(t *testing.T) {
 	mockQ := &mockQuerier{
 		queryFunc: func(_ context.Context, q audit.Query) (audit.EventPage, error) {
