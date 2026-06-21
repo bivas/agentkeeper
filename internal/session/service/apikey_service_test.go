@@ -18,6 +18,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/bivas/agentkeeper/internal/session/domain"
+	"github.com/bivas/agentkeeper/pkg/audit"
 	"github.com/bivas/agentkeeper/pkg/operator"
 )
 
@@ -641,6 +642,67 @@ func TestAPIKeyService_Resolve_StillSystemAttribution(t *testing.T) {
 	require.Len(t, emitter.events, 1)
 	assert.Equal(t, "system", emitter.events[0].ActorType)
 	assert.Empty(t, emitter.events[0].ActorName)
+}
+
+// --- T036 (US3): ActorName reaches audit.Actor.Name via the real emitter ---
+
+func newCapturingAPIKeyAuditEmitter(t *testing.T) (domain.AuditEmitter, func() audit.Event) {
+	t.Helper()
+	var captured audit.Event
+	auditor := &mockAuditor{
+		writeFn: func(_ context.Context, event audit.Event) (audit.WriteResult, error) {
+			captured = event
+			return audit.WriteResult{ID: "evt-1"}, nil
+		},
+	}
+	emitter, err := NewAuditEmitter(auditor, "session-manager", zap.NewNop(), metricNoop.Meter{}, traceNoop.Tracer{})
+	require.NoError(t, err)
+	return emitter, func() audit.Event { return captured }
+}
+
+func TestAPIKeyService_OperatorNameThreadedToAuditRecord(t *testing.T) {
+	clientID := uuid.New()
+	repo := &mockAPIKeyRepo{
+		countActiveByClientFn: func(_ context.Context, _ uuid.UUID) (int, error) { return 0, nil },
+	}
+	registry := &mockRegistryClient{
+		getClientFn: func(_ context.Context, id uuid.UUID) (*domain.RegistryClient, error) {
+			return &domain.RegistryClient{ID: id, Status: "active"}, nil
+		},
+	}
+	emitter, captured := newCapturingAPIKeyAuditEmitter(t)
+	svc := newTestAPIKeyService(t, repo, registry, emitter, 5)
+
+	ctx := operator.WithIdentity(context.Background(), operator.Identity{Name: "alice"})
+	_, _, err := svc.Create(ctx, clientID, nil)
+	require.NoError(t, err)
+
+	evt := captured()
+	assert.Equal(t, "alice", evt.Actor.Name)
+	assert.Equal(t, "alice", evt.Actor.ID)
+	assert.Equal(t, audit.ActorTypeOperator, evt.Actor.Type)
+}
+
+func TestAPIKeyService_SystemNameEmptyInAuditRecord(t *testing.T) {
+	clientID := uuid.New()
+	repo := &mockAPIKeyRepo{
+		countActiveByClientFn: func(_ context.Context, _ uuid.UUID) (int, error) { return 0, nil },
+	}
+	registry := &mockRegistryClient{
+		getClientFn: func(_ context.Context, id uuid.UUID) (*domain.RegistryClient, error) {
+			return &domain.RegistryClient{ID: id, Status: "active"}, nil
+		},
+	}
+	emitter, captured := newCapturingAPIKeyAuditEmitter(t)
+	svc := newTestAPIKeyService(t, repo, registry, emitter, 5)
+
+	_, _, err := svc.Create(context.Background(), clientID, nil)
+	require.NoError(t, err)
+
+	evt := captured()
+	assert.Empty(t, evt.Actor.Name)
+	assert.Equal(t, audit.ActorTypeSystem, evt.Actor.Type)
+	assert.Equal(t, audit.ActorTypeSystem, evt.Actor.ID)
 }
 
 func TestAPIKeyService_Create_AuditEventFields(t *testing.T) {

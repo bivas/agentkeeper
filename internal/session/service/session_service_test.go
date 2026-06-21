@@ -14,6 +14,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/bivas/agentkeeper/internal/session/domain"
+	"github.com/bivas/agentkeeper/pkg/audit"
 	"github.com/bivas/agentkeeper/pkg/operator"
 )
 
@@ -663,6 +664,73 @@ func TestSessionService_RevokeByClient_SystemAttribution(t *testing.T) {
 		assert.Equal(t, "system", evt.ActorType)
 		assert.Empty(t, evt.ActorName)
 		assert.Equal(t, "system", evt.ActorID)
+	}
+}
+
+// --- T036 (US3): ActorName reaches audit.Actor.Name via the real emitter ---
+
+func newCapturingSessionAuditEmitter(t *testing.T) (domain.AuditEmitter, func() []audit.Event) {
+	t.Helper()
+	var captured []audit.Event
+	auditor := &mockAuditor{
+		writeFn: func(_ context.Context, event audit.Event) (audit.WriteResult, error) {
+			captured = append(captured, event)
+			return audit.WriteResult{ID: "evt-1"}, nil
+		},
+	}
+	emitter, err := NewAuditEmitter(auditor, "session-manager", zap.NewNop(), noop.Meter{}, traceNoop.Tracer{})
+	require.NoError(t, err)
+	return emitter, func() []audit.Event { return captured }
+}
+
+func TestSessionService_OperatorNameThreadedToAuditRecord(t *testing.T) {
+	clientID := uuid.New()
+	id1, id2 := uuid.New(), uuid.New()
+
+	sessionRepo := &mockSessionRepo{
+		revokeByClientFn: func(_ context.Context, id uuid.UUID) ([]uuid.UUID, error) {
+			return []uuid.UUID{id1, id2}, nil
+		},
+	}
+
+	emitter, captured := newCapturingSessionAuditEmitter(t)
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
+
+	ctx := operator.WithIdentity(context.Background(), operator.Identity{Name: "alice"})
+	_, err := svc.RevokeByClient(ctx, clientID)
+	require.NoError(t, err)
+
+	events := captured()
+	require.Len(t, events, 2)
+	for _, evt := range events {
+		assert.Equal(t, "alice", evt.Actor.Name)
+		assert.Equal(t, "alice", evt.Actor.ID)
+		assert.Equal(t, audit.ActorTypeOperator, evt.Actor.Type)
+	}
+}
+
+func TestSessionService_SystemNameEmptyInAuditRecord(t *testing.T) {
+	clientID := uuid.New()
+	id1, id2 := uuid.New(), uuid.New()
+
+	sessionRepo := &mockSessionRepo{
+		revokeByClientFn: func(_ context.Context, id uuid.UUID) ([]uuid.UUID, error) {
+			return []uuid.UUID{id1, id2}, nil
+		},
+	}
+
+	emitter, captured := newCapturingSessionAuditEmitter(t)
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
+
+	_, err := svc.RevokeByClient(context.Background(), clientID)
+	require.NoError(t, err)
+
+	events := captured()
+	require.Len(t, events, 2)
+	for _, evt := range events {
+		assert.Empty(t, evt.Actor.Name)
+		assert.Equal(t, audit.ActorTypeSystem, evt.Actor.Type)
+		assert.Equal(t, audit.ActorTypeSystem, evt.Actor.ID)
 	}
 }
 

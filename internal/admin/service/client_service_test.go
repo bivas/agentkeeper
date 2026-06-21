@@ -13,10 +13,12 @@ import (
 	"go.opentelemetry.io/otel/metric/noop"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	traceNoop "go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 
 	"github.com/bivas/agentkeeper/internal/admin/cache"
 	"github.com/bivas/agentkeeper/internal/admin/domain"
+	"github.com/bivas/agentkeeper/pkg/audit"
 	"github.com/bivas/agentkeeper/pkg/operator"
 )
 
@@ -1103,4 +1105,65 @@ func TestClientService_SystemAttribution_RevokePathRule(t *testing.T) {
 	require.Len(t, audit.events, 1)
 	assert.Equal(t, "client.path.revoke", audit.events[0].Action)
 	assertSystemAuditEvent(t, audit.events[0])
+}
+
+// --- T036 (US3): ActorName reaches audit.Actor.Name via the real emitter ---
+
+func newCapturingAdminAuditEmitter(t *testing.T) (domain.AuditEmitter, func() audit.Event) {
+	t.Helper()
+	var captured audit.Event
+	auditor := &mockAuditor{
+		writeFn: func(_ context.Context, event audit.Event) (audit.WriteResult, error) {
+			captured = event
+			return audit.WriteResult{ID: "evt-1"}, nil
+		},
+	}
+	emitter, err := NewAuditEmitter(auditor, "client-admin", zap.NewNop(), noop.Meter{}, traceNoop.Tracer{})
+	require.NoError(t, err)
+	return emitter, func() audit.Event { return captured }
+}
+
+func TestClientService_OperatorNameThreadedToAuditRecord(t *testing.T) {
+	emitter, captured := newCapturingAdminAuditEmitter(t)
+	svc, err := NewClientService(
+		&mockClientRepository{},
+		&mockClientRoleRepository{},
+		&mockPathRuleRepository{},
+		emitter,
+		mustNewCache(30*time.Second, 0),
+		zap.NewNop(),
+		noop.Meter{},
+	)
+	require.NoError(t, err)
+
+	ctx := testCtxWithOperator("alice")
+	_, err = svc.Create(ctx, domain.CreateClientRequest{DisplayName: "us3-name-thread"})
+	require.NoError(t, err)
+
+	evt := captured()
+	assert.Equal(t, "alice", evt.Actor.Name)
+	assert.Equal(t, "alice", evt.Actor.ID)
+	assert.Equal(t, audit.ActorTypeOperator, evt.Actor.Type)
+}
+
+func TestClientService_SystemNameEmptyInAuditRecord(t *testing.T) {
+	emitter, captured := newCapturingAdminAuditEmitter(t)
+	svc, err := NewClientService(
+		&mockClientRepository{},
+		&mockClientRoleRepository{},
+		&mockPathRuleRepository{},
+		emitter,
+		mustNewCache(30*time.Second, 0),
+		zap.NewNop(),
+		noop.Meter{},
+	)
+	require.NoError(t, err)
+
+	_, err = svc.Create(context.Background(), domain.CreateClientRequest{DisplayName: "us3-sys-name"})
+	require.NoError(t, err)
+
+	evt := captured()
+	assert.Empty(t, evt.Actor.Name)
+	assert.Equal(t, audit.ActorTypeSystem, evt.Actor.Type)
+	assert.Equal(t, audit.ActorTypeSystem, evt.Actor.ID)
 }

@@ -148,13 +148,13 @@ populated in the emitted record (not dropped between command and record).
 
 ### Tests for User Story 3 (write first, MUST fail) ⚠️
 
-- [ ] T036 [P] [US3] Extend `internal/admin/service/client_service_test.go` and `internal/session/service/{session_service_test.go,apikey_service_test.go}`: assert the operator `ActorName` set by the service reaches the emitted `audit.Actor.Name` (operator → name; system → empty) — guards against name being dropped.
-- [ ] T037 [US3] Write system test `tests/system/us3_operator_name_threaded_test.go`: operator action on each service for the same operator `alice` → both emitted records carry `actor.name="alice"` (SC-003); a system action → `actor.name` empty/absent. (Fail first.)
+- [X] T036 [P] [US3] Extend `internal/admin/service/client_service_test.go` and `internal/session/service/{session_service_test.go,apikey_service_test.go}`: assert the operator `ActorName` set by the service reaches the emitted `audit.Actor.Name` (operator → name; system → empty) — guards against name being dropped.
+- [X] T037 [US3] Write system test `tests/system/us3_operator_name_threaded_test.go`: operator action on each service for the same operator `alice` → both emitted records carry `actor.name="alice"` (SC-003); a system action → `actor.name` empty/absent. (Fail first.)
 
 ### Implementation for User Story 3
 
-- [ ] T038 [US3] Ensure each converted emit site sets `ActorName` from `Attribution()` (covered by T026–T028; add any missing assignment). Make T036 pass.
-- [ ] T039 [US3] Run `tests/system/us3_operator_name_threaded_test.go` green.
+- [X] T038 [US3] Ensure each converted emit site sets `ActorName` from `Attribution()` (covered by T026–T028; add any missing assignment). Make T036 pass.
+- [X] T039 [US3] Run `tests/system/us3_operator_name_threaded_test.go` green.
 
 **Checkpoint**: operator name preserved end-to-end and consistent across services.
 
