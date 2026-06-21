@@ -36,12 +36,14 @@ Proposed `audit.RetentionConfig`:
 
 | Field          | Type            | Default        | Requirement | Meaning                                            |
 |----------------|-----------------|----------------|-------------|----------------------------------------------------|
-| `Enabled`      | `bool`          | `true`         | FR-001/-006 | Master switch for the background sweeper            |
+| `Enabled`      | `bool`          | `true`         | FR-001/-012 | Master switch for the background sweeper            |
 | `MaxAge`       | `time.Duration` | `2160h` (90d)  | FR-001/-003 | Files whose date partition is older are age-eligible|
-| `MaxTotalSize` | `int64`         | `10 GiB` (`10 << 30`) | FR-001/-004 | Hard ceiling on total audit bytes on disk   |
+| `MaxTotalSize` | `int64`         | `10 GiB` (`10 << 30` = 10737418240) | FR-001/-004 | Hard ceiling on total audit bytes on disk |
 | `Interval`     | `time.Duration` | `24h`          | FR-001/-006 | Cadence between sweeps                              |
 
 **Validation / normalization**:
+- `Enabled == false` ⇒ master switch off: the `Cleaner` is never started, no sweep runs, and
+  no file is deleted (FR-012). The remaining fields are ignored while disabled.
 - `MaxAge <= 0`, `MaxTotalSize <= 0`, or `Interval <= 0` ⇒ substitute the documented default
   for that field (spec Edge Case: "both limits disabled or unset ⇒ defaults apply"). The
   policy is never silently no-op'd while `Enabled` is true.

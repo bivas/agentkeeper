@@ -8,6 +8,15 @@
 
 **Input**: GitHub issue #31 — `[client-auditor] Audit-log retention — time + size cleanup goroutine` (Parent epic #16, PRD ref FR-140–145, chunk 7.2)
 
+## Clarifications
+
+### Session 2026-06-21
+
+- **Q (I1): Should retention be a hard always-on behavior, or is an enable/disable toggle sanctioned?** → A master enable/disable toggle is sanctioned (added as **FR-012**). It defaults to **ENABLED** so the guardrail is on out of the box; when explicitly disabled, no sweeper starts and no cleanup/deletions occur. This reconciles the spec with the plan/contracts/tasks, which already model a `retention.enabled` switch (default `true`).
+- **Q (A1): Are the size defaults in "GB" (decimal) or "GiB" (binary)?** → Units are pinned to **GiB (binary)**. The default total-size ceiling is **10 GiB = 10737418240 bytes** (`10 << 30`), matching the exact byte literal already used in `contracts/`, `data-model.md`, and `research.md`. All artifacts now state "10 GiB" consistently, with the exact byte value given where the default is defined.
+- **Note (C1): System-test runtime dependency.** The retention cleaner is filesystem-local (it walks and unlinks date-partitioned files under the audit output directory), so a real temp directory is the realistic runtime dependency. The justified deviation from the constitution §I "Testcontainers" wording is recorded in `plan.md` (Constitution Check §I + Complexity Tracking); the tempdir-based story tests are kept.
+- **Note (F1): PRD crosswalk.** PRD FR-140–145 were remapped to this spec's FR-001–012. The mapping is recorded in §Requirements → "PRD Requirement Crosswalk".
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Keep audit storage bounded by age (Priority: P1)
@@ -63,14 +72,14 @@ A platform operator needs cleanup to run automatically on a schedule, never disr
 
 - What happens when the storage directory contains files that do not match the expected audit naming/date pattern? They are ignored by cleanup (not parsed, not deleted by this mechanism).
 - What happens when the size limit is so low that deleting all eligible files still cannot reach it (because the open current file must be kept)? Cleanup deletes all it safely can, keeps the open file, and logs the resulting state without error.
-- What happens when both limits are disabled or unset? Defaults apply (age 90 days, total size 10 GB, daily interval).
+- What happens when both limits are disabled or unset? Defaults apply (age 90 days, total size 10 GiB, daily interval).
 - What happens if cleanup is still running when the next scheduled run is due? Runs do not overlap; the schedule waits for the prior run to finish.
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001**: The system MUST provide configurable retention controls: a maximum age (default 90 days), a maximum total storage size (default 10 GB), and a cleanup interval (default daily).
+- **FR-001**: The system MUST provide configurable retention controls: a maximum age (default 90 days), a maximum total storage size (default 10 GiB = 10737418240 bytes), and a cleanup interval (default daily).
 - **FR-002**: Both the age limit and the size limit MUST be active simultaneously; whichever limit is reached first MUST trigger cleanup.
 - **FR-003**: The system MUST delete whole audit files whose date partition is older than the maximum age.
 - **FR-004**: When total storage exceeds the maximum size, the system MUST delete files oldest-first until total usage is at or below the limit.
@@ -81,11 +90,30 @@ A platform operator needs cleanup to run automatically on a schedule, never disr
 - **FR-009**: A cleanup failure MUST NOT crash the auditor; the system MUST log the failure at error level and continue, retrying on the next scheduled run.
 - **FR-010**: The system MUST ignore files in the storage directory that do not match the expected audit file naming/date pattern.
 - **FR-011**: Cleanup runs MUST NOT overlap; a new run MUST wait for any in-progress run to complete.
+- **FR-012**: The system MUST provide a master enable/disable toggle for retention cleanup, defaulting to ENABLED. When the toggle is disabled, the system MUST NOT start the cleanup scheduler, MUST NOT run any sweep, and MUST NOT delete any files; the default-enabled state keeps the storage guardrail on out of the box.
+
+### PRD Requirement Crosswalk
+
+This feature realizes PRD FR-140–145 (GitHub issue #31, chunk 7.2). The PRD-level requirements
+were decomposed into this spec's FR-001–012 as follows:
+
+| PRD FR  | PRD intent                                                                 | This spec's FRs        |
+|---------|---------------------------------------------------------------------------|------------------------|
+| FR-140  | Max-age retention limit (default 90 days), active alongside the size limit | FR-001, FR-002, FR-003 |
+| FR-141  | Max-total-size limit (default 10 GiB), first-to-trigger wins              | FR-001, FR-002, FR-004 |
+| FR-142  | Delete whole files by age, oldest-first by size, never the open file       | FR-003, FR-004, FR-005 |
+| FR-143  | INFO log per deletion (file, partition, reason, bytes, remaining total)    | FR-007                 |
+| FR-144  | OTel counter incremented per deletion                                      | FR-008                 |
+| FR-145  | Cleanup failure must not crash the auditor (ERROR + continue)              | FR-009                 |
+
+This spec additionally pins behavior the PRD left implicit: scheduled execution on a
+configurable interval (FR-006), ignoring files outside the audit naming pattern (FR-010),
+non-overlapping runs (FR-011), and a master enable/disable toggle (FR-012).
 
 ### Key Entities *(include if feature involves data)*
 
 - **Audit File**: A date-partitioned, append-only audit log file identified by a date partition and a sequence within that date, with a size on disk.
-- **Retention Policy**: The configured maximum age, maximum total size, and cleanup interval.
+- **Retention Policy**: The configured enable/disable toggle, maximum age, maximum total size, and cleanup interval.
 - **Cleanup Run**: A scheduled pass that evaluates files against the policy and deletes those that violate it, emitting logs and metrics.
 
 ## Success Criteria *(mandatory)*
@@ -101,7 +129,7 @@ A platform operator needs cleanup to run automatically on a schedule, never disr
 ## Assumptions
 
 - The platform operator (and the auditor's runtime configuration) is the primary stakeholder; this is a background process, not an interactive feature.
-- Default retention values are 90 days, 10 GB total, and a daily cleanup cadence, all overridable by configuration.
+- Default retention values are 90 days, 10 GiB (10737418240 bytes) total, and a daily cleanup cadence, all overridable by configuration.
 - "Oldest-first" is determined by the file's date partition (and sequence within a date) rather than filesystem metadata.
 - Deletion operates at whole-file granularity; partial truncation of files is out of scope.
 - The auditor's existing storage layout (date-partitioned append-only files in a configured directory) is reused unchanged.

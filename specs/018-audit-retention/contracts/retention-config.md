@@ -14,9 +14,9 @@ retention is a background goroutine.
 
 ```yaml
 retention:
-  enabled: true          # master switch; default true
+  enabled: true          # master switch; default true (FR-012)
   max_age: 2160h         # 90 days; files older (by date partition) are age-eligible (FR-003)
-  max_total_size: 10737418240   # 10 GiB ceiling on total audit bytes (FR-004)
+  max_total_size: 10737418240   # 10 GiB (10 << 30) ceiling on total audit bytes (FR-004)
   interval: 24h          # sweep cadence (FR-006)
 ```
 
@@ -24,9 +24,9 @@ retention:
 
 | Key                      | Default value         | Notes                                  |
 |--------------------------|-----------------------|----------------------------------------|
-| `retention.enabled`      | `true`                | Guardrail on by default                |
+| `retention.enabled`      | `true`                | Guardrail on by default (FR-012)       |
 | `retention.max_age`      | `"2160h"` (90 days)   | Parsed as `time.Duration`              |
-| `retention.max_total_size` | `10737418240` (10 GiB) | `int64` bytes                       |
+| `retention.max_total_size` | `10737418240` (10 GiB = `10 << 30`) | `int64` bytes         |
 | `retention.interval`     | `"24h"`               | Parsed as `time.Duration`              |
 
 ### Environment overrides
@@ -40,7 +40,7 @@ Follows the existing `AGENTKEEPER_` prefix + `.`→`_` replacer:
 - Any of `max_age`, `max_total_size`, `interval` ≤ 0 ⇒ the field falls back to its default
   (spec Edge Case "disabled or unset ⇒ defaults apply"). The policy is never silently no-op'd
   while `enabled: true`.
-- `enabled: false` ⇒ the sweeper is not started; no deletions occur.
+- `enabled: false` ⇒ the sweeper is not started; no sweep runs and no deletions occur (FR-012).
 
 ---
 

@@ -108,8 +108,9 @@ alternatives.
 ## D8. Configuration surface (FR-001)
 
 - **Decision**: New `audit.RetentionConfig{ Enabled bool; MaxAge time.Duration; MaxTotalSize
-  int64; Interval time.Duration }` with defaults `MaxAge=2160h` (90d), `MaxTotalSize=10 GiB`,
-  `Interval=24h`. Surfaced under a `retention:` block in `internal/auditor/config.AppConfig`
+  int64; Interval time.Duration }` with defaults `MaxAge=2160h` (90d),
+  `MaxTotalSize=10 GiB` (`10 << 30` = 10737418240 bytes), `Interval=24h`. Surfaced under a
+  `retention:` block in `internal/auditor/config.AppConfig`
   with viper defaults + `AGENTKEEPER_RETENTION_*` env overrides, and added to the
   `client-auditor` ConfigMap. `Enabled` defaults to **true** so the guardrail is on by
   default (matching the spec's "defaults apply" intent); operators can disable it.
