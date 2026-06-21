@@ -19,8 +19,12 @@ import (
 
 func insertSessionWithCreatedAt(t *testing.T, repo *sessionpg.SessionRepository, clientID uuid.UUID, status domain.SessionStatus, createdAt time.Time) *domain.Session {
 	t.Helper()
+	return insertSessionWithIDAndCreatedAt(t, repo, uuid.New(), clientID, status, createdAt)
+}
+
+func insertSessionWithIDAndCreatedAt(t *testing.T, repo *sessionpg.SessionRepository, id, clientID uuid.UUID, status domain.SessionStatus, createdAt time.Time) *domain.Session {
+	t.Helper()
 	ctx := context.Background()
-	id := uuid.New()
 	s := &domain.Session{
 		ID:             id,
 		ClientID:       clientID,
@@ -32,6 +36,27 @@ func insertSessionWithCreatedAt(t *testing.T, repo *sessionpg.SessionRepository,
 	}
 	require.NoError(t, repo.Create(ctx, s))
 	return s
+}
+
+func assertClientGroupedNewestFirst(t *testing.T, sessions []*domain.Session) {
+	t.Helper()
+	for i := 1; i < len(sessions); i++ {
+		prev, curr := sessions[i-1], sessions[i]
+		cmpClient := strings.Compare(prev.ClientID.String(), curr.ClientID.String())
+		require.LessOrEqual(t, cmpClient, 0, "sessions must be grouped by client_id ASC")
+		if cmpClient < 0 {
+			continue
+		}
+		require.True(t,
+			prev.CreatedAt.After(curr.CreatedAt) || prev.CreatedAt.Equal(curr.CreatedAt),
+			"within a client, created_at must be DESC (newest first)",
+		)
+		if prev.CreatedAt.Equal(curr.CreatedAt) {
+			require.True(t, prev.ID.String() < curr.ID.String(),
+				"equal (client_id, created_at) pairs must be ordered by id ASC",
+			)
+		}
+	}
 }
 
 func listFilter(start, end time.Time, limit int, cursor *domain.SessionCursor) domain.SessionFilter {
@@ -172,6 +197,69 @@ func TestSessionRepository_List_EmptyResult(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, page.Sessions)
 	assert.Nil(t, page.NextCursor)
+}
+
+func TestSessionRepository_List_MultiClientOrdering(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newSessionRepo(t, pool)
+	ctx := context.Background()
+
+	windowStart := time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC)
+	windowEnd := time.Date(2026, 6, 17, 0, 0, 0, 0, time.UTC)
+
+	clientA := uuid.MustParse("00000000-0000-0000-0000-000000000001")
+	clientB := uuid.MustParse("00000000-0000-0000-0000-000000000002")
+	clientC := uuid.MustParse("00000000-0000-0000-0000-000000000003")
+
+	insertSessionWithCreatedAt(t, repo, clientC, domain.SessionStatusActive, windowStart.Add(4*time.Hour))
+	insertSessionWithCreatedAt(t, repo, clientA, domain.SessionStatusActive, windowStart.Add(3*time.Hour))
+	insertSessionWithCreatedAt(t, repo, clientB, domain.SessionStatusActive, windowStart.Add(2*time.Hour))
+	insertSessionWithCreatedAt(t, repo, clientA, domain.SessionStatusActive, windowStart.Add(time.Hour))
+	insertSessionWithCreatedAt(t, repo, clientB, domain.SessionStatusActive, windowStart)
+	insertSessionWithCreatedAt(t, repo, clientA, domain.SessionStatusRevoked, windowStart.Add(30*time.Minute))
+
+	page, err := repo.List(ctx, listFilter(windowStart, windowEnd, 50, nil))
+	require.NoError(t, err)
+	require.Len(t, page.Sessions, 6)
+	assertClientGroupedNewestFirst(t, page.Sessions)
+
+	assert.Equal(t, clientA, page.Sessions[0].ClientID)
+	assert.Equal(t, clientA, page.Sessions[1].ClientID)
+	assert.Equal(t, clientA, page.Sessions[2].ClientID)
+	assert.Equal(t, clientB, page.Sessions[3].ClientID)
+	assert.Equal(t, clientB, page.Sessions[4].ClientID)
+	assert.Equal(t, clientC, page.Sessions[5].ClientID)
+
+	assert.True(t, page.Sessions[0].CreatedAt.After(page.Sessions[1].CreatedAt))
+	assert.True(t, page.Sessions[1].CreatedAt.After(page.Sessions[2].CreatedAt))
+	assert.True(t, page.Sessions[3].CreatedAt.After(page.Sessions[4].CreatedAt))
+}
+
+func TestSessionRepository_List_EqualCreatedAtTiebreakByID(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newSessionRepo(t, pool)
+	ctx := context.Background()
+
+	windowStart := time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC)
+	windowEnd := time.Date(2026, 6, 17, 0, 0, 0, 0, time.UTC)
+	clientID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
+	tieTime := windowStart.Add(2 * time.Hour)
+
+	idLower := uuid.MustParse("00000000-0000-0000-0000-000000000010")
+	idHigher := uuid.MustParse("00000000-0000-0000-0000-000000000020")
+
+	sLower := insertSessionWithIDAndCreatedAt(t, repo, idLower, clientID, domain.SessionStatusActive, tieTime)
+	sHigher := insertSessionWithIDAndCreatedAt(t, repo, idHigher, clientID, domain.SessionStatusActive, tieTime)
+	insertSessionWithCreatedAt(t, repo, clientID, domain.SessionStatusActive, windowStart.Add(3*time.Hour))
+
+	page, err := repo.List(ctx, listFilter(windowStart, windowEnd, 50, nil))
+	require.NoError(t, err)
+	require.Len(t, page.Sessions, 3)
+	assertClientGroupedNewestFirst(t, page.Sessions)
+
+	assert.Equal(t, sLower.ID, page.Sessions[1].ID)
+	assert.Equal(t, sHigher.ID, page.Sessions[2].ID)
+	assert.True(t, page.Sessions[1].CreatedAt.Equal(page.Sessions[2].CreatedAt))
 }
 
 func TestSessionRepository_List_BoundedPerPageCost(t *testing.T) {

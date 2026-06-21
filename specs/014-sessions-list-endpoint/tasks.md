@@ -97,11 +97,11 @@ newest-first order, consistent across pages (SC-002).
 
 ### Tests for US2 (write first, ensure they FAIL) ⚠️
 
-- [ ] T020 [P] [US2] Add repository ordering tests — multi-client dataset returns `client_id ASC, created_at DESC`; two sessions with equal `(client_id, created_at)` are ordered by `id ASC` deterministically — in `internal/session/postgres/session_list_repo_test.go`
+- [X] T020 [P] [US2] Add repository ordering tests — multi-client dataset returns `client_id ASC, created_at DESC`; two sessions with equal `(client_id, created_at)` are ordered by `id ASC` deterministically — in `internal/session/postgres/session_list_repo_test.go`
 
 ### Implementation / Verification for US2
 
-- [ ] T021 [US2] Write US2 system test — multi-client seed (with a created_at tie), page through with a small `limit`, assert grouping + within-group newest-first ordering holds across page boundaries (SC-002) — in `tests/system/us8_session_list_grouping_test.go`
+- [X] T021 [US2] Write US2 system test — multi-client seed (with a created_at tie), page through with a small `limit`, assert grouping + within-group newest-first ordering holds across page boundaries (SC-002) — in `tests/system/us8_session_list_grouping_test.go`
 
 **Checkpoint**: Ordering proven stable across pages for the grouped-by-client view.
 
