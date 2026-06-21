@@ -1,0 +1,226 @@
+# Tasks: HTML Design-Reference Prototype
+
+**Input**: Design documents from `/specs/021-html-prototype/`
+
+**Prerequisites**: plan.md (required), spec.md (required), research.md, data-model.md, contracts/, quickstart.md
+
+**Tests**: This is a build-free browser **design-reference prototype** with no compiled code, so automated tests are intentionally **not** used (see plan.md Constitution Check + Complexity Tracking, research.md D8). The constitution's test-first intent is honored by **prototype-appropriate verification**: each user story begins with a *verification-first* task that records the manual acceptance checklist (from `quickstart.md` + `contracts/`) and confirms it currently FAILS, and ends with an *execute-verification* task that must PASS. These replace automated tests, not augment them.
+
+**Organization**: Tasks are grouped by user story for independent implementation and verification. All work is confined to `web/dashboard/`.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: Can run in parallel (different files, no dependencies)
+- **[Story]**: US1 / US2 / US3 (maps to spec.md user stories)
+- All paths are repo-relative from this worktree root.
+
+## Path Conventions
+
+Standalone browser prototype — all files live under `web/dashboard/` (entry page + flat shared `.jsx` + `pages/` subdir). The ordered `<script>` tags in `web/dashboard/AgentKeeper Console.html` are the module system (globals before consumers); see `contracts/component-contracts.md`.
+
+---
+
+## Phase 1: Setup (Shared Infrastructure)
+
+**Purpose**: Confirm the existing scaffold and establish the manual verification workflow.
+
+- [ ] T001 Confirm the scaffold + globals/load-order contract by reviewing `web/dashboard/AgentKeeper Console.html`, `web/dashboard/app.jsx`, and `web/dashboard/data.js` against `specs/021-html-prototype/contracts/component-contracts.md` (note the 14 required globals and the script load order).
+- [ ] T002 [P] Establish the local verification workflow per `specs/021-html-prototype/quickstart.md` (serve `web/dashboard/` via `python3 -m http.server 8080`) and capture the baseline state: opening the entry page currently 404s on the missing `.jsx` files (this is the pre-implementation failing baseline).
+
+---
+
+## Phase 2: Foundational (Blocking Prerequisites)
+
+**Purpose**: Create the shared globals that EVERY page needs to render. `app.jsx` references these at mount time, so until they exist the app throws and **no** user story is verifiable.
+
+**⚠️ CRITICAL**: No user story work can be verified until this phase is complete. (These two files also satisfy the "all shared component files present" portion of US3's acceptance — US3's verification re-checks them.)
+
+- [ ] T003 [P] Create `web/dashboard/tweaks-panel.jsx` exposing the globals `useTweaks`, `TweaksPanel`, `TweakSection`, `TweakRadio`, `TweakColor`, `TweakToggle` exactly per `specs/021-html-prototype/contracts/component-contracts.md` (so `app.jsx`'s Tweaks panel mounts).
+- [ ] T004 [P] Create `web/dashboard/components.jsx` exposing global `I` (icon map with all keys used in `app.jsx`: `dashboard, users, bolt, globe, shield, key, database, scroll, caret, cog, search, bell, external`), global `SystemHealth` (reads `AK_DATA.PROVIDERS`), and the shared UI primitives required by §1/§2/§3 whose CSS already ships in `styles.css`: `Badge`, `Drawer`, `Modal`/`ConfirmDialog`, `TypedConfirm`, and table primitives — per `specs/021-html-prototype/contracts/component-contracts.md`.
+
+**Checkpoint**: `web/dashboard/app.jsx` mounts to `#root` on mock data with the sidebar/topbar/tweaks shell visible (pages still pending → page bodies may be empty/erroring until their phase).
+
+---
+
+## Phase 3: User Story 1 - Review the full dashboard UX (Priority: P1) 🎯 MVP
+
+**Goal**: The prototype loads from its entry page on mock data and a reviewer can navigate to every tab with no broken links/dead-ends, and it reads clearly as a design reference.
+
+**Independent Test**: Open `web/dashboard/AgentKeeper Console.html` and navigate to every tab; each renders mock data; no broken navigation. (`quickstart.md` §US1.)
+
+### Verification for User Story 1 (prototype-appropriate, define first) ⚠️
+
+- [ ] T005 [US1] Record the US1 acceptance checklist from `specs/021-html-prototype/quickstart.md` §US1 (navigate every tab on mock data; no `ReferenceError`; no 404; no backend call) and confirm it currently FAILS against the served prototype (define-before-build).
+
+### Implementation for User Story 1
+
+- [ ] T006 [US1] In `web/dashboard/app.jsx`, confirm every Sidebar + Administration nav item routes via `goto()` to a rendering page with no dead-end, and ensure a visible "design reference · mock data" indicator is present (FR-002, FR-008).
+- [ ] T007 [US1] Confirm offline/mock-data load: opening `web/dashboard/AgentKeeper Console.html` renders entirely from `window.AK_DATA` (`web/dashboard/data.js`) with **no** request to any AgentKeeper service in the Network tab (FR-001, FR-009).
+
+### Execute verification for User Story 1
+
+- [ ] T008 [US1] Execute the `quickstart.md` §US1 walkthrough end-to-end and confirm it PASSES — every tab reachable, zero broken links/errors (SC-001). *(Requires US2 + US3 pages to exist — see Dependencies.)*
+
+**Checkpoint**: Full dashboard is navigable on mock data with no dead-ends (the integration acceptance for the prototype).
+
+---
+
+## Phase 4: User Story 2 - Exercise Clients, Sessions, and Audit interactions (Priority: P1)
+
+**Goal**: The three key tabs demonstrate their signature interactions on mock data: Clients safeguards (§1), grouped Sessions with drawer/revoke (§2), Audit drawer/group/live-tail/export/saved-views (§3).
+
+**Independent Test**: On each of the three tabs, perform the signature interactions against mock data and confirm they behave as designed. (`quickstart.md` §US2; `contracts/interaction-contracts.md`.)
+
+### Verification for User Story 2 (prototype-appropriate, define first) ⚠️
+
+- [ ] T009 [US2] Record the US2 acceptance checklist from `specs/021-html-prototype/quickstart.md` §US2 and `specs/021-html-prototype/contracts/interaction-contracts.md` (C1–C4, S1–S5, A1–A6) and confirm it currently FAILS (pages absent) — define-before-build.
+
+### Implementation for User Story 2 — Clients (§1)
+
+- [ ] T010 [P] [US2] Create `web/dashboard/pages/clients.jsx` exposing global `ClientsPage({ goto, route })`: client list + client detail keyed on `route.clientId`, rendering `AK_DATA.CLIENTS` (name, status badge, roles) — base for §1.
+- [ ] T011 [US2] In `web/dashboard/pages/clients.jsx`, add the **Credentials** sub-section (API keys from `AK_DATA.API_KEYS[clientId]` + path rules from `AK_DATA.PATH_RULES[clientId]`) and the **"I have saved this key"** checkbox gate on key reveal (FR-004 / contracts C1, C2).
+- [ ] T012 [US2] In `web/dashboard/pages/clients.jsx`, add **Revoke-all-sessions** and **Delete-client** actions, each guarded by the shared `TypedConfirm` requiring the exact client `displayName`; button stays disabled until `input === expected`; on confirm, simulate the result in component state (FR-004, FR-007 / contracts C3, C4 / SC-003).
+
+### Implementation for User Story 2 — Sessions (§2)
+
+- [ ] T013 [P] [US2] Create `web/dashboard/pages/sessions.jsx` exposing global `SessionsPage({ goto, route })`: **grouped** session rows (by client, status sub-groups) using the session-group CSS in `web/dashboard/styles.css`, plus a **polling selector** (off/2s/5s/10s) reflected in the UI (FR-005 / contracts S1, S2).
+- [ ] T014 [US2] In `web/dashboard/pages/sessions.jsx`, add a session detail **Drawer** (shared `Drawer`) and **per-session revoke** + **per-client revoke** that flip rows to `revoked` in component state (simulated) (FR-005 / contracts S3, S4).
+- [ ] T015 [US2] In `web/dashboard/pages/sessions.jsx`, add the **View audit events** drill-down via `goto("audit", { correlationId | targetId | clientId })`, landing on a populated Audit view (FR-005 / contracts S5).
+
+### Implementation for User Story 2 — Audit (§3)
+
+- [ ] T016 [P] [US2] Create `web/dashboard/pages/audit.jsx` exposing global `AuditPage({ goto, route })`: audit table from `AK_DATA.AUDIT` with a side **Drawer** for row detail (all fields incl. `reason`), honoring `route.correlationId`/`route.targetId` on arrival (FR-006 / contracts A1, A6).
+- [ ] T017 [US2] In `web/dashboard/pages/audit.jsx`, add the **Group-by-correlation-ID** toggle (cluster rows by `cid`; off → flat time-ordered list) (FR-006 / contracts A2).
+- [ ] T018 [US2] In `web/dashboard/pages/audit.jsx`, add the **live tail** (~2s interval prepends synthetic rows) with ~10-minute **auto-off** + restart, clearing timers on unmount/toggle-off (FR-006 / contracts A3 / SC-004).
+- [ ] T019 [US2] In `web/dashboard/pages/audit.jsx`, add **client-side CSV + JSONL export** of the visible/filtered rows via `Blob` + object-URL download, no backend (FR-006 / contracts A4 / SC-005).
+- [ ] T020 [US2] In `web/dashboard/pages/audit.jsx`, add **saved views** (named filter/grouping presets held in component state, re-applyable) (FR-006 / contracts A5).
+
+### Execute verification for User Story 2
+
+- [ ] T021 [US2] Execute the `quickstart.md` §US2 walkthrough and confirm it PASSES — all signature interactions behave as designed; typed-confirm blocks 100% unless exact value; live tail ticks + auto-offs; CSV+JSONL download from mock data (SC-002, SC-003, SC-004, SC-005).
+
+**Checkpoint**: All three key tabs demonstrate their full signature interaction set on mock data.
+
+---
+
+## Phase 5: User Story 3 - Complete the remaining shared and page files (Priority: P2)
+
+**Goal**: All shared component files and the supporting copy-from-design pages (overview, roles, secrets, environments, provider) are present and render, so the prototype is complete rather than partial.
+
+**Independent Test**: Confirm every referenced shared file and page is present and reachable from the entry page with no missing-file errors. (`quickstart.md` §US3.)
+
+### Verification for User Story 3 (prototype-appropriate, define first) ⚠️
+
+- [ ] T022 [US3] Record the US3 acceptance checklist from `specs/021-html-prototype/quickstart.md` §US3 (every `<script src>` loads 200; each supporting page renders) and confirm it currently FAILS for the not-yet-created pages — define-before-build.
+
+### Implementation for User Story 3 (copy-from-design — render mock data only)
+
+- [ ] T023 [P] [US3] Create `web/dashboard/pages/overview.jsx` exposing global `OverviewPage({ goto })`: dashboard landing summary from mock data (counts/health), copy-from-design.
+- [ ] T024 [P] [US3] Create `web/dashboard/pages/roles.jsx` exposing global `RolesPage({ goto })`: render `AK_DATA.ROLES`, copy-from-design.
+- [ ] T025 [P] [US3] Create `web/dashboard/pages/secrets.jsx` exposing global `SecretsPage({ goto })`: render `AK_DATA.SECRETS` + per-role `allow` matrix, copy-from-design.
+- [ ] T026 [P] [US3] Create `web/dashboard/pages/environments.jsx` exposing global `EnvironmentsPage({ goto })`: render `AK_DATA.ENVIRONMENTS`, copy-from-design.
+- [ ] T027 [P] [US3] Create `web/dashboard/pages/provider.jsx` exposing global `ProviderPage({ goto })`: render `AK_DATA.PROVIDERS`, copy-from-design.
+
+### Execute verification for User Story 3
+
+- [ ] T028 [US3] Execute the `quickstart.md` §US3 walkthrough and confirm it PASSES — all shared files (`components.jsx`, `tweaks-panel.jsx`) and all `pages/*.jsx` load 200 and render without error (FR-003, SC-001).
+
+**Checkpoint**: Every shared file and supporting page is present and renders — the prototype is complete.
+
+---
+
+## Phase 6: Polish & Cross-Cutting Concerns
+
+**Purpose**: Consistency and final acceptance across all tabs.
+
+- [ ] T029 [P] Cross-tab consistency pass (status badges, drawer behavior, typography, density) across `web/dashboard/pages/*.jsx` and `web/dashboard/styles.css`.
+- [ ] T030 [P] Accessibility/keyboard pass for the shared `Drawer` and `TypedConfirm`/`Modal` dialogs (focus management, ESC-to-close) in `web/dashboard/components.jsx`.
+- [ ] T031 Final full `specs/021-html-prototype/quickstart.md` walkthrough: confirm the Done/exit criteria — no console errors, no 404 for prototype assets, no AgentKeeper backend calls, and the artifact reads clearly as a design reference (FR-008).
+
+---
+
+## Dependencies & Execution Order
+
+### Phase Dependencies
+
+- **Setup (Phase 1)**: No dependencies — start immediately.
+- **Foundational (Phase 2)**: Depends on Setup — **BLOCKS all user stories** (app cannot mount without `components.jsx` + `tweaks-panel.jsx`).
+- **User Stories (Phase 3–5)**: All depend on Foundational.
+- **Polish (Phase 6)**: Depends on US2 + US3 page work being complete.
+
+### User Story Dependencies & priority/dependency note
+
+- **US2 (P1)** and **US3 (P2)** each depend only on Foundational and are independent of each other → they can run **in parallel** (US2 creates `clients/sessions/audit.jsx`; US3 creates the 5 supporting pages).
+- **US1 (P1)** is the *integration* story. Its implementation tasks (T006, T007) depend only on Foundational, but its **execute-verification** task (T008 — "navigate every tab") cannot fully PASS until the pages from **US2 and US3** exist. This is an intentional, documented **priority/dependency inversion** (a P1 acceptance depends on a P2 deliverable) caused by the single-mount app + the spec assigning the supporting pages to US3. It is a DAG (no cycle): `Setup → Foundational → {US2 pages ∥ US3 pages} → T008 (US1 final pass) → Polish`.
+
+### Within Each User Story
+
+- Verification-first task (define + confirm failing) precedes implementation; execute-verification task (confirm passing) closes the story.
+- Page **creation** tasks (T010, T013, T016, T023–T027) come before their **enhancement** tasks on the same file.
+- Same-file enhancement tasks are sequential (not `[P]`).
+
+## Parallel Opportunities
+
+- T003 ∥ T004 (different shared files).
+- Page-creation across stories: T010 ∥ T013 ∥ T016 ∥ T023 ∥ T024 ∥ T025 ∥ T026 ∥ T027 (all different files; after Foundational).
+- US3 supporting pages T023–T027 are fully parallel.
+- Polish T029 ∥ T030.
+- NOT parallel: tasks editing the same file (e.g. T010→T011→T012 on `clients.jsx`; T013→T014→T015 on `sessions.jsx`; T016→T017→T018→T019→T020 on `audit.jsx`).
+
+## Parallel Example: Foundational + first page wave
+
+```bash
+# After Setup, build both shared files together:
+Task: "Create web/dashboard/tweaks-panel.jsx (T003)"
+Task: "Create web/dashboard/components.jsx (T004)"
+
+# After Foundational, create all page shells in parallel:
+Task: "Create web/dashboard/pages/clients.jsx (T010)"
+Task: "Create web/dashboard/pages/sessions.jsx (T013)"
+Task: "Create web/dashboard/pages/audit.jsx (T016)"
+Task: "Create web/dashboard/pages/overview.jsx (T023)"
+Task: "Create web/dashboard/pages/roles.jsx (T024)"
+Task: "Create web/dashboard/pages/secrets.jsx (T025)"
+Task: "Create web/dashboard/pages/environments.jsx (T026)"
+Task: "Create web/dashboard/pages/provider.jsx (T027)"
+```
+
+## Implementation Strategy
+
+### MVP scope
+
+The MVP is **Foundational + US3 supporting pages + US1 navigation** → a complete, navigable dashboard on mock data (satisfies US1's "review the full dashboard UX"). Because the app mounts as one unit, the supporting pages (US3) are pulled in early to make US1 demonstrable; **US2** then layers the signature interactions onto `clients/sessions/audit.jsx`.
+
+### Incremental delivery
+
+1. Setup + Foundational → app shell mounts.
+2. Add US3 supporting pages → every tab renders (US1 navigation demonstrable).
+3. Add US2 interactions on the three key tabs → signature UX demonstrable.
+4. Run US1/US2/US3 verifications → Polish → final walkthrough.
+
+### Coverage map (acceptance → task)
+
+| Req/Criterion | Task(s) |
+|---|---|
+| FR-001 | T007 |
+| FR-002 | T006 |
+| FR-003 | T003, T004, T022, T028 |
+| FR-004 | T011, T012 |
+| FR-005 | T013, T014, T015 |
+| FR-006 | T016, T017, T018, T019, T020 |
+| FR-007 | T012 |
+| FR-008 | T006, T031 |
+| FR-009 | T007 |
+| SC-001 | T008, T028 |
+| SC-002 | T021 |
+| SC-003 | T012 |
+| SC-004 | T018 |
+| SC-005 | T019 |
+
+## Notes
+
+- `[P]` = different files, no dependencies.
+- `[Story]` label maps each task to a spec.md user story for traceability.
+- "Verification" tasks are the prototype-appropriate analog of TDD tests: define the manual acceptance first (expected to fail), implement, then confirm it passes.
+- Commit after each task or logical group; stay on branch `021-html-prototype`.
+- Avoid editing the same `.jsx` file in two parallel tasks.
