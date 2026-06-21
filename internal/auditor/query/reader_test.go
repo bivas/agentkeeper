@@ -116,6 +116,29 @@ func TestFileReader_ContextCancellationStopsScan(t *testing.T) {
 	assert.Equal(t, 3, count)
 }
 
+func TestFileReader_SkipsFilesOutsideDateWindow(t *testing.T) {
+	dir := t.TempDir()
+	inWindow := `{"id":"ev","timestamp":"2026-06-21T16:00:00Z","schemaVersion":"1.0","action":"a","actor":{"id":"1","type":"agent"},"target":{"id":"t","type":"secret"},"result":{"status":"success"},"source":{"service":"s"}}` + "\n"
+	outWindow := `{"id":"skip","timestamp":"2026-06-21T16:00:00Z","schemaVersion":"1.0","action":"a","actor":{"id":"1","type":"agent"},"target":{"id":"t","type":"secret"},"result":{"status":"success"},"source":{"service":"s"}}` + "\n"
+	writeAuditFile(t, dir, "audit-20260620-0001.jsonl", outWindow)
+	writeAuditFile(t, dir, "audit-20260621-0001.jsonl", inWindow)
+	writeAuditFile(t, dir, "audit-20260623-0001.jsonl", outWindow)
+
+	reader := NewFileReader(dir, zap.NewNop())
+	filter := Filter{
+		From: time.Date(2026, 6, 21, 15, 0, 0, 0, time.UTC),
+		To:   time.Date(2026, 6, 22, 10, 0, 0, 0, time.UTC),
+	}
+
+	var ids []string
+	err := reader.Read(context.Background(), filter, func(ev audit.Event, _ []byte) error {
+		ids = append(ids, ev.ID)
+		return nil
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"ev"}, ids, "only events from in-window file days should be yielded")
+}
+
 func TestFileReader_NoFullSetAccumulation(t *testing.T) {
 	dir := t.TempDir()
 	var lines strings.Builder

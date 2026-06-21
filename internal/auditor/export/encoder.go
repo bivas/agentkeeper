@@ -7,11 +7,13 @@ import (
 	"github.com/bivas/agentkeeper/pkg/audit"
 )
 
-// ExportFormat identifies a supported export encoding.
-type ExportFormat int
+// Format identifies a supported export encoding.
+type Format int
 
 const (
-	FormatCSV ExportFormat = iota
+	// FormatCSV is comma-separated values export.
+	FormatCSV Format = iota
+	// FormatJSONL is newline-delimited JSON export.
 	FormatJSONL
 )
 
@@ -19,7 +21,7 @@ const (
 var ErrUnsupportedFormat = errors.New("unsupported format")
 
 // ParseFormat parses the format query parameter value.
-func ParseFormat(s string) (ExportFormat, error) {
+func ParseFormat(s string) (Format, error) {
 	switch s {
 	case "csv":
 		return FormatCSV, nil
@@ -31,7 +33,7 @@ func ParseFormat(s string) (ExportFormat, error) {
 }
 
 // ContentType returns the HTTP Content-Type for the format.
-func (f ExportFormat) ContentType() string {
+func (f Format) ContentType() string {
 	switch f {
 	case FormatCSV:
 		return "text/csv; charset=utf-8"
@@ -43,7 +45,7 @@ func (f ExportFormat) ContentType() string {
 }
 
 // FileExtension returns the file extension (without dot) for the format.
-func (f ExportFormat) FileExtension() string {
+func (f Format) FileExtension() string {
 	switch f {
 	case FormatCSV:
 		return "csv"
@@ -62,7 +64,7 @@ type Encoder interface {
 }
 
 // NewEncoder returns the encoder for the given format.
-func NewEncoder(format ExportFormat) (Encoder, error) {
+func NewEncoder(format Format) (Encoder, error) {
 	switch format {
 	case FormatJSONL:
 		return NewJSONLEncoder(), nil

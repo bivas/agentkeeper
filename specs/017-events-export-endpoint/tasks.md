@@ -133,10 +133,10 @@ computed and peak memory does not scale with the match count.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T029 [P] (Optional, perf) Add filename-date window pruning in `FileReader` (skip files whose `YYYYMMDD` is entirely outside `[from,to]`; per-event timestamp check remains the source of truth) in `internal/auditor/query/reader.go`
-- [ ] T030 [P] Run the `quickstart.md` validation (build, happy CSV/JSONL, empty-result, and all `400` rejection paths) per `specs/017-events-export-endpoint/quickstart.md`
-- [ ] T031 [P] If a route inventory is documented, add `GET /v1/events/export` to it in `docs/development.md` (skip if not present)
-- [ ] T032 Run the full quality gate: `make fmt && make lint && make test-unit && make test-system && make vulncheck && make build`
+- [X] T029 [P] (Optional, perf) Add filename-date window pruning in `FileReader` (skip files whose `YYYYMMDD` is entirely outside `[from,to]`; per-event timestamp check remains the source of truth) in `internal/auditor/query/reader.go`
+- [X] T030 [P] Run the `quickstart.md` validation (build, happy CSV/JSONL, empty-result, and all `400` rejection paths) per `specs/017-events-export-endpoint/quickstart.md`
+- [X] T031 [P] If a route inventory is documented, add `GET /v1/events/export` to it in `docs/development.md` (skip if not present)
+- [X] T032 Run the full quality gate: `make fmt && make lint && make test-unit && make test-system && make vulncheck && make build`
 
 ---
 

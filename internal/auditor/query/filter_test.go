@@ -108,17 +108,17 @@ func TestParseFilter_ValidFullFilter(t *testing.T) {
 	to := time.Date(2026, 6, 21, 12, 0, 0, 0, time.UTC)
 
 	v := url.Values{
-		"from":            {from.Format(time.RFC3339)},
-		"to":              {to.Format(time.RFC3339)},
-		"action":          {"secret.read"},
-		"actor.id":        {"agent-1"},
-		"actor.type":      {"agent"},
-		"target.id":       {"secret-42"},
-		"target.type":     {"secret"},
-		"result.status":   {"success"},
-		"source.service":  {"secret-broker"},
-		"correlationId":   {"req-789"},
-		"unknown.param":   {"ignored"},
+		"from":           {from.Format(time.RFC3339)},
+		"to":             {to.Format(time.RFC3339)},
+		"action":         {"secret.read"},
+		"actor.id":       {"agent-1"},
+		"actor.type":     {"agent"},
+		"target.id":      {"secret-42"},
+		"target.type":    {"secret"},
+		"result.status":  {"success"},
+		"source.service": {"secret-broker"},
+		"correlationId":  {"req-789"},
+		"unknown.param":  {"ignored"},
 	}
 
 	f, err := ParseFilter(v, maxWindow)
@@ -162,12 +162,12 @@ func TestFilter_Matches_ScalarFields(t *testing.T) {
 	}
 
 	ev := audit.Event{
-		Timestamp: time.Date(2026, 6, 21, 10, 0, 0, 0, time.UTC),
-		Action:    "secret.read",
-		Actor:     audit.Actor{ID: "agent-1", Type: "agent"},
-		Target:    audit.Target{ID: "t-1", Type: "secret"},
-		Result:    audit.Result{Status: "success"},
-		Source:    audit.Source{Service: "broker"},
+		Timestamp:     time.Date(2026, 6, 21, 10, 0, 0, 0, time.UTC),
+		Action:        "secret.read",
+		Actor:         audit.Actor{ID: "agent-1", Type: "agent"},
+		Target:        audit.Target{ID: "t-1", Type: "secret"},
+		Result:        audit.Result{Status: "success"},
+		Source:        audit.Source{Service: "broker"},
 		CorrelationID: "corr-1",
 	}
 	assert.True(t, base.Matches(ev))
@@ -196,9 +196,9 @@ func TestFilter_Matches_EmptyFieldsIgnored(t *testing.T) {
 
 func TestFilter_Matches_ANDCombined(t *testing.T) {
 	f := Filter{
-		From:   time.Date(2026, 6, 21, 0, 0, 0, 0, time.UTC),
-		To:     time.Date(2026, 6, 22, 0, 0, 0, 0, time.UTC),
-		Action: "secret.read",
+		From:    time.Date(2026, 6, 21, 0, 0, 0, 0, time.UTC),
+		To:      time.Date(2026, 6, 22, 0, 0, 0, 0, time.UTC),
+		Action:  "secret.read",
 		ActorID: "agent-1",
 	}
 	ts := time.Date(2026, 6, 21, 10, 0, 0, 0, time.UTC)

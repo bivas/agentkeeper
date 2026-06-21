@@ -18,8 +18,8 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/bivas/agentkeeper/internal/auditor/query"
-	"github.com/bivas/agentkeeper/pkg/audit"
 	transporthttp "github.com/bivas/agentkeeper/internal/auditor/transport/http"
+	"github.com/bivas/agentkeeper/pkg/audit"
 )
 
 type exportEvent struct {

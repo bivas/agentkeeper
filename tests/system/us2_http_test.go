@@ -16,8 +16,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
-	transporthttp "github.com/bivas/agentkeeper/internal/auditor/transport/http"
 	"github.com/bivas/agentkeeper/internal/auditor/query"
+	transporthttp "github.com/bivas/agentkeeper/internal/auditor/transport/http"
 	"github.com/bivas/agentkeeper/pkg/audit"
 )
 

@@ -82,8 +82,8 @@ func TestUS2_ExportFormats_CSVAndJSONLShape(t *testing.T) {
 	from := time.Now().UTC().Add(-1 * time.Hour).Format(time.RFC3339)
 	to := time.Now().UTC().Add(1 * time.Hour).Format(time.RFC3339)
 	baseParams := url.Values{
-		"from": {from},
-		"to":   {to},
+		"from":   {from},
+		"to":     {to},
 		"action": {"client.create"},
 	}
 

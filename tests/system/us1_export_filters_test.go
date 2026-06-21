@@ -49,11 +49,11 @@ func TestUS1_ExportFilters_JSONLAttachment(t *testing.T) {
 	to := time.Now().UTC().Add(1 * time.Hour).Format(time.RFC3339)
 
 	exportURL := exportURL(baseURL, url.Values{
-		"format":          {"jsonl"},
-		"from":            {from},
-		"to":              {to},
-		"action":          {"secret.read"},
-		"source.service":  {"broker-a"},
+		"format":         {"jsonl"},
+		"from":           {from},
+		"to":             {to},
+		"action":         {"secret.read"},
+		"source.service": {"broker-a"},
 	})
 
 	resp, err := http.Get(exportURL)

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/bivas/agentkeeper/pkg/audit"
 	"go.uber.org/zap"
@@ -55,6 +56,9 @@ func (r *FileReader) Read(ctx context.Context, f Filter, yield YieldFunc) error 
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if fileDateOutsideWindow(path, f) {
+			continue
+		}
 		if err := r.scanFile(ctx, path, f, yield); err != nil {
 			return err
 		}
@@ -62,12 +66,49 @@ func (r *FileReader) Read(ctx context.Context, f Filter, yield YieldFunc) error 
 	return nil
 }
 
+// parseAuditFileDate extracts the YYYYMMDD calendar date from audit-YYYYMMDD-NNNN.jsonl.
+func parseAuditFileDate(path string) (time.Time, bool) {
+	base := filepath.Base(path)
+	if !strings.HasPrefix(base, "audit-") || !strings.HasSuffix(base, ".jsonl") {
+		return time.Time{}, false
+	}
+	stem := strings.TrimSuffix(strings.TrimPrefix(base, "audit-"), ".jsonl")
+	datePart, _, ok := strings.Cut(stem, "-")
+	if !ok || len(datePart) != 8 {
+		return time.Time{}, false
+	}
+	t, err := time.Parse("20060102", datePart)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return t, true
+}
+
+// fileDateOutsideWindow reports whether the file's calendar day cannot contain any
+// event in [f.From, f.To]. Per-event timestamp matching remains authoritative.
+func fileDateOutsideWindow(path string, f Filter) bool {
+	fileDate, ok := parseAuditFileDate(path)
+	if !ok {
+		return false
+	}
+	fromDay := time.Date(f.From.UTC().Year(), f.From.UTC().Month(), f.From.UTC().Day(), 0, 0, 0, 0, time.UTC)
+	toDay := time.Date(f.To.UTC().Year(), f.To.UTC().Month(), f.To.UTC().Day(), 0, 0, 0, 0, time.UTC)
+	return fileDate.Before(fromDay) || fileDate.After(toDay)
+}
+
 func (r *FileReader) scanFile(ctx context.Context, path string, f Filter, yield YieldFunc) error {
 	file, err := os.Open(path)
 	if err != nil {
 		return fmt.Errorf("opening %s: %w", path, err)
 	}
-	defer file.Close()
+	defer func() {
+		if cerr := file.Close(); cerr != nil {
+			r.logger.Warn("audit.export.file_close_failed",
+				zap.String("file", path),
+				zap.Error(cerr),
+			)
+		}
+	}()
 
 	scanner := bufio.NewScanner(file)
 	lineNum := 0

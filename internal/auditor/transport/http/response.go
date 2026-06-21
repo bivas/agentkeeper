@@ -79,10 +79,3 @@ func writeExportUnsupportedFormat(w http.ResponseWriter, logger *zap.Logger) {
 func writeExportFilterError(w http.ResponseWriter, logger *zap.Logger, code, message string) {
 	writeBadRequest(w, logger, code, message)
 }
-
-func writeExportServiceUnavailable(w http.ResponseWriter, logger *zap.Logger) {
-	writeJSON(w, logger, http.StatusServiceUnavailable, errorResponse{
-		Error:   "service_unavailable",
-		Message: "audit store cannot be read",
-	})
-}
