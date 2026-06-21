@@ -94,9 +94,9 @@
 
 **Purpose**: Documentation and final validation across both stories.
 
-- [ ] T019 [P] Document the new endpoint where session-manager routes are listed (e.g. `README.md` and/or `docs/`), referencing `contracts/http-api.md` (no behavior change).
-- [ ] T020 Run the full constitution validation gates and fix any findings: `make fmt && make lint && make test && make test-system && make vulncheck`.
-- [ ] T021 [P] Execute the `quickstart.md` manual scenarios A–F against a locally running service and confirm each expected outcome.
+- [X] T019 [P] Document the new endpoint where session-manager routes are listed (e.g. `README.md` and/or `docs/`), referencing `contracts/http-api.md` (no behavior change).
+- [X] T020 Run the full constitution validation gates and fix any findings: `make fmt && make lint && make test && make test-system && make vulncheck`.
+- [X] T021 [P] Execute the `quickstart.md` manual scenarios A–F against a locally running service and confirm each expected outcome.
 
 ---
 

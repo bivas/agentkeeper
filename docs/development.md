@@ -149,6 +149,32 @@ export AGENTKEEPER_CALLER_IDENTITY="agk_..."
 # {"method": "tools/call", "params": {"name": "agentkeeper_secret_get", "arguments": {"path": "payments/db-password"}}}
 ```
 
+### Session Revocation
+
+Per-session revocation is available on the session-manager (`:8082`). See
+[`specs/015-session-revoke-endpoint/contracts/http-api.md`](../specs/015-session-revoke-endpoint/contracts/http-api.md)
+for the full HTTP contract (status codes, error envelope, audit semantics).
+
+```bash
+# Revoke a single session by id (idempotent — repeat returns 200 revoked)
+curl -X DELETE http://localhost:8082/v1/sessions/<session-uuid>
+# → {"sessionId":"<session-uuid>","status":"revoked"}
+
+# Optional operator attribution for audit events (defaults to system when omitted)
+curl -X DELETE http://localhost:8082/v1/sessions/<session-uuid> \
+  -H 'X-Operator-Identity: alice@example.com'
+
+# Confirm the token no longer validates
+curl -X POST http://localhost:8082/v1/sessions/validate \
+  -H 'Content-Type: application/json' \
+  -d '{"token":"<session-token>"}'
+# → {"valid":false,"reason":"session revoked",...}
+```
+
+To revoke **all** sessions for a client, use
+`DELETE /v1/sessions/by-client/{clientId}` (see
+[`specs/003-session-manager/contracts/http-api.md`](../specs/003-session-manager/contracts/http-api.md)).
+
 ### API Key Management
 
 ```bash
