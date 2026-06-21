@@ -39,7 +39,11 @@ func NewFileReader(outputDir string, logger *zap.Logger) *FileReader {
 }
 
 // Read scans matching events in file-name order, invoking yield for each match.
-// It never accumulates the full result set in memory.
+//
+// Memory contract: working set is O(1) per event — one bufio.Scanner line buffer,
+// one decoded audit.Event, and one raw-line copy passed to yield. The reader never
+// accumulates the full result set. Per-event allocation bounds are asserted in
+// TestFileReader_ReadAllocationBound and BenchmarkFileReader_Read.
 func (r *FileReader) Read(ctx context.Context, f Filter, yield YieldFunc) error {
 	files, err := filepath.Glob(filepath.Join(r.outputDir, auditFilePattern))
 	if err != nil {

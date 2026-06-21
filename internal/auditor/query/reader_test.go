@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,9 +15,9 @@ import (
 	"go.uber.org/zap"
 )
 
-func writeAuditFile(t *testing.T, dir, name, content string) {
-	t.Helper()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644))
+func writeAuditFile(tb testing.TB, dir, name, content string) {
+	tb.Helper()
+	require.NoError(tb, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644))
 }
 
 func TestFileReader_MultipleFilesChronologicalOrder(t *testing.T) {
@@ -137,4 +138,77 @@ func TestFileReader_NoFullSetAccumulation(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, 50, yieldCount)
+}
+
+const syntheticEventLine = `{"id":"ev","timestamp":"2026-06-21T10:00:00Z","schemaVersion":"1.0","action":"a","actor":{"id":"1","type":"agent"},"target":{"id":"t","type":"secret"},"result":{"status":"success"},"source":{"service":"s"}}`
+
+func writeSyntheticStore(t testing.TB, dir string, eventCount int) {
+	t.Helper()
+	var lines strings.Builder
+	for i := 0; i < eventCount; i++ {
+		lines.WriteString(syntheticEventLine)
+		lines.WriteByte('\n')
+	}
+	writeAuditFile(t, dir, "audit-20260621-0001.jsonl", lines.String())
+}
+
+func wideFilter() Filter {
+	return Filter{
+		From: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		To:   time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
+	}
+}
+
+func drainReader(tb testing.TB, reader *FileReader, filter Filter) {
+	tb.Helper()
+	err := reader.Read(context.Background(), filter, func(_ audit.Event, _ []byte) error {
+		return nil
+	})
+	require.NoError(tb, err)
+}
+
+// TestFileReader_ReadAllocationBound verifies per-event allocations stay bounded
+// and do not grow with store size (O(1) working set per event).
+func TestFileReader_ReadAllocationBound(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipped in short mode")
+	}
+
+	const maxAllocsPerEvent = 15.0
+
+	allocsPerEvent := func(eventCount int) float64 {
+		dir := t.TempDir()
+		writeSyntheticStore(t, dir, eventCount)
+		reader := NewFileReader(dir, zap.NewNop())
+		filter := wideFilter()
+		allocs := testing.AllocsPerRun(3, func() {
+			drainReader(t, reader, filter)
+		})
+		return allocs / float64(eventCount)
+	}
+
+	small := allocsPerEvent(1_000)
+	large := allocsPerEvent(50_000)
+
+	assert.LessOrEqual(t, small, maxAllocsPerEvent, "1k store: allocs/event must stay bounded")
+	assert.LessOrEqual(t, large, maxAllocsPerEvent, "50k store: allocs/event must stay bounded")
+	assert.InDelta(t, small, large, 1.0, "per-event allocs must not scale with store size")
+}
+
+func BenchmarkFileReader_Read(b *testing.B) {
+	sizes := []int{1_000, 50_000}
+	for _, n := range sizes {
+		b.Run(fmt.Sprintf("events=%d", n), func(b *testing.B) {
+			dir := b.TempDir()
+			writeSyntheticStore(b, dir, n)
+			reader := NewFileReader(dir, zap.NewNop())
+			filter := wideFilter()
+
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				drainReader(b, reader, filter)
+			}
+		})
+	}
 }

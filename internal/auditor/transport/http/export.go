@@ -131,11 +131,25 @@ func (h *ExportHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 		recordExportRequest(formatLabel, "error", start)
 		return
 	}
+	if format == export.FormatCSV {
+		if err := enc.Flush(w); err != nil {
+			h.logExportReadError(formatLabel, reqID, err)
+			recordExportRequest(formatLabel, "error", start)
+			return
+		}
+	}
+	flushResponse(w)
 
 	readErr := h.reader.Read(ctx, filter, func(ev audit.Event, raw []byte) error {
 		if err := enc.WriteEvent(w, ev, raw); err != nil {
 			return err
 		}
+		if format == export.FormatCSV {
+			if err := enc.Flush(w); err != nil {
+				return err
+			}
+		}
+		flushResponse(w)
 		rows++
 		bytesWritten += int64(len(raw) + 1)
 		return nil
@@ -210,6 +224,13 @@ func filterSummary(f query.Filter) map[string]string {
 		summary["correlationId"] = f.CorrelationID
 	}
 	return summary
+}
+
+// flushResponse pushes buffered bytes to the client when the writer supports it.
+func flushResponse(w http.ResponseWriter) {
+	if f, ok := w.(http.Flusher); ok {
+		f.Flush()
+	}
 }
 
 func recordExportRequest(format, outcome string, start time.Time) {

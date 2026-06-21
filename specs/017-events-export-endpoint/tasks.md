@@ -119,13 +119,13 @@ computed and peak memory does not scale with the match count.
 
 ### Tests for User Story 3 ⚠️ (write first, ensure they FAIL)
 
-- [ ] T025 [P] [US3] Add failing handler test using a fake `ResponseWriter` implementing `http.Flusher` that records flush calls interleaved with writes, proving `HandleExport` flushes incrementally (per event for JSONL / per row+cadence for CSV) and does not accumulate the full body before flushing in `internal/auditor/transport/http/export_test.go`
-- [ ] T026 [P] [US3] Add failing system test: ingest a large set (≥5k events via `POST /v1/events/batch`), export, assert first bytes arrive before the full body and that peak memory stays bounded/independent of count in `tests/system/us3_export_streaming_test.go` (`//go:build system`)
+- [X] T025 [P] [US3] Add failing handler test using a fake `ResponseWriter` implementing `http.Flusher` that records flush calls interleaved with writes, proving `HandleExport` flushes incrementally (per event for JSONL / per row+cadence for CSV) and does not accumulate the full body before flushing in `internal/auditor/transport/http/export_test.go`
+- [X] T026 [P] [US3] Add failing system test: ingest a large set (≥5k events via `POST /v1/events/batch`), export, assert first bytes arrive before the full body and that peak memory stays bounded/independent of count in `tests/system/us3_export_streaming_test.go` (`//go:build system`)
 
 ### Implementation for User Story 3
 
-- [ ] T027 [US3] Wrap the `http.ResponseWriter` to `Flush()` after each event (JSONL) / per row + small cadence (CSV) via `http.Flusher`, degrading gracefully when `Flusher` is unsupported, in `internal/auditor/transport/http/export.go` (depends on T025)
-- [ ] T028 [P] [US3] Add an allocation benchmark `BenchmarkFileReader_Read` (run with `-benchmem`) in `internal/auditor/query/reader_test.go` that proves a bounded working set: scan synthetic stores of two very different sizes (e.g. 1k vs 50k events), drain via a no-op `yield`, and assert `allocs/op` and `B/op` stay within a fixed bound and do **not** scale with event count; document the resulting bounded-memory contract in `internal/auditor/query/reader.go` (depends on T009)
+- [X] T027 [US3] Wrap the `http.ResponseWriter` to `Flush()` after each event (JSONL) / per row + small cadence (CSV) via `http.Flusher`, degrading gracefully when `Flusher` is unsupported, in `internal/auditor/transport/http/export.go` (depends on T025)
+- [X] T028 [P] [US3] Add an allocation benchmark `BenchmarkFileReader_Read` (run with `-benchmem`) in `internal/auditor/query/reader_test.go` that proves a bounded working set: scan synthetic stores of two very different sizes (e.g. 1k vs 50k events), drain via a no-op `yield`, and assert `allocs/op` and `B/op` stay within a fixed bound and do **not** scale with event count; document the resulting bounded-memory contract in `internal/auditor/query/reader.go` (depends on T009)
 
 **Checkpoint**: Streaming verified incremental + bounded; all three P1 stories pass independently.
 

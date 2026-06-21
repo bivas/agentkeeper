@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -343,6 +344,112 @@ func TestHandleExport_JSONL_ContentTypeIsNDJSON(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, "application/x-ndjson", rec.Header().Get("Content-Type"))
+}
+
+// mockFlusherWriter records write and Flush calls in order to verify incremental streaming.
+type mockFlusherWriter struct {
+	inner *httptest.ResponseRecorder
+	ops   []string
+}
+
+func newMockFlusherWriter() *mockFlusherWriter {
+	return &mockFlusherWriter{inner: httptest.NewRecorder()}
+}
+
+func (m *mockFlusherWriter) Header() http.Header {
+	return m.inner.Header()
+}
+
+func (m *mockFlusherWriter) WriteHeader(code int) {
+	m.inner.WriteHeader(code)
+}
+
+func (m *mockFlusherWriter) Write(b []byte) (int, error) {
+	n, err := m.inner.Write(b)
+	if n > 0 {
+		m.ops = append(m.ops, fmt.Sprintf("write:%d", n))
+	}
+	return n, err
+}
+
+func (m *mockFlusherWriter) Flush() {
+	m.ops = append(m.ops, "flush")
+}
+
+func assertFlushesInterleavedWithWrites(t *testing.T, ops []string, minWrites int) {
+	t.Helper()
+	writeCount := 0
+	flushCount := 0
+	firstFlushIdx := -1
+	lastWriteIdx := -1
+	for i, op := range ops {
+		if strings.HasPrefix(op, "write:") {
+			writeCount++
+			lastWriteIdx = i
+		}
+		if op == "flush" {
+			flushCount++
+			if firstFlushIdx < 0 {
+				firstFlushIdx = i
+			}
+		}
+	}
+	require.GreaterOrEqual(t, writeCount, minWrites, "expected at least %d writes", minWrites)
+	require.GreaterOrEqual(t, flushCount, 1, "expected at least one flush")
+	if writeCount > 1 {
+		require.Less(t, firstFlushIdx, lastWriteIdx,
+			"flushes must be interleaved with writes, not deferred until end: %v", ops)
+	}
+}
+
+func TestHandleExport_JSONL_FlushesIncrementallyPerEvent(t *testing.T) {
+	ev1, raw1 := sampleExportEvent(t)
+	ev2, raw2 := sampleExportEvent(t)
+	ev2.ID = "660e8400-e29b-41d4-a716-446655440001"
+	raw2 = []byte(strings.Replace(string(raw2), ev1.ID, ev2.ID, 1))
+	ev3, raw3 := sampleExportEvent(t)
+	ev3.ID = "770e8400-e29b-41d4-a716-446655440002"
+	raw3 = []byte(strings.Replace(string(raw3), ev1.ID, ev3.ID, 1))
+
+	reader := &mockExportReader{
+		events: []exportEvent{
+			{ev: ev1, raw: raw1},
+			{ev: ev2, raw: raw2},
+			{ev: ev3, raw: raw3},
+		},
+	}
+	handler := newExportHandler(reader, 168*time.Hour)
+
+	req := httptest.NewRequest(http.MethodGet, exportRequestURL("", baseExportParams()), nil)
+	w := newMockFlusherWriter()
+	handler.HandleExport(w, req)
+
+	assert.Equal(t, http.StatusOK, w.inner.Code)
+	assertFlushesInterleavedWithWrites(t, w.ops, 3)
+}
+
+func TestHandleExport_CSV_FlushesIncrementallyPerRow(t *testing.T) {
+	ev1, _ := sampleExportEvent(t)
+	ev2, _ := sampleExportEvent(t)
+	ev2.ID = "660e8400-e29b-41d4-a716-446655440001"
+
+	reader := &mockExportReader{
+		events: []exportEvent{
+			{ev: ev1, raw: nil},
+			{ev: ev2, raw: nil},
+		},
+	}
+	handler := newExportHandler(reader, 168*time.Hour)
+
+	params := baseExportParams()
+	params.Set("format", "csv")
+
+	req := httptest.NewRequest(http.MethodGet, exportRequestURL("", params), nil)
+	w := newMockFlusherWriter()
+	handler.HandleExport(w, req)
+
+	assert.Equal(t, http.StatusOK, w.inner.Code)
+	assertFlushesInterleavedWithWrites(t, w.ops, 2)
 }
 
 func TestHandleExport_MultipleEvents_BodyContainsAllLines(t *testing.T) {
