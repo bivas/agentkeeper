@@ -26,8 +26,8 @@ dedicated verification and, for US3, the client/status filter parsing.
 **Purpose**: Add the PostgreSQL index that supports the default ordering and the
 keyset predicate (data-model.md §"PostgreSQL Schema Change"; research.md R6).
 
-- [ ] T001 Create up-migration `CREATE INDEX idx_sessions_client_created ON sessions (client_id, created_at DESC, id);` in `internal/session/postgres/migrations/003_sessions_list_index.up.sql`
-- [ ] T002 [P] Create down-migration `DROP INDEX IF EXISTS idx_sessions_client_created;` in `internal/session/postgres/migrations/003_sessions_list_index.down.sql`
+- [X] T001 Create up-migration `CREATE INDEX idx_sessions_client_created ON sessions (client_id, created_at DESC, id);` in `internal/session/postgres/migrations/003_sessions_list_index.up.sql`
+- [X] T002 [P] Create down-migration `DROP INDEX IF EXISTS idx_sessions_client_created;` in `internal/session/postgres/migrations/003_sessions_list_index.down.sql`
 
 ---
 
