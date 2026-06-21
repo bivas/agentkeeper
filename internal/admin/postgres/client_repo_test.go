@@ -665,7 +665,7 @@ func TestClientRepository_List_NameSearchWithStatusFilter(t *testing.T) {
 	})
 
 	page, err := repo.List(ctx, domain.ListClientsQuery{
-		PageSize: 10,
+		PageSize:  10,
 		NameQuery: "search-bot",
 		Statuses:  []domain.ClientStatus{domain.ClientStatusActive},
 	})

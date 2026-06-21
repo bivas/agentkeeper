@@ -119,9 +119,9 @@ Single Go module (`github.com/bivas/agentkeeper`), `client-admin` layered layout
 
 **Purpose**: Validation gates and documentation.
 
-- [ ] T025 [P] If a route catalog doc exists (e.g. under `docs/`), update it to include the new `GET /v1/clients` endpoint. If no route catalog doc exists, **skip this task and note the skip in the PR description** (do not create a new doc solely for this task).
-- [ ] T026 Run quickstart.md validation and the full constitution gate: `make fmt && make lint && make test && make test-system && make vulncheck` — all must pass.
-- [ ] T027 [P] Confirm the new repository query emits an OTel span + `admin_db_query_duration_seconds` sample via `inst.observe` (FR-010 observability), and that no audit event is emitted on the read path (FR-009).
+- [X] T025 [P] If a route catalog doc exists (e.g. under `docs/`), update it to include the new `GET /v1/clients` endpoint. If no route catalog doc exists, **skip this task and note the skip in the PR description** (do not create a new doc solely for this task).
+- [X] T026 Run quickstart.md validation and the full constitution gate: `make fmt && make lint && make test && make test-system && make vulncheck` — all must pass.
+- [X] T027 [P] Confirm the new repository query emits an OTel span + `admin_db_query_duration_seconds` sample via `inst.observe` (FR-010 observability), and that no audit event is emitted on the read path (FR-009).
 
 ---
 
