@@ -24,6 +24,8 @@ func NewRouter(handler *Handler, health *HealthHandler, logger *zap.Logger) chi.
 	r.Get("/healthz", health.ServeHTTP)
 
 	r.Route("/v1", func(r chi.Router) {
+		r.Use(OperatorIdentity)
+
 		r.Post("/sessions", handler.CreateSession)
 		r.Post("/sessions/validate", handler.ValidateSession)
 		r.Post("/sessions/{sessionId}/refresh", handler.RefreshSession)

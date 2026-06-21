@@ -1159,6 +1159,52 @@ func TestSessionService_Revoke_RepoError(t *testing.T) {
 	assert.Empty(t, emitter.events)
 }
 
+func TestSessionService_Revoke_OperatorAttribution(t *testing.T) {
+	sessionID := uuid.New()
+	clientID := uuid.New()
+	now := time.Now().UTC()
+	operatorID := "alice@example.com"
+
+	sessionRepo := &mockSessionRepo{
+		getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
+			return &domain.Session{
+				ID:             sessionID,
+				ClientID:       clientID,
+				Status:         domain.SessionStatusActive,
+				CreatedAt:      now,
+				ExpiresAt:      now.Add(time.Hour),
+				LastActivityAt: now,
+			}, nil
+		},
+		revokeByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
+			revokedAt := now
+			return &domain.Session{
+				ID:             sessionID,
+				ClientID:       clientID,
+				Status:         domain.SessionStatusRevoked,
+				CreatedAt:      now,
+				ExpiresAt:      now.Add(time.Hour),
+				LastActivityAt: now,
+				RevokedAt:      &revokedAt,
+			}, nil
+		},
+	}
+
+	emitter := &mockEmitter{}
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
+
+	ctx := domain.WithOperator(context.Background(), domain.OperatorIdentity{ID: operatorID, Type: "operator"})
+	_, err := svc.Revoke(ctx, sessionID)
+	require.NoError(t, err)
+
+	require.Len(t, emitter.events, 1)
+	assert.Equal(t, "session.revoke", emitter.events[0].Action)
+	assert.Equal(t, "operator", emitter.events[0].ActorType)
+	assert.Equal(t, operatorID, emitter.events[0].ActorID)
+	assert.Equal(t, "session", emitter.events[0].TargetType)
+	assert.Equal(t, sessionID.String(), emitter.events[0].TargetID)
+}
+
 func TestSessionService_Revoke_CacheInvalidated(t *testing.T) {
 	sessionID := uuid.New()
 	clientID := uuid.New()

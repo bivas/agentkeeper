@@ -77,14 +77,14 @@
 
 ### Tests for User Story 2 (write FIRST, must FAIL before implementation) ⚠️
 
-- [ ] T014 [P] [US2] Unit tests for the operator-identity middleware in `internal/session/transport/http/middleware_test.go`: a request with the `X-Operator-Identity` header yields `OperatorFromContext` = `{Type:"operator", ID:<value>}` downstream; a request without it leaves the default system identity (FR-005).
-- [ ] T015 [P] [US2] Unit test for operator attribution in `SessionService.Revoke` in `internal/session/service/session_service_test.go`: when the context carries an operator (`domain.WithOperator`), the emitted audit event has `ActorType=operator`/`ActorID=<operator>`; when absent, `ActorType=system` (FR-005, US2-AC1/AC2). Also assert `TargetType=session` and `TargetID=<sessionId>` (US2-AC3).
-- [ ] T016 [US2] System test in `tests/system/us2_session_revoke_attribution_test.go` (`//go:build system`): revoke with `X-Operator-Identity` header → audit shows exactly one `session.revoke` with `actor.type=operator`, `actor.id=<email>`, `target.type=session`, `target.id=<id>` (US2-AC1/AC3, SC-002, SC-003); revoke without the header → `actor.type=system` (US2-AC2).
+- [X] T014 [P] [US2] Unit tests for the operator-identity middleware in `internal/session/transport/http/middleware_test.go`: a request with the `X-Operator-Identity` header yields `OperatorFromContext` = `{Type:"operator", ID:<value>}` downstream; a request without it leaves the default system identity (FR-005).
+- [X] T015 [P] [US2] Unit test for operator attribution in `SessionService.Revoke` in `internal/session/service/session_service_test.go`: when the context carries an operator (`domain.WithOperator`), the emitted audit event has `ActorType=operator`/`ActorID=<operator>`; when absent, `ActorType=system` (FR-005, US2-AC1/AC2). Also assert `TargetType=session` and `TargetID=<sessionId>` (US2-AC3).
+- [X] T016 [US2] System test in `tests/system/us2_session_revoke_attribution_test.go` (`//go:build system`): revoke with `X-Operator-Identity` header → audit shows exactly one `session.revoke` with `actor.type=operator`, `actor.id=<email>`, `target.type=session`, `target.id=<id>` (US2-AC1/AC3, SC-002, SC-003); revoke without the header → `actor.type=system` (US2-AC2).
 
 ### Implementation for User Story 2
 
-- [ ] T017 [US2] Implement the `OperatorIdentity` middleware in `internal/session/transport/http/middleware.go`: read the `X-Operator-Identity` request header and, when present, store `domain.OperatorIdentity{ID:<value>, Type:"operator"}` on the request context via `domain.WithOperator`; when absent, pass through unchanged (service defaults to system). Validate/trim the header value defensively (research.md Decision 5).
-- [ ] T018 [US2] Wire the operator-identity middleware into the `/v1` route group (mutating routes) in `internal/session/transport/http/routes.go` so `RevokeSession` receives operator context, preserving the existing RequestID/PanicRecovery/RequestLogging/OTel ordering (FR-010).
+- [X] T017 [US2] Implement the `OperatorIdentity` middleware in `internal/session/transport/http/middleware.go`: read the `X-Operator-Identity` request header and, when present, store `domain.OperatorIdentity{ID:<value>, Type:"operator"}` on the request context via `domain.WithOperator`; when absent, pass through unchanged (service defaults to system). Validate/trim the header value defensively (research.md Decision 5).
+- [X] T018 [US2] Wire the operator-identity middleware into the `/v1` route group (mutating routes) in `internal/session/transport/http/routes.go` so `RevokeSession` receives operator context, preserving the existing RequestID/PanicRecovery/RequestLogging/OTel ordering (FR-010).
 
 **Checkpoint**: Both user stories work independently — revocation succeeds (US1) and is correctly attributed to operator or system (US2).
 
