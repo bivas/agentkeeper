@@ -26,7 +26,7 @@
 
 **Purpose**: Establish a clean baseline. No new dependencies, config, or migrations are introduced (per plan.md Technical Context).
 
-- [ ] T001 Establish a green baseline on branch `015-session-revoke-endpoint`: run `make build` and `go test ./internal/session/...` and confirm they pass before any change (no files modified; documents the pre-change state for TDD red/green tracking).
+- [X] T001 Establish a green baseline on branch `015-session-revoke-endpoint`: run `make build` and `go test ./internal/session/...` and confirm they pass before any change (no files modified; documents the pre-change state for TDD red/green tracking).
 
 ---
 
