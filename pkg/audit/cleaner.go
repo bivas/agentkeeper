@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -178,6 +179,39 @@ func (c *Cleaner) sweep(ctx context.Context) error {
 			continue
 		}
 		c.deleteAndObserve(ctx, f, "age", &total)
+	}
+
+	if total > c.cfg.MaxTotalSize {
+		files, total, err = c.listAuditFiles()
+		if err != nil {
+			return err
+		}
+
+		sort.Slice(files, func(i, j int) bool {
+			if !files[i].date.Equal(files[j].date) {
+				return files[i].date.Before(files[j].date)
+			}
+			return files[i].seq < files[j].seq
+		})
+
+		protectedName := c.protected.CurrentFile()
+		for _, f := range files {
+			if total <= c.cfg.MaxTotalSize {
+				break
+			}
+			if f.name == protectedName {
+				continue
+			}
+			c.deleteAndObserve(ctx, f, "size", &total)
+		}
+
+		if total > c.cfg.MaxTotalSize {
+			c.logger.Info("audit.retention.cap_unreachable",
+				zap.Int64("remaining_bytes", total),
+				zap.Int64("max_total_size", c.cfg.MaxTotalSize),
+				zap.String("protected_file", protectedName),
+			)
+		}
 	}
 
 	c.storageBytes.Record(ctx, total)

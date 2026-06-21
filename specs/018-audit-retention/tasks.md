@@ -92,12 +92,12 @@ files are removed until total usage ≤ cap.
 
 ### Tests for User Story 2 ⚠️ (write FIRST, must fail before T015)
 
-- [ ] T014 [P] [US2] Unit tests for the size pass in `pkg/audit/cleaner_test.go`: (a) over-cap ⇒ oldest-first eviction (date, then seq) until ≤ cap with `reason=size`; (b) already-under-cap ⇒ no size deletions; (c) age+size combined in one sweep (age runs first, size on the remainder); (d) unreachable-cap edge — open file alone exceeds cap ⇒ delete all safe, keep open file, log `audit.retention.cap_unreachable`, return no error (AC1-3, FR-002, FR-004, FR-005, Edge Cases)
+- [X] T014 [P] [US2] Unit tests for the size pass in `pkg/audit/cleaner_test.go`: (a) over-cap ⇒ oldest-first eviction (date, then seq) until ≤ cap with `reason=size`; (b) already-under-cap ⇒ no size deletions; (c) age+size combined in one sweep (age runs first, size on the remainder); (d) unreachable-cap edge — open file alone exceeds cap ⇒ delete all safe, keep open file, log `audit.retention.cap_unreachable`, return no error (AC1-3, FR-002, FR-004, FR-005, Edge Cases)
 
 ### Implementation for User Story 2
 
-- [ ] T015 [US2] Implement the size pass in `Cleaner.sweep` (if `total > MaxTotalSize`, sort remaining non-protected files oldest-first and evict via the T008 helper until `total ≤ cap` or no safe candidates remain; emit `cap_unreachable` INFO on residual overage) in `pkg/audit/cleaner.go` (FR-002, FR-004)
-- [ ] T016 [P] [US2] System test `tests/system/us2_retention_size_test.go` (`//go:build system`): fill the dir beyond the cap with multiple dated files, run a sweep, assert oldest removed first until total ≤ cap and the newest/open file remains (AC1-3, SC-002)
+- [X] T015 [US2] Implement the size pass in `Cleaner.sweep` (if `total > MaxTotalSize`, sort remaining non-protected files oldest-first and evict via the T008 helper until `total ≤ cap` or no safe candidates remain; emit `cap_unreachable` INFO on residual overage) in `pkg/audit/cleaner.go` (FR-002, FR-004)
+- [X] T016 [P] [US2] System test `tests/system/us2_retention_size_test.go` (`//go:build system`): fill the dir beyond the cap with multiple dated files, run a sweep, assert oldest removed first until total ≤ cap and the newest/open file remains (AC1-3, SC-002)
 
 **Checkpoint**: Both age and size guardrails work; whichever triggers first cleans up.
 

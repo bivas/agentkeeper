@@ -363,3 +363,137 @@ func TestAgePass_ProtectedFileNeverDeletedEvenIfOld(t *testing.T) {
 	require.Len(t, deleted, 1)
 	assert.Equal(t, otherOldName, deleted[0].ContextMap()["file"])
 }
+
+func newSizeTestCleaner(t *testing.T, dir string, maxTotalSize int64, maxAge time.Duration, protected CurrentFileProvider, now time.Time) (*Cleaner, *observer.ObservedLogs, sdkmetric.Reader) {
+	t.Helper()
+	reader := installManualReader(t)
+	core, logs := observer.New(zapcore.InfoLevel)
+	cfg := RetentionConfig{
+		Enabled:      true,
+		MaxAge:       maxAge,
+		MaxTotalSize: maxTotalSize,
+	}
+	c, err := NewCleaner(dir, cfg, protected, zap.New(core))
+	require.NoError(t, err)
+	c.now = func() time.Time { return now.UTC() }
+	return c, logs, reader
+}
+
+// T014: size pass evicts oldest files first when total exceeds MaxTotalSize.
+func TestSizePass_OldestFirstEvictionUntilUnderCap(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 6, 21, 12, 0, 0, 0, time.UTC)
+	maxAge := 365 * 24 * time.Hour
+	const fileSize = 80
+	const cap = int64(100)
+
+	oldestSameDate := auditFileName(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), 1)
+	newerSameDate := auditFileName(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), 2)
+	newest := auditFileName(time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC), 1)
+	writeAuditFile(t, dir, oldestSameDate, fileSize)
+	writeAuditFile(t, dir, newerSameDate, fileSize)
+	writeAuditFile(t, dir, newest, fileSize)
+
+	c, logs, reader := newSizeTestCleaner(t, dir, cap, maxAge, fakeCurrentFile{}, now)
+	require.NoError(t, c.sweep(context.Background()))
+
+	_, err := os.Stat(filepath.Join(dir, oldestSameDate))
+	assert.True(t, os.IsNotExist(err))
+	_, err = os.Stat(filepath.Join(dir, newerSameDate))
+	assert.True(t, os.IsNotExist(err))
+	_, err = os.Stat(filepath.Join(dir, newest))
+	require.NoError(t, err)
+
+	deleted := logs.FilterMessage("audit.retention.deleted").All()
+	require.Len(t, deleted, 2)
+	assert.Equal(t, "size", deleted[0].ContextMap()["reason"])
+	assert.Equal(t, oldestSameDate, deleted[0].ContextMap()["file"])
+	assert.Equal(t, "size", deleted[1].ContextMap()["reason"])
+	assert.Equal(t, newerSameDate, deleted[1].ContextMap()["file"])
+	assert.EqualValues(t, fileSize, deleted[1].ContextMap()["remaining_bytes"])
+
+	assert.Equal(t, int64(2), counterValue(t, reader, "audit_files_deleted_total", "reason", "size"))
+}
+
+func TestSizePass_NoDeletionsWhenUnderCap(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 6, 21, 12, 0, 0, 0, time.UTC)
+	maxAge := 365 * 24 * time.Hour
+	const cap = int64(500)
+
+	names := []string{
+		auditFileName(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), 1),
+		auditFileName(time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC), 1),
+	}
+	for _, name := range names {
+		writeAuditFile(t, dir, name, 64)
+	}
+
+	c, logs, reader := newSizeTestCleaner(t, dir, cap, maxAge, fakeCurrentFile{}, now)
+	require.NoError(t, c.sweep(context.Background()))
+
+	for _, name := range names {
+		_, err := os.Stat(filepath.Join(dir, name))
+		require.NoError(t, err, "file %s should be retained", name)
+	}
+	assert.Equal(t, 0, logs.FilterMessage("audit.retention.deleted").Len())
+	assert.Equal(t, int64(0), counterValue(t, reader, "audit_files_deleted_total", "reason", "size"))
+}
+
+func TestSizePass_AgeThenSizeCombinedSweep(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 6, 21, 12, 0, 0, 0, time.UTC)
+	maxAge := 30 * 24 * time.Hour
+	const cap = int64(250)
+
+	oldName := auditFileName(time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC), 1)
+	midName := auditFileName(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), 1)
+	newName := auditFileName(time.Date(2026, 6, 20, 0, 0, 0, 0, time.UTC), 1)
+	writeAuditFile(t, dir, oldName, 100)
+	writeAuditFile(t, dir, midName, 150)
+	writeAuditFile(t, dir, newName, 150)
+
+	c, logs, _ := newSizeTestCleaner(t, dir, cap, maxAge, fakeCurrentFile{}, now)
+	require.NoError(t, c.sweep(context.Background()))
+
+	_, err := os.Stat(filepath.Join(dir, oldName))
+	assert.True(t, os.IsNotExist(err), "age pass should delete old file")
+	_, err = os.Stat(filepath.Join(dir, midName))
+	assert.True(t, os.IsNotExist(err), "size pass should delete oldest remaining file")
+	_, err = os.Stat(filepath.Join(dir, newName))
+	require.NoError(t, err, "newest file should survive")
+
+	deleted := logs.FilterMessage("audit.retention.deleted").All()
+	require.Len(t, deleted, 2)
+	assert.Equal(t, "age", deleted[0].ContextMap()["reason"])
+	assert.Equal(t, oldName, deleted[0].ContextMap()["file"])
+	assert.Equal(t, "size", deleted[1].ContextMap()["reason"])
+	assert.Equal(t, midName, deleted[1].ContextMap()["file"])
+}
+
+func TestSizePass_UnreachableCapKeepsOpenFile(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 6, 21, 12, 0, 0, 0, time.UTC)
+	maxAge := 365 * 24 * time.Hour
+	const cap = int64(100)
+	const openSize, safeSize = 200, 50
+
+	protectedName := auditFileName(now, 1)
+	safeName := auditFileName(now.AddDate(0, 0, -1), 1)
+	writeAuditFile(t, dir, protectedName, openSize)
+	writeAuditFile(t, dir, safeName, safeSize)
+
+	c, logs, _ := newSizeTestCleaner(t, dir, cap, maxAge, fakeCurrentFile{name: protectedName}, now)
+	require.NoError(t, c.sweep(context.Background()))
+
+	_, err := os.Stat(filepath.Join(dir, protectedName))
+	require.NoError(t, err, "open file must be kept even when it alone exceeds cap")
+	_, err = os.Stat(filepath.Join(dir, safeName))
+	assert.True(t, os.IsNotExist(err), "safe file should be deleted to reduce usage")
+
+	require.Equal(t, 1, logs.FilterMessage("audit.retention.cap_unreachable").Len())
+	deleted := logs.FilterMessage("audit.retention.deleted").All()
+	require.Len(t, deleted, 1)
+	assert.Equal(t, "size", deleted[0].ContextMap()["reason"])
+	assert.Equal(t, safeName, deleted[0].ContextMap()["file"])
+}
