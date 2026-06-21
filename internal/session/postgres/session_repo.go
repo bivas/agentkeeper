@@ -165,7 +165,87 @@ func (r *SessionRepository) SweepExpired(ctx context.Context) ([]uuid.UUID, erro
 
 // List returns a paginated slice of sessions matching the filter.
 func (r *SessionRepository) List(ctx context.Context, filter domain.SessionFilter) (*domain.SessionPage, error) {
-	return nil, errors.New("not implemented")
+	var page *domain.SessionPage
+	err := r.inst.observe(ctx, "SELECT", "sessions", func(ctx context.Context) error {
+		query, args := buildListQuery(filter)
+
+		rows, err := r.pool.Query(ctx, query, args...)
+		if err != nil {
+			return fmt.Errorf("list sessions: %w", err)
+		}
+		defer rows.Close()
+
+		var sessions []*domain.Session
+		for rows.Next() {
+			s, err := scanSession(rows)
+			if err != nil {
+				return err
+			}
+			sessions = append(sessions, s)
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("list sessions rows: %w", err)
+		}
+
+		limit := filter.Limit
+		var nextCursor *domain.SessionCursor
+		if len(sessions) > limit {
+			last := sessions[limit-1]
+			nextCursor = &domain.SessionCursor{
+				ClientID:  last.ClientID,
+				CreatedAt: last.CreatedAt,
+				ID:        last.ID,
+			}
+			sessions = sessions[:limit]
+		}
+
+		page = &domain.SessionPage{
+			Sessions:   sessions,
+			NextCursor: nextCursor,
+		}
+		return nil
+	})
+	return page, err
+}
+
+func buildListQuery(filter domain.SessionFilter) (string, []any) {
+	args := []any{filter.Start, filter.End}
+	query := `SELECT id, client_id, token_hash, status, created_at, expires_at, last_activity_at, revoked_at
+FROM sessions
+WHERE created_at >= $1 AND created_at <= $2`
+
+	argIdx := 3
+
+	if filter.ClientID != nil {
+		query += fmt.Sprintf(" AND client_id = $%d", argIdx)
+		args = append(args, *filter.ClientID)
+		argIdx++
+	}
+
+	if len(filter.Statuses) > 0 {
+		statuses := make([]string, len(filter.Statuses))
+		for i, s := range filter.Statuses {
+			statuses[i] = string(s)
+		}
+		query += fmt.Sprintf(" AND status = ANY($%d::text[])", argIdx)
+		args = append(args, statuses)
+		argIdx++
+	}
+
+	if filter.Cursor != nil {
+		query += fmt.Sprintf(` AND (
+			(client_id > $%d)
+			OR (client_id = $%d AND created_at < $%d)
+			OR (client_id = $%d AND created_at = $%d AND id > $%d)
+		)`, argIdx, argIdx, argIdx+1, argIdx, argIdx+1, argIdx+2)
+		args = append(args, filter.Cursor.ClientID, filter.Cursor.CreatedAt, filter.Cursor.ID)
+		argIdx += 3
+	}
+
+	query += fmt.Sprintf(" ORDER BY client_id ASC, created_at DESC, id ASC LIMIT $%d", argIdx)
+	args = append(args, filter.Limit+1)
+
+	return query, args
 }
 
 func scanSession(row pgx.Row) (*domain.Session, error) {

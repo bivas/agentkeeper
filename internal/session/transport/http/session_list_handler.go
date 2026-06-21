@@ -1,0 +1,110 @@
+package http
+
+import (
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/bivas/agentkeeper/internal/session/domain"
+)
+
+type listSessionItem struct {
+	SessionID      string  `json:"sessionId"`
+	ClientID       string  `json:"clientId"`
+	Status         string  `json:"status"`
+	CreatedAt      string  `json:"createdAt"`
+	ExpiresAt      string  `json:"expiresAt"`
+	LastActivityAt string  `json:"lastActivityAt"`
+	RevokedAt      *string `json:"revokedAt"`
+}
+
+type listSessionsResponse struct {
+	Sessions   []listSessionItem `json:"sessions"`
+	NextCursor string            `json:"nextCursor"`
+}
+
+// ListSessions returns a filterable, cursor-paginated list of sessions.
+func (h *Handler) ListSessions(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+
+	var filter domain.SessionFilter
+
+	if startStr := q.Get("start"); startStr != "" {
+		start, err := time.Parse(time.RFC3339, startStr)
+		if err != nil {
+			writeServiceError(w, domain.NewValidationError(domain.FieldError{
+				Field: "start", Message: "must be a valid RFC 3339 timestamp",
+			}))
+			return
+		}
+		filter.Start = start.UTC()
+	}
+
+	if endStr := q.Get("end"); endStr != "" {
+		end, err := time.Parse(time.RFC3339, endStr)
+		if err != nil {
+			writeServiceError(w, domain.NewValidationError(domain.FieldError{
+				Field: "end", Message: "must be a valid RFC 3339 timestamp",
+			}))
+			return
+		}
+		filter.End = end.UTC()
+	}
+
+	if limitStr := q.Get("limit"); limitStr != "" {
+		limit, err := strconv.Atoi(limitStr)
+		if err != nil {
+			writeServiceError(w, domain.NewValidationError(domain.FieldError{
+				Field: "limit", Message: "must be an integer",
+			}))
+			return
+		}
+		filter.Limit = limit
+	}
+
+	if cursorStr := q.Get("cursor"); cursorStr != "" {
+		cursor, err := decodeCursor(cursorStr)
+		if err != nil {
+			writeServiceError(w, domain.NewValidationError(domain.FieldError{
+				Field: "cursor", Message: "is malformed",
+			}))
+			return
+		}
+		filter.Cursor = cursor
+	}
+
+	if err := filter.Validate(); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+
+	page, err := h.sessions.List(r.Context(), filter)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+
+	items := make([]listSessionItem, 0, len(page.Sessions))
+	for _, s := range page.Sessions {
+		item := listSessionItem{
+			SessionID:      s.ID.String(),
+			ClientID:       s.ClientID.String(),
+			Status:         string(s.Status),
+			CreatedAt:      s.CreatedAt.Format(time.RFC3339),
+			ExpiresAt:      s.ExpiresAt.Format(time.RFC3339),
+			LastActivityAt: s.LastActivityAt.Format(time.RFC3339),
+		}
+		if s.RevokedAt != nil {
+			formatted := s.RevokedAt.Format(time.RFC3339)
+			item.RevokedAt = &formatted
+		}
+		items = append(items, item)
+	}
+
+	resp := listSessionsResponse{
+		Sessions:   items,
+		NextCursor: encodeCursor(page.NextCursor),
+	}
+
+	writeJSON(w, http.StatusOK, resp)
+}
