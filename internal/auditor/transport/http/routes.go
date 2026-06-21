@@ -8,7 +8,7 @@ import (
 )
 
 // NewRouter returns a chi router with all audit API routes and middleware registered.
-func NewRouter(h *Handler, logger *zap.Logger) chi.Router {
+func NewRouter(h *Handler, export *ExportHandler, logger *zap.Logger) chi.Router {
 	r := chi.NewRouter()
 
 	r.Use(middleware.RealIP)
@@ -20,6 +20,9 @@ func NewRouter(h *Handler, logger *zap.Logger) chi.Router {
 
 	r.Post("/v1/events", h.HandleEvent)
 	r.Post("/v1/events/batch", h.HandleBatch)
+	if export != nil {
+		r.Get("/v1/events/export", export.HandleExport)
+	}
 	r.Get("/healthz", h.HandleHealth)
 
 	return r

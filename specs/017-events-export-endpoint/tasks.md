@@ -42,22 +42,22 @@ JSONL encoder), config, and handler wiring that ALL user stories depend on.
 
 ### Tests first (write failing, then implement)
 
-- [ ] T002 [P] Add failing test for `query.max_window` config default (`168h`) + env/YAML override in `internal/auditor/config/config_test.go`
-- [ ] T003 [P] Add failing unit tests for `query.ParseFilter` (missing `from`/`to` → `missing_range`; non-RFC3339 → `invalid_timestamp`; `to <= from` → `invalid_range`; window exactly at cap passes and cap+1 → `window_too_large`; valid full filter) and `query.Filter.Matches` (inclusive time gate; each scalar field; empty fields ignored; AND-combined) in `internal/auditor/query/filter_test.go`
-- [ ] T004 [P] Add failing unit tests for `query.FileReader` (multiple `audit-*.jsonl` files yielded in chronological order; streaming yield receives decoded event + raw line bytes; undecodable/partial trailing line skipped; `ctx` cancellation stops the scan; no full-set accumulation) in `internal/auditor/query/reader_test.go`
-- [ ] T005 [P] Add failing unit tests for `export.ParseFormat` (`csv`/`jsonl` accepted; empty/other → error), `ContentType()` and `FileExtension()` per format in `internal/auditor/export/encoder_test.go`
-- [ ] T006 [P] Add failing unit tests for the JSONL encoder (raw-line passthrough is byte-identical to source + trailing `\n`; `WriteHeader` is a no-op; empty input → empty body) in `internal/auditor/export/jsonl_test.go`
+- [X] T002 [P] Add failing test for `query.max_window` config default (`168h`) + env/YAML override in `internal/auditor/config/config_test.go`
+- [X] T003 [P] Add failing unit tests for `query.ParseFilter` (missing `from`/`to` → `missing_range`; non-RFC3339 → `invalid_timestamp`; `to <= from` → `invalid_range`; window exactly at cap passes and cap+1 → `window_too_large`; valid full filter) and `query.Filter.Matches` (inclusive time gate; each scalar field; empty fields ignored; AND-combined) in `internal/auditor/query/filter_test.go`
+- [X] T004 [P] Add failing unit tests for `query.FileReader` (multiple `audit-*.jsonl` files yielded in chronological order; streaming yield receives decoded event + raw line bytes; undecodable/partial trailing line skipped; `ctx` cancellation stops the scan; no full-set accumulation) in `internal/auditor/query/reader_test.go`
+- [X] T005 [P] Add failing unit tests for `export.ParseFormat` (`csv`/`jsonl` accepted; empty/other → error), `ContentType()` and `FileExtension()` per format in `internal/auditor/export/encoder_test.go`
+- [X] T006 [P] Add failing unit tests for the JSONL encoder (raw-line passthrough is byte-identical to source + trailing `\n`; `WriteHeader` is a no-op; empty input → empty body) in `internal/auditor/export/jsonl_test.go`
 
 ### Implementation
 
-- [ ] T007 Add `query` config block with `max_window time.Duration` (viper default `168h`) in `internal/auditor/config/config.go` (struct field + `setDefaults`) — makes T002 pass
-- [ ] T008 Implement `query.Filter`, `ParseFilter(url.Values, maxWindow)` with typed parse errors (`missing_range`/`invalid_timestamp`/`invalid_range`/`window_too_large`), and `Matches(audit.Event)` in `internal/auditor/query/filter.go` — makes T003 pass
-- [ ] T009 Implement `query.Reader` interface + `FileReader` (list `audit-*.jsonl` in `output_dir`, sort ascending, `bufio.Scanner` per line, decode to `audit.Event`, apply `Filter.Matches`, `yield(ev, raw)`, skip+log bad lines, honor `ctx`) in `internal/auditor/query/reader.go` — makes T004 pass
-- [ ] T010 Implement `export.ExportFormat`, `ParseFormat`, `ContentType`/`FileExtension`, and the `export.Encoder` interface in `internal/auditor/export/encoder.go` — makes T005 pass
-- [ ] T011 Implement `jsonlEncoder` (raw-line passthrough + `\n`, no-op header/flush) in `internal/auditor/export/jsonl.go` — makes T006 pass (depends on T010)
-- [ ] T012 Add `ExportHandler` struct + `NewExportHandler(reader query.Reader, maxWindow time.Duration, logger *zap.Logger)` with a stub `HandleExport` in `internal/auditor/transport/http/export.go` (depends on T009, T010, T011)
-- [ ] T013 Register `GET /v1/events/export` → `ExportHandler.HandleExport` and extend `NewRouter` to accept `*ExportHandler` (reusing the existing middleware chain) in `internal/auditor/transport/http/routes.go` (depends on T012)
-- [ ] T014 Construct `query.FileReader` (from `cfg.Audit.OutputDir`) + `ExportHandler` (with `cfg` `query.max_window`) and pass both to `NewRouter` in `cmd/client-auditor/main.go` (depends on T007, T012, T013)
+- [X] T007 Add `query` config block with `max_window time.Duration` (viper default `168h`) in `internal/auditor/config/config.go` (struct field + `setDefaults`) — makes T002 pass
+- [X] T008 Implement `query.Filter`, `ParseFilter(url.Values, maxWindow)` with typed parse errors (`missing_range`/`invalid_timestamp`/`invalid_range`/`window_too_large`), and `Matches(audit.Event)` in `internal/auditor/query/filter.go` — makes T003 pass
+- [X] T009 Implement `query.Reader` interface + `FileReader` (list `audit-*.jsonl` in `output_dir`, sort ascending, `bufio.Scanner` per line, decode to `audit.Event`, apply `Filter.Matches`, `yield(ev, raw)`, skip+log bad lines, honor `ctx`) in `internal/auditor/query/reader.go` — makes T004 pass
+- [X] T010 Implement `export.ExportFormat`, `ParseFormat`, `ContentType`/`FileExtension`, and the `export.Encoder` interface in `internal/auditor/export/encoder.go` — makes T005 pass
+- [X] T011 Implement `jsonlEncoder` (raw-line passthrough + `\n`, no-op header/flush) in `internal/auditor/export/jsonl.go` — makes T006 pass (depends on T010)
+- [X] T012 Add `ExportHandler` struct + `NewExportHandler(reader query.Reader, maxWindow time.Duration, logger *zap.Logger)` with a stub `HandleExport` in `internal/auditor/transport/http/export.go` (depends on T009, T010, T011)
+- [X] T013 Register `GET /v1/events/export` → `ExportHandler.HandleExport` and extend `NewRouter` to accept `*ExportHandler` (reusing the existing middleware chain) in `internal/auditor/transport/http/routes.go` (depends on T012)
+- [X] T014 Construct `query.FileReader` (from `cfg.Audit.OutputDir`) + `ExportHandler` (with `cfg` `query.max_window`) and pass both to `NewRouter` in `cmd/client-auditor/main.go` (depends on T007, T012, T013)
 
 **Checkpoint**: Read seam, encoders, JSONL output, route, and wiring exist and compile; ingest paths unaffected. User stories can begin.
 

@@ -17,6 +17,7 @@ import (
 	"go.uber.org/zap"
 
 	transporthttp "github.com/bivas/agentkeeper/internal/auditor/transport/http"
+	"github.com/bivas/agentkeeper/internal/auditor/query"
 	"github.com/bivas/agentkeeper/pkg/audit"
 )
 
@@ -38,7 +39,9 @@ func startTestServer(t *testing.T) (*httptest.Server, string) {
 	require.NoError(t, err)
 
 	handler := transporthttp.NewHandler(auditor, logger)
-	router := transporthttp.NewRouter(handler, logger)
+	fileReader := query.NewFileReader(dir, logger)
+	exportHandler := transporthttp.NewExportHandler(fileReader, 168*time.Hour, logger)
+	router := transporthttp.NewRouter(handler, exportHandler, logger)
 	srv := httptest.NewServer(router)
 
 	t.Cleanup(func() {

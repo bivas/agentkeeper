@@ -28,6 +28,33 @@ func TestLoad_DefaultValues(t *testing.T) {
 	assert.Equal(t, 1000, cfg.Server.MaxBatchSize)
 	assert.Equal(t, "info", cfg.Log.Level)
 	assert.Equal(t, "json", cfg.Log.Encoding)
+	assert.Equal(t, 168*time.Hour, cfg.Query.MaxWindow)
+}
+
+func TestLoad_QueryMaxWindow_YAMLOverride(t *testing.T) {
+	dir := t.TempDir()
+	cfgFile := filepath.Join(dir, "config.yaml")
+	yaml := `
+query:
+  max_window: 72h
+`
+	require.NoError(t, os.WriteFile(cfgFile, []byte(yaml), 0o644))
+
+	cfg, err := Load(cfgFile)
+	require.NoError(t, err)
+	assert.Equal(t, 72*time.Hour, cfg.Query.MaxWindow)
+}
+
+func TestLoad_QueryMaxWindow_EnvOverride(t *testing.T) {
+	dir := t.TempDir()
+	cfgFile := filepath.Join(dir, "config.yaml")
+	require.NoError(t, os.WriteFile(cfgFile, []byte("{}"), 0o644))
+
+	t.Setenv("AGENTKEEPER_QUERY_MAX_WINDOW", "48h")
+
+	cfg, err := Load(cfgFile)
+	require.NoError(t, err)
+	assert.Equal(t, 48*time.Hour, cfg.Query.MaxWindow)
 }
 
 func TestLoad_YAMLOverrides(t *testing.T) {

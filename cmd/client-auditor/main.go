@@ -15,6 +15,7 @@ import (
 	"go.uber.org/zap/zapcore"
 
 	"github.com/bivas/agentkeeper/internal/auditor/config"
+	"github.com/bivas/agentkeeper/internal/auditor/query"
 	transporthttp "github.com/bivas/agentkeeper/internal/auditor/transport/http"
 	"github.com/bivas/agentkeeper/pkg/audit"
 )
@@ -52,7 +53,9 @@ func run() int {
 	}
 
 	handler := transporthttp.NewHandler(auditor, logger)
-	router := transporthttp.NewRouter(handler, logger)
+	fileReader := query.NewFileReader(cfg.Audit.OutputDir, logger)
+	exportHandler := transporthttp.NewExportHandler(fileReader, cfg.Query.MaxWindow, logger)
+	router := transporthttp.NewRouter(handler, exportHandler, logger)
 
 	srv := &http.Server{
 		Addr:         cfg.Server.Address,
