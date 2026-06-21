@@ -51,7 +51,13 @@ func run() int {
 		return 1
 	}
 
-	handler := transporthttp.NewHandler(auditor, logger)
+	querier, err := audit.NewFileScanQuerier(cfg.Audit.OutputDir, logger)
+	if err != nil {
+		logger.Error("creating querier", zap.Error(err))
+		return 1
+	}
+
+	handler := transporthttp.NewHandler(auditor, querier, logger)
 	router := transporthttp.NewRouter(handler, logger)
 
 	srv := &http.Server{

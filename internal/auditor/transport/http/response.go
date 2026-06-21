@@ -50,6 +50,12 @@ type healthResponse struct {
 	FileSizeBytes int64  `json:"fileSizeBytes"`
 }
 
+type eventPageResponse struct {
+	Items      []audit.Event `json:"items"`
+	NextCursor string        `json:"next_cursor"`
+	ElapsedMS  int64         `json:"elapsed_ms"`
+}
+
 func writeValidationError(w http.ResponseWriter, logger *zap.Logger, ve *audit.ValidationError) {
 	writeJSON(w, logger, http.StatusBadRequest, errorResponse{
 		Error:   "validation_failed",

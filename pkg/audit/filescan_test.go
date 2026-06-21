@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 )
 
 func writeAuditFile(t *testing.T, dir, date string, seq int, lines ...string) string {
@@ -272,4 +273,167 @@ func TestReadLineFromFile_LargeEventLine(t *testing.T) {
 	var ev Event
 	require.NoError(t, json.Unmarshal(got, &ev))
 	assert.Equal(t, "large", ev.ID)
+}
+
+func newTestQuerier(t *testing.T, dir string) *FileScanQuerier {
+	t.Helper()
+	q, err := NewFileScanQuerier(dir, zap.NewNop())
+	require.NoError(t, err)
+	return q
+}
+
+func queryWindow(base time.Time) (time.Time, time.Time) {
+	return base.Add(-time.Hour), base.Add(time.Hour)
+}
+
+func writeEventsToFile(t *testing.T, dir string, events ...Event) {
+	t.Helper()
+	if len(events) == 0 {
+		return
+	}
+	date := events[0].Timestamp.UTC().Format("20060102")
+	lines := make([]string, len(events))
+	for i, e := range events {
+		lines[i] = eventLine(t, e)
+	}
+	writeAuditFile(t, dir, date, 1, lines...)
+}
+
+// T013: backward ordering, tiebreak, cursor pagination, bounded heap, empty match.
+func TestFileScanQuerier_BackwardOrder(t *testing.T) {
+	dir := t.TempDir()
+	base := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	events := []Event{
+		{ID: "evt-c", Timestamp: base.Add(2 * time.Minute), SchemaVersion: "1.0", Action: "a.read", Actor: Actor{ID: "a", Type: ActorTypeAgent}, Target: Target{ID: "t", Type: TargetTypeSecret}, Result: Result{Status: ResultStatusSuccess}, Source: Source{Service: "svc"}},
+		{ID: "evt-a", Timestamp: base, SchemaVersion: "1.0", Action: "a.read", Actor: Actor{ID: "a", Type: ActorTypeAgent}, Target: Target{ID: "t", Type: TargetTypeSecret}, Result: Result{Status: ResultStatusSuccess}, Source: Source{Service: "svc"}},
+		{ID: "evt-b", Timestamp: base.Add(time.Minute), SchemaVersion: "1.0", Action: "a.read", Actor: Actor{ID: "a", Type: ActorTypeAgent}, Target: Target{ID: "t", Type: TargetTypeSecret}, Result: Result{Status: ResultStatusSuccess}, Source: Source{Service: "svc"}},
+	}
+	writeEventsToFile(t, dir, events...)
+
+	start, end := queryWindow(base.Add(time.Minute))
+	q, err := newTestQuerier(t, dir).Query(t.Context(), Query{Start: start, End: end, PageSize: 10})
+	require.NoError(t, err)
+	require.Len(t, q.Items, 3)
+	assert.Equal(t, []string{"evt-c", "evt-b", "evt-a"}, idsOf(q.Items))
+}
+
+func TestFileScanQuerier_BackwardTiebreakByID(t *testing.T) {
+	dir := t.TempDir()
+	ts := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	events := []Event{
+		{ID: "evt-z", Timestamp: ts, SchemaVersion: "1.0", Action: "a.read", Actor: Actor{ID: "a", Type: ActorTypeAgent}, Target: Target{ID: "t", Type: TargetTypeSecret}, Result: Result{Status: ResultStatusSuccess}, Source: Source{Service: "svc"}},
+		{ID: "evt-a", Timestamp: ts, SchemaVersion: "1.0", Action: "a.read", Actor: Actor{ID: "a", Type: ActorTypeAgent}, Target: Target{ID: "t", Type: TargetTypeSecret}, Result: Result{Status: ResultStatusSuccess}, Source: Source{Service: "svc"}},
+		{ID: "evt-m", Timestamp: ts, SchemaVersion: "1.0", Action: "a.read", Actor: Actor{ID: "a", Type: ActorTypeAgent}, Target: Target{ID: "t", Type: TargetTypeSecret}, Result: Result{Status: ResultStatusSuccess}, Source: Source{Service: "svc"}},
+	}
+	writeEventsToFile(t, dir, events...)
+
+	start, end := queryWindow(ts)
+	page, err := newTestQuerier(t, dir).Query(t.Context(), Query{Start: start, End: end, PageSize: 10})
+	require.NoError(t, err)
+	require.Len(t, page.Items, 3)
+	assert.Equal(t, []string{"evt-z", "evt-m", "evt-a"}, idsOf(page.Items))
+}
+
+func TestFileScanQuerier_BackwardCursorPagination(t *testing.T) {
+	dir := t.TempDir()
+	base := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	var events []Event
+	for i := 0; i < 7; i++ {
+		events = append(events, Event{
+			ID:            fmt.Sprintf("evt-%02d", i),
+			Timestamp:     base.Add(time.Duration(i) * time.Minute),
+			SchemaVersion: "1.0",
+			Action:        "a.read",
+			Actor:         Actor{ID: "a", Type: ActorTypeAgent},
+			Target:        Target{ID: "t", Type: TargetTypeSecret},
+			Result:        Result{Status: ResultStatusSuccess},
+			Source:        Source{Service: "svc"},
+		})
+	}
+	writeEventsToFile(t, dir, events...)
+
+	start, end := queryWindow(base.Add(3 * time.Minute))
+	querier := newTestQuerier(t, dir)
+
+	var cursor string
+	var collected []string
+	for {
+		page, err := querier.Query(t.Context(), Query{
+			Start:    start,
+			End:      end,
+			PageSize: 2,
+			Cursor:   cursor,
+		})
+		require.NoError(t, err)
+		for _, item := range page.Items {
+			collected = append(collected, item.ID)
+		}
+		if page.NextCursor == "" {
+			break
+		}
+		cursor = page.NextCursor
+	}
+
+	assert.Equal(t, []string{"evt-06", "evt-05", "evt-04", "evt-03", "evt-02", "evt-01", "evt-00"}, collected)
+	assert.Equal(t, len(collected), len(uniqueStrings(collected)), "cursor walk must not duplicate events")
+}
+
+func TestFileScanQuerier_BackwardBoundedHeap(t *testing.T) {
+	dir := t.TempDir()
+	base := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	var events []Event
+	for i := 0; i < 10; i++ {
+		events = append(events, Event{
+			ID:            fmt.Sprintf("evt-%02d", i),
+			Timestamp:     base.Add(time.Duration(i) * time.Second),
+			SchemaVersion: "1.0",
+			Action:        "a.read",
+			Actor:         Actor{ID: "a", Type: ActorTypeAgent},
+			Target:        Target{ID: "t", Type: TargetTypeSecret},
+			Result:        Result{Status: ResultStatusSuccess},
+			Source:        Source{Service: "svc"},
+		})
+	}
+	writeEventsToFile(t, dir, events...)
+
+	start, end := queryWindow(base.Add(5 * time.Second))
+	page, err := newTestQuerier(t, dir).Query(t.Context(), Query{Start: start, End: end, PageSize: 3})
+	require.NoError(t, err)
+	require.Len(t, page.Items, 3)
+	assert.Equal(t, []string{"evt-09", "evt-08", "evt-07"}, idsOf(page.Items))
+	assert.NotEmpty(t, page.NextCursor)
+}
+
+func TestFileScanQuerier_BackwardEmptyMatch(t *testing.T) {
+	dir := t.TempDir()
+	base := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	writeEventsToFile(t, dir, sampleEvent())
+
+	start, end := queryWindow(base)
+	page, err := newTestQuerier(t, dir).Query(t.Context(), Query{
+		Start:        start,
+		End:          end,
+		PageSize:     10,
+		ResultStatus: ResultStatusDenied,
+	})
+	require.NoError(t, err)
+	assert.Empty(t, page.Items)
+	assert.Empty(t, page.NextCursor)
+	assert.GreaterOrEqual(t, page.ElapsedMS, int64(0))
+}
+
+func idsOf(events []Event) []string {
+	out := make([]string, len(events))
+	for i, e := range events {
+		out[i] = e.ID
+	}
+	return out
+}
+
+func uniqueStrings(in []string) map[string]struct{} {
+	out := make(map[string]struct{}, len(in))
+	for _, s := range in {
+		out[s] = struct{}{}
+	}
+	return out
 }

@@ -1,1 +1,176 @@
 package http_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"testing"
+	"time"
+
+	"github.com/bivas/agentkeeper/pkg/audit"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+
+	transporthttp "github.com/bivas/agentkeeper/internal/auditor/transport/http"
+)
+
+type mockQuerier struct {
+	queryFunc func(ctx context.Context, q audit.Query) (audit.EventPage, error)
+}
+
+func (m *mockQuerier) Query(ctx context.Context, q audit.Query) (audit.EventPage, error) {
+	return m.queryFunc(ctx, q)
+}
+
+func queryURL(params url.Values) string {
+	return "/v1/events?" + params.Encode()
+}
+
+func parseRFC3339(t *testing.T, s string) time.Time {
+	t.Helper()
+	ts, err := time.Parse(time.RFC3339, s)
+	require.NoError(t, err)
+	return ts
+}
+
+// T014: HandleQuery unit tests with mock Querier.
+func TestHandleQuery_HappyPath_BackwardShape(t *testing.T) {
+	start := parseRFC3339(t, "2026-06-14T00:00:00Z")
+	end := parseRFC3339(t, "2026-06-21T00:00:00Z")
+
+	mockQ := &mockQuerier{
+		queryFunc: func(_ context.Context, q audit.Query) (audit.EventPage, error) {
+			assert.Equal(t, start, q.Start)
+			assert.Equal(t, end, q.End)
+			assert.Equal(t, 50, q.PageSize)
+			assert.Equal(t, "agent", q.ActorType)
+			return audit.EventPage{
+				Items: []audit.Event{
+					{
+						ID:            "evt-1",
+						Timestamp:     time.Date(2026, 6, 20, 10, 30, 0, 123000000, time.UTC),
+						SchemaVersion: "1.0",
+						Action:        "secret.read",
+						Actor:         audit.Actor{ID: "agent-001", Type: audit.ActorTypeAgent},
+						Target:        audit.Target{ID: "secret-42", Type: audit.TargetTypeSecret},
+						Result:        audit.Result{Status: audit.ResultStatusDenied},
+						Source:        audit.Source{Service: "secret-broker"},
+					},
+				},
+				NextCursor: "cursor-token",
+				ElapsedMS:  12,
+			}, nil
+		},
+	}
+
+	handler := transporthttp.NewHandler(healthyMock(), mockQ, zap.NewNop())
+	params := url.Values{
+		"start":         {"2026-06-14T00:00:00Z"},
+		"end":           {"2026-06-21T00:00:00Z"},
+		"actor_type":    {"agent"},
+		"result_status": {"denied"},
+	}
+	req := httptest.NewRequest(http.MethodGet, queryURL(params), nil)
+	rec := httptest.NewRecorder()
+
+	handler.HandleQuery(rec, req)
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	var resp map[string]any
+	require.NoError(t, json.NewDecoder(rec.Body).Decode(&resp))
+	items, ok := resp["items"].([]any)
+	require.True(t, ok)
+	require.Len(t, items, 1)
+	assert.Equal(t, "cursor-token", resp["next_cursor"])
+	assert.Equal(t, float64(12), resp["elapsed_ms"])
+}
+
+func TestHandleQuery_MissingRange_Returns400(t *testing.T) {
+	handler := transporthttp.NewHandler(healthyMock(), &mockQuerier{}, zap.NewNop())
+	req := httptest.NewRequest(http.MethodGet, "/v1/events?actor_type=agent", nil)
+	rec := httptest.NewRecorder()
+
+	handler.HandleQuery(rec, req)
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	var resp map[string]any
+	require.NoError(t, json.NewDecoder(rec.Body).Decode(&resp))
+	assert.Equal(t, "time_range_required", resp["error"])
+}
+
+func TestHandleQuery_WindowTooLarge_Returns400(t *testing.T) {
+	handler := transporthttp.NewHandler(healthyMock(), &mockQuerier{}, zap.NewNop())
+	params := url.Values{
+		"start": {"2026-06-01T00:00:00Z"},
+		"end":   {"2026-06-15T00:00:00Z"},
+	}
+	req := httptest.NewRequest(http.MethodGet, queryURL(params), nil)
+	rec := httptest.NewRecorder()
+
+	handler.HandleQuery(rec, req)
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	var resp map[string]any
+	require.NoError(t, json.NewDecoder(rec.Body).Decode(&resp))
+	assert.Equal(t, "window_too_large", resp["error"])
+}
+
+func TestHandleQuery_InvalidCursor_Returns400(t *testing.T) {
+	handler := transporthttp.NewHandler(healthyMock(), &mockQuerier{}, zap.NewNop())
+	params := url.Values{
+		"start":  {"2026-06-14T00:00:00Z"},
+		"end":    {"2026-06-21T00:00:00Z"},
+		"cursor": {"not-a-valid-cursor"},
+	}
+	req := httptest.NewRequest(http.MethodGet, queryURL(params), nil)
+	rec := httptest.NewRecorder()
+
+	handler.HandleQuery(rec, req)
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	var resp map[string]any
+	require.NoError(t, json.NewDecoder(rec.Body).Decode(&resp))
+	assert.Equal(t, "invalid_cursor", resp["error"])
+}
+
+func TestHandleQuery_InvalidPageSize_Returns400(t *testing.T) {
+	handler := transporthttp.NewHandler(healthyMock(), &mockQuerier{}, zap.NewNop())
+	params := url.Values{
+		"start":     {"2026-06-14T00:00:00Z"},
+		"end":       {"2026-06-21T00:00:00Z"},
+		"page_size": {"abc"},
+	}
+	req := httptest.NewRequest(http.MethodGet, queryURL(params), nil)
+	rec := httptest.NewRecorder()
+
+	handler.HandleQuery(rec, req)
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	var resp map[string]any
+	require.NoError(t, json.NewDecoder(rec.Body).Decode(&resp))
+	assert.Equal(t, "invalid_page_size", resp["error"])
+}
+
+func TestHandleQuery_OverMaxPageSize_Clamped(t *testing.T) {
+	mockQ := &mockQuerier{
+		queryFunc: func(_ context.Context, q audit.Query) (audit.EventPage, error) {
+			assert.Equal(t, audit.MaxPageSize, q.PageSize)
+			return audit.EventPage{ElapsedMS: 1}, nil
+		},
+	}
+	handler := transporthttp.NewHandler(healthyMock(), mockQ, zap.NewNop())
+	params := url.Values{
+		"start":     {"2026-06-14T00:00:00Z"},
+		"end":       {"2026-06-21T00:00:00Z"},
+		"page_size": {"600"},
+	}
+	req := httptest.NewRequest(http.MethodGet, queryURL(params), nil)
+	rec := httptest.NewRecorder()
+
+	handler.HandleQuery(rec, req)
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+}

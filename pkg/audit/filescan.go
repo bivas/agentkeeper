@@ -2,6 +2,7 @@ package audit
 
 import (
 	"bufio"
+	"container/heap"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -91,7 +92,7 @@ func (fsq *FileScanQuerier) initMetrics() error {
 	return nil
 }
 
-// Query scans audit files for events matching q. Paging modes are added in later phases.
+// Query scans audit files for events matching q.
 func (fsq *FileScanQuerier) Query(ctx context.Context, q Query) (EventPage, error) {
 	start := time.Now()
 	mode := "backward"
@@ -110,55 +111,106 @@ func (fsq *FileScanQuerier) Query(ctx context.Context, q Query) (EventPage, erro
 		return EventPage{}, err
 	}
 
+	if q.Forward() {
+		elapsed := time.Since(start)
+		page := EventPage{ElapsedMS: elapsed.Milliseconds()}
+		fsq.recordCompleted(ctx, mode, q, 0, 0, elapsed)
+		return page, nil
+	}
+
 	files, err := candidateFiles(fsq.dir, q.Start, q.End)
 	if err != nil {
 		fsq.recordError(ctx, mode, err)
 		return EventPage{}, err
 	}
 
-	var matchCount int64
+	var cursorTs time.Time
+	var cursorID string
+	hasCursor := q.Cursor != ""
+	if hasCursor {
+		var err error
+		cursorTs, cursorID, err = decodeCursor(q.Cursor)
+		if err != nil {
+			fsq.recordRejected(ctx, mode, err)
+			return EventPage{}, err
+		}
+	}
+
+	h := &backwardHeap{}
+	heap.Init(h)
+
 	for _, path := range files {
 		if err := ctx.Err(); err != nil {
 			fsq.recordError(ctx, mode, err)
 			return EventPage{}, err
 		}
 
-		n, err := fsq.scanFile(ctx, q, path)
-		if err != nil {
+		if err := fsq.scanFileBackward(ctx, q, path, h, hasCursor, cursorTs, cursorID); err != nil {
 			fsq.recordError(ctx, mode, err)
 			return EventPage{}, err
 		}
-		matchCount += int64(n)
 	}
+
+	items := drainBackwardHeap(h)
+	page := buildBackwardPage(items, q.PageSize)
 
 	elapsed := time.Since(start)
-	page := EventPage{
-		Items:     nil,
-		ElapsedMS: elapsed.Milliseconds(),
-	}
+	page.ElapsedMS = elapsed.Milliseconds()
 
-	fsq.recordCompleted(ctx, mode, q, len(files), matchCount, elapsed)
+	fsq.recordCompleted(ctx, mode, q, len(files), int64(len(page.Items)), elapsed)
 	span.SetAttributes(
 		attribute.Int("query.files_scanned", len(files)),
-		attribute.Int64("query.results", matchCount),
+		attribute.Int64("query.results", int64(len(page.Items))),
 	)
 
 	return page, nil
 }
 
-func (fsq *FileScanQuerier) scanFile(ctx context.Context, q Query, path string) (int, error) {
+type backwardHeap struct {
+	items []PageItem
+}
+
+func (h backwardHeap) Len() int { return len(h.items) }
+
+func (h backwardHeap) Less(i, j int) bool {
+	a, b := h.items[i].Event, h.items[j].Event
+	return less(a.Timestamp, a.ID, b.Timestamp, b.ID)
+}
+
+func (h backwardHeap) Swap(i, j int) { h.items[i], h.items[j] = h.items[j], h.items[i] }
+
+func (h *backwardHeap) Push(x any) {
+	h.items = append(h.items, x.(PageItem))
+}
+
+func (h *backwardHeap) Pop() any {
+	old := h.items
+	n := len(old)
+	item := old[n-1]
+	h.items = old[:n-1]
+	return item
+}
+
+func (fsq *FileScanQuerier) scanFileBackward(
+	ctx context.Context,
+	q Query,
+	path string,
+	h *backwardHeap,
+	hasCursor bool,
+	cursorTs time.Time,
+	cursorID string,
+) error {
 	f, err := os.Open(path)
 	if err != nil {
-		return 0, fmt.Errorf("opening audit file %s: %w", filepath.Base(path), err)
+		return fmt.Errorf("opening audit file %s: %w", filepath.Base(path), err)
 	}
 	defer func() { _ = f.Close() }()
 
 	reader := newLargeLineReader(f)
-	matches := 0
 
 	for {
 		if err := ctx.Err(); err != nil {
-			return matches, err
+			return err
 		}
 
 		line, err := readLine(reader)
@@ -166,24 +218,73 @@ func (fsq *FileScanQuerier) scanFile(ctx context.Context, q Query, path string) 
 			break
 		}
 		if err != nil {
-			return matches, fmt.Errorf("reading audit file %s: %w", filepath.Base(path), err)
+			return fmt.Errorf("reading audit file %s: %w", filepath.Base(path), err)
 		}
 
 		var event Event
 		if err := json.Unmarshal(line, &event); err != nil {
-			return matches, fmt.Errorf("decoding event in %s: %w", filepath.Base(path), err)
+			return fmt.Errorf("decoding event in %s: %w", filepath.Base(path), err)
 		}
 
-		if !eventInWindow(event, q.Start, q.End) {
-			continue
-		}
-		if !matchesFilters(q, event) {
-			continue
-		}
-		matches++
+		considerBackward(h, q, event, hasCursor, cursorTs, cursorID)
 	}
 
-	return matches, nil
+	return nil
+}
+
+func considerBackward(
+	h *backwardHeap,
+	q Query,
+	event Event,
+	hasCursor bool,
+	cursorTs time.Time,
+	cursorID string,
+) {
+	if !eventInWindow(event, q.Start, q.End) || !matchesFilters(q, event) {
+		return
+	}
+	if hasCursor && !less(event.Timestamp, event.ID, cursorTs, cursorID) {
+		return
+	}
+
+	item := PageItem{Event: event}
+	if h.Len() < q.PageSize {
+		heap.Push(h, item)
+		return
+	}
+
+	root := h.items[0].Event
+	if less(root.Timestamp, root.ID, event.Timestamp, event.ID) {
+		heap.Pop(h)
+		heap.Push(h, item)
+	}
+}
+
+func drainBackwardHeap(h *backwardHeap) []Event {
+	n := h.Len()
+	if n == 0 {
+		return nil
+	}
+
+	items := make([]Event, n)
+	for i := n - 1; i >= 0; i-- {
+		item := heap.Pop(h).(PageItem)
+		items[i] = item.Event
+	}
+	return items
+}
+
+func buildBackwardPage(items []Event, pageSize int) EventPage {
+	if len(items) == 0 {
+		return EventPage{Items: []Event{}}
+	}
+
+	page := EventPage{Items: items}
+	if len(items) == pageSize {
+		oldest := items[len(items)-1]
+		page.NextCursor = encodeCursor(oldest.Timestamp, oldest.ID)
+	}
+	return page
 }
 
 func (fsq *FileScanQuerier) recordRejected(ctx context.Context, mode string, err error) {

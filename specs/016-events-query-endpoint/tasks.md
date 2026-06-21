@@ -83,18 +83,18 @@ returns every event exactly once.
 
 ### Tests for User Story 1 (write first, must FAIL) ⚠️
 
-- [ ] T013 [P] [US1] Engine unit tests in `pkg/audit/filescan_test.go`: backward ordering `(ts DESC, id DESC)`; equal-timestamp tiebreak by id; backward `cursor` continuation across pages with no gaps/dupes; bounded heap returns top `page_size`; empty match → `Items:[]`, `NextCursor:""` (FR-005, FR-006, FR-011, SC-001, SC-005).
-- [ ] T014 [P] [US1] Handler unit tests in `internal/auditor/transport/http/query_handler_test.go` (mock `Querier`): happy-path 200 backward shape `{items,next_cursor,elapsed_ms}`; missing range → 400 `time_range_required`; window>7d → 400 `window_too_large`; bad cursor → 400 `invalid_cursor`; non-int page_size → 400 `invalid_page_size`; over-max page_size clamped (FR-001, FR-003, FR-004, FR-008, FR-009, FR-011, SC-004).
-- [ ] T015 [P] [US1] System test in `tests/system/us1_events_query_test.go` (Testcontainers): start auditor, ingest events via `POST /v1/events`, query window+filters via `GET /v1/events`, assert newest-first + full cursor walk = exactly-once (SC-001, SC-002).
+- [X] T013 [P] [US1] Engine unit tests in `pkg/audit/filescan_test.go`: backward ordering `(ts DESC, id DESC)`; equal-timestamp tiebreak by id; backward `cursor` continuation across pages with no gaps/dupes; bounded heap returns top `page_size`; empty match → `Items:[]`, `NextCursor:""` (FR-005, FR-006, FR-011, SC-001, SC-005).
+- [X] T014 [P] [US1] Handler unit tests in `internal/auditor/transport/http/query_handler_test.go` (mock `Querier`): happy-path 200 backward shape `{items,next_cursor,elapsed_ms}`; missing range → 400 `time_range_required`; window>7d → 400 `window_too_large`; bad cursor → 400 `invalid_cursor`; non-int page_size → 400 `invalid_page_size`; over-max page_size clamped (FR-001, FR-003, FR-004, FR-008, FR-009, FR-011, SC-004).
+- [X] T015 [P] [US1] System test in `tests/system/us1_events_query_test.go` (Testcontainers): start auditor, ingest events via `POST /v1/events`, query window+filters via `GET /v1/events`, assert newest-first + full cursor walk = exactly-once (SC-001, SC-002).
 
 ### Implementation for User Story 1
 
-- [ ] T016 [US1] Implement backward query mode in `pkg/audit/filescan.go`: min-heap of size `page_size` keeping largest `(ts,id) < cursor`, drain DESC, set `NextCursor` to oldest item (empty when exhausted), populate `ElapsedMS` (FR-005, FR-006, FR-009, FR-011, SC-005).
-- [ ] T017 [US1] Add `eventPageResponse` + `eventItem` JSON response types in `internal/auditor/transport/http/response.go` matching `contracts/http-api.md` (FR-009).
-- [ ] T018 [US1] Implement `HandleQuery` (backward path) in `internal/auditor/transport/http/query_handler.go`: parse all 11 filter params + `start`/`end`/`page_size`/`cursor`, build `audit.Query`, call `Querier`, map typed errors → 400 codes, encode 200 response (FR-001, FR-002, FR-003, FR-004, FR-008, FR-009, FR-011).
-- [ ] T019 [US1] Extend `NewHandler` in `internal/auditor/transport/http/handler.go` to accept and store a `audit.Querier` (constructor signature `NewHandler(a audit.Auditor, q audit.Querier, logger)`).
-- [ ] T020 [US1] Register `r.Get("/v1/events", h.HandleQuery)` in `internal/auditor/transport/http/routes.go` so it reuses the existing middleware chain (FR-014).
-- [ ] T021 [US1] Wire `audit.NewFileScanQuerier(cfg.Audit.OutputDir, logger)` and pass it to `NewHandler` in `cmd/client-auditor/main.go` (no config schema change).
+- [X] T016 [US1] Implement backward query mode in `pkg/audit/filescan.go`: min-heap of size `page_size` keeping largest `(ts,id) < cursor`, drain DESC, set `NextCursor` to oldest item (empty when exhausted), populate `ElapsedMS` (FR-005, FR-006, FR-009, FR-011, SC-005).
+- [X] T017 [US1] Add `eventPageResponse` + `eventItem` JSON response types in `internal/auditor/transport/http/response.go` matching `contracts/http-api.md` (FR-009).
+- [X] T018 [US1] Implement `HandleQuery` (backward path) in `internal/auditor/transport/http/query_handler.go`: parse all 11 filter params + `start`/`end`/`page_size`/`cursor`, build `audit.Query`, call `Querier`, map typed errors → 400 codes, encode 200 response (FR-001, FR-002, FR-003, FR-004, FR-008, FR-009, FR-011).
+- [X] T019 [US1] Extend `NewHandler` in `internal/auditor/transport/http/handler.go` to accept and store a `audit.Querier` (constructor signature `NewHandler(a audit.Auditor, q audit.Querier, logger)`).
+- [X] T020 [US1] Register `r.Get("/v1/events", h.HandleQuery)` in `internal/auditor/transport/http/routes.go` so it reuses the existing middleware chain (FR-014).
+- [X] T021 [US1] Wire `audit.NewFileScanQuerier(cfg.Audit.OutputDir, logger)` and pass it to `NewHandler` in `cmd/client-auditor/main.go` (no config schema change).
 
 **Checkpoint**: `GET /v1/events` works end-to-end for filtered, newest-first, backward-paged
 queries — the MVP is independently deployable and testable.

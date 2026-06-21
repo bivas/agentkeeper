@@ -17,15 +17,16 @@ const (
 	maxBatchBodyBytes  = 10 << 20 // 10 MiB
 )
 
-// Handler provides HTTP endpoints for audit event ingestion.
+// Handler provides HTTP endpoints for audit event ingestion and query.
 type Handler struct {
 	auditor audit.Auditor
+	querier audit.Querier
 	logger  *zap.Logger
 }
 
-// NewHandler creates a Handler backed by the given Auditor.
-func NewHandler(a audit.Auditor, logger *zap.Logger) *Handler {
-	return &Handler{auditor: a, logger: logger}
+// NewHandler creates a Handler backed by the given Auditor and Querier.
+func NewHandler(a audit.Auditor, q audit.Querier, logger *zap.Logger) *Handler {
+	return &Handler{auditor: a, querier: q, logger: logger}
 }
 
 // HandleEvent handles POST /v1/events for single event ingestion.

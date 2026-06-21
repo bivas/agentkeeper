@@ -20,6 +20,7 @@ func NewRouter(h *Handler, logger *zap.Logger) chi.Router {
 
 	r.Post("/v1/events", h.HandleEvent)
 	r.Post("/v1/events/batch", h.HandleBatch)
+	r.Get("/v1/events", h.HandleQuery)
 	r.Get("/healthz", h.HandleHealth)
 
 	return r
