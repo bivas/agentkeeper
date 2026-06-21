@@ -64,7 +64,7 @@ appears exactly once and the final page returns an empty cursor (SC-001).
 ### Tests for US1 (write first, ensure they FAIL) ⚠️
 
 - [ ] T009 [P] [US1] Write cursor codec tests — encode→decode round-trip preserves `(ClientID, CreatedAt, ID)`; non-base64, non-JSON, and wrong-shape inputs return an error (FR-011) — in `internal/session/transport/http/cursor_test.go`
-- [ ] T010 [P] [US1] Write repository `List` tests with Testcontainers PostgreSQL — window bound on `created_at`; default ordering; keyset paging across multiple pages with no gaps or duplicates; `limit+1` detection sets/omits next cursor; empty result returns empty page — in `internal/session/postgres/session_list_repo_test.go`
+- [ ] T010 [P] [US1] Write repository `List` tests with Testcontainers PostgreSQL — window bound on `created_at`; default ordering; keyset paging across multiple pages with no gaps or duplicates; `limit+1` detection sets/omits next cursor; empty result returns empty page; **bounded per-page cost (SC-005): seed many more rows than `limit`, assert each returned page holds at most `limit` rows (i.e. at most `limit+1` rows are fetched) independent of total dataset size, and (optionally) assert via `EXPLAIN` that the query uses `idx_sessions_client_created` (index scan, no Seq Scan / no Sort step)** — in `internal/session/postgres/session_list_repo_test.go`
 - [ ] T011 [P] [US1] Write service `List` unit tests with `mockSessionRepo` — filter passed through unchanged; repo error surfaced; `session_list_total`/duration recorded; success path returns the repo page — in `internal/session/service/session_list_service_test.go`
 - [ ] T012 [P] [US1] Write handler tests with `mockSessionService` — valid window → 200 with `sessions` + `nextCursor`; missing `start`/`end` → 400; window > 7d → 400; malformed `cursor` → 400; no matches → 200 `{sessions:[],nextCursor:""}` — in `internal/session/transport/http/session_list_handler_test.go`
 
@@ -140,7 +140,7 @@ range → 400 (SC-003).
 
 **Purpose**: Final quality gates and traceability.
 
-- [ ] T026 [P] Cross-reference implementation against FR-001…FR-011 and SC-001…SC-005 and run the `quickstart.md` manual smoke checks; note any gaps in `specs/014-sessions-list-endpoint/quickstart.md`
+- [ ] T026 [P] Append a concrete, checked FR/SC traceability list to `specs/014-sessions-list-endpoint/quickstart.md` — one checkbox per FR-001…FR-011 and SC-001…SC-005, each marked covered with the asserting test(s)/section (and any gap explicitly called out) — then run the `quickstart.md` manual smoke checks
 - [ ] T027 Run and green all gates: `make fmt`, `make lint`, `make test-unit`, `make test-system`, `make vulncheck`, `make build`
 - [ ] T028 [P] Update session-manager endpoint documentation (route list / README or `docs/`) to include `GET /v1/sessions` if such a list exists
 
@@ -156,6 +156,17 @@ range → 400 (SC-003).
 - **US2 (Phase 4)**: depends on US1 (ordering implemented in T014; helpers in T018). T020 before T021.
 - **US3 (Phase 5)**: depends on US1 (repo clauses in T014; handler in T016; helpers in T018). T022/T023 before T024; T024 before T025.
 - **Polish (Phase 6)**: depends on US1–US3 complete.
+
+> **Build state (interface extension — T005/T006):** Adding `List` to the
+> `SessionRepository` / `SessionService` interfaces in Foundational makes the
+> `postgres`, `service`, and `transport/http` packages reference a method whose
+> real implementations only land in US1 (T013–T016), so `cmd/session-manager`
+> is intentionally compile-red across that window. This is an **accepted TDD red
+> state** that goes green at the end of Phase 3 (see the US1 dependency note
+> above). If a green build is required throughout (e.g. for CI bisectability),
+> adding minimal `List` stubs (returning a not-implemented error) on the
+> concrete repository/service in Foundational — alongside the test mocks
+> (T007/T008) — is an accepted alternative.
 
 ### Story Independence
 

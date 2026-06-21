@@ -193,7 +193,12 @@ accordingly). No new package, microservice, or external dependency.
 | SC-002 | `us8_session_list_grouping_test.go`                              | client-grouped, newest-first ordering verified across page boundaries          |
 | SC-003 | `us9_session_list_filter_test.go`, handler tests                 | missing range / >7d range → 400, no data returned                              |
 | SC-004 | `us9_session_list_filter_test.go`                                | client and/or status filters return only matching sessions                     |
-| SC-005 | `postgres/session_repo.go` + `003_sessions_list_index`           | keyset + composite index → bounded per-page work                               |
+| SC-005 | `session_list_repo_test.go` (T010), `postgres/session_repo.go` + `003_sessions_list_index` | keyset + composite index → page bounded by `limit`; repo test asserts each page ≤ `limit` (≤ `limit+1` rows fetched) regardless of dataset size, plus an optional `EXPLAIN` index-usage check |
+
+> **Note — `time_range` realization**: The spec's required time-range filter
+> (FR-002) is realized on the wire as two parameters, `start` and `end`; the
+> 7-day cap (FR-003) applies to the `end - start` window. There is no separate
+> `time_range` parameter. See `contracts/session-list-api.md`.
 
 ## User Story Coverage
 

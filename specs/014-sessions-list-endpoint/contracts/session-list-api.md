@@ -22,6 +22,11 @@ structured request logging, panic recovery, OpenTelemetry HTTP instrumentation)
 | `limit`     | integer | no       | Page size; `1`–`200`; default `50` (R7)                                                       |
 | `cursor`    | string  | no       | Opaque next-page token returned by a previous response (FR-006)                               |
 
+> **`time_range` realization**: The spec's required time-range filter (FR-002)
+> is realized by the `start` and `end` parameters **together** — there is no
+> separate `time_range` parameter on the wire. The 7-day maximum window (FR-003)
+> is enforced on the `end - start` span, not on either bound individually.
+
 **Example**:
 
 ```

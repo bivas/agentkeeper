@@ -8,6 +8,31 @@
 
 **Input**: GitHub issue #23 — `[session-manager] GET /v1/sessions — filterable session list, cursor pagination` (Parent epic #16, PRD ref FR-121, chunk 7.1)
 
+## Clarifications
+
+### Session 2026-06-21 (analyze/review remediation)
+
+These decisions were recorded while resolving `/speckit-analyze` findings. They
+refine *how* existing requirements are realized without changing their intent:
+
+- **`time_range` realization**: The required time-range filter (FR-002) and its
+  7-day cap (FR-003) are realized at the wire/contract level as two RFC 3339
+  query parameters, `start` and `end`. There is no separate `time_range`
+  parameter; the 7-day maximum applies to the `end - start` window. See
+  `contracts/session-list-api.md` and `plan.md`.
+- **SC-005 verification**: The bounded per-page work guarantee (SC-005) is now
+  explicitly test-covered, not only design-justified — the repository keyset
+  test asserts a returned page never exceeds `limit` (at most `limit + 1` rows
+  fetched, independent of total dataset size), with an optional `EXPLAIN`
+  index-usage check.
+- **Traceability deliverable**: The Phase 6 cross-reference task produces a
+  concrete artifact — a checked FR-001…FR-011 / SC-001…SC-005 traceability list
+  appended to `quickstart.md`.
+- **TDD red window**: Extending the `SessionRepository` / `SessionService`
+  interfaces (Foundational) intentionally accepts a transient compile-red window
+  until the real implementations land in US1; adding minimal `List` stubs in
+  Foundational to keep the build green is an accepted alternative.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Enumerate sessions for the operator dashboard (Priority: P1)
