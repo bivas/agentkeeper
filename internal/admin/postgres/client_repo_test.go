@@ -4,7 +4,12 @@ package postgres_test
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -202,4 +207,237 @@ func TestClientRepository_UniqueNameConstraint_AllowsDeletedDuplicate(t *testing
 	}
 	err := repo.Create(ctx, c2)
 	assert.NoError(t, err, "should allow creating a client with same name as a deleted client")
+}
+
+func seedClientsForList(t *testing.T, repo *adminpg.ClientRepository, count int) []domain.Client {
+	t.Helper()
+	ctx := context.Background()
+	clients := make([]domain.Client, 0, count)
+	for i := 0; i < count; i++ {
+		client := &domain.Client{
+			ID:          uuid.New(),
+			DisplayName: fmt.Sprintf("list-client-%03d", i),
+			Status:      domain.ClientStatusActive,
+		}
+		require.NoError(t, repo.Create(ctx, client))
+		clients = append(clients, *client)
+	}
+	return clients
+}
+
+func TestClientRepository_List_KeysetPagingNoGapsOrDuplicates(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newClientRepo(t, pool)
+	ctx := context.Background()
+
+	seedClientsForList(t, repo, 12)
+	pageSize := 5
+
+	seen := make(map[uuid.UUID]bool)
+	var cursor *domain.ClientCursor
+
+	for pageNum := 0; pageNum < 10; pageNum++ {
+		q := domain.ListClientsQuery{PageSize: pageSize, Cursor: cursor}
+		page, err := repo.List(ctx, q)
+		require.NoError(t, err)
+
+		for _, profile := range page.Clients {
+			assert.False(t, seen[profile.Client.ID], "duplicate client %s on page %d", profile.Client.ID, pageNum)
+			seen[profile.Client.ID] = true
+		}
+
+		if page.NextCursor == nil {
+			break
+		}
+		cursor = page.NextCursor
+	}
+
+	assert.Len(t, seen, 12, "every seeded client should appear exactly once")
+}
+
+func TestClientRepository_List_PageSizePlusOneNextCursor(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newClientRepo(t, pool)
+	ctx := context.Background()
+
+	seedClientsForList(t, repo, 6)
+	pageSize := 5
+
+	page, err := repo.List(ctx, domain.ListClientsQuery{PageSize: pageSize})
+	require.NoError(t, err)
+	assert.Len(t, page.Clients, pageSize)
+	require.NotNil(t, page.NextCursor)
+
+	lastOnPage := page.Clients[pageSize-1]
+	assert.Equal(t, lastOnPage.Client.CreatedAt, page.NextCursor.CreatedAt)
+	assert.Equal(t, lastOnPage.Client.ID, page.NextCursor.ID)
+}
+
+func TestClientRepository_List_OffsetPaging(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newClientRepo(t, pool)
+	ctx := context.Background()
+
+	seedClientsForList(t, repo, 8)
+	pageSize := 3
+	offset := 3
+
+	page, err := repo.List(ctx, domain.ListClientsQuery{PageSize: pageSize, Offset: &offset})
+	require.NoError(t, err)
+	require.Len(t, page.Clients, pageSize)
+
+	firstPage, err := repo.List(ctx, domain.ListClientsQuery{PageSize: pageSize + offset})
+	require.NoError(t, err)
+	require.Len(t, firstPage.Clients, pageSize+offset)
+
+	for i := 0; i < pageSize; i++ {
+		assert.Equal(t, firstPage.Clients[offset+i].Client.ID, page.Clients[i].Client.ID)
+	}
+}
+
+func TestClientRepository_List_OrderingByCreatedAtAndID(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newClientRepo(t, pool)
+	ctx := context.Background()
+
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	clients := []domain.Client{
+		{ID: uuid.MustParse("00000000-0000-0000-0000-000000000003"), DisplayName: "c3", Status: domain.ClientStatusActive, CreatedAt: base, UpdatedAt: base},
+		{ID: uuid.MustParse("00000000-0000-0000-0000-000000000001"), DisplayName: "c1", Status: domain.ClientStatusActive, CreatedAt: base, UpdatedAt: base},
+		{ID: uuid.MustParse("00000000-0000-0000-0000-000000000002"), DisplayName: "c2", Status: domain.ClientStatusActive, CreatedAt: base.Add(time.Hour), UpdatedAt: base.Add(time.Hour)},
+	}
+
+	for i := range clients {
+		metaJSON, err := json.Marshal(clients[i].Metadata)
+		require.NoError(t, err)
+		_, err = pool.Exec(ctx,
+			`INSERT INTO clients (id, display_name, status, metadata, created_at, updated_at)
+			 VALUES ($1, $2, $3, $4, $5, $6)`,
+			clients[i].ID, clients[i].DisplayName, string(clients[i].Status), metaJSON, clients[i].CreatedAt, clients[i].UpdatedAt,
+		)
+		require.NoError(t, err)
+	}
+
+	page, err := repo.List(ctx, domain.ListClientsQuery{PageSize: 10})
+	require.NoError(t, err)
+	require.Len(t, page.Clients, 3)
+
+	c1 := uuid.MustParse("00000000-0000-0000-0000-000000000001")
+	c3 := uuid.MustParse("00000000-0000-0000-0000-000000000003")
+	c2 := uuid.MustParse("00000000-0000-0000-0000-000000000002")
+	assert.Equal(t, c1, page.Clients[0].Client.ID)
+	assert.Equal(t, c3, page.Clients[1].Client.ID)
+	assert.Equal(t, c2, page.Clients[2].Client.ID)
+}
+
+func TestClientRepository_List_BatchedRolesAndPathRules(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newClientRepo(t, pool)
+	roleRepo := newRoleRepo(t, pool)
+	crRepo := newClientRoleRepo(t, pool)
+	prRepo := newPathRuleRepo(t, pool)
+	ctx := context.Background()
+
+	client := &domain.Client{
+		ID:          uuid.New(),
+		DisplayName: "profile-list-client",
+		Status:      domain.ClientStatusActive,
+	}
+	require.NoError(t, repo.Create(ctx, client))
+
+	roles, err := roleRepo.List(ctx)
+	require.NoError(t, err)
+	require.NotEmpty(t, roles)
+	require.NoError(t, crRepo.Assign(ctx, &domain.ClientRoleAssignment{
+		ClientID: client.ID, RoleID: roles[0].ID, AssignedBy: "test",
+	}))
+	require.NoError(t, prRepo.Grant(ctx, &domain.PathRule{
+		ID: uuid.New(), ClientID: client.ID, Pattern: "secrets/db-pass",
+		PatternType: domain.PatternTypeExact, Effect: "allow", CreatedBy: "test",
+	}))
+
+	page, err := repo.List(ctx, domain.ListClientsQuery{PageSize: 10})
+	require.NoError(t, err)
+
+	var found *domain.ClientProfile
+	for i := range page.Clients {
+		if page.Clients[i].Client.ID == client.ID {
+			found = &page.Clients[i]
+			break
+		}
+	}
+	require.NotNil(t, found)
+	assert.Len(t, found.Roles, 1)
+	assert.Equal(t, roles[0].Name, found.Roles[0].Name)
+	assert.Len(t, found.PathRules, 1)
+	assert.Equal(t, "secrets/db-pass", found.PathRules[0].Pattern)
+}
+
+func TestClientRepository_List_StaleCursorReturnsEmptyPage(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newClientRepo(t, pool)
+	ctx := context.Background()
+
+	seedClientsForList(t, repo, 3)
+	stale := domain.ClientCursor{
+		CreatedAt: time.Now().UTC().Add(24 * time.Hour),
+		ID:        uuid.New(),
+	}
+
+	page, err := repo.List(ctx, domain.ListClientsQuery{PageSize: 5, Cursor: &stale})
+	require.NoError(t, err)
+	assert.Empty(t, page.Clients)
+	assert.Nil(t, page.NextCursor)
+}
+
+func TestClientRepository_List_KeysetBoundedWork(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newClientRepo(t, pool)
+	ctx := context.Background()
+
+	seedClientsForList(t, repo, 40)
+	pageSize := 5
+	limit := pageSize + 1
+
+	maxRows := maxActualRowsFromExplain(t, pool, ctx,
+		`EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM clients ORDER BY created_at ASC, id ASC LIMIT $1`,
+		limit,
+	)
+	assert.LessOrEqual(t, maxRows, limit, "first-page keyset query should scan at most pageSize+1 rows")
+
+	page, err := repo.List(ctx, domain.ListClientsQuery{PageSize: pageSize})
+	require.NoError(t, err)
+	require.NotNil(t, page.NextCursor)
+
+	maxRows = maxActualRowsFromExplain(t, pool, ctx,
+		`EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM clients WHERE (created_at, id) > ($1, $2) ORDER BY created_at ASC, id ASC LIMIT $3`,
+		page.NextCursor.CreatedAt, page.NextCursor.ID, limit,
+	)
+	assert.LessOrEqual(t, maxRows, limit, "subsequent keyset query should scan at most pageSize+1 rows")
+}
+
+func maxActualRowsFromExplain(t *testing.T, pool *pgxpool.Pool, ctx context.Context, query string, args ...any) int {
+	t.Helper()
+	rows, err := pool.Query(ctx, query, args...)
+	require.NoError(t, err)
+	defer rows.Close()
+
+	maxRows := 0
+	for rows.Next() {
+		var line string
+		require.NoError(t, rows.Scan(&line))
+		if idx := strings.Index(line, "actual rows="); idx >= 0 {
+			val := line[idx+len("actual rows="):]
+			end := strings.IndexAny(val, " )")
+			if end > 0 {
+				val = val[:end]
+			}
+			n, err := strconv.Atoi(val)
+			if err == nil && n > maxRows {
+				maxRows = n
+			}
+		}
+	}
+	require.NoError(t, rows.Err())
+	return maxRows
 }
