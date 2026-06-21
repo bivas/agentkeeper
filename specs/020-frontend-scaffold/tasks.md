@@ -116,15 +116,15 @@
 
 ### Tests for User Story 4 ⚠️ (write first)
 
-- [ ] T025 [US4] Write `web/dashboard/tests/container-smoke.sh` (executable) encoding the `contracts/container-runtime.md` smoke: build the image, run with a custom + with an unset `DASHBOARD_API_URL`, assert static serve at `/`, `/api/*` proxy target, and `X-Forwarded-*` passthrough via a header-echo stub (AC-CT1/2/3).
+- [X] T025 [US4] Write `web/dashboard/tests/container-smoke.sh` (executable) encoding the `contracts/container-runtime.md` smoke: build the image, run with a custom + with an unset `DASHBOARD_API_URL`, assert static serve at `/`, `/api/*` proxy target, and `X-Forwarded-*` passthrough via a header-echo stub (AC-CT1/2/3).
 
 ### Implementation for User Story 4
 
-- [ ] T026 [P] [US4] Create `web/dashboard/nginx.conf` — `location / { try_files $uri /index.html; }` static + SPA fallback; `location /api/ { proxy_pass $DASHBOARD_API_URL; }`; `proxy_set_header` pass-through that preserves inbound `X-Forwarded-*`/operator-identity headers and never fabricates them (FR-010/FR-012).
-- [ ] T027 [P] [US4] Create `web/dashboard/docker-entrypoint.sh` — resolve `DASHBOARD_API_URL` (default `http://dashboard-api:8084` when unset), render `nginx.conf` via `envsubst` at start, then `exec nginx` (FR-011; research R6).
-- [ ] T028 [US4] Create `web/dashboard/Dockerfile` — stage 1 `node:22-alpine` `npm ci && npm run build`; stage 2 `nginx:1.27-alpine` copying `dist/` + `nginx.conf` + entrypoint; non-root, listen 8080, `ENTRYPOINT` = entrypoint (FR-010; research R11).
-- [ ] T029 [P] [US4] Create `web/dashboard/.dockerignore` excluding `node_modules`, `dist`, `prototype`, tests, and dotfiles from the build context.
-- [ ] T030 [US4] Run `tests/container-smoke.sh` and confirm AC-CT1/2/3 pass (static serve, runtime proxy target without rebuild, header passthrough; default upstream when env unset).
+- [X] T026 [P] [US4] Create `web/dashboard/nginx.conf` — `location / { try_files $uri /index.html; }` static + SPA fallback; `location /api/ { proxy_pass $DASHBOARD_API_URL; }`; `proxy_set_header` pass-through that preserves inbound `X-Forwarded-*`/operator-identity headers and never fabricates them (FR-010/FR-012).
+- [X] T027 [P] [US4] Create `web/dashboard/docker-entrypoint.sh` — resolve `DASHBOARD_API_URL` (default `http://dashboard-api:8084` when unset), render `nginx.conf` via `envsubst` at start, then `exec nginx` (FR-011; research R6).
+- [X] T028 [US4] Create `web/dashboard/Dockerfile` — stage 1 `node:22-alpine` `npm ci && npm run build`; stage 2 `nginx:1.27-alpine` copying `dist/` + `nginx.conf` + entrypoint; non-root, listen 8080, `ENTRYPOINT` = entrypoint (FR-010; research R11).
+- [X] T029 [P] [US4] Create `web/dashboard/.dockerignore` excluding `node_modules`, `dist`, `prototype`, tests, and dotfiles from the build context.
+- [X] T030 [US4] Run `tests/container-smoke.sh` and confirm AC-CT1/2/3 pass (static serve, runtime proxy target without rebuild, header passthrough; default upstream when env unset).
 
 **Checkpoint**: All four user stories independently functional.
 
