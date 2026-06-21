@@ -124,13 +124,13 @@ range → 400 (SC-003).
 
 ### Tests for US3 (write first, ensure they FAIL) ⚠️
 
-- [ ] T022 [P] [US3] Add repository filter tests with Testcontainers — single `client_id` filter; single and multi `status` filter (matches ANY); combined client+status+window — in `internal/session/postgres/session_list_repo_test.go`
-- [ ] T023 [P] [US3] Add handler param tests — invalid `client_id` UUID → 400; unknown `status` value → 400; repeated `status` parsed into multiple values; combined filters produce the expected `SessionFilter` — in `internal/session/transport/http/session_list_handler_test.go`
+- [X] T022 [P] [US3] Add repository filter tests with Testcontainers — single `client_id` filter; single and multi `status` filter (matches ANY); combined client+status+window — in `internal/session/postgres/session_list_repo_test.go`
+- [X] T023 [P] [US3] Add handler param tests — invalid `client_id` UUID → 400; unknown `status` value → 400; repeated `status` parsed into multiple values; combined filters produce the expected `SessionFilter` — in `internal/session/transport/http/session_list_handler_test.go`
 
 ### Implementation for US3
 
-- [ ] T024 [US3] Extend `ListSessions` to parse optional `client_id` (UUID → `filter.ClientID`) and repeated `status` query values (validate each → `filter.Statuses`) before `Validate()` — in `internal/session/transport/http/session_list_handler.go`
-- [ ] T025 [US3] Write US3 system test — seed across clients/statuses; assert client-only, status-only (multi), and combined filters return only matching sessions; assert missing range and > 7-day range → 400 with no data (SC-003/SC-004) — in `tests/system/us9_session_list_filter_test.go`
+- [X] T024 [US3] Extend `ListSessions` to parse optional `client_id` (UUID → `filter.ClientID`) and repeated `status` query values (validate each → `filter.Statuses`) before `Validate()` — in `internal/session/transport/http/session_list_handler.go`
+- [X] T025 [US3] Write US3 system test — seed across clients/statuses; assert client-only, status-only (multi), and combined filters return only matching sessions; assert missing range and > 7-day range → 400 with no data (SC-003/SC-004) — in `tests/system/us9_session_list_filter_test.go`
 
 **Checkpoint**: All three stories independently verified; full filter matrix covered.
 

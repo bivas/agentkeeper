@@ -110,6 +110,84 @@ func TestHandler_ListSessions_MalformedCursor(t *testing.T) {
 	assert.Equal(t, "validation_failed", resp.Error)
 }
 
+func TestHandler_ListSessions_InvalidClientID(t *testing.T) {
+	h := newTestHandler()
+
+	url := "/v1/sessions?start=2026-06-14T00:00:00Z&end=2026-06-21T00:00:00Z&client_id=not-a-uuid"
+	req := httptest.NewRequest(http.MethodGet, url, nil)
+	rr := httptest.NewRecorder()
+	listSessionsRouter(h).ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+
+	var resp errorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "validation_failed", resp.Error)
+}
+
+func TestHandler_ListSessions_UnknownStatus(t *testing.T) {
+	h := newTestHandler()
+
+	url := "/v1/sessions?start=2026-06-14T00:00:00Z&end=2026-06-21T00:00:00Z&status=bogus"
+	req := httptest.NewRequest(http.MethodGet, url, nil)
+	rr := httptest.NewRecorder()
+	listSessionsRouter(h).ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+
+	var resp errorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "validation_failed", resp.Error)
+}
+
+func TestHandler_ListSessions_RepeatedStatusParams(t *testing.T) {
+	h := newTestHandler()
+	h.sessions = &mockSessionService{
+		listFn: func(_ context.Context, filter domain.SessionFilter) (*domain.SessionPage, error) {
+			require.Equal(t, []domain.SessionStatus{
+				domain.SessionStatusActive,
+				domain.SessionStatusRevoked,
+			}, filter.Statuses)
+			return &domain.SessionPage{Sessions: nil, NextCursor: nil}, nil
+		},
+	}
+
+	url := "/v1/sessions?start=2026-06-14T00:00:00Z&end=2026-06-21T00:00:00Z&status=active&status=revoked"
+	req := httptest.NewRequest(http.MethodGet, url, nil)
+	rr := httptest.NewRecorder()
+	listSessionsRouter(h).ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+}
+
+func TestHandler_ListSessions_CombinedFilters(t *testing.T) {
+	clientID := uuid.MustParse("550e8400-e29b-41d4-a716-446655440000")
+	start := time.Date(2026, 6, 14, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 6, 21, 0, 0, 0, 0, time.UTC)
+
+	h := newTestHandler()
+	h.sessions = &mockSessionService{
+		listFn: func(_ context.Context, filter domain.SessionFilter) (*domain.SessionPage, error) {
+			require.NotNil(t, filter.ClientID)
+			assert.Equal(t, clientID, *filter.ClientID)
+			assert.Equal(t, []domain.SessionStatus{domain.SessionStatusActive, domain.SessionStatusExpired}, filter.Statuses)
+			assert.Equal(t, start, filter.Start)
+			assert.Equal(t, end, filter.End)
+			assert.Equal(t, 25, filter.Limit)
+			return &domain.SessionPage{Sessions: nil, NextCursor: nil}, nil
+		},
+	}
+
+	url := "/v1/sessions?start=2026-06-14T00:00:00Z&end=2026-06-21T00:00:00Z" +
+		"&client_id=550e8400-e29b-41d4-a716-446655440000" +
+		"&status=active&status=expired&limit=25"
+	req := httptest.NewRequest(http.MethodGet, url, nil)
+	rr := httptest.NewRecorder()
+	listSessionsRouter(h).ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+}
+
 func TestHandler_ListSessions_NoMatches(t *testing.T) {
 	h := newTestHandler()
 	h.sessions = &mockSessionService{

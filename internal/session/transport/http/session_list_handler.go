@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/bivas/agentkeeper/internal/session/domain"
 )
 
@@ -71,6 +73,32 @@ func (h *Handler) ListSessions(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		filter.Cursor = cursor
+	}
+
+	if clientIDStr := q.Get("client_id"); clientIDStr != "" {
+		clientID, err := uuid.Parse(clientIDStr)
+		if err != nil {
+			writeServiceError(w, domain.NewValidationError(domain.FieldError{
+				Field: "client_id", Message: "must be a valid UUID",
+			}))
+			return
+		}
+		filter.ClientID = &clientID
+	}
+
+	if statusParams := q["status"]; len(statusParams) > 0 {
+		statuses := make([]domain.SessionStatus, 0, len(statusParams))
+		for _, s := range statusParams {
+			status := domain.SessionStatus(s)
+			if !domain.IsValidSessionStatus(status) {
+				writeServiceError(w, domain.NewValidationError(domain.FieldError{
+					Field: "status", Message: "must be one of: active, expired, revoked",
+				}))
+				return
+			}
+			statuses = append(statuses, status)
+		}
+		filter.Statuses = statuses
 	}
 
 	if err := filter.Validate(); err != nil {

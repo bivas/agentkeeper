@@ -262,6 +262,92 @@ func TestSessionRepository_List_EqualCreatedAtTiebreakByID(t *testing.T) {
 	assert.True(t, page.Sessions[1].CreatedAt.Equal(page.Sessions[2].CreatedAt))
 }
 
+func TestSessionRepository_List_ClientIDFilter(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newSessionRepo(t, pool)
+	ctx := context.Background()
+
+	windowStart := time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC)
+	windowEnd := time.Date(2026, 6, 17, 0, 0, 0, 0, time.UTC)
+
+	clientA := uuid.MustParse("00000000-0000-0000-0000-000000000001")
+	clientB := uuid.MustParse("00000000-0000-0000-0000-000000000002")
+
+	sA1 := insertSessionWithCreatedAt(t, repo, clientA, domain.SessionStatusActive, windowStart.Add(time.Hour))
+	sA2 := insertSessionWithCreatedAt(t, repo, clientA, domain.SessionStatusRevoked, windowStart.Add(2*time.Hour))
+	insertSessionWithCreatedAt(t, repo, clientB, domain.SessionStatusActive, windowStart.Add(3*time.Hour))
+
+	filter := listFilter(windowStart, windowEnd, 50, nil)
+	filter.ClientID = &clientA
+
+	page, err := repo.List(ctx, filter)
+	require.NoError(t, err)
+	require.Len(t, page.Sessions, 2)
+	assert.Equal(t, sA2.ID, page.Sessions[0].ID)
+	assert.Equal(t, sA1.ID, page.Sessions[1].ID)
+	for _, s := range page.Sessions {
+		assert.Equal(t, clientA, s.ClientID)
+	}
+}
+
+func TestSessionRepository_List_StatusFilter(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newSessionRepo(t, pool)
+	ctx := context.Background()
+
+	windowStart := time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC)
+	windowEnd := time.Date(2026, 6, 17, 0, 0, 0, 0, time.UTC)
+	clientID := uuid.New()
+
+	sActive := insertSessionWithCreatedAt(t, repo, clientID, domain.SessionStatusActive, windowStart.Add(time.Hour))
+	insertSessionWithCreatedAt(t, repo, clientID, domain.SessionStatusExpired, windowStart.Add(2*time.Hour))
+	sRevoked := insertSessionWithCreatedAt(t, repo, clientID, domain.SessionStatusRevoked, windowStart.Add(3*time.Hour))
+
+	singleFilter := listFilter(windowStart, windowEnd, 50, nil)
+	singleFilter.Statuses = []domain.SessionStatus{domain.SessionStatusActive}
+
+	page, err := repo.List(ctx, singleFilter)
+	require.NoError(t, err)
+	require.Len(t, page.Sessions, 1)
+	assert.Equal(t, sActive.ID, page.Sessions[0].ID)
+
+	multiFilter := listFilter(windowStart, windowEnd, 50, nil)
+	multiFilter.Statuses = []domain.SessionStatus{domain.SessionStatusActive, domain.SessionStatusRevoked}
+
+	page, err = repo.List(ctx, multiFilter)
+	require.NoError(t, err)
+	require.Len(t, page.Sessions, 2)
+	assert.Equal(t, sRevoked.ID, page.Sessions[0].ID)
+	assert.Equal(t, sActive.ID, page.Sessions[1].ID)
+}
+
+func TestSessionRepository_List_CombinedClientStatusWindow(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newSessionRepo(t, pool)
+	ctx := context.Background()
+
+	windowStart := time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC)
+	windowEnd := time.Date(2026, 6, 17, 0, 0, 0, 0, time.UTC)
+
+	clientA := uuid.MustParse("00000000-0000-0000-0000-000000000001")
+	clientB := uuid.MustParse("00000000-0000-0000-0000-000000000002")
+
+	sMatch := insertSessionWithCreatedAt(t, repo, clientA, domain.SessionStatusActive, windowStart.Add(time.Hour))
+	insertSessionWithCreatedAt(t, repo, clientA, domain.SessionStatusRevoked, windowStart.Add(2*time.Hour))
+	insertSessionWithCreatedAt(t, repo, clientB, domain.SessionStatusActive, windowStart.Add(3*time.Hour))
+	insertSessionWithCreatedAt(t, repo, clientA, domain.SessionStatusActive, windowStart.Add(-time.Hour))
+	insertSessionWithCreatedAt(t, repo, clientA, domain.SessionStatusActive, windowEnd.Add(time.Hour))
+
+	filter := listFilter(windowStart, windowEnd, 50, nil)
+	filter.ClientID = &clientA
+	filter.Statuses = []domain.SessionStatus{domain.SessionStatusActive}
+
+	page, err := repo.List(ctx, filter)
+	require.NoError(t, err)
+	require.Len(t, page.Sessions, 1)
+	assert.Equal(t, sMatch.ID, page.Sessions[0].ID)
+}
+
 func TestSessionRepository_List_BoundedPerPageCost(t *testing.T) {
 	pool := setupTestDB(t)
 	repo := newSessionRepo(t, pool)
