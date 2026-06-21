@@ -114,13 +114,13 @@ is logged and counted.
 
 ### Tests for User Story 3 ⚠️ (write FIRST, must fail before T018)
 
-- [ ] T017 [P] [US3] Unit tests for scheduling/resilience in `pkg/audit/cleaner_test.go`: (a) `Start` with a short `Interval` runs ≥1 sweep; (b) `Stop()` (and ctx cancel) terminates the loop; (c) a slow sweep is not overlapped by the next tick (FR-011); (d) a panic inside a sweep is recovered and the loop survives (FR-009) (AC4)
+- [X] T017 [P] [US3] Unit tests for scheduling/resilience in `pkg/audit/cleaner_test.go`: (a) `Start` with a short `Interval` runs ≥1 sweep; (b) `Stop()` (and ctx cancel) terminates the loop; (c) a slow sweep is not overlapped by the next tick (FR-011); (d) a panic inside a sweep is recovered and the loop survives (FR-009) (AC4)
 
 ### Implementation for User Story 3
 
-- [ ] T018 [US3] Implement `Start(ctx)`/`Stop()` ticker loop running `sweep` inline (no overlap, FR-011), with `recover()` guard (FR-009), `audit.retention.sweep_started`/`sweep_completed` logs, `audit_retention_sweep_duration_seconds` histogram, and `audit_storage_bytes` gauge in `pkg/audit/cleaner.go` (FR-006, FR-011)
-- [ ] T019 [US3] Wire the cleaner into `cmd/client-auditor/main.go`: only when `cfg.Retention.Enabled` is true, type-assert the `Auditor` to `audit.CurrentFileProvider`, `NewCleaner(...)`, `Start` after the auditor is created, and `Stop` during graceful shutdown before `auditor.Close`; when disabled, the cleaner is never built or started (FR-006, FR-012)
-- [ ] T020 [P] [US3] System test `tests/system/us3_retention_safety_test.go` (`//go:build system`): (a) actively write while sweeping ⇒ open file never deleted; (b) induce a delete failure ⇒ service keeps running, ERROR logged, error counter increments, next sweep retries; (c) assert a deletion emits all 5 log fields and increments `audit_files_deleted_total`; (d) short interval ⇒ scheduled sweep fires (AC1-4, SC-003/-004/-005)
+- [X] T018 [US3] Implement `Start(ctx)`/`Stop()` ticker loop running `sweep` inline (no overlap, FR-011), with `recover()` guard (FR-009), `audit.retention.sweep_started`/`sweep_completed` logs, `audit_retention_sweep_duration_seconds` histogram, and `audit_storage_bytes` gauge in `pkg/audit/cleaner.go` (FR-006, FR-011)
+- [X] T019 [US3] Wire the cleaner into `cmd/client-auditor/main.go`: only when `cfg.Retention.Enabled` is true, type-assert the `Auditor` to `audit.CurrentFileProvider`, `NewCleaner(...)`, `Start` after the auditor is created, and `Stop` during graceful shutdown before `auditor.Close`; when disabled, the cleaner is never built or started (FR-006, FR-012)
+- [X] T020 [P] [US3] System test `tests/system/us3_retention_safety_test.go` (`//go:build system`): (a) actively write while sweeping ⇒ open file never deleted; (b) induce a delete failure ⇒ service keeps running, ERROR logged, error counter increments, next sweep retries; (c) assert a deletion emits all 5 log fields and increments `audit_files_deleted_total`; (d) short interval ⇒ scheduled sweep fires (AC1-4, SC-003/-004/-005)
 
 **Checkpoint**: All three stories independently functional; feature is production-operable.
 

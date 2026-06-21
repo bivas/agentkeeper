@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -255,9 +256,10 @@ func TestAgePass_DeletesFilesOlderThanMaxAge(t *testing.T) {
 	writeAuditFile(t, dir, recentName, recentSize)
 
 	c, logs, reader := newAgeTestCleaner(t, dir, maxAge, fakeCurrentFile{}, now)
-	require.NoError(t, c.sweep(context.Background()))
+	_, err := c.sweep(context.Background())
+	require.NoError(t, err)
 
-	_, err := os.Stat(filepath.Join(dir, oldName))
+	_, err = os.Stat(filepath.Join(dir, oldName))
 	assert.True(t, os.IsNotExist(err))
 	_, err = os.Stat(filepath.Join(dir, recentName))
 	require.NoError(t, err)
@@ -288,7 +290,8 @@ func TestAgePass_NoDeletionsWhenAllWithinLimit(t *testing.T) {
 	}
 
 	c, logs, reader := newAgeTestCleaner(t, dir, maxAge, fakeCurrentFile{}, now)
-	require.NoError(t, c.sweep(context.Background()))
+	_, err := c.sweep(context.Background())
+	require.NoError(t, err)
 
 	for _, name := range names {
 		_, err := os.Stat(filepath.Join(dir, name))
@@ -321,7 +324,8 @@ func TestAgePass_MixedAgesDeletesOnlyOld(t *testing.T) {
 	}
 
 	c, logs, _ := newAgeTestCleaner(t, dir, maxAge, fakeCurrentFile{}, now)
-	require.NoError(t, c.sweep(context.Background()))
+	_, err := c.sweep(context.Background())
+	require.NoError(t, err)
 
 	for _, name := range oldNames {
 		_, err := os.Stat(filepath.Join(dir, name))
@@ -352,9 +356,10 @@ func TestAgePass_ProtectedFileNeverDeletedEvenIfOld(t *testing.T) {
 	writeAuditFile(t, dir, otherOldName, 64)
 
 	c, logs, _ := newAgeTestCleaner(t, dir, maxAge, fakeCurrentFile{name: protectedName}, now)
-	require.NoError(t, c.sweep(context.Background()))
+	_, err := c.sweep(context.Background())
+	require.NoError(t, err)
 
-	_, err := os.Stat(filepath.Join(dir, protectedName))
+	_, err = os.Stat(filepath.Join(dir, protectedName))
 	require.NoError(t, err, "protected open file must survive age pass")
 	_, err = os.Stat(filepath.Join(dir, otherOldName))
 	assert.True(t, os.IsNotExist(err))
@@ -395,9 +400,10 @@ func TestSizePass_OldestFirstEvictionUntilUnderCap(t *testing.T) {
 	writeAuditFile(t, dir, newest, fileSize)
 
 	c, logs, reader := newSizeTestCleaner(t, dir, cap, maxAge, fakeCurrentFile{}, now)
-	require.NoError(t, c.sweep(context.Background()))
+	_, err := c.sweep(context.Background())
+	require.NoError(t, err)
 
-	_, err := os.Stat(filepath.Join(dir, oldestSameDate))
+	_, err = os.Stat(filepath.Join(dir, oldestSameDate))
 	assert.True(t, os.IsNotExist(err))
 	_, err = os.Stat(filepath.Join(dir, newerSameDate))
 	assert.True(t, os.IsNotExist(err))
@@ -430,7 +436,8 @@ func TestSizePass_NoDeletionsWhenUnderCap(t *testing.T) {
 	}
 
 	c, logs, reader := newSizeTestCleaner(t, dir, cap, maxAge, fakeCurrentFile{}, now)
-	require.NoError(t, c.sweep(context.Background()))
+	_, err := c.sweep(context.Background())
+	require.NoError(t, err)
 
 	for _, name := range names {
 		_, err := os.Stat(filepath.Join(dir, name))
@@ -454,9 +461,10 @@ func TestSizePass_AgeThenSizeCombinedSweep(t *testing.T) {
 	writeAuditFile(t, dir, newName, 150)
 
 	c, logs, _ := newSizeTestCleaner(t, dir, cap, maxAge, fakeCurrentFile{}, now)
-	require.NoError(t, c.sweep(context.Background()))
+	_, err := c.sweep(context.Background())
+	require.NoError(t, err)
 
-	_, err := os.Stat(filepath.Join(dir, oldName))
+	_, err = os.Stat(filepath.Join(dir, oldName))
 	assert.True(t, os.IsNotExist(err), "age pass should delete old file")
 	_, err = os.Stat(filepath.Join(dir, midName))
 	assert.True(t, os.IsNotExist(err), "size pass should delete oldest remaining file")
@@ -484,9 +492,10 @@ func TestSizePass_UnreachableCapKeepsOpenFile(t *testing.T) {
 	writeAuditFile(t, dir, safeName, safeSize)
 
 	c, logs, _ := newSizeTestCleaner(t, dir, cap, maxAge, fakeCurrentFile{name: protectedName}, now)
-	require.NoError(t, c.sweep(context.Background()))
+	_, err := c.sweep(context.Background())
+	require.NoError(t, err)
 
-	_, err := os.Stat(filepath.Join(dir, protectedName))
+	_, err = os.Stat(filepath.Join(dir, protectedName))
 	require.NoError(t, err, "open file must be kept even when it alone exceeds cap")
 	_, err = os.Stat(filepath.Join(dir, safeName))
 	assert.True(t, os.IsNotExist(err), "safe file should be deleted to reduce usage")
@@ -496,4 +505,145 @@ func TestSizePass_UnreachableCapKeepsOpenFile(t *testing.T) {
 	require.Len(t, deleted, 1)
 	assert.Equal(t, "size", deleted[0].ContextMap()["reason"])
 	assert.Equal(t, safeName, deleted[0].ContextMap()["file"])
+}
+
+func newSchedulingCleaner(t *testing.T, dir string, interval time.Duration) (*Cleaner, *observer.ObservedLogs) {
+	t.Helper()
+	core, logs := observer.New(zapcore.InfoLevel)
+	cfg := RetentionConfig{
+		Enabled:      true,
+		MaxAge:       365 * 24 * time.Hour,
+		MaxTotalSize: 10 << 30,
+		Interval:     interval,
+	}
+	c, err := NewCleaner(dir, cfg, fakeCurrentFile{}, zap.New(core))
+	require.NoError(t, err)
+	return c, logs
+}
+
+func waitForSweepLogs(t *testing.T, logs *observer.ObservedLogs, minCompleted int, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if logs.FilterMessage("audit.retention.sweep_completed").Len() >= minCompleted {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	require.GreaterOrEqual(t, logs.FilterMessage("audit.retention.sweep_completed").Len(), minCompleted,
+		"expected at least %d sweep_completed logs within %s", minCompleted, timeout)
+}
+
+// T017: scheduling and resilience for Start/Stop ticker loop.
+func TestScheduling_StartRunsAtLeastOneSweep(t *testing.T) {
+	dir := t.TempDir()
+	c, logs := newSchedulingCleaner(t, dir, 10*time.Millisecond)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	c.Start(ctx)
+
+	waitForSweepLogs(t, logs, 1, 2*time.Second)
+	c.Stop()
+}
+
+func TestScheduling_StopTerminatesLoop(t *testing.T) {
+	dir := t.TempDir()
+	c, logs := newSchedulingCleaner(t, dir, 10*time.Millisecond)
+
+	var sweepCount atomic.Int32
+	SetRetentionSweepHook(c, func(ctx context.Context) error {
+		sweepCount.Add(1)
+		_, err := c.sweep(ctx)
+		return err
+	})
+
+	ctx := context.Background()
+	c.Start(ctx)
+	waitForSweepLogs(t, logs, 1, 2*time.Second)
+
+	before := sweepCount.Load()
+	c.Stop()
+	time.Sleep(100 * time.Millisecond)
+	after := sweepCount.Load()
+
+	assert.GreaterOrEqual(t, before, int32(1))
+	assert.LessOrEqual(t, after-before, int32(2), "no further sweeps after Stop")
+}
+
+func TestScheduling_ContextCancelTerminatesLoop(t *testing.T) {
+	dir := t.TempDir()
+	c, logs := newSchedulingCleaner(t, dir, 10*time.Millisecond)
+
+	var sweepCount atomic.Int32
+	SetRetentionSweepHook(c, func(ctx context.Context) error {
+		sweepCount.Add(1)
+		_, err := c.sweep(ctx)
+		return err
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	c.Start(ctx)
+	waitForSweepLogs(t, logs, 1, 2*time.Second)
+
+	before := sweepCount.Load()
+	cancel()
+	time.Sleep(100 * time.Millisecond)
+	after := sweepCount.Load()
+
+	assert.GreaterOrEqual(t, before, int32(1))
+	assert.LessOrEqual(t, after-before, int32(2), "no further sweeps after ctx cancel")
+}
+
+func TestScheduling_NoOverlappingSweeps(t *testing.T) {
+	dir := t.TempDir()
+	c, logs := newSchedulingCleaner(t, dir, 10*time.Millisecond)
+
+	var active atomic.Int32
+	var maxActive atomic.Int32
+	SetRetentionSweepHook(c, func(ctx context.Context) error {
+		cur := active.Add(1)
+		for {
+			prev := maxActive.Load()
+			if cur <= prev || maxActive.CompareAndSwap(prev, cur) {
+				break
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+		active.Add(-1)
+		return nil
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	c.Start(ctx)
+	waitForSweepLogs(t, logs, 2, 3*time.Second)
+	cancel()
+	c.Stop()
+
+	assert.Equal(t, int32(1), maxActive.Load(), "sweeps must run serially without overlap")
+}
+
+func TestScheduling_PanicRecoveredLoopSurvives(t *testing.T) {
+	dir := t.TempDir()
+	c, logs := newSchedulingCleaner(t, dir, 10*time.Millisecond)
+
+	var attempts atomic.Int32
+	SetRetentionSweepHook(c, func(ctx context.Context) error {
+		n := attempts.Add(1)
+		if n == 1 {
+			panic("injected sweep panic")
+		}
+		return nil
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	c.Start(ctx)
+
+	waitForSweepLogs(t, logs, 2, 3*time.Second)
+	cancel()
+	c.Stop()
+
+	assert.GreaterOrEqual(t, attempts.Load(), int32(2), "loop must continue after panic")
 }

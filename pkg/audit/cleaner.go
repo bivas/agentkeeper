@@ -63,6 +63,13 @@ type auditFile struct {
 	size int64
 }
 
+type sweepStats struct {
+	filesScanned   int
+	filesDeleted   int
+	bytesDeleted   int64
+	remainingBytes int64
+}
+
 // Cleaner runs scheduled retention sweeps over an audit storage directory.
 type Cleaner struct {
 	dir       string
@@ -73,6 +80,9 @@ type Cleaner struct {
 
 	stop     chan struct{}
 	stopOnce sync.Once
+	done     chan struct{}
+
+	sweepHook func(ctx context.Context) error
 
 	filesDeleted    metric.Int64Counter
 	bytesDeleted    metric.Int64Counter
@@ -103,6 +113,7 @@ func NewCleaner(dir string, cfg RetentionConfig, protected CurrentFileProvider, 
 		logger:    logger,
 		now:       func() time.Time { return time.Now().UTC() },
 		stop:      make(chan struct{}),
+		done:      make(chan struct{}),
 	}
 
 	if err := c.initMetrics(); err != nil {
@@ -154,10 +165,9 @@ func (c *Cleaner) initMetrics() error {
 	return nil
 }
 
-// Start launches the background sweep loop. The ticker loop body lands in T018.
+// Start launches the background sweep loop.
 func (c *Cleaner) Start(ctx context.Context) {
-	// TODO(T018): launch ticker loop running sweep inline (no overlap, recover guard).
-	_ = ctx
+	go c.runLoop(ctx)
 }
 
 // Stop signals the loop to exit; safe to call once, idempotent.
@@ -167,24 +177,105 @@ func (c *Cleaner) Stop() {
 	})
 }
 
-func (c *Cleaner) sweep(ctx context.Context) error {
+func (c *Cleaner) runLoop(ctx context.Context) {
+	defer close(c.done)
+
+	ticker := time.NewTicker(c.cfg.Interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-c.stop:
+			return
+		case <-ticker.C:
+			c.runSweep(ctx)
+		}
+	}
+}
+
+func (c *Cleaner) runSweep(ctx context.Context) {
+	start := time.Now()
+
+	files, _, err := c.listAuditFiles()
+	if err != nil {
+		c.logger.Error("audit.retention.sweep_failed", zap.Error(err))
+		c.retentionErrors.Add(ctx, 1)
+		return
+	}
+
+	c.logger.Info("audit.retention.sweep_started",
+		zap.Int("files_scanned", len(files)),
+	)
+
+	var stats sweepStats
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				c.logger.Error("audit.retention.sweep_panic",
+					zap.Any("panic", r),
+				)
+				c.retentionErrors.Add(ctx, 1)
+			}
+		}()
+
+		if c.sweepHook != nil {
+			if err := c.sweepHook(ctx); err != nil {
+				c.logger.Error("audit.retention.sweep_failed", zap.Error(err))
+				c.retentionErrors.Add(ctx, 1)
+			}
+			return
+		}
+
+		var sweepErr error
+		stats, sweepErr = c.sweep(ctx)
+		if sweepErr != nil {
+			c.logger.Error("audit.retention.sweep_failed", zap.Error(sweepErr))
+			c.retentionErrors.Add(ctx, 1)
+			return
+		}
+	}()
+
+	duration := time.Since(start)
+	stats.filesScanned = len(files)
+
+	c.logger.Info("audit.retention.sweep_completed",
+		zap.Int("files_scanned", stats.filesScanned),
+		zap.Int("files_deleted", stats.filesDeleted),
+		zap.Int64("bytes_deleted", stats.bytesDeleted),
+		zap.Int64("remaining_bytes", stats.remainingBytes),
+		zap.Int64("duration_ms", duration.Milliseconds()),
+	)
+	c.sweepDuration.Record(ctx, duration.Seconds())
+}
+
+func (c *Cleaner) sweep(ctx context.Context) (sweepStats, error) {
+	var stats sweepStats
+
 	files, total, err := c.listAuditFiles()
 	if err != nil {
-		return err
+		return stats, err
 	}
+	stats.filesScanned = len(files)
+	stats.remainingBytes = total
 
 	cutoff := c.now().Add(-c.cfg.MaxAge)
 	for _, f := range files {
 		if !f.date.Before(cutoff) {
 			continue
 		}
-		c.deleteAndObserve(ctx, f, "age", &total)
+		if c.deleteAndObserve(ctx, f, "age", &total) {
+			stats.filesDeleted++
+			stats.bytesDeleted += f.size
+		}
 	}
+	stats.remainingBytes = total
 
 	if total > c.cfg.MaxTotalSize {
 		files, total, err = c.listAuditFiles()
 		if err != nil {
-			return err
+			return stats, err
 		}
 
 		sort.Slice(files, func(i, j int) bool {
@@ -202,7 +293,10 @@ func (c *Cleaner) sweep(ctx context.Context) error {
 			if f.name == protectedName {
 				continue
 			}
-			c.deleteAndObserve(ctx, f, "size", &total)
+			if c.deleteAndObserve(ctx, f, "size", &total) {
+				stats.filesDeleted++
+				stats.bytesDeleted += f.size
+			}
 		}
 
 		if total > c.cfg.MaxTotalSize {
@@ -214,8 +308,9 @@ func (c *Cleaner) sweep(ctx context.Context) error {
 		}
 	}
 
+	stats.remainingBytes = total
 	c.storageBytes.Record(ctx, total)
-	return nil
+	return stats, nil
 }
 
 func parseAuditFile(name string) (time.Time, int, bool) {
