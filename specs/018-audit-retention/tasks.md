@@ -33,8 +33,8 @@ Single-project Go monorepo (per plan.md Structure Decision):
 
 **Purpose**: Establish the new value types every story depends on. No new external deps.
 
-- [ ] T001 [P] Define `RetentionConfig` struct + `DefaultRetentionConfig()` (defaults: `Enabled=true`, `MaxAge=2160h`, `MaxTotalSize=10<<30`, `Interval=24h`; non-positive durations/size normalize to default) in `pkg/audit/cleaner.go`
-- [ ] T002 [P] Declare `CurrentFileProvider` interface (`CurrentFile() string`) with a compile-time assertion placeholder in `pkg/audit/cleaner.go`
+- [X] T001 [P] Define `RetentionConfig` struct + `DefaultRetentionConfig()` (defaults: `Enabled=true`, `MaxAge=2160h`, `MaxTotalSize=10<<30`, `Interval=24h`; non-positive durations/size normalize to default) in `pkg/audit/cleaner.go`
+- [X] T002 [P] Declare `CurrentFileProvider` interface (`CurrentFile() string`) with a compile-time assertion placeholder in `pkg/audit/cleaner.go`
 
 **Checkpoint**: Types compile; ready for foundational behavior.
 
