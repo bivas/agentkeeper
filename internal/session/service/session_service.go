@@ -542,6 +542,11 @@ func (s *SessionServiceImpl) RevokeByClient(ctx context.Context, clientID uuid.U
 	return count, nil
 }
 
+// Revoke revokes a single session by ID.
+func (s *SessionServiceImpl) Revoke(ctx context.Context, sessionID uuid.UUID) (*domain.Session, error) {
+	return nil, domain.ErrNotFound
+}
+
 // Get loads a session by ID from persistent storage.
 func (s *SessionServiceImpl) Get(ctx context.Context, sessionID uuid.UUID) (*domain.Session, error) {
 	return s.sessions.GetByID(ctx, sessionID)

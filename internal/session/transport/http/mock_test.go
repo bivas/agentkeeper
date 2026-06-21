@@ -14,6 +14,7 @@ type mockSessionService struct {
 	validateFn       func(ctx context.Context, token string) (*domain.ValidationResult, error)
 	refreshFn        func(ctx context.Context, sessionID uuid.UUID) (*domain.Session, error)
 	revokeByClientFn func(ctx context.Context, clientID uuid.UUID) (int, error)
+	revokeFn         func(ctx context.Context, sessionID uuid.UUID) (*domain.Session, error)
 	getFn            func(ctx context.Context, sessionID uuid.UUID) (*domain.Session, error)
 	sweepExpiredFn   func(ctx context.Context) (int, error)
 }
@@ -44,6 +45,13 @@ func (m *mockSessionService) RevokeByClient(ctx context.Context, clientID uuid.U
 		return m.revokeByClientFn(ctx, clientID)
 	}
 	return 0, nil
+}
+
+func (m *mockSessionService) Revoke(ctx context.Context, sessionID uuid.UUID) (*domain.Session, error) {
+	if m.revokeFn != nil {
+		return m.revokeFn(ctx, sessionID)
+	}
+	return nil, domain.ErrNotFound
 }
 
 func (m *mockSessionService) Get(ctx context.Context, sessionID uuid.UUID) (*domain.Session, error) {

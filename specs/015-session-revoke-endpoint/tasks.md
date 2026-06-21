@@ -36,10 +36,10 @@
 
 **⚠️ CRITICAL**: No user story work can begin until this phase is complete.
 
-- [ ] T002 [P] Write failing unit tests for the operator-identity context accessors in `internal/session/domain/operator_test.go`: `WithOperator`/`OperatorFromContext` round-trip, and `OperatorFromContext` on an empty context returns the default `{ID:"system", Type:"system"}` (data-model.md "Value Object: OperatorIdentity").
-- [ ] T003 Implement the `OperatorIdentity` value object plus `WithOperator(ctx, OperatorIdentity) context.Context` and `OperatorFromContext(ctx) OperatorIdentity` (default system) in `internal/session/domain/operator.go` to make T002 pass (research.md Decision 5).
-- [ ] T004 Extend `domain.SessionRepository` with `RevokeByID(ctx, id uuid.UUID) (*Session, error)` in `internal/session/domain/repository.go` and add a temporary compile stub (returns `domain.ErrNotFound`) in `internal/session/postgres/session_repo.go` so the package compiles before the real implementation (research.md Decision 2).
-- [ ] T005 Extend `domain.SessionService` with `Revoke(ctx, sessionID uuid.UUID) (*Session, error)` in `internal/session/domain/service.go`, add a temporary compile stub (returns `domain.ErrNotFound`) in `internal/session/service/session_service.go`, and add `revokeFn` to `mockSessionService` in `internal/session/transport/http/mock_test.go` so handler tests compile (research.md Decision 3).
+- [X] T002 [P] Write failing unit tests for the operator-identity context accessors in `internal/session/domain/operator_test.go`: `WithOperator`/`OperatorFromContext` round-trip, and `OperatorFromContext` on an empty context returns the default `{ID:"system", Type:"system"}` (data-model.md "Value Object: OperatorIdentity").
+- [X] T003 Implement the `OperatorIdentity` value object plus `WithOperator(ctx, OperatorIdentity) context.Context` and `OperatorFromContext(ctx) OperatorIdentity` (default system) in `internal/session/domain/operator.go` to make T002 pass (research.md Decision 5).
+- [X] T004 Extend `domain.SessionRepository` with `RevokeByID(ctx, id uuid.UUID) (*Session, error)` in `internal/session/domain/repository.go` and add a temporary compile stub (returns `domain.ErrNotFound`) in `internal/session/postgres/session_repo.go` so the package compiles before the real implementation (research.md Decision 2).
+- [X] T005 Extend `domain.SessionService` with `Revoke(ctx, sessionID uuid.UUID) (*Session, error)` in `internal/session/domain/service.go`, add a temporary compile stub (returns `domain.ErrNotFound`) in `internal/session/service/session_service.go`, and add `revokeFn` to `mockSessionService` in `internal/session/transport/http/mock_test.go` so handler tests compile (research.md Decision 3).
 
 **Checkpoint**: Repo compiles; new interface methods exist as stubs; story tests can be written and observed failing.
 

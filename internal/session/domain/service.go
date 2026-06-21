@@ -25,6 +25,7 @@ type SessionService interface {
 	Validate(ctx context.Context, token string) (*ValidationResult, error)
 	Refresh(ctx context.Context, sessionID uuid.UUID) (*Session, error)
 	RevokeByClient(ctx context.Context, clientID uuid.UUID) (int, error)
+	Revoke(ctx context.Context, sessionID uuid.UUID) (*Session, error)
 	Get(ctx context.Context, sessionID uuid.UUID) (*Session, error)
 	SweepExpired(ctx context.Context) (int, error)
 }

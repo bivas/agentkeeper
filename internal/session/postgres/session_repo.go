@@ -136,6 +136,11 @@ func (r *SessionRepository) RevokeByClient(ctx context.Context, clientID uuid.UU
 	return ids, err
 }
 
+// RevokeByID revokes a single session by primary key.
+func (r *SessionRepository) RevokeByID(ctx context.Context, id uuid.UUID) (*domain.Session, error) {
+	return nil, domain.ErrNotFound
+}
+
 // SweepExpired marks active sessions past their expiry as expired, returning
 // the IDs of affected sessions.
 func (r *SessionRepository) SweepExpired(ctx context.Context) ([]uuid.UUID, error) {
