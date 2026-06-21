@@ -22,6 +22,25 @@ JSONL store — in `internal/auditor/query/`. Feature #25 (the `GET /v1/events` 
 will reuse this exact seam, which is how filter-semantics consistency between the two features is
 guaranteed (single source of truth for parsing, validation, and matching).
 
+## Delivery & Consistency Notes
+
+> These notes record bounded assumptions from the `/speckit-analyze` / review pass
+> (see `spec.md` → Clarifications 2026-06-21). They make two otherwise-implicit constraints explicit.
+
+- **Filter param set is provisional until #25 converges (U1)**: `internal/auditor/query` is the
+  **single source of truth** for filter parsing, validation, and matching;
+  `contracts/http-export-api.md` is the canonical enumeration of the filter query-parameter names.
+  Because feature #25 (`016-events-query-endpoint`) is **not present in this worktree**, the exact
+  parameter names are currently inferred from issue #26 and MUST be reconciled against #25's spec
+  when the branches converge. Any added/renamed filter fields land in `internal/auditor/query` so
+  both endpoints inherit them automatically — no per-endpoint filter logic is duplicated.
+- **US1 + US2 ship together; the route is gated until both land (X1)**: For incremental delivery,
+  US1 (T017) wires only the JSONL path and temporarily returns `unsupported_format` for
+  `format=csv`. This **contradicts FR-003 in the interim** (FR-003 requires both CSV and JSONL).
+  The contradiction is intentional and bounded: the `GET /v1/events/export` route MUST NOT be
+  exposed in a released build until US2 (CSV, T022/T023) also lands. FR-003 is considered satisfied
+  only at the US1+US2 boundary; no release advertises the route with the CSV format stubbed out.
+
 ## Technical Context
 
 **Language/Version**: Go 1.26+ (per `go.mod`; latest stable per constitution §Technical Standards)

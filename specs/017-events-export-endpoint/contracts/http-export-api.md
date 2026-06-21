@@ -6,8 +6,16 @@
 **Authentication**: Deferred to the service mesh (consistent with all `client-auditor` routes; see `specs/001-client-auditor` Board Q-1).
 **Consistency note**: The filter query parameters are the **same set** as `GET /v1/events`
 (FR-123, feature #25 / `016-events-query-endpoint`) and are parsed by the shared
-`internal/auditor/query.ParseFilter`. This contract is the single source of truth for the filter
-set; #25 MUST stay byte-compatible with it.
+`internal/auditor/query.ParseFilter`. The `internal/auditor/query` package is the single source of
+truth for filter parsing/validation/matching, and this contract is the canonical enumeration of the
+parameter names; #25 MUST stay byte-compatible with it.
+
+> **Provisional pending #25 convergence (U1)**: Feature #25 (`016-events-query-endpoint`) is **not
+> present in this worktree**, so the exact parameter names below are **inferred from issue #26**.
+> When the #25/#26 branches converge, this set MUST be reconciled against #25's spec. Any
+> additions/renames are made in `internal/auditor/query` (the single source of truth) and both
+> endpoints inherit them — neither endpoint re-implements filter parsing. See `spec.md` →
+> Clarifications 2026-06-21.
 
 ---
 

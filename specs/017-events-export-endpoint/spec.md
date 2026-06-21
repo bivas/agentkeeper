@@ -8,6 +8,39 @@
 
 **Input**: GitHub issue #26 — `[client-auditor] GET /v1/events/export — streaming CSV/JSONL export` (Parent epic #16, PRD ref FR-125/FR-126, chunk 7.1, acceptance AC-12)
 
+## Clarifications
+
+### 2026-06-21
+
+These decisions resolve `/speckit-analyze` and review findings against `spec.md` / `plan.md` /
+`tasks.md` / `contracts/`. They are recorded here as the authoritative record; the affected
+artifacts were updated to match.
+
+- **Filter parameter set is provisional pending feature #25 convergence (U1)**: The exact filter
+  query-parameter names are currently inferred because feature #25 (`016-events-query-endpoint`)
+  is not present in this worktree. The shared `internal/auditor/query` package is the **single
+  source of truth** for filter parsing/validation/matching, and `contracts/http-export-api.md` is
+  the canonical enumeration of the parameter set. When the #25/#26 branches converge, the exact
+  parameter names MUST be reconciled against #25's spec; any additions land in `internal/auditor/query`
+  and both endpoints inherit them. Treated as a bounded assumption, not a gap.
+- **Empty-result behavior is verified end-to-end (C1)**: FR-009's "no events match" case is
+  asserted not only at the encoder level but also at the handler level (unit) and the system level
+  (Testcontainers): an empty filtered export streams a valid empty file — header-only for CSV,
+  empty body for JSONL — with a `200` success status.
+- **US1 and US2 ship together; the route is gated until both land (X1)**: US1 wires only the JSONL
+  path and temporarily returns `unsupported_format` for `format=csv`, which contradicts FR-003 in
+  the interim. This is intentional and bounded: the `GET /v1/events/export` route MUST NOT be
+  exposed in a released build until US2 (CSV) also lands. FR-003 is fully satisfied only at the
+  US1+US2 boundary; no release advertises the route with one format missing.
+- **Bounded-memory is asserted concretely (tasks T028)**: The streaming/bounded-memory guarantee
+  (FR-005/SC-004) is verified by a `-benchmem` allocation benchmark over the reader proving
+  allocations-per-op and bytes-per-op do not scale with event count, rather than by a prose
+  "verify constant working set" check.
+- **JSONL round-trip is verified by true re-decode, not only byte-equality (SC-003)**: The
+  lossless round-trip is asserted by re-parsing the exported JSONL back through the auditor's
+  record decoder and comparing decoded records to the originals (in addition to byte-equality
+  against the on-disk lines), and the round-trip system test includes an empty-window case.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Export filtered audit events as a downloadable file (Priority: P1)
@@ -100,7 +133,7 @@ An operator may export a large window of events; the service must stream the fil
 
 - The Operator Dashboard (and its backend-for-frontend) is the primary consumer; "operator" denotes a human operator acting through that dashboard.
 - The download filename is chosen by the client (dashboard) following a timestamped pattern; the service supplies the attachment disposition and content type.
-- The export shares filter semantics with the audit event query feature (#25 / 016) and must remain consistent with it.
+- The export shares filter semantics with the audit event query feature (#25 / 016) and must remain consistent with it. Because #25/016 is not present in this worktree, the exact filter parameter names are inferred from the issue and pinned in `contracts/http-export-api.md`; the shared `internal/auditor/query` package is the single source of truth, and the parameter names MUST be reconciled with #25 when the branches converge (see Clarifications 2026-06-21).
 - The line-delimited record format is exactly the auditor's existing on-disk record format.
 - Authentication/authorization for this endpoint follows the platform model applied to auditor routes.
 - This feature adds a route to the existing `client-auditor` service and does not introduce a new datastore.

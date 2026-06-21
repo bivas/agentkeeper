@@ -73,14 +73,15 @@ the response is an attachment containing exactly the matching events; an over-ca
 
 ### Tests for User Story 1 ⚠️ (write first, ensure they FAIL)
 
-- [ ] T015 [P] [US1] Add failing handler unit tests (mock `query.Reader`): `200` with `Content-Disposition: attachment` + `Content-Type: application/x-ndjson`; body contains exactly the events the mock yields; filter params parsed into the `Filter` passed to the reader; pre-stream `400` for `unsupported_format`, `missing_range`, `invalid_timestamp`, `invalid_range`, `window_too_large` (no body bytes before status) in `internal/auditor/transport/http/export_test.go`
-- [ ] T016 [P] [US1] Add failing system test: start `client-auditor` container, ingest a known set via `POST /v1/events`, `GET .../export?format=jsonl` with a time window + one filter, assert attachment headers + that the downloaded file contains exactly the matching events; assert an over-cap window returns `400` in `tests/system/us1_export_filters_test.go` (`//go:build system`)
+- [ ] T015 [P] [US1] Add failing handler unit tests (mock `query.Reader`): `200` with `Content-Disposition: attachment` + `Content-Type: application/x-ndjson`; body contains exactly the events the mock yields; **empty-result case (FR-009): when the mock `Reader` yields zero events, assert `200` with a valid empty body (JSONL → empty body; for CSV once US2 lands → header-only)**; filter params parsed into the `Filter` passed to the reader; pre-stream `400` for `unsupported_format`, `missing_range`, `invalid_timestamp`, `invalid_range`, `window_too_large` (no body bytes before status) in `internal/auditor/transport/http/export_test.go`
+- [ ] T016 [P] [US1] Add failing system test: start `client-auditor` container, ingest a known set via `POST /v1/events`, `GET .../export?format=jsonl` with a time window + one filter, assert attachment headers + that the downloaded file contains exactly the matching events; **empty-result case (FR-009): a valid in-cap window that matches no events returns `200` with an empty JSONL body (not a `4xx`/`5xx`)**; assert an over-cap window returns `400` in `tests/system/us1_export_filters_test.go` (`//go:build system`)
 
 ### Implementation for User Story 1
 
-- [ ] T017 [US1] Implement `ExportHandler.HandleExport`: `ParseFormat` → `ParseFilter(r.URL.Query(), maxWindow)` → on error write JSON `400` (pre-stream); else set `Content-Type` + `Content-Disposition: attachment; filename="audit-export.<ext>"`, write `200`, then `reader.Read(ctx, filter, yield)` driving `encoder.WriteHeader`/`WriteEvent`/`Flush`; JSONL path fully wired, CSV branch returns `unsupported_format` **temporarily** (completed in US2) in `internal/auditor/transport/http/export.go` (depends on T015)
+- [ ] T017 [US1] Implement `ExportHandler.HandleExport`: `ParseFormat` → `ParseFilter(r.URL.Query(), maxWindow)` → on error write JSON `400` (pre-stream); else set `Content-Type` + `Content-Disposition: attachment; filename="audit-export.<ext>"`, write `200`, then `reader.Read(ctx, filter, yield)` driving `encoder.WriteHeader`/`WriteEvent`/`Flush`; JSONL path fully wired, CSV branch returns `unsupported_format` **temporarily** (completed in US2 by T023) in `internal/auditor/transport/http/export.go` (depends on T015). **NOTE (X1): this interim state contradicts FR-003 (which requires both CSV and JSONL); it is intentional and bounded — the route MUST NOT be exposed in a released build until US2 lands. See the Notes section and `plan.md` → Delivery & Consistency Notes.**
 - [ ] T018 [US1] Add JSON error helpers for export (`unsupported_format`/`missing_range`/`invalid_timestamp`/`invalid_range`/`window_too_large` → 400; `service_unavailable` → 503) reusing `errorResponse` in `internal/auditor/transport/http/response.go` (depends on T017)
-- [ ] T019 [US1] Add structured logs (`audit.export.started`/`completed`/`rejected`/`read_error`/`bad_line_skipped`) and OTel metrics (`audit_export_requests_total{format,outcome}`, `audit_export_rows_total{format}`, `audit_export_duration_seconds{format}`) in `internal/auditor/transport/http/export.go` (metric registration) (depends on T017)
+- [ ] T019a [US1] Add structured logs (`audit.export.started`/`completed`/`rejected`/`read_error`/`bad_line_skipped`) with the documented fields (format, parsed window, filter summary, request id; rows/bytes/duration on completion; reason on rejection; file+line on read error) in `internal/auditor/transport/http/export.go` (depends on T017)
+- [ ] T019b [US1] Register and emit the named OTel metrics `audit_export_requests_total{format,outcome}` (outcome ∈ accepted/rejected/error), `audit_export_rows_total{format}`, and `audit_export_duration_seconds{format}` (histogram) in `internal/auditor/transport/http/export.go` (metric registration + increments) (depends on T017)
 
 **Checkpoint**: US1 fully functional — filtered JSONL export downloads with correct headers; window cap + bad requests rejected pre-stream; logs + metrics emitted. All US1 unit + system tests pass.
 
@@ -103,7 +104,7 @@ in order with safe escaping; the JSONL is a 1:1 lossless match of the stored rec
 
 - [ ] T022 [US2] Implement `csvEncoder` using `encoding/csv` (header + per-event row per the FR-126 mapping in `data-model.md`; `;`-joined roles; `json.Marshal` metadata cell; RFC3339Nano timestamp) in `internal/auditor/export/csv.go` (depends on T020, T010)
 - [ ] T023 [US2] Wire the `csv` case in `ExportHandler.HandleExport`'s encoder selection (replace the temporary `unsupported_format` stub from T017) in `internal/auditor/transport/http/export.go` (depends on T022, T017)
-- [ ] T024 [P] [US2] Add failing→passing system test: ingest events including values with commas/quotes/newlines + roles + metadata; export the same window as `csv` and `jsonl`; assert CSV columns/order + that escaped special chars re-parse correctly, and that JSONL lines are byte-identical to the on-disk records (lossless) in `tests/system/us2_export_formats_test.go` (`//go:build system`)
+- [ ] T024 [P] [US2] Add failing→passing system test: ingest events including values with commas/quotes/newlines + roles + metadata; export the same window as `csv` and `jsonl`; assert CSV columns/order + that escaped special chars re-parse correctly, and that JSONL lines are byte-identical to the on-disk records (lossless). **True round-trip (SC-003): re-parse the exported JSONL back through the auditor's record decoder (`pkg/audit` JSON decode) and assert the decoded `audit.Event` records equal the originals (lossless beyond byte-equality).** **Empty-window case (FR-009): export an in-cap window matching no events and assert `csv` → header-only (single header row, zero data rows) and `jsonl` → empty body, both `200`.** In `tests/system/us2_export_formats_test.go` (`//go:build system`)
 
 **Checkpoint**: Both formats work and are shape-correct; CSV escaping is safe; JSONL is lossless. US1 + US2 pass independently.
 
@@ -124,7 +125,7 @@ computed and peak memory does not scale with the match count.
 ### Implementation for User Story 3
 
 - [ ] T027 [US3] Wrap the `http.ResponseWriter` to `Flush()` after each event (JSONL) / per row + small cadence (CSV) via `http.Flusher`, degrading gracefully when `Flusher` is unsupported, in `internal/auditor/transport/http/export.go` (depends on T025)
-- [ ] T028 [US3] Verify `FileReader` keeps a constant working set (one event + fixed I/O buffer; no growing slice/buffer) and document the bounded-memory contract in `internal/auditor/query/reader.go` (depends on T026)
+- [ ] T028 [P] [US3] Add an allocation benchmark `BenchmarkFileReader_Read` (run with `-benchmem`) in `internal/auditor/query/reader_test.go` that proves a bounded working set: scan synthetic stores of two very different sizes (e.g. 1k vs 50k events), drain via a no-op `yield`, and assert `allocs/op` and `B/op` stay within a fixed bound and do **not** scale with event count; document the resulting bounded-memory contract in `internal/auditor/query/reader.go` (depends on T009)
 
 **Checkpoint**: Streaming verified incremental + bounded; all three P1 stories pass independently.
 
@@ -150,12 +151,15 @@ computed and peak memory does not scale with the match count.
   - **US2 (P1)**: depends on Foundational + US1's `HandleExport` (T017) because T023 replaces US1's
     temporary CSV stub. US2's encoder work (T020/T022) is independent of US1.
   - **US3 (P1)**: depends on Foundational + US1's `HandleExport` (T017) for the flush wrapping (T027).
+    T028 (reader allocation benchmark) depends only on Foundational T009 (the reader impl), **not** on
+    T017/T026, so it can run independently of the handler chain.
 - **Polish (Phase 6)**: depends on all desired stories complete.
 
 ### Critical path
 
-T001 → (T002–T006 tests) → (T007–T011 impl) → T012 → T013 → T014 → T015/T016 → T017 → T018/T019
-→ T020/T021 → T022 → T023 → T024 → T025/T026 → T027 → T028 → T032.
+T001 → (T002–T006 tests) → (T007–T011 impl) → T012 → T013 → T014 → T015/T016 → T017 → T018/T019a/T019b
+→ T020/T021 → T022 → T023 → T024 → T025/T026 → T027 → T032. (T028 branches off T009 — the reader
+impl — and can land any time after it; it is independent of the T017→T027 handler chain.)
 
 ### Within each user story
 
@@ -173,7 +177,8 @@ T001 → (T002–T006 tests) → (T007–T011 impl) → T012 → T013 → T014 �
   independent.
 - **US1 tests** T015 (export_test.go) and T016 (system test) are different files → parallel.
 - **US2**: T020 (csv_test.go) and T024 (system test) are parallel; T021/T023 touch shared files.
-- **US3**: T025 (export_test.go) and T026 (system test) are parallel.
+- **US3**: T025 (export_test.go) and T026 (system test) are parallel; T028 (reader_test.go
+  benchmark) depends only on T009 and runs in parallel with the US3 handler work.
 - **Polish**: T029, T030, T031 are parallel; T032 runs last.
 
 ### Parallel example: Foundational tests
@@ -212,8 +217,12 @@ Task: "T006 jsonl_test.go — raw passthrough/empty/header no-op"
 - `[P]` = different files, no incomplete-task dependency.
 - The JSONL encoder is foundational (raw passthrough, the lossless format the reader naturally
   produces); the CSV encoder is the substance of US2.
-- US1 temporarily returns `unsupported_format` for `format=csv`; US2 (T023) completes it. This is an
-  intentional incremental-delivery state, not a permanent gap.
+- **US1 + US2 must ship together; route gated until both land (X1)**: US1 (T017) temporarily
+  returns `unsupported_format` for `format=csv`; US2 (T023) completes the CSV path. This interim
+  state **contradicts FR-003** (both CSV and JSONL required) and is intentional but **bounded**:
+  the `GET /v1/events/export` route MUST NOT be exposed in a released build until US2 lands. FR-003
+  is satisfied only at the US1+US2 boundary — no release advertises the route with CSV stubbed out.
+  See `spec.md` → Clarifications 2026-06-21 and `plan.md` → Delivery & Consistency Notes.
 - Constitution gate (§I): every unit test is written before its implementation; each P1 story has a
   Testcontainers system test (`tests/system/us{1,2,3}_export_*_test.go`).
 - No new external Go dependencies; reuses `internal/testutil/auditorcontainer` for system tests.
