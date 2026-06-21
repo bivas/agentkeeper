@@ -132,11 +132,11 @@
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
-- [ ] T031 [P] Create `web/dashboard/CONTRIBUTING-styling.md` per `contracts/styling-convention.md` — Mantine-for-components / Tailwind-for-layout-only rule + preflight-disabled + Mantine-theme-as-source-of-truth notes (FR-013/FR-024; AC-SC1/2).
-- [ ] T032 [P] Add `web/dashboard/README.md` — prerequisites (Node 22 + npm), the eight scripts, project layout, and a link to `CONTRIBUTING-styling.md` (supports SC-001 "a new contributor can clone, install, and run").
-- [ ] T033 Run `npm run test:coverage` and confirm coverage is emitted (v8) with the scaffold suites passing.
-- [ ] T034 Execute `quickstart.md` end-to-end (§1–§6) and confirm every step matches expectations (SC-001…SC-005).
-- [ ] T035 Run the full Validation Gate (below) and confirm all seven items pass before marking the feature complete.
+- [X] T031 [P] Create `web/dashboard/CONTRIBUTING-styling.md` per `contracts/styling-convention.md` — Mantine-for-components / Tailwind-for-layout-only rule + preflight-disabled + Mantine-theme-as-source-of-truth notes (FR-013/FR-024; AC-SC1/2).
+- [X] T032 [P] Add `web/dashboard/README.md` — prerequisites (Node 22 + npm), the eight scripts, project layout, and a link to `CONTRIBUTING-styling.md` (supports SC-001 "a new contributor can clone, install, and run").
+- [X] T033 Run `npm run test:coverage` and confirm coverage is emitted (v8) with the scaffold suites passing.
+- [X] T034 Execute `quickstart.md` end-to-end (§1–§6) and confirm every step matches expectations (SC-001…SC-005).
+- [X] T035 Run the full Validation Gate (below) and confirm all seven items pass before marking the feature complete.
 
 ---
 
