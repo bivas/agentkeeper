@@ -35,10 +35,10 @@ tests in `tests/system/`. Paths below are repo-relative.
 **Purpose**: Confirm the toolchain and create the new source files this feature adds. No new
 external dependencies are introduced (go.mod/go.sum stay unchanged — see plan.md).
 
-- [ ] T001 Verify Go 1.26 toolchain and that no new modules are required (`go build ./...` compiles; `go.mod` unchanged) from repo root.
-- [ ] T002 [P] Create empty `pkg/audit/query.go` and `pkg/audit/query_test.go` package files (package `audit`).
-- [ ] T003 [P] Create empty `pkg/audit/filescan.go` and `pkg/audit/filescan_test.go` package files (package `audit`).
-- [ ] T004 [P] Create empty `internal/auditor/transport/http/query_handler.go` and `internal/auditor/transport/http/query_handler_test.go` (package `http`).
+- [X] T001 Verify Go 1.26 toolchain and that no new modules are required (`go build ./...` compiles; `go.mod` unchanged) from repo root.
+- [X] T002 [P] Create empty `pkg/audit/query.go` and `pkg/audit/query_test.go` package files (package `audit`).
+- [X] T003 [P] Create empty `pkg/audit/filescan.go` and `pkg/audit/filescan_test.go` package files (package `audit`).
+- [X] T004 [P] Create empty `internal/auditor/transport/http/query_handler.go` and `internal/auditor/transport/http/query_handler_test.go` (package `http`).
 
 **Checkpoint**: New files exist and the module still builds.
 
