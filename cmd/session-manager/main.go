@@ -160,7 +160,7 @@ func runServer(configPath string) error {
 
 	handler := transporthttp.NewHandler(sessionSvc, credSvc, apiKeySvc, logger)
 	healthHandler := transporthttp.NewHealthHandler(pool, cfg.Cache.Enabled)
-	router := transporthttp.NewRouter(handler, healthHandler, logger)
+	router := transporthttp.NewRouter(handler, healthHandler, logger, cfg.Operator.NameHeader, cfg.Operator.EmailHeader)
 
 	srv := &http.Server{
 		Addr:         cfg.Server.Address,

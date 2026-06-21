@@ -44,36 +44,36 @@ name-mapping, per-service config, and the extraction middleware + wiring.
 
 ### `pkg/operator` (shared attribution seam — research R1/R4/R5)
 
-- [ ] T003 [P] Write unit tests in `pkg/operator/identity_test.go`: `WithIdentity`/`FromContext` round-trip; `FromContext` on empty ctx returns `false`; `Attribution()` cases — (a) name+email → `operator`/id=name/name=name, (b) name only → operator, (c) email only → operator/id=email/name="", (d) both blank or whitespace → `system`/id=`system`/name="". (Tests MUST fail first.)
-- [ ] T004 Implement `pkg/operator/identity.go`: `Identity{Name,Email}` value type, unexported context key, `WithIdentity(ctx,Identity) context.Context`, `FromContext(ctx) (Identity,bool)`, and `Attribution() (actorType, actorID, actorName string)` reusing `audit.ActorTypeOperator`/`ActorTypeSystem` semantics (trim before presence check). Make T003 pass.
+- [X] T003 [P] Write unit tests in `pkg/operator/identity_test.go`: `WithIdentity`/`FromContext` round-trip; `FromContext` on empty ctx returns `false`; `Attribution()` cases — (a) name+email → `operator`/id=name/name=name, (b) name only → operator, (c) email only → operator/id=email/name="", (d) both blank or whitespace → `system`/id=`system`/name="". (Tests MUST fail first.)
+- [X] T004 Implement `pkg/operator/identity.go`: `Identity{Name,Email}` value type, unexported context key, `WithIdentity(ctx,Identity) context.Context`, `FromContext(ctx) (Identity,bool)`, and `Attribution() (actorType, actorID, actorName string)` reusing `audit.ActorTypeOperator`/`ActorTypeSystem` semantics (trim before presence check). Make T003 pass.
 
 ### Domain command field (FR-005)
 
-- [ ] T005 [P] Add `ActorName string` field to `AuditEvent` in `internal/admin/domain/service.go`.
-- [ ] T006 [P] Add `ActorName string` field to `AuditEvent` in `internal/session/domain/service.go`.
+- [X] T005 [P] Add `ActorName string` field to `AuditEvent` in `internal/admin/domain/service.go`.
+- [X] T006 [P] Add `ActorName string` field to `AuditEvent` in `internal/session/domain/service.go`.
 
 ### Emitter name-mapping (FR-005)
 
-- [ ] T007 [P] Extend `internal/admin/service/audit_emitter_test.go`: assert `evt.ActorName` is mapped to `audit.Actor.Name` (operator → name set; system → empty). (Fail first.)
-- [ ] T008 [P] Extend `internal/session/service/audit_emitter_test.go`: same assertion for the session emitter. (Fail first.)
-- [ ] T009 Map `Name: evt.ActorName` into `audit.Actor` in `internal/admin/service/audit_emitter.go`. Make T007 pass.
-- [ ] T010 Map `Name: evt.ActorName` into `audit.Actor` in `internal/session/service/audit_emitter.go`. Make T008 pass.
+- [X] T007 [P] Extend `internal/admin/service/audit_emitter_test.go`: assert `evt.ActorName` is mapped to `audit.Actor.Name` (operator → name set; system → empty). (Fail first.)
+- [X] T008 [P] Extend `internal/session/service/audit_emitter_test.go`: same assertion for the session emitter. (Fail first.)
+- [X] T009 Map `Name: evt.ActorName` into `audit.Actor` in `internal/admin/service/audit_emitter.go`. Make T007 pass.
+- [X] T010 Map `Name: evt.ActorName` into `audit.Actor` in `internal/session/service/audit_emitter.go`. Make T008 pass.
 
 ### Per-service config (FR-002 — research R3)
 
-- [ ] T011 [P] Extend `cmd/client-admin/config_test.go`: assert `operator.name_header`/`operator.email_header` defaults and env overrides (`AGENTKEEPER_OPERATOR_NAME_HEADER`/`_EMAIL_HEADER`). (Fail first.)
-- [ ] T012 [P] Extend `cmd/session-manager/config_test.go`: same assertions. (Fail first.)
-- [ ] T013 Add `OperatorConfig{NameHeader,EmailHeader}` + `Operator` field (`mapstructure:"operator"`) on `AppConfig` + defaults in `cmd/client-admin/config.go`. Make T011 pass.
-- [ ] T014 Add `OperatorConfig{NameHeader,EmailHeader}` + `Operator` field (`mapstructure:"operator"`) on `AppConfig` + defaults in `cmd/session-manager/config.go`. Make T012 pass.
+- [X] T011 [P] Extend `cmd/client-admin/config_test.go`: assert `operator.name_header`/`operator.email_header` defaults and env overrides (`AGENTKEEPER_OPERATOR_NAME_HEADER`/`_EMAIL_HEADER`). (Fail first.)
+- [X] T012 [P] Extend `cmd/session-manager/config_test.go`: same assertions. (Fail first.)
+- [X] T013 Add `OperatorConfig{NameHeader,EmailHeader}` + `Operator` field (`mapstructure:"operator"`) on `AppConfig` + defaults in `cmd/client-admin/config.go`. Make T011 pass.
+- [X] T014 Add `OperatorConfig{NameHeader,EmailHeader}` + `Operator` field (`mapstructure:"operator"`) on `AppConfig` + defaults in `cmd/session-manager/config.go`. Make T012 pass.
 
 ### Extraction middleware + wiring (FR-001/FR-008 — research R5/R8)
 
-- [ ] T015 [P] Extend `internal/admin/transport/http/middleware_test.go`: `OperatorIdentity` stores identity when a header is present; treats blank/whitespace as absent; treats non-printable/>128B values as absent; case-insensitive header name. (Fail first.)
-- [ ] T016 [P] Extend `internal/session/transport/http/middleware_test.go`: same cases. (Fail first.)
-- [ ] T017 Implement `OperatorIdentity(nameHeader, emailHeader string) func(http.Handler) http.Handler` in `internal/admin/transport/http/middleware.go` (bounded-value guard; `operator.WithIdentity`; add `operator_present`/`operator_name` to the request log). Make T015 pass.
-- [ ] T018 Implement the same `OperatorIdentity` middleware in `internal/session/transport/http/middleware.go`. Make T016 pass.
-- [ ] T019 Thread header config into `internal/admin/transport/http/routes.go` `NewRouter` and register `OperatorIdentity` after `RequestID`; update `cmd/client-admin/main.go` to pass `cfg.Operator`.
-- [ ] T020 Thread header config into `internal/session/transport/http/routes.go` `NewRouter` and register `OperatorIdentity` after `RequestID`; update `cmd/session-manager/main.go` to pass `cfg.Operator`.
+- [X] T015 [P] Extend `internal/admin/transport/http/middleware_test.go`: `OperatorIdentity` stores identity when a header is present; treats blank/whitespace as absent; treats non-printable/>128B values as absent; case-insensitive header name. (Fail first.)
+- [X] T016 [P] Extend `internal/session/transport/http/middleware_test.go`: same cases. (Fail first.)
+- [X] T017 Implement `OperatorIdentity(nameHeader, emailHeader string) func(http.Handler) http.Handler` in `internal/admin/transport/http/middleware.go` (bounded-value guard; `operator.WithIdentity`; add `operator_present`/`operator_name` to the request log). Make T015 pass.
+- [X] T018 Implement the same `OperatorIdentity` middleware in `internal/session/transport/http/middleware.go`. Make T016 pass.
+- [X] T019 Thread header config into `internal/admin/transport/http/routes.go` `NewRouter` and register `OperatorIdentity` after `RequestID`; update `cmd/client-admin/main.go` to pass `cfg.Operator`.
+- [X] T020 Thread header config into `internal/session/transport/http/routes.go` `NewRouter` and register `OperatorIdentity` after `RequestID`; update `cmd/session-manager/main.go` to pass `cfg.Operator`.
 
 **Checkpoint**: shared mechanism compiles and is unit-tested; user stories can begin.
 

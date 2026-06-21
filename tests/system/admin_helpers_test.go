@@ -93,7 +93,7 @@ func setupAdminTestEnv(t *testing.T) *adminTestEnv {
 	require.NoError(t, err)
 
 	handler := transporthttp.NewHandler(clientSvc, roleSvc, authzSvc, pool, logger)
-	router := transporthttp.NewRouter(handler, logger)
+	router := transporthttp.NewRouter(handler, logger, "", "")
 
 	srv := httptest.NewServer(router)
 	t.Cleanup(srv.Close)

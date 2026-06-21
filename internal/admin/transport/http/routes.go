@@ -10,7 +10,7 @@ import (
 )
 
 // NewRouter builds a chi.Router with all client-admin routes and middleware.
-func NewRouter(handler *Handler, logger *zap.Logger) chi.Router {
+func NewRouter(handler *Handler, logger *zap.Logger, operatorNameHeader, operatorEmailHeader string) chi.Router {
 	SetResponseLogger(logger)
 
 	r := chi.NewRouter()
@@ -20,6 +20,7 @@ func NewRouter(handler *Handler, logger *zap.Logger) chi.Router {
 	})
 	r.Use(middleware.RealIP)
 	r.Use(RequestID)
+	r.Use(OperatorIdentity(operatorNameHeader, operatorEmailHeader))
 	r.Use(PanicRecovery(logger))
 	r.Use(RequestLogging(logger))
 

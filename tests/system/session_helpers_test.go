@@ -109,7 +109,7 @@ func setupSessionTestEnv(t *testing.T) *sessionTestEnv {
 	credSvc := service.NewCredentialService(credRepo)
 	handler := transporthttp.NewHandler(sessionSvc, credSvc, nil, logger)
 	healthHandler := transporthttp.NewHealthHandler(pool, false)
-	router := transporthttp.NewRouter(handler, healthHandler, logger)
+	router := transporthttp.NewRouter(handler, healthHandler, logger, "", "")
 
 	srv := httptest.NewServer(router)
 	t.Cleanup(srv.Close)
@@ -189,7 +189,7 @@ func setupSessionTestEnvWithShortTTL(t *testing.T, ttl time.Duration) *sessionTe
 	credSvc := service.NewCredentialService(credRepo)
 	handler := transporthttp.NewHandler(sessionSvc, credSvc, nil, logger)
 	healthHandler := transporthttp.NewHealthHandler(pool, false)
-	router := transporthttp.NewRouter(handler, healthHandler, logger)
+	router := transporthttp.NewRouter(handler, healthHandler, logger, "", "")
 
 	srv := httptest.NewServer(router)
 	t.Cleanup(srv.Close)
@@ -271,7 +271,7 @@ func setupSessionTestEnvWithCache(t *testing.T) *sessionTestEnv {
 	credSvc := service.NewCredentialService(credRepo)
 	handler := transporthttp.NewHandler(sessionSvc, credSvc, nil, logger)
 	healthHandler := transporthttp.NewHealthHandler(pool, true)
-	router := transporthttp.NewRouter(handler, healthHandler, logger)
+	router := transporthttp.NewRouter(handler, healthHandler, logger, "", "")
 
 	srv := httptest.NewServer(router)
 	t.Cleanup(srv.Close)
@@ -356,7 +356,7 @@ func setupSessionTestEnvWithTypedNilCache(t *testing.T) *sessionTestEnv {
 	credSvc := service.NewCredentialService(credRepo)
 	handler := transporthttp.NewHandler(sessionSvc, credSvc, nil, logger)
 	healthHandler := transporthttp.NewHealthHandler(pool, false)
-	router := transporthttp.NewRouter(handler, healthHandler, logger)
+	router := transporthttp.NewRouter(handler, healthHandler, logger, "", "")
 
 	srv := httptest.NewServer(router)
 	t.Cleanup(srv.Close)
@@ -590,7 +590,7 @@ func setupSessionTestEnvWithValidationAudit(t *testing.T) *sessionTestEnv {
 	credSvc := service.NewCredentialService(credRepo)
 	handler := transporthttp.NewHandler(sessionSvc, credSvc, nil, logger)
 	healthHandler := transporthttp.NewHealthHandler(pool, false)
-	router := transporthttp.NewRouter(handler, healthHandler, logger)
+	router := transporthttp.NewRouter(handler, healthHandler, logger, "", "")
 
 	srv := httptest.NewServer(router)
 	t.Cleanup(srv.Close)
