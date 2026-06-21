@@ -97,6 +97,11 @@ func (r *ClientRepository) GetProfile(ctx context.Context, id uuid.UUID) (*domai
 	}, nil
 }
 
+// List returns a paginated list of client profiles matching the query.
+func (r *ClientRepository) List(ctx context.Context, q domain.ListClientsQuery) (*domain.ClientPage, error) {
+	return nil, fmt.Errorf("List: %w", domain.ErrInfrastructure)
+}
+
 // Delete performs a soft-delete by locking the client row, setting status to
 // "deleted", and purging associated path_rules and client_roles in a single
 // transaction. The SELECT FOR UPDATE serializes with concurrent Grant/Assign

@@ -102,6 +102,11 @@ func (h *Handler) CreateClient(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// ListClients handles GET /v1/clients.
+func (h *Handler) ListClients(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetClient handles GET /v1/clients/{clientId}.
 func (h *Handler) GetClient(w http.ResponseWriter, r *http.Request) {
 	id, err := parseUUID(chi.URLParam(r, "clientId"))

@@ -11,6 +11,7 @@ import (
 type mockClientService struct {
 	createFn     func(ctx context.Context, req domain.CreateClientRequest) (*domain.Client, error)
 	getFn        func(ctx context.Context, id uuid.UUID) (*domain.ClientProfile, error)
+	ListFunc     func(ctx context.Context, q domain.ListClientsQuery) (*domain.ClientPage, error)
 	deleteFn     func(ctx context.Context, id uuid.UUID) error
 	assignRoleFn func(ctx context.Context, clientID, roleID uuid.UUID, assignedBy string) error
 	revokeRoleFn func(ctx context.Context, clientID, roleID uuid.UUID) error
@@ -30,6 +31,13 @@ func (m *mockClientService) Get(ctx context.Context, id uuid.UUID) (*domain.Clie
 		return m.getFn(ctx, id)
 	}
 	return nil, domain.ErrNotFound
+}
+
+func (m *mockClientService) List(ctx context.Context, q domain.ListClientsQuery) (*domain.ClientPage, error) {
+	if m.ListFunc != nil {
+		return m.ListFunc(ctx, q)
+	}
+	return nil, nil
 }
 
 func (m *mockClientService) Delete(ctx context.Context, id uuid.UUID) error {

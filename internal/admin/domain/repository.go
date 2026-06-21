@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -14,11 +15,33 @@ type ClientProfile struct {
 	PathRules []PathRule
 }
 
+// ListClientsQuery carries validated pagination and filter parameters for listing clients.
+type ListClientsQuery struct {
+	PageSize  int
+	Cursor    *ClientCursor
+	Offset    *int
+	Statuses  []ClientStatus
+	NameQuery string
+}
+
+// ClientCursor is an opaque ordering position for keyset pagination.
+type ClientCursor struct {
+	CreatedAt time.Time
+	ID        uuid.UUID
+}
+
+// ClientPage is a paginated result of client profiles.
+type ClientPage struct {
+	Clients    []ClientProfile
+	NextCursor *ClientCursor
+}
+
 // ClientRepository defines persistence operations for Client entities.
 type ClientRepository interface {
 	Create(ctx context.Context, client *Client) error
 	GetByID(ctx context.Context, id uuid.UUID) (*Client, error)
 	GetProfile(ctx context.Context, id uuid.UUID) (*ClientProfile, error)
+	List(ctx context.Context, q ListClientsQuery) (*ClientPage, error)
 	Delete(ctx context.Context, id uuid.UUID) error
 	IsDisplayNameUnique(ctx context.Context, displayName string) (bool, error)
 }

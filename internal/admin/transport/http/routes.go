@@ -27,6 +27,7 @@ func NewRouter(handler *Handler, logger *zap.Logger) chi.Router {
 
 	r.Route("/v1", func(r chi.Router) {
 		r.Post("/clients", handler.CreateClient)
+		r.Get("/clients", handler.ListClients)
 		r.Get("/clients/{clientId}", handler.GetClient)
 		r.Delete("/clients/{clientId}", handler.DeleteClient)
 

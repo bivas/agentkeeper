@@ -38,12 +38,12 @@ Single Go module (`github.com/bivas/agentkeeper`), `client-admin` layered layout
 
 **⚠️ CRITICAL**: No user story work can begin until this phase is complete.
 
-- [ ] T002 [P] Add keyset index migration `internal/admin/postgres/migrations/002_add_clients_list_index.up.sql` (`CREATE INDEX idx_clients_created_at_id ON clients (created_at, id);`) and `internal/admin/postgres/migrations/002_add_clients_list_index.down.sql` (`DROP INDEX IF EXISTS idx_clients_created_at_id;`).
-- [ ] T003 Add pagination domain value types `ListClientsQuery`, `ClientCursor`, `ClientPage` (per data-model.md) in `internal/admin/domain/repository.go`.
-- [ ] T004 Add `List(ctx context.Context, q ListClientsQuery) (*ClientPage, error)` to the `ClientRepository` interface in `internal/admin/domain/repository.go` and to the `ClientService` interface in `internal/admin/domain/service.go` (depends on T003).
-- [ ] T005 Add compiling stubs (return a not-implemented `domain.ErrInfrastructure`) for `ClientRepository.List` in `internal/admin/postgres/client_repo.go` and a forwarding `clientService.List` (NO audit emission, mirrors `Get`) in `internal/admin/service/client_service.go` (depends on T004).
-- [ ] T006 Add `List` to `mockClientService` in `internal/admin/transport/http/mock_test.go` so the transport test package compiles (depends on T004).
-- [ ] T007 Register route `r.Get("/clients", handler.ListClients)` ABOVE `r.Get("/clients/{clientId}", ...)` in `internal/admin/transport/http/routes.go` and add a `ListClients` handler stub (writes 501/empty) in `internal/admin/transport/http/handler.go` (depends on T004).
+- [X] T002 [P] Add keyset index migration `internal/admin/postgres/migrations/002_add_clients_list_index.up.sql` (`CREATE INDEX idx_clients_created_at_id ON clients (created_at, id);`) and `internal/admin/postgres/migrations/002_add_clients_list_index.down.sql` (`DROP INDEX IF EXISTS idx_clients_created_at_id;`).
+- [X] T003 Add pagination domain value types `ListClientsQuery`, `ClientCursor`, `ClientPage` (per data-model.md) in `internal/admin/domain/repository.go`.
+- [X] T004 Add `List(ctx context.Context, q ListClientsQuery) (*ClientPage, error)` to the `ClientRepository` interface in `internal/admin/domain/repository.go` and to the `ClientService` interface in `internal/admin/domain/service.go` (depends on T003).
+- [X] T005 Add compiling stubs (return a not-implemented `domain.ErrInfrastructure`) for `ClientRepository.List` in `internal/admin/postgres/client_repo.go` and a forwarding `clientService.List` (NO audit emission, mirrors `Get`) in `internal/admin/service/client_service.go` (depends on T004).
+- [X] T006 Add `List` to `mockClientService` in `internal/admin/transport/http/mock_test.go` so the transport test package compiles (depends on T004).
+- [X] T007 Register route `r.Get("/clients", handler.ListClients)` ABOVE `r.Get("/clients/{clientId}", ...)` in `internal/admin/transport/http/routes.go` and add a `ListClients` handler stub (writes 501/empty) in `internal/admin/transport/http/handler.go` (depends on T004).
 
 **Checkpoint**: Package compiles with stubs; per-story TDD can begin (tests can fail meaningfully).
 
