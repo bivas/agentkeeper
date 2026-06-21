@@ -24,8 +24,30 @@ Standalone browser prototype — all files live under `web/dashboard/` (entry pa
 
 **Purpose**: Confirm the existing scaffold and establish the manual verification workflow.
 
-- [ ] T001 Confirm the scaffold + globals/load-order contract by reviewing `web/dashboard/AgentKeeper Console.html`, `web/dashboard/app.jsx`, and `web/dashboard/data.js` against `specs/021-html-prototype/contracts/component-contracts.md` (note the 14 required globals and the script load order).
-- [ ] T002 [P] Establish the local verification workflow per `specs/021-html-prototype/quickstart.md` (serve `web/dashboard/` via `python3 -m http.server 8080`) and capture the baseline state: opening the entry page currently 404s on the missing `.jsx` files (this is the pre-implementation failing baseline).
+- [X] T001 Confirm the scaffold + globals/load-order contract by reviewing `web/dashboard/AgentKeeper Console.html`, `web/dashboard/app.jsx`, and `web/dashboard/data.js` against `specs/021-html-prototype/contracts/component-contracts.md` (note the 14 required globals and the script load order).
+
+  **Findings (2026-06-21)** — scaffold matches contract; globals not yet implemented on disk.
+
+  | Check | Result |
+  |---|---|
+  | Script load order in `AgentKeeper Console.html` | **PASS** — matches `component-contracts.md` exactly: CDN (React/ReactDOM/Babel) → `data.js` → `tweaks-panel.jsx` → `components.jsx` → 8× `pages/*.jsx` → `app.jsx` |
+  | `data.js` → `window.AK_DATA` | **PASS** — IIFE assigns `{ ROLES, CLIENTS, PROVIDERS, ENVIRONMENTS, PATH_RULES, SESSIONS, API_KEYS, SECRETS, AUDIT, trailFor }` |
+  | Router contract in `app.jsx` | **PASS** — `route` shape `{ page, clientId?, tab?, correlationId?, targetId? }`; `goto(page, extra)` merges into route; `pageLabel(page)` maps ids → labels |
+  | Sidebar nav → page ids | **PASS** — 8 items route to: `overview`, `clients`, `sessions`, `environments`, `roles`, `secrets`, `provider`, `audit` (no dead-end ids) |
+  | 14 required globals referenced by `app.jsx` | **DOCUMENTED** — `/* global … */` header lists exactly 14 names (excluding React/ReactDOM): `I`, 8 page components (`OverviewPage` … `AuditPage`), 6 tweak globals (`useTweaks`, `TweaksPanel`, `TweakSection`, `TweakRadio`, `TweakColor`, `TweakToggle`). `SystemHealth` is also referenced in JSX (from `components.jsx`) but is not in the 14-count header. |
+  | On-disk scaffold files present | **PARTIAL** — only `AgentKeeper Console.html`, `app.jsx`, `data.js`, `styles.css` exist; all 10 `.jsx` script targets are absent (Phase 2+) |
+
+- [X] T002 [P] Establish the local verification workflow per `specs/021-html-prototype/quickstart.md` (serve `web/dashboard/` via `python3 -m http.server 8080`) and capture the baseline state: opening the entry page currently 404s on the missing `.jsx` files (this is the pre-implementation failing baseline).
+
+  **Findings (2026-06-21)** — verification workflow established; baseline confirms expected pre-implementation failures.
+
+  | Step | Result |
+  |---|---|
+  | Serve command | `cd web/dashboard && python3 -m http.server 8080` — **works** (server responds on `localhost:8080`) |
+  | Entry URL | `http://localhost:8080/AgentKeeper%20Console.html` → **200** |
+  | Existing assets | `data.js`, `styles.css`, `app.jsx` → **200** |
+  | Missing `.jsx` files (10) | **404** each — `tweaks-panel.jsx`, `components.jsx`, `pages/{overview,clients,sessions,environments,roles,secrets,provider,audit}.jsx` |
+  | Baseline interpretation | **Expected FAIL** — page cannot mount until Phase 2 creates shared globals and later phases add page files; Network tab will show 10× 404 on `<script src>` before any `ReferenceError` from missing globals |
 
 ---
 
