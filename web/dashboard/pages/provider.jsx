@@ -20,7 +20,7 @@ function ProviderPage({ goto }) {
         </div>
       </div>
 
-      <div className="col" style={{ gap: 16 }}>
+      <div className="card-stack">
         {providers.map((p) => (
           <div key={p.id} className="card">
             <div className="card-head">

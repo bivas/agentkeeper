@@ -24,23 +24,23 @@ function OverviewPage({ goto }) {
         </div>
       </div>
 
-      <div className="stats" style={{ marginBottom: 20 }}>
-        <div className="stat" style={{ cursor: "pointer" }} onClick={() => goto("clients")}>
+      <div className="stats">
+        <div className="stat stat-clickable" onClick={() => goto("clients")}>
           <div className="label">Active clients</div>
           <div className="val">{activeClients}</div>
           <div className="delta">{D.CLIENTS.length} registered total</div>
         </div>
-        <div className="stat" style={{ cursor: "pointer" }} onClick={() => goto("sessions")}>
+        <div className="stat stat-clickable" onClick={() => goto("sessions")}>
           <div className="label">Active sessions</div>
           <div className="val">{activeSessions}</div>
           <div className="delta up">Live token sessions</div>
         </div>
-        <div className="stat" style={{ cursor: "pointer" }} onClick={() => goto("audit")}>
+        <div className="stat stat-clickable" onClick={() => goto("audit")}>
           <div className="label">Audit events</div>
           <div className="val">{auditCount}</div>
           <div className="delta">Recent activity log</div>
         </div>
-        <div className="stat" style={{ cursor: "pointer" }} onClick={() => goto("provider")}>
+        <div className="stat stat-clickable" onClick={() => goto("provider")}>
           <div className="label">Providers</div>
           <div className="val">{providers.length}</div>
           <div className={`delta ${degraded ? "down" : "up"}`}>
@@ -59,10 +59,10 @@ function OverviewPage({ goto }) {
           </div>
           <div className="card-body">
             {D.PROVIDERS.map((p) => (
-              <div key={p.id} className="row" style={{ justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid var(--border)" }}>
+              <div key={p.id} className="health-row">
                 <div>
-                  <div style={{ fontWeight: 500, fontSize: 13 }}>{p.name}</div>
-                  <div className="muted" style={{ fontSize: 11.5 }}>{p.address}</div>
+                  <div className="name">{p.name}</div>
+                  <div className="addr">{p.address}</div>
                 </div>
                 <Badge variant={p.health === "ok" ? "ok" : "warn"} dot>
                   {p.health === "ok" ? "healthy" : "degraded"}
@@ -120,7 +120,9 @@ function OverviewPage({ goto }) {
               <span className="actor">{e.actor.name}</span>
               <span className="action">{e.action}</span>
               <span className="target">{e.target}</span>
-              <Badge variant={e.result === "success" ? "ok" : "danger"}>{e.result}</Badge>
+              <Badge variant={e.result === "success" ? "ok" : "danger"} dot>
+                {e.result}
+              </Badge>
             </div>
           ))}
         </div>

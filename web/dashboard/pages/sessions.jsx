@@ -174,19 +174,7 @@ function SessionsPage({ goto, route }) {
 
                   return (
                     <React.Fragment key={status}>
-                      <div
-                        className="sess-item-row"
-                        style={{
-                          background: "var(--surface)",
-                          cursor: "default",
-                          paddingLeft: 36,
-                          fontWeight: 600,
-                          fontSize: 11,
-                          color: "var(--text-3)",
-                          textTransform: "uppercase",
-                          letterSpacing: "0.06em",
-                        }}
-                      >
+                      <div className="list-subheader">
                         {status} ({group.length})
                       </div>
                       {group.map((session) => (

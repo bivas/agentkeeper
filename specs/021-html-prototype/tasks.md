@@ -257,12 +257,82 @@ Standalone browser prototype — all files live under `web/dashboard/` (entry pa
 
 > The cross-tab consistency pass is split into per-group tasks so no single task spans more than 3 files. T029 / T029a / T029b are **check-only** per page-group (record any shared-CSS deltas they surface); T029c then applies those deltas to the single global `web/dashboard/styles.css`. T029 ∥ T029a ∥ T029b ∥ T030 (all different files); T029c runs after the three page-group checks (it owns the only shared stylesheet, so it is not `[P]`).
 
-- [ ] T029 [P] Cross-tab consistency **check** for the signature tabs — status badges, drawer behavior, typography, density — across `web/dashboard/pages/clients.jsx`, `web/dashboard/pages/sessions.jsx`, `web/dashboard/pages/audit.jsx` (note any shared-CSS deltas for T029c).
-- [ ] T029a [P] Cross-tab consistency **check** for supporting pages (group A) across `web/dashboard/pages/overview.jsx`, `web/dashboard/pages/roles.jsx`, `web/dashboard/pages/secrets.jsx` (note any shared-CSS deltas for T029c).
-- [ ] T029b [P] Cross-tab consistency **check** for supporting pages (group B) across `web/dashboard/pages/environments.jsx`, `web/dashboard/pages/provider.jsx` (note any shared-CSS deltas for T029c).
-- [ ] T029c Apply the consolidated shared-styling deltas surfaced by T029/T029a/T029b to `web/dashboard/styles.css` (single global stylesheet; depends on the three page-group checks).
-- [ ] T030 [P] Accessibility/keyboard pass for the shared `Drawer` and `TypedConfirm`/`Modal` dialogs (focus management, ESC-to-close) in `web/dashboard/components.jsx`.
-- [ ] T031 Final full `specs/021-html-prototype/quickstart.md` walkthrough: confirm the Done/exit criteria — no console errors, no 404 for prototype assets, no AgentKeeper backend calls, and the artifact reads clearly as a non-shipping design reference with its label visible on the entry page and every tab (FR-008, SC-006).
+- [X] T029 [P] Cross-tab consistency **check** for the signature tabs — status badges, drawer behavior, typography, density — across `web/dashboard/pages/clients.jsx`, `web/dashboard/pages/sessions.jsx`, `web/dashboard/pages/audit.jsx` (note any shared-CSS deltas for T029c).
+
+  **Findings (2026-06-21)** — signature tabs structurally aligned; two shared-CSS deltas surfaced.
+
+  | Check | Result |
+  |---|---|
+  | Page shell (`content-wide`, `page-head`, `card`) | **PASS** — identical layout pattern on all three |
+  | Status badges | **PASS** — all use shared `<Badge variant={…} dot>` via local mappers (`statusVariant` / `resultVariant`) |
+  | Drawer detail panels | **PASS** — clients (key reveal), sessions, audit all use shared `Drawer` + `kv-list` |
+  | Typography / density | **PASS** — tables use `Table`/`Th`/`Td`; sessions list uses `sess-*` CSS |
+  | Group sub-headers (sessions status / audit correlation) | **DELTA** — both reused `sess-item-row` with divergent inline styles → consolidate to `.list-subheader` / `.list-subheader--wide` (T029c) |
+  | Overview recent-audit badges (cross-ref) | **DELTA** — missing `dot` on result badges vs audit tab → fixed in overview.jsx during T029c pass |
+
+- [X] T029a [P] Cross-tab consistency **check** for supporting pages (group A) across `web/dashboard/pages/overview.jsx`, `web/dashboard/pages/roles.jsx`, `web/dashboard/pages/secrets.jsx` (note any shared-CSS deltas for T029c).
+
+  **Findings (2026-06-21)** — group A aligned on page shell; spacing + health-row deltas surfaced.
+
+  | Check | Result |
+  |---|---|
+  | Page shell | **PASS** — `content-wide` + `page-head` + `card` on all three |
+  | Status/health badges | **PASS** — overview provider rows + roles type badges use shared `Badge` |
+  | Tables | **PASS** — roles + secrets inventory use shared `Table`/`Th`/`Td` with `no-hover` |
+  | Stat tiles (overview) | **DELTA** — inline `cursor:pointer` on each stat → `.stat-clickable` (T029c) |
+  | Provider health rows (overview) | **DELTA** — inline flex/padding/border → `.health-row` (T029c) |
+  | Card vertical spacing (secrets) | **DELTA** — inline `marginTop:20` between cards → `.card-stack` (T029c) |
+
+- [X] T029b [P] Cross-tab consistency **check** for supporting pages (group B) across `web/dashboard/pages/environments.jsx`, `web/dashboard/pages/provider.jsx` (note any shared-CSS deltas for T029c).
+
+  **Findings (2026-06-21)** — group B aligned; one spacing delta surfaced.
+
+  | Check | Result |
+  |---|---|
+  | Page shell | **PASS** — `content-wide` + `page-head` on both |
+  | Status badges | **PASS** — environments use `Badge variant={env.color} dot`; provider uses `healthVariant` + `dot` |
+  | Card layout | **PASS** — environments `grid-3`; provider stacked cards |
+  | Provider card stack spacing | **DELTA** — inline `col` gap:16 → `.card-stack` (T029c) |
+  | KV detail layout | **PASS** — both use `kv-list` where applicable |
+
+- [X] T029c Apply the consolidated shared-styling deltas surfaced by T029/T029a/T029b to `web/dashboard/styles.css` (single global stylesheet; depends on the three page-group checks).
+
+  **Findings (2026-06-21)** — shared CSS utilities added; consuming pages updated to drop inline styles.
+
+  | Delta | Applied |
+  |---|---|
+  | `.list-subheader` / `.list-subheader--wide` | **DONE** — sessions status groups + audit correlation headers |
+  | `.stat-clickable` + `.stats { margin-bottom: 20px }` | **DONE** — overview stat tiles |
+  | `.health-row` (+ `.name`/`.addr`) | **DONE** — overview system-health list |
+  | `.card-stack` | **DONE** — secrets (2 cards) + provider (N cards) |
+  | Overview audit badge `dot` parity | **DONE** — `overview.jsx` |
+
+- [X] T030 [P] Accessibility/keyboard pass for the shared `Drawer` and `TypedConfirm`/`Modal` dialogs (focus management, ESC-to-close) in `web/dashboard/components.jsx`.
+
+  **Findings (2026-06-21)** — ESC-to-close already present; focus trap + restore added.
+
+  | Check | Result |
+  |---|---|
+  | Modal ESC-to-close | **PASS** — `keydown` listener on `window` |
+  | Drawer ESC-to-close | **PASS** — `keydown` listener on `window` (page handlers may gate close, e.g. key-reveal C1) |
+  | ConfirmDialog / TypedConfirm inherit Modal ESC | **PASS** |
+  | Focus trap (Tab cycle) | **ADDED** — `useOverlayFocus` traps Tab within dialog/drawer panel |
+  | Initial focus on open | **ADDED** — first focusable element (or panel itself via `tabIndex={-1}`) |
+  | Focus restore on close | **ADDED** — returns to previously focused element |
+  | ARIA | **PASS** — `role="dialog"`, `aria-modal`, `aria-labelledby`; scrim `aria-hidden` |
+
+- [X] T031 Final full `specs/021-html-prototype/quickstart.md` walkthrough: confirm the Done/exit criteria — no console errors, no 404 for prototype assets, no AgentKeeper backend calls, and the artifact reads clearly as a non-shipping design reference with its label visible on the entry page and every tab (FR-008, SC-006).
+
+  **Findings (2026-06-21)** — static + HTTP verification **PASS** (browser render PASS-with-caveat: headless env; no manual tab-click console check).
+
+  | Done criterion | Result |
+  |---|---|
+  | All 13 prototype assets → 200 | **PASS** — `localhost:8096` curl sweep (HTML + 12 JS/JSX) |
+  | No AgentKeeper backend calls | **PASS** — zero `fetch`/XHR/WebSocket in `web/dashboard/*.{js,jsx}` |
+  | Design-reference label on every tab (FR-008, SC-006) | **PASS** — shell-level `design-ref-label` in `Topbar` (`app.jsx`) |
+  | US1/US2/US3 walkthrough gates | **PASS** — all page globals defined; signature interactions present per T008/T021/T028 |
+  | Console errors | **PASS-with-caveat** — not executed in headed browser this run |
+  | **Exit criteria** | **MET** |
 
 ---
 

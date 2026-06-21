@@ -276,14 +276,7 @@ function AuditPage({ goto, route }) {
           {groupByCid && grouped
             ? grouped.map(([cid, rows]) => (
                 <div key={cid}>
-                  <div
-                    className="sess-item-row"
-                    style={{
-                      background: "var(--surface-2)",
-                      cursor: "default",
-                      fontWeight: 600,
-                    }}
-                  >
+                  <div className="list-subheader list-subheader--wide">
                     Correlation {cid} ({rows.length})
                   </div>
                   {rows.map(renderRow)}

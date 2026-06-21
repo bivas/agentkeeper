@@ -335,9 +335,35 @@ body {
 .card-body { padding: 14px; }
 .card-body.tight { padding: 0; }
 
+.card-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+
+.health-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+.health-row:last-child { border-bottom: 0; }
+.health-row .name { font-weight: 500; font-size: 13px; }
+.health-row .addr { font-size: 11.5px; color: var(--text-2); }
+
 /* Stat tiles */
 .stats {
   display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--gap);
+  margin-bottom: 20px;
+}
+.stat-clickable {
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+.stat-clickable:hover {
+  background: var(--surface-2);
+  border-color: var(--border-strong);
 }
 .stat {
   background: var(--surface);
@@ -652,6 +678,25 @@ code, .code {
 .sess-item-row .sess-expires { min-width: 120px; }
 .sess-item-row .sess-source { flex: 1; color: var(--text-3); font-family: var(--font-mono); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sess-item-row .sess-actions { flex-shrink: 0; display: flex; gap: 6px; margin-left: auto; }
+
+.list-subheader {
+  padding: 8px 14px 8px 36px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  cursor: default;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.list-subheader--wide {
+  padding-left: 14px;
+  background: var(--surface-2);
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 12.5px;
+}
 
 /* Sessions table header */
 .sess-table-header {

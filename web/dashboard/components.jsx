@@ -1,5 +1,49 @@
 /* global React */
-const { useState, useEffect } = React;
+const { useState, useEffect, useRef } = React;
+
+const FOCUSABLE =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function useOverlayFocus(containerRef, open) {
+  const prevFocusRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    prevFocusRef.current = document.activeElement;
+    const root = containerRef.current;
+    if (!root) return undefined;
+
+    const raf = requestAnimationFrame(() => {
+      const nodes = root.querySelectorAll(FOCUSABLE);
+      const first = nodes[0];
+      if (first) first.focus();
+      else root.focus();
+    });
+
+    const onKeyDown = (e) => {
+      if (e.key !== "Tab") return;
+      const nodes = Array.from(root.querySelectorAll(FOCUSABLE));
+      if (!nodes.length) return;
+      const first = nodes[0];
+      const last = nodes[nodes.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    root.addEventListener("keydown", onKeyDown);
+    return () => {
+      cancelAnimationFrame(raf);
+      root.removeEventListener("keydown", onKeyDown);
+      const prev = prevFocusRef.current;
+      if (prev && typeof prev.focus === "function") prev.focus();
+    };
+  }, [open, containerRef]);
+}
 
 function svgIcon(children, viewBox = "0 0 16 16") {
   return (
@@ -78,6 +122,9 @@ function Td({ children, className = "", ...rest }) {
 }
 
 function Modal({ open, onClose, title, subtitle, children, footer }) {
+  const dialogRef = useRef(null);
+  useOverlayFocus(dialogRef, open);
+
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e) => {
@@ -96,7 +143,14 @@ function Modal({ open, onClose, title, subtitle, children, footer }) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div
+        ref={dialogRef}
+        className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-title"
+        tabIndex={-1}
+      >
         <div className="modal-head">
           <div>
             <h2 id="modal-title">{title}</h2>
@@ -207,6 +261,9 @@ function TypedConfirm({
 }
 
 function Drawer({ open, onClose, title, children, footer }) {
+  const panelRef = useRef(null);
+  useOverlayFocus(panelRef, open);
+
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e) => {
@@ -220,8 +277,15 @@ function Drawer({ open, onClose, title, children, footer }) {
 
   return (
     <div className="drawer-back">
-      <div className="drawer-scrim" onClick={onClose} />
-      <aside className="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+      <div className="drawer-scrim" onClick={onClose} aria-hidden="true" />
+      <aside
+        ref={panelRef}
+        className="drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="drawer-title"
+        tabIndex={-1}
+      >
         <div className="drawer-head">
           <h2 id="drawer-title">{title}</h2>
           <div style={{ flex: 1 }} />

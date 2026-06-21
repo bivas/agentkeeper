@@ -35,6 +35,7 @@ function SecretsPage({ goto }) {
         </div>
       </div>
 
+      <div className="card-stack">
       <div className="card">
         <div className="card-head">
           <h3>Secret inventory</h3>
@@ -72,7 +73,7 @@ function SecretsPage({ goto }) {
         </div>
       </div>
 
-      <div className="card" style={{ marginTop: 20 }}>
+      <div className="card">
         <div className="card-head">
           <h3>Per-role allow matrix</h3>
           <span className="sub">Read-only access grants by role</span>
@@ -99,6 +100,7 @@ function SecretsPage({ goto }) {
             ))}
           </div>
         </div>
+      </div>
       </div>
     </div>
   );
