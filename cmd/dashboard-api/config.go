@@ -67,11 +67,19 @@ type OTelConfig struct {
 	TraceExporter  string `mapstructure:"trace_exporter"`
 }
 
+// BFFConfig holds slice-specific BFF settings (active-session count windowing).
+type BFFConfig struct {
+	ActiveSessionCountLookback time.Duration `mapstructure:"active_session_count_lookback"`
+	ActiveSessionCountWindow   time.Duration `mapstructure:"active_session_count_window"`
+	ActiveSessionCountMaxPages int           `mapstructure:"active_session_count_max_pages"`
+}
+
 // AppConfig is the top-level configuration loaded from YAML + env overrides.
 type AppConfig struct {
 	Server   ServerConfig   `mapstructure:"server"`
 	Operator OperatorConfig `mapstructure:"operator"`
 	Upstream UpstreamConfig `mapstructure:"upstream"`
+	BFF      BFFConfig      `mapstructure:"bff"`
 	Log      LogConfig      `mapstructure:"log"`
 	OTel     OTelConfig     `mapstructure:"otel"`
 }
@@ -153,6 +161,10 @@ func setDefaults(v *viper.Viper) {
 
 	v.SetDefault("upstream.client_admin.base_url", "http://client-admin:8081")
 	v.SetDefault("upstream.client_admin.timeout", "5s")
+
+	v.SetDefault("bff.active_session_count_lookback", "720h")
+	v.SetDefault("bff.active_session_count_window", "168h")
+	v.SetDefault("bff.active_session_count_max_pages", 20)
 
 	v.SetDefault("log.level", "info")
 	v.SetDefault("log.encoding", "json")
