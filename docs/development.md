@@ -25,6 +25,11 @@ rm -rf .cache/tools && make tools
 Pinned versions live at the top of the `Makefile`; bump them in a dedicated
 commit so the sentinel at `.cache/tools/bin/.tools-ok` reinstalls cleanly.
 
+To validate overall product stability before pushing or releasing (a fresh
+parallel `lint` / `build` / `vulncheck` / `ui-lint`, then the images, then the
+Go and UI unit gates plus the Testcontainers system suite), follow
+[`docs/testing.md`](./testing.md).
+
 ## Local Development
 
 ```bash

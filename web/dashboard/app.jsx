@@ -1,6 +1,6 @@
 /* global React, ReactDOM, I, OverviewPage, ClientsPage, SessionsPage, EnvironmentsPage,
    RolesPage, SecretsPage, ProviderPage, AuditPage,
-   TweaksPanel, useTweaks, TweakSection, TweakRadio, TweakColor, TweakToggle */
+   TweaksPanel, useTweaks, TweakSection, TweakRadio, TweakColor */
 
 const { useState, useEffect } = React;
 

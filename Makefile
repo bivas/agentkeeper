@@ -22,6 +22,7 @@ LDFLAGS := -s -w
 .PHONY: all build build-auditor build-admin build-session build-broker build-seeder \
         docker-build docker-build-auditor docker-build-admin docker-build-session docker-build-broker docker-build-seeder \
         test test-unit test-system test-unit-session test-system-session test-kind \
+        ui-deps ui-lint ui-test \
         lint fmt vulncheck clean tools kustomize-check kustomize-regenerate \
         kind-create kind-build kind-load kind-load-infra kind-deploy-platform \
         kind-deploy-stack kind-up-kustomize kind-wait kind-up kind-down \
@@ -180,6 +181,32 @@ fmt: $(TOOL_SENTINEL)
 vulncheck: $(TOOL_SENTINEL)
 	@test -x $(TOOL_BIN)/govulncheck || { echo ">> ERROR: $(TOOL_BIN)/govulncheck missing after 'make tools' — check $(TOOL_BIN) permissions and re-run 'make tools'"; exit 1; }
 	$(TOOL_BIN)/govulncheck ./...
+
+# --- UI (web/dashboard) lint + unit-test gates ----------------------------
+# The admin-console mockup ships its own Node toolchain (ESLint flat config +
+# Vitest/jsdom). These gates are deliberately SEPARATE from the Go `lint` and
+# `test-unit` targets — the validation flow in docs/testing.md composes
+# `ui-lint` into the parallel static stage and `ui-test` into the unit stage.
+# Scope is the committed mockup sources only (app.jsx, data.js); the page /
+# component modules referenced by the HTML are not yet committed.
+UI_DIR := web/dashboard
+
+# ui-deps bootstraps node_modules from the committed package-lock.json.
+# Idempotent: a no-op once $(UI_DIR)/node_modules exists.
+ui-deps:
+	@command -v npm >/dev/null 2>&1 || { echo ">> ERROR: npm not found — install Node.js >= 20 (see docs/testing.md §UI gates)"; exit 1; }
+	@if [ -d $(UI_DIR)/node_modules ]; then \
+		echo ">> ui-deps: $(UI_DIR)/node_modules present, skipping"; \
+	else \
+		echo ">> ui-deps: installing UI dev dependencies in $(UI_DIR)"; \
+		cd $(UI_DIR) && { [ -f package-lock.json ] && npm ci || npm install; }; \
+	fi
+
+ui-lint: ui-deps
+	cd $(UI_DIR) && npm run lint
+
+ui-test: ui-deps
+	cd $(UI_DIR) && npm test
 
 clean:
 	rm -rf $(BUILD_DIR) coverage.out coverage.html .cache/kind/ .cache
