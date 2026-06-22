@@ -156,9 +156,9 @@ No `GAP` items. Two `PARTIAL` (test-coverage) items and one tracked external ite
 
 **Action items**:
 1. ~~(Optional, LOW) Add `TestClientService_List_NoAudit` to lock in FR-009 on the read path.~~
-   **FIXED** — `TestClientService_List_NoAudit` added to `internal/admin/service/client_service_test.go`. Asserts `require.Empty(t, audit.events)` after a `List` call. Commit: to be filled after commit.
+   **FIXED** — `TestClientService_List_NoAudit` added to `internal/admin/service/client_service_test.go`. Asserts `require.Empty(t, audit.events)` after a `List` call. Commit: `4ddf5e7`.
 2. ~~(Optional, LOW) Reconcile `Offset` type between docs (`int`) and code (`*int`) — prefer updating docs to `*int`.~~
-   **FIXED** — Updated `specs/013-clients-list-endpoint/contracts/list-clients.md` §2 and `specs/013-clients-list-endpoint/data-model.md` to use `*int` for `Offset`, matching the actual Go code. Commit: to be filled after commit.
+   **FIXED** — Updated `specs/013-clients-list-endpoint/contracts/list-clients.md` §2 and `specs/013-clients-list-endpoint/data-model.md` to use `*int` for `Offset`, matching the actual Go code. Commit: `4ddf5e7`.
 3. (Out-of-scope, MEDIUM) Open a follow-up to bump `x/crypto ≥ v0.52.0` and `go-jose/v4 ≥ v4.1.4` so `make vulncheck` is green repo-wide.
    **DEFERRED to combined stage** — pre-existing repo-wide vulnerability; not introduced by 013; requires a dedicated dependency-bump PR (mirrors 009-dependency-audit-remediation cadence).
 4. (Housekeeping) Note in the PR description that T025 route-catalog doc update was skipped (no route-catalog doc exists), per the task's own instruction.
