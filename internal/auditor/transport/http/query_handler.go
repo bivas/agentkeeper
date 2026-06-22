@@ -137,7 +137,7 @@ func (h *Handler) writeQueryError(w http.ResponseWriter, err error) bool {
 	case errors.Is(err, audit.ErrInvalidTimeRange):
 		writeBadRequest(w, h.logger, "invalid_time_range", "start must be before or equal to end")
 	case errors.Is(err, audit.ErrWindowTooLarge):
-		writeBadRequest(w, h.logger, "window_too_large", fmt.Sprintf("time range must not exceed %s", h.maxWindow))
+		writeBadRequest(w, h.logger, "window_too_large", fmt.Sprintf("time range must not exceed %s", audit.HumanizeWindow(h.maxWindow)))
 	case errors.Is(err, audit.ErrConflictingCursor):
 		writeBadRequest(w, h.logger, "conflicting_cursor", "cursor and after_id are mutually exclusive")
 	case errors.Is(err, audit.ErrInvalidCursor):

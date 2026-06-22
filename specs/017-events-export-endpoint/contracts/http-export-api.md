@@ -100,7 +100,7 @@ the status is `200` and cannot change (see "Mid-stream failures" below).
 
 **`400 Bad Request` — window over cap (SC-005)**:
 ```json
-{ "error": "window_too_large", "message": "time window exceeds maximum of 168h" }
+{ "error": "window_too_large", "message": "time range must not exceed 7 days" }
 ```
 
 **`503 Service Unavailable` — store unreadable** (e.g. output directory inaccessible):

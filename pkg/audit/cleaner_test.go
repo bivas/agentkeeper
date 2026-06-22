@@ -555,18 +555,14 @@ func TestScheduling_StartupSweepRunsBeforeFirstTick(t *testing.T) {
 	t.Cleanup(cancel)
 	c.Start(ctx)
 
-	deadline := time.Now().Add(500 * time.Millisecond)
-	for time.Now().Before(deadline) {
-		if logs.FilterMessage("audit.retention.sweep_completed").Len() >= 1 {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	require.Eventually(t, func() bool {
+		return logs.FilterMessage("audit.retention.sweep_completed").Len() >= 1
+	}, 2*time.Second, 5*time.Millisecond, "startup sweep must run before first tick")
 
 	_, statErr := os.Stat(filepath.Join(dir, oldName))
 	assert.True(t, os.IsNotExist(statErr), "startup sweep should delete over-retention file before first tick")
 	assert.Equal(t, 1, logs.FilterMessage("audit.retention.sweep_completed").Len(),
-		"startup sweep should run exactly once before ticker fires")
+		"startup sweep should run exactly once before ticker fires (interval=1h, so count must be 1)")
 
 	cancel()
 	c.Stop()

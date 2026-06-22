@@ -52,9 +52,14 @@ type ExportHandler struct {
 }
 
 // NewExportHandler constructs an ExportHandler backed by the given reader.
+// maxWindow is the configured query.max_window cap; values <= 0 fall back to
+// audit.MaxQueryWindow (defense-in-depth; Validate is the canonical guard).
 func NewExportHandler(reader query.Reader, maxWindow time.Duration, logger *zap.Logger) *ExportHandler {
 	if logger == nil {
 		logger = zap.NewNop()
+	}
+	if maxWindow <= 0 {
+		maxWindow = audit.MaxQueryWindow
 	}
 	return &ExportHandler{
 		reader:    reader,

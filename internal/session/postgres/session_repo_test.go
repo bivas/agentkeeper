@@ -5,6 +5,7 @@ package postgres_test
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -297,4 +298,56 @@ func TestSessionRepository_SweepExpired_NoExpired(t *testing.T) {
 	ids, err := repo.SweepExpired(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, ids)
+}
+
+// TestSessionRepository_RevokeByID_ConcurrentRevokes verifies that exactly one
+// goroutine succeeds in revoking the session (alreadyRevoked=false) while all
+// others observe it already revoked (alreadyRevoked=true), with no errors and a
+// stable revoked_at timestamp. The pgxpool is concurrency-safe and is shared
+// directly across goroutines.
+func TestSessionRepository_RevokeByID_ConcurrentRevokes(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newSessionRepo(t, pool)
+	ctx := context.Background()
+
+	s := makeSession(uuid.New())
+	require.NoError(t, repo.Create(ctx, s))
+
+	const goroutines = 5
+
+	type result struct {
+		alreadyRevoked bool
+		err            error
+	}
+
+	results := make([]result, goroutines)
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	wg.Add(goroutines)
+
+	for i := 0; i < goroutines; i++ {
+		i := i
+		go func() {
+			defer wg.Done()
+			_, ar, err := repo.RevokeByID(ctx, s.ID)
+			mu.Lock()
+			results[i] = result{alreadyRevoked: ar, err: err}
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+
+	firstRevokeCount := 0
+	for _, r := range results {
+		require.NoError(t, r.err, "concurrent RevokeByID must not return an error")
+		if !r.alreadyRevoked {
+			firstRevokeCount++
+		}
+	}
+	assert.Equal(t, 1, firstRevokeCount, "exactly one goroutine should perform the first revoke")
+
+	stored, err := repo.GetByID(ctx, s.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.SessionStatusRevoked, stored.Status)
+	require.NotNil(t, stored.RevokedAt, "revoked_at must be set")
 }

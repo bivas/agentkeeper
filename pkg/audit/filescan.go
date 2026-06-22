@@ -46,7 +46,7 @@ func NewFileScanQuerier(dir string, maxWindow time.Duration, logger *zap.Logger)
 	if logger == nil {
 		logger = zap.NewNop()
 	}
-	if maxWindow <= 0 {
+	if maxWindow <= 0 { // defense-in-depth; Validate is the canonical guard
 		maxWindow = MaxQueryWindow
 	}
 

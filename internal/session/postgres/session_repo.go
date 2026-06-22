@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"time"
 
 	"github.com/google/uuid"
@@ -149,10 +150,14 @@ func (r *SessionRepository) RevokeByID(ctx context.Context, id uuid.UUID) (*doma
 		}
 		defer func() { _ = tx.Rollback(ctx) }()
 
-		_, err = tx.Exec(ctx,
-			`SELECT pg_advisory_xact_lock(hashtext('session_revoke_' || $1::text))`,
-			id,
-		)
+		// Compute a stable 64-bit advisory lock key (FNV-1a) over the session id.
+		// The FOR UPDATE row lock below is the correctness backstop; this advisory
+		// lock serializes concurrent same-session revoke calls before they hit the row.
+		h := fnv.New64a()
+		_, _ = h.Write([]byte("session_revoke_" + id.String()))
+		lockKey := int64(h.Sum64()) //nolint:gosec
+
+		_, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, lockKey)
 		if err != nil {
 			return fmt.Errorf("acquire advisory lock: %w", err)
 		}
@@ -184,7 +189,6 @@ func (r *SessionRepository) RevokeByID(ctx context.Context, id uuid.UUID) (*doma
 			return fmt.Errorf("revoke session by id: %w", scanErr)
 		}
 		s = session
-		alreadyRevoked = false
 		return tx.Commit(ctx)
 	})
 	return s, alreadyRevoked, err

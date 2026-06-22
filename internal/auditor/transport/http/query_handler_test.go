@@ -140,7 +140,7 @@ func TestHandleQuery_CustomMaxWindow_Returns400(t *testing.T) {
 	var resp map[string]any
 	require.NoError(t, json.NewDecoder(rec.Body).Decode(&resp))
 	assert.Equal(t, "window_too_large", resp["error"])
-	assert.Contains(t, resp["message"], "72h")
+	assert.Contains(t, resp["message"], "3 days")
 }
 
 func TestHandleQuery_WindowTooLarge_Returns400(t *testing.T) {

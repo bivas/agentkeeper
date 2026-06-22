@@ -63,6 +63,29 @@ func (q Query) Forward() bool {
 	return q.AfterID != ""
 }
 
+// HumanizeWindow renders d as a human-readable duration string for use in error
+// messages. Positive whole multiples of 24h → "N day"/"N days"; whole multiples
+// of 1h → "N hour"/"N hours"; everything else falls back to d.String().
+// Examples: 168h → "7 days", 24h → "1 day", 1h → "1 hour", 90m → "1h30m0s".
+func HumanizeWindow(d time.Duration) string {
+	if d <= 0 {
+		return d.String()
+	}
+	if days := d / (24 * time.Hour); days*(24*time.Hour) == d {
+		if days == 1 {
+			return "1 day"
+		}
+		return fmt.Sprintf("%d days", days)
+	}
+	if hours := d / time.Hour; hours*time.Hour == d {
+		if hours == 1 {
+			return "1 hour"
+		}
+		return fmt.Sprintf("%d hours", hours)
+	}
+	return d.String()
+}
+
 // Validate enforces domain rules and clamps PageSize. maxWindow is the configured
 // query.max_window cap; values <= 0 fall back to MaxQueryWindow.
 func (q *Query) Validate(maxWindow time.Duration) error {
@@ -72,7 +95,7 @@ func (q *Query) Validate(maxWindow time.Duration) error {
 	if q.Start.After(q.End) {
 		return ErrInvalidTimeRange
 	}
-	if maxWindow <= 0 {
+	if maxWindow <= 0 { // canonical guard: callers should pass a positive value
 		maxWindow = MaxQueryWindow
 	}
 	if q.End.Sub(q.Start) > maxWindow {

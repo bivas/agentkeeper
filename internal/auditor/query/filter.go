@@ -82,7 +82,7 @@ func ParseFilter(values url.Values, maxWindow time.Duration) (Filter, error) {
 	if end.Sub(start) > maxWindow {
 		return Filter{}, &FilterError{
 			Code:    "window_too_large",
-			Message: fmt.Sprintf("time window exceeds maximum of %s", maxWindow),
+			Message: fmt.Sprintf("time range must not exceed %s", audit.HumanizeWindow(maxWindow)),
 		}
 	}
 
