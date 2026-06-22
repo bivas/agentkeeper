@@ -15,6 +15,7 @@ import (
 	"go.uber.org/zap/zapcore"
 
 	dashboardidentity "github.com/bivas/agentkeeper/internal/dashboard/identity"
+	dashboardadmin "github.com/bivas/agentkeeper/internal/dashboard/upstream/admin"
 	dashboardhttp "github.com/bivas/agentkeeper/internal/dashboard/transport/http"
 )
 
@@ -94,13 +95,24 @@ func runServer(configPath string) error {
 		Dev:         devCfg,
 	}
 
-	readiness := &alwaysReadyChecker{}
+	adminClient := dashboardadmin.NewClient(
+		cfg.Upstream.ClientAdmin.BaseURL,
+		cfg.Upstream.ClientAdmin.Timeout,
+		dashboardidentity.DownstreamHeaders{
+			NameHeader:  cfg.Operator.Downstream.NameHeader,
+			EmailHeader: cfg.Operator.Downstream.EmailHeader,
+		},
+		logger,
+		otelResult.Tracer,
+		otelResult.Meter,
+	)
+
 	router := dashboardhttp.NewRouter(dashboardhttp.RouterDeps{
 		Logger:             logger,
 		IdentityMiddleware: dashboardidentity.Mw(identityCfg, logger, identityMetrics),
 		MeHandler:          dashboardhttp.MeHandler(),
-		RolesHandler:       stubNotImplementedHandler("roles"),
-		Readiness:          readiness,
+		RolesHandler:       dashboardhttp.RolesHandler(adminClient),
+		Readiness:          adminClient,
 	})
 
 	srv := &http.Server{
@@ -153,20 +165,6 @@ func runServer(configPath string) error {
 
 	logger.Info("shutdown complete")
 	return shutdownErr
-}
-
-type alwaysReadyChecker struct{}
-
-func (alwaysReadyChecker) Check(_ context.Context) error {
-	return nil
-}
-
-func stubNotImplementedHandler(route string) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.WriteHeader(http.StatusNotImplemented)
-		_, _ = fmt.Fprintf(w, `{"error":"not_implemented","message":%q}`+"\n", route+" handler not wired")
-	})
 }
 
 func buildLogger(cfg LogConfig) (*zap.Logger, error) {
