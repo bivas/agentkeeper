@@ -51,6 +51,12 @@ linters:
           msg: "FR-202 (010-kind-up-dev): direct net/http construction is forbidden under internal/{admin,session,broker}/. Audit emission to the central auditor MUST go through pkg/audit (audit.NewHTTPAuditor / audit.NewMultiAuditor); see specs/010-kind-up-dev/contracts/audit-http-sink.md §7."
       exclude-godoc-examples: true
   exclusions:
+    # web/dashboard ships a Vite/React SPA whose node_modules tree contains
+    # stray vendored Go samples (e.g. flatted/golang/.../flatted.go) that are
+    # NOT part of this module. node_modules is .gitignored, but `make ui-deps`
+    # materialises it locally, so exclude it to keep `make lint` deterministic.
+    paths:
+      - (^|/)node_modules($|/)
     rules:
       - path: "internal/admin/transport/http/"
         linters:
@@ -87,6 +93,9 @@ formatters:
   enable:
     - gofmt
     - goimports
+  exclusions:
+    paths:
+      - (^|/)node_modules($|/)
 
 issues:
   max-issues-per-linter: 0
