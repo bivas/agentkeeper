@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"go.uber.org/zap"
@@ -9,10 +10,16 @@ import (
 	"github.com/bivas/agentkeeper/pkg/operator"
 )
 
+type unauthorizedResponse struct {
+	Error   string `json:"error"`
+	Message string `json:"message"`
+}
+
 // Mw returns chi-compatible middleware that reads and sanitizes inbound operator
 // identity headers. When a usable identity is present it is stored in the
-// request context for downstream handlers and logging.
-func Mw(cfg Config, _ *zap.Logger, _ *Metrics) func(http.Handler) http.Handler {
+// request context for downstream handlers and logging. In production mode
+// (dev disabled), requests without a usable identity are rejected before next.
+func Mw(cfg Config, logger *zap.Logger, metrics *Metrics) func(http.Handler) http.Handler {
 	nameHeader := cfg.NameHeader
 	if nameHeader == "" {
 		nameHeader = httpmw.DefaultOperatorNameHeader
@@ -31,8 +38,30 @@ func Mw(cfg Config, _ *zap.Logger, _ *Metrics) func(http.Handler) http.Handler {
 					Name:  name,
 					Email: email,
 				}))
+				next.ServeHTTP(w, r)
+				return
 			}
+
+			if !cfg.Dev.Enabled {
+				metrics.RecordRejection(r.Context())
+				logger.Warn("operator identity rejected",
+					zap.String("method", r.Method),
+					zap.String("path", r.URL.Path),
+				)
+				writeUnauthorized(w)
+				return
+			}
+
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+func writeUnauthorized(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusUnauthorized)
+	_ = json.NewEncoder(w).Encode(unauthorizedResponse{
+		Error:   "unauthorized",
+		Message: "operator identity required",
+	})
 }

@@ -115,13 +115,13 @@ truth table row 2; SC-001.)
 
 ### Tests for User Story 2 (write first, MUST fail) ⚠️
 
-- [ ] T020 [P] [US2] Extend `internal/dashboard/identity/middleware_test.go`: dev disabled + no usable identity (absent; blank/whitespace-only values treated as absent) → `401 {"error":"unauthorized","message":"operator identity required"}`, `next` NOT called, rejection counter incremented; header values never logged. (Fail first.)
-- [ ] T021 [US2] Write `tests/system/us2_bff_reject_unauthenticated_test.go`: production mode, identity-less `/api/me` and `/api/roles` → `401`; assert the client-admin stand-in received **zero** calls. (`//go:build system`; fail first.) → SC-001.
+- [X] T020 [P] [US2] Extend `internal/dashboard/identity/middleware_test.go`: dev disabled + no usable identity (absent; blank/whitespace-only values treated as absent) → `401 {"error":"unauthorized","message":"operator identity required"}`, `next` NOT called, rejection counter incremented; header values never logged. (Fail first.)
+- [X] T021 [US2] Write `tests/system/us2_bff_reject_unauthenticated_test.go`: production mode, identity-less `/api/me` and `/api/roles` → `401`; assert the client-admin stand-in received **zero** calls. (`//go:build system`; fail first.) → SC-001.
 
 ### Implementation for User Story 2
 
-- [ ] T022 [US2] Add the production-reject branch to `internal/dashboard/identity/middleware.go` (dev disabled + absent → write `401` envelope, short-circuit without calling `next`, increment the rejection counter) and define `Metrics` (the rejection counter) in `internal/dashboard/identity/metrics.go`. Make T020 pass.
-- [ ] T023 [US2] Construct the rejection-counter `Metrics` from the OTel meter and pass it into the identity middleware in `cmd/dashboard-api/main.go`. Run T021 green.
+- [X] T022 [US2] Add the production-reject branch to `internal/dashboard/identity/middleware.go` (dev disabled + absent → write `401` envelope, short-circuit without calling `next`, increment the rejection counter) and define `Metrics` (the rejection counter) in `internal/dashboard/identity/metrics.go`. Make T020 pass.
+- [X] T023 [US2] Construct the rejection-counter `Metrics` from the OTel meter and pass it into the identity middleware in `cmd/dashboard-api/main.go`. Run T021 green.
 
 **Checkpoint**: production rejects identity-less requests with `401` and no downstream call.
 

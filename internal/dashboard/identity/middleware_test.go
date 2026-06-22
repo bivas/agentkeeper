@@ -1,6 +1,8 @@
 package identity_test
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -8,7 +10,11 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/bivas/agentkeeper/internal/dashboard/identity"
 	"github.com/bivas/agentkeeper/pkg/httpmw"
@@ -184,4 +190,137 @@ func TestMw_Sanitization_NameOnlyStillUsable(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "Dave", got.Name)
 	assert.Empty(t, got.Email)
+}
+
+func productionConfig() identity.Config {
+	cfg := testConfig()
+	cfg.Dev.Enabled = false
+	return cfg
+}
+
+func newTestMetrics(t *testing.T) (*identity.Metrics, *sdkmetric.ManualReader) {
+	t.Helper()
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	metrics, err := identity.NewMetrics(mp.Meter("test"))
+	require.NoError(t, err)
+	return metrics, reader
+}
+
+func rejectionCount(t *testing.T, reader *sdkmetric.ManualReader) int64 {
+	t.Helper()
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(context.Background(), &rm))
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			if m.Name == "operator_identity_rejections_total" {
+				sum, ok := m.Data.(metricdata.Sum[int64])
+				require.True(t, ok)
+				var total int64
+				for _, dp := range sum.DataPoints {
+					total += dp.Value
+				}
+				return total
+			}
+		}
+	}
+	return 0
+}
+
+func TestMw_ProductionReject_NoUsableIdentity(t *testing.T) {
+	cases := []struct {
+		name    string
+		setHdrs func(*http.Request)
+	}{
+		{
+			name:    "absent",
+			setHdrs: func(*http.Request) {},
+		},
+		{
+			name: "blank_name",
+			setHdrs: func(req *http.Request) {
+				req.Header.Set(httpmw.DefaultOperatorNameHeader, "")
+			},
+		},
+		{
+			name: "whitespace_only_name",
+			setHdrs: func(req *http.Request) {
+				req.Header.Set(httpmw.DefaultOperatorNameHeader, "   \t  ")
+			},
+		},
+		{
+			name: "blank_email_only",
+			setHdrs: func(req *http.Request) {
+				req.Header.Set(httpmw.DefaultOperatorEmailHeader, "")
+			},
+		},
+		{
+			name: "whitespace_only_both",
+			setHdrs: func(req *http.Request) {
+				req.Header.Set(httpmw.DefaultOperatorNameHeader, " ")
+				req.Header.Set(httpmw.DefaultOperatorEmailHeader, "\t")
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			nextCalled := false
+			metrics, reader := newTestMetrics(t)
+
+			handler := identity.Mw(productionConfig(), zap.NewNop(), metrics)(
+				http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					nextCalled = true
+					w.WriteHeader(http.StatusOK)
+				}),
+			)
+
+			req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+			tc.setHdrs(req)
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+
+			require.False(t, nextCalled, "next must not be called on production reject")
+			assert.Equal(t, http.StatusUnauthorized, rr.Code)
+			assert.Equal(t, "application/json; charset=utf-8", rr.Header().Get("Content-Type"))
+
+			var body map[string]string
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+			assert.Equal(t, "unauthorized", body["error"])
+			assert.Equal(t, "operator identity required", body["message"])
+
+			assert.Equal(t, int64(1), rejectionCount(t, reader))
+		})
+	}
+}
+
+func TestMw_ProductionReject_HeaderValuesNeverLogged(t *testing.T) {
+	const secretName = "secret-operator-name-never-logged"
+	const secretEmail = "secret-operator-email-never-logged"
+
+	metrics, reader := newTestMetrics(t)
+	core, logs := observer.New(zapcore.WarnLevel)
+	logger := zap.New(core)
+
+	handler := identity.Mw(productionConfig(), logger, metrics)(
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}),
+	)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	req.Header.Set(httpmw.DefaultOperatorNameHeader, secretName+"\x01")
+	req.Header.Set(httpmw.DefaultOperatorEmailHeader, secretEmail+"\x00")
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	require.Equal(t, http.StatusUnauthorized, rr.Code)
+	assert.Equal(t, int64(1), rejectionCount(t, reader))
+
+	for _, entry := range logs.All() {
+		for _, field := range entry.Context {
+			assert.NotContains(t, field.String, secretName)
+			assert.NotContains(t, field.String, secretEmail)
+		}
+	}
 }
