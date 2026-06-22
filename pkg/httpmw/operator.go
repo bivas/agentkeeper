@@ -30,8 +30,8 @@ func OperatorIdentity(nameHeader, emailHeader string) func(http.Handler) http.Ha
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			name := sanitizeOperatorValue(r.Header.Get(nameHeader))
-			email := sanitizeOperatorValue(r.Header.Get(emailHeader))
+			name := SanitizeOperatorValue(r.Header.Get(nameHeader))
+			email := SanitizeOperatorValue(r.Header.Get(emailHeader))
 			if name != "" || email != "" {
 				r = r.WithContext(operator.WithIdentity(r.Context(), operator.Identity{Name: name, Email: email}))
 			}
@@ -40,7 +40,9 @@ func OperatorIdentity(nameHeader, emailHeader string) func(http.Handler) http.Ha
 	}
 }
 
-func sanitizeOperatorValue(raw string) string {
+// SanitizeOperatorValue trims, length-caps (≤128 bytes), and rejects non-printable
+// ASCII values. Whitespace-only input is treated as absent (returns "").
+func SanitizeOperatorValue(raw string) string {
 	value := strings.TrimSpace(raw)
 	if value == "" || !isValidBoundedValue(value) {
 		return ""

@@ -1,0 +1,40 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dashboard-api-config
+  labels:
+    app: dashboard-api
+data:
+  config.yaml: |
+    server:
+      address: ":8084"
+      read_timeout: 10s
+      write_timeout: 10s
+      idle_timeout: 120s
+      shutdown_timeout: 30s
+
+    operator:
+      name_header: X-Agentkeeper-Operator-Name
+      email_header: X-Agentkeeper-Operator-Email
+      downstream:
+        name_header: X-Agentkeeper-Operator-Name
+        email_header: X-Agentkeeper-Operator-Email
+      dev:
+        enabled: false
+        name: ""
+        email: ""
+
+    upstream:
+      client_admin:
+        base_url: http://client-admin:8081
+        timeout: 5s
+
+    log:
+      level: info
+      encoding: json
+
+    otel:
+      enabled: true
+      service_name: dashboard-api
+      metric_exporter: stdout
+      trace_exporter: stdout
