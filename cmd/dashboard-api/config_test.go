@@ -43,6 +43,9 @@ func TestLoadConfig_Defaults(t *testing.T) {
 	assert.Equal(t, "dashboard-api", cfg.OTel.ServiceName)
 	assert.Equal(t, "stdout", cfg.OTel.MetricExporter)
 	assert.Equal(t, "stdout", cfg.OTel.TraceExporter)
+
+	assert.Equal(t, "http://client-auditor:8088", cfg.Downstreams.Auditor.BaseURL)
+	assert.Equal(t, 10*time.Second, cfg.Downstreams.Auditor.Timeout)
 }
 
 func TestLoadConfig_EnvOverrides(t *testing.T) {
@@ -87,6 +90,22 @@ func TestLoadConfig_EnvOverrides(t *testing.T) {
 	assert.Equal(t, "custom-dashboard", cfg.OTel.ServiceName)
 	assert.Equal(t, "none", cfg.OTel.MetricExporter)
 	assert.Equal(t, "none", cfg.OTel.TraceExporter)
+}
+
+func TestLoadConfig_AuditorEnvOverrides(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.yaml")
+	require.NoError(t, os.WriteFile(cfgPath, []byte("{}"), 0o644))
+
+	t.Setenv("AGENTKEEPER_DOWNSTREAMS_AUDITOR_BASE_URL", "http://auditor.test:9090")
+	t.Setenv("AGENTKEEPER_DOWNSTREAMS_AUDITOR_TIMEOUT", "15s")
+
+	cfg, err := loadConfig(cfgPath)
+	require.NoError(t, err)
+	require.NoError(t, cfg.Validate())
+
+	assert.Equal(t, "http://auditor.test:9090", cfg.Downstreams.Auditor.BaseURL)
+	assert.Equal(t, 15*time.Second, cfg.Downstreams.Auditor.Timeout)
 }
 
 func TestValidate_DevEnabledBlankName(t *testing.T) {

@@ -53,6 +53,17 @@ type UpstreamConfig struct {
 	ClientAdmin ClientAdminConfig `mapstructure:"client_admin"`
 }
 
+// AuditorConfig holds the client-auditor downstream HTTP client settings.
+type AuditorConfig struct {
+	BaseURL string        `mapstructure:"base_url"`
+	Timeout time.Duration `mapstructure:"timeout"`
+}
+
+// DownstreamsConfig holds downstream dependency settings.
+type DownstreamsConfig struct {
+	Auditor AuditorConfig `mapstructure:"auditor"`
+}
+
 // LogConfig holds structured logging settings.
 type LogConfig struct {
 	Level    string `mapstructure:"level"`
@@ -69,11 +80,12 @@ type OTelConfig struct {
 
 // AppConfig is the top-level configuration loaded from YAML + env overrides.
 type AppConfig struct {
-	Server   ServerConfig   `mapstructure:"server"`
-	Operator OperatorConfig `mapstructure:"operator"`
-	Upstream UpstreamConfig `mapstructure:"upstream"`
-	Log      LogConfig      `mapstructure:"log"`
-	OTel     OTelConfig     `mapstructure:"otel"`
+	Server      ServerConfig      `mapstructure:"server"`
+	Operator    OperatorConfig    `mapstructure:"operator"`
+	Upstream    UpstreamConfig    `mapstructure:"upstream"`
+	Downstreams DownstreamsConfig `mapstructure:"downstreams"`
+	Log         LogConfig         `mapstructure:"log"`
+	OTel        OTelConfig        `mapstructure:"otel"`
 }
 
 // Validate checks fail-fast startup constraints from contracts/config.md.
@@ -153,6 +165,9 @@ func setDefaults(v *viper.Viper) {
 
 	v.SetDefault("upstream.client_admin.base_url", "http://client-admin:8081")
 	v.SetDefault("upstream.client_admin.timeout", "5s")
+
+	v.SetDefault("downstreams.auditor.base_url", "http://client-auditor:8088")
+	v.SetDefault("downstreams.auditor.timeout", "10s")
 
 	v.SetDefault("log.level", "info")
 	v.SetDefault("log.encoding", "json")
