@@ -139,15 +139,15 @@ once. (`contracts/operator-identity.md` truth table row 4; SC-006.)
 
 ### Tests for User Story 3 (write first, MUST fail) ⚠️
 
-- [ ] T024 [P] [US3] Write `internal/dashboard/identity/resolver_test.go`: dev config → synthetic `operator.Identity{dev.name,dev.email}`; `enabled=true` + blank/whitespace name → validation error (fail-fast). (Fail first.)
-- [ ] T025 [P] [US3] Extend `internal/dashboard/identity/middleware_test.go`: dev enabled + no usable identity → context = synthetic identity + `next`; dev enabled + usable proxy identity → proxy wins (synthetic only fills the gap). (Fail first.)
-- [ ] T026 [US3] Write `tests/system/us3_bff_dev_operator_test.go`: dev enabled, identity-less `/api/me` → synthetic operator returned; assert the startup announcement (warn) was logged exactly once (capture the zap logs). (`//go:build system`; fail first.) → SC-006.
+- [X] T024 [P] [US3] Write `internal/dashboard/identity/resolver_test.go`: dev config → synthetic `operator.Identity{dev.name,dev.email}`; `enabled=true` + blank/whitespace name → validation error (fail-fast). (Fail first.)
+- [X] T025 [P] [US3] Extend `internal/dashboard/identity/middleware_test.go`: dev enabled + no usable identity → context = synthetic identity + `next`; dev enabled + usable proxy identity → proxy wins (synthetic only fills the gap). (Fail first.)
+- [X] T026 [US3] Write `tests/system/us3_bff_dev_operator_test.go`: dev enabled, identity-less `/api/me` → synthetic operator returned; assert the startup announcement (warn) was logged exactly once (capture the zap logs). (`//go:build system`; fail first.) → SC-006.
 
 ### Implementation for User Story 3
 
-- [ ] T027 [US3] Implement `internal/dashboard/identity/resolver.go`: build the synthetic `operator.Identity` from `DevOperatorConfig` and expose the non-blank-name validation used at startup. Make T024 pass.
-- [ ] T028 [US3] Add the dev-synthesis branch to `internal/dashboard/identity/middleware.go` (absent + `dev.enabled` → inject synthetic identity; preserve proxy precedence). Make T025 pass.
-- [ ] T029 [US3] In `cmd/dashboard-api/main.go`: log the one-time relaxed-mode announcement (warn, including the synthetic operator name) when `operator.dev.enabled`, and ensure `config.Validate()` fails fast on a blank `dev.name` when enabled. Run T026 green.
+- [X] T027 [US3] Implement `internal/dashboard/identity/resolver.go`: build the synthetic `operator.Identity` from `DevOperatorConfig` and expose the non-blank-name validation used at startup. Make T024 pass.
+- [X] T028 [US3] Add the dev-synthesis branch to `internal/dashboard/identity/middleware.go` (absent + `dev.enabled` → inject synthetic identity; preserve proxy precedence). Make T025 pass.
+- [X] T029 [US3] In `cmd/dashboard-api/main.go`: log the one-time relaxed-mode announcement (warn, including the synthetic operator name) when `operator.dev.enabled`, and ensure `config.Validate()` fails fast on a blank `dev.name` when enabled. Run T026 green.
 
 **Checkpoint**: dev-operator synthesizes identity on localhost and is announced once at startup.
 

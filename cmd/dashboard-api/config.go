@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/spf13/viper"
+
+	dashboardidentity "github.com/bivas/agentkeeper/internal/dashboard/identity"
 )
 
 // ServerConfig holds HTTP server settings.
@@ -76,8 +78,12 @@ type AppConfig struct {
 
 // Validate checks fail-fast startup constraints from contracts/config.md.
 func (c *AppConfig) Validate() error {
-	if c.Operator.Dev.Enabled && strings.TrimSpace(c.Operator.Dev.Name) == "" {
-		return fmt.Errorf("dev operator enabled but operator.dev.name is blank")
+	if err := dashboardidentity.ValidateDevConfig(dashboardidentity.DevConfig{
+		Enabled: c.Operator.Dev.Enabled,
+		Name:    c.Operator.Dev.Name,
+		Email:   c.Operator.Dev.Email,
+	}); err != nil {
+		return err
 	}
 
 	baseURL := strings.TrimSpace(c.Upstream.ClientAdmin.BaseURL)

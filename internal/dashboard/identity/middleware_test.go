@@ -294,6 +294,72 @@ func TestMw_ProductionReject_NoUsableIdentity(t *testing.T) {
 	}
 }
 
+func devConfig(name, email string) identity.Config {
+	cfg := testConfig()
+	cfg.Dev = identity.DevConfig{
+		Enabled: true,
+		Name:    name,
+		Email:   email,
+	}
+	return cfg
+}
+
+func TestMw_DevEnabled_SyntheticIdentityWhenAbsent(t *testing.T) {
+	const devName = "Local Dev Operator"
+	const devEmail = "dev@localhost"
+
+	var got operator.Identity
+	var ok bool
+	nextCalled := false
+
+	handler := identity.Mw(devConfig(devName, devEmail), zap.NewNop(), &identity.Metrics{})(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			nextCalled = true
+			got, ok = operator.FromContext(r.Context())
+			w.WriteHeader(http.StatusOK)
+		}),
+	)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	require.True(t, nextCalled)
+	require.True(t, ok)
+	assert.Equal(t, devName, got.Name)
+	assert.Equal(t, devEmail, got.Email)
+}
+
+func TestMw_DevEnabled_ProxyIdentityWins(t *testing.T) {
+	const devName = "Local Dev Operator"
+	const devEmail = "dev@localhost"
+	const proxyName = "Proxy Alice"
+	const proxyEmail = "alice@example.com"
+
+	var got operator.Identity
+	var ok bool
+	nextCalled := false
+
+	handler := identity.Mw(devConfig(devName, devEmail), zap.NewNop(), &identity.Metrics{})(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			nextCalled = true
+			got, ok = operator.FromContext(r.Context())
+			w.WriteHeader(http.StatusOK)
+		}),
+	)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	req.Header.Set(httpmw.DefaultOperatorNameHeader, proxyName)
+	req.Header.Set(httpmw.DefaultOperatorEmailHeader, proxyEmail)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	require.True(t, nextCalled)
+	require.True(t, ok)
+	assert.Equal(t, proxyName, got.Name)
+	assert.Equal(t, proxyEmail, got.Email)
+}
+
 func TestMw_ProductionReject_HeaderValuesNeverLogged(t *testing.T) {
 	const secretName = "secret-operator-name-never-logged"
 	const secretEmail = "secret-operator-email-never-logged"

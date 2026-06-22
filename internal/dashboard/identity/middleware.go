@@ -17,8 +17,10 @@ type unauthorizedResponse struct {
 
 // Mw returns chi-compatible middleware that reads and sanitizes inbound operator
 // identity headers. When a usable identity is present it is stored in the
-// request context for downstream handlers and logging. In production mode
-// (dev disabled), requests without a usable identity are rejected before next.
+// request context for downstream handlers and logging. When dev mode is enabled
+// and no usable proxy identity is present, a synthetic operator is injected.
+// In production mode (dev disabled), requests without a usable identity are
+// rejected before next.
 func Mw(cfg Config, logger *zap.Logger, metrics *Metrics) func(http.Handler) http.Handler {
 	nameHeader := cfg.NameHeader
 	if nameHeader == "" {
@@ -42,17 +44,18 @@ func Mw(cfg Config, logger *zap.Logger, metrics *Metrics) func(http.Handler) htt
 				return
 			}
 
-			if !cfg.Dev.Enabled {
-				metrics.RecordRejection(r.Context())
-				logger.Warn("operator identity rejected",
-					zap.String("method", r.Method),
-					zap.String("path", r.URL.Path),
-				)
-				writeUnauthorized(w)
+			if cfg.Dev.Enabled {
+				r = r.WithContext(operator.WithIdentity(r.Context(), SyntheticIdentity(cfg.Dev)))
+				next.ServeHTTP(w, r)
 				return
 			}
 
-			next.ServeHTTP(w, r)
+			metrics.RecordRejection(r.Context())
+			logger.Warn("operator identity rejected",
+				zap.String("method", r.Method),
+				zap.String("path", r.URL.Path),
+			)
+			writeUnauthorized(w)
 		})
 	}
 }

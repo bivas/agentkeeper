@@ -48,11 +48,19 @@ func runServer(configPath string) error {
 		return fmt.Errorf("validating config: %w", err)
 	}
 
+	devCfg := dashboardidentity.DevConfig{
+		Enabled: cfg.Operator.Dev.Enabled,
+		Name:    cfg.Operator.Dev.Name,
+		Email:   cfg.Operator.Dev.Email,
+	}
+
 	logger, err := buildLogger(cfg.Log)
 	if err != nil {
 		return fmt.Errorf("building logger: %w", err)
 	}
 	defer func() { _ = logger.Sync() }()
+
+	dashboardidentity.AnnounceDevOperator(logger, devCfg)
 
 	logger.Info("starting dashboard-api",
 		zap.String("address", cfg.Server.Address),
@@ -83,11 +91,7 @@ func runServer(configPath string) error {
 	identityCfg := dashboardidentity.Config{
 		NameHeader:  cfg.Operator.NameHeader,
 		EmailHeader: cfg.Operator.EmailHeader,
-		Dev: dashboardidentity.DevConfig{
-			Enabled: cfg.Operator.Dev.Enabled,
-			Name:    cfg.Operator.Dev.Name,
-			Email:   cfg.Operator.Dev.Email,
-		},
+		Dev:         devCfg,
 	}
 
 	readiness := &alwaysReadyChecker{}
