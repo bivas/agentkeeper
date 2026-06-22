@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"strconv"
 	"time"
 
 	"go.opentelemetry.io/otel"
@@ -18,7 +20,9 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 
+	"github.com/bivas/agentkeeper/internal/dashboard/domain"
 	"github.com/bivas/agentkeeper/internal/dashboard/identity"
+	"github.com/bivas/agentkeeper/internal/dashboard/upstream"
 )
 
 // ErrClientAdminUnavailable indicates client-admin could not satisfy the request.
@@ -38,6 +42,19 @@ type Role struct {
 
 type listRolesResponse struct {
 	Roles []Role `json:"roles"`
+}
+
+type listClientsWireResponse struct {
+	Clients    []clientProfileWire `json:"clients"`
+	NextCursor string              `json:"nextCursor"`
+}
+
+type clientProfileWire struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"displayName"`
+	Status      string `json:"status"`
+	CreatedAt   string `json:"createdAt"`
+	UpdatedAt   string `json:"updatedAt"`
 }
 
 // Client implements RoleCatalog via HTTP calls to client-admin.
@@ -80,6 +97,147 @@ func NewClient(
 		}
 	}
 	return c
+}
+
+// ListClients fetches a paginated client list from client-admin GET /v1/clients.
+func (c *Client) ListClients(ctx context.Context, q domain.ListClientsQuery) (domain.ClientListPage, error) {
+	start := time.Now()
+	defer func() {
+		if c.callDuration != nil {
+			c.callDuration.Record(ctx, time.Since(start).Seconds(),
+				metric.WithAttributes(attribute.String("operation", "list_clients")))
+		}
+	}()
+
+	ctx, span := c.tracer.Start(ctx, "dashboard.client_admin.list_clients")
+	defer span.End()
+
+	query := buildListClientsQuery(q)
+	reqURL := fmt.Sprintf("%s/v1/clients?%s", c.baseURL, query.Encode())
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "build request failed")
+		return domain.ClientListPage{}, fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
+	}
+
+	identity.InjectDownstream(ctx, req, c.downstreamHeaders)
+	c.propagator.Inject(ctx, propagation.HeaderCarrier(req.Header))
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "client-admin call failed")
+		c.logger.Error("dashboard.client_admin.list_clients.unavailable", zap.Error(err))
+		return domain.ClientListPage{}, fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		span.SetStatus(codes.Error, "client-admin returned non-200")
+		c.logger.Error("dashboard.client_admin.list_clients.failed",
+			zap.Int("status_code", resp.StatusCode),
+		)
+		return domain.ClientListPage{}, classifyHTTPStatus(resp.StatusCode)
+	}
+
+	const maxResponseBytes = 1 << 20
+	var wire listClientsWireResponse
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&wire); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "decode response failed")
+		return domain.ClientListPage{}, fmt.Errorf("%w: decode response: %w", upstream.ErrUpstreamRejected, err)
+	}
+
+	clients := make([]domain.ClientSummary, len(wire.Clients))
+	for i, profile := range wire.Clients {
+		clients[i] = domain.ClientSummary{
+			ID:          profile.ID,
+			DisplayName: profile.DisplayName,
+			Status:      profile.Status,
+			CreatedAt:   profile.CreatedAt,
+			UpdatedAt:   profile.UpdatedAt,
+		}
+	}
+
+	return domain.ClientListPage{
+		Clients:    clients,
+		NextCursor: wire.NextCursor,
+	}, nil
+}
+
+// GetClientProfile is not yet implemented (US2).
+func (c *Client) GetClientProfile(_ context.Context, _ string) (domain.ClientProfile, error) {
+	return domain.ClientProfile{}, fmt.Errorf("%w: get client profile not implemented", upstream.ErrUpstreamRejected)
+}
+
+// CreateClient is not yet implemented (US3).
+func (c *Client) CreateClient(_ context.Context, _ string, _ map[string]string) (domain.ClientCreated, error) {
+	return domain.ClientCreated{}, fmt.Errorf("%w: create client not implemented", upstream.ErrUpstreamRejected)
+}
+
+// DeleteClient is not yet implemented (US3).
+func (c *Client) DeleteClient(_ context.Context, _ string) error {
+	return fmt.Errorf("%w: delete client not implemented", upstream.ErrUpstreamRejected)
+}
+
+// AssignRole is not yet implemented (US4).
+func (c *Client) AssignRole(_ context.Context, _, _, _ string) (domain.RoleAssignment, error) {
+	return domain.RoleAssignment{}, fmt.Errorf("%w: assign role not implemented", upstream.ErrUpstreamRejected)
+}
+
+// RevokeRole is not yet implemented (US4).
+func (c *Client) RevokeRole(_ context.Context, _, _ string) error {
+	return fmt.Errorf("%w: revoke role not implemented", upstream.ErrUpstreamRejected)
+}
+
+// GrantPathRule is not yet implemented (US4).
+func (c *Client) GrantPathRule(_ context.Context, _, _, _ string) (domain.PathRuleCreated, error) {
+	return domain.PathRuleCreated{}, fmt.Errorf("%w: grant path rule not implemented", upstream.ErrUpstreamRejected)
+}
+
+// RevokePathRule is not yet implemented (US4).
+func (c *Client) RevokePathRule(_ context.Context, _, _ string) error {
+	return fmt.Errorf("%w: revoke path rule not implemented", upstream.ErrUpstreamRejected)
+}
+
+var _ domain.ClientAdminPort = (*Client)(nil)
+
+func buildListClientsQuery(q domain.ListClientsQuery) url.Values {
+	values := url.Values{}
+	if q.PageSize > 0 {
+		values.Set("pageSize", strconv.Itoa(q.PageSize))
+	}
+	if q.Cursor != "" {
+		values.Set("cursor", q.Cursor)
+	}
+	if q.Offset != nil {
+		values.Set("offset", strconv.Itoa(*q.Offset))
+	}
+	for _, status := range q.Statuses {
+		values.Add("status", status)
+	}
+	if q.NameQuery != "" {
+		values.Set("name", q.NameQuery)
+	}
+	return values
+}
+
+func classifyHTTPStatus(statusCode int) error {
+	switch {
+	case statusCode == http.StatusBadGateway:
+		return fmt.Errorf("%w: client-admin returned %d", upstream.ErrUpstreamRejected, statusCode)
+	case statusCode >= 500:
+		return fmt.Errorf("%w: client-admin returned %d", upstream.ErrUpstreamUnavailable, statusCode)
+	case statusCode == http.StatusNotFound:
+		return fmt.Errorf("%w: client-admin returned %d", upstream.ErrUpstreamNotFound, statusCode)
+	case statusCode == http.StatusConflict:
+		return fmt.Errorf("%w: client-admin returned %d", upstream.ErrUpstreamConflict, statusCode)
+	case statusCode == http.StatusForbidden:
+		return fmt.Errorf("%w: client-admin returned %d", upstream.ErrUpstreamDenied, statusCode)
+	default:
+		return fmt.Errorf("%w: client-admin returned %d", upstream.ErrUpstreamRejected, statusCode)
+	}
 }
 
 // ListRoles fetches the role catalog from client-admin GET /v1/roles.

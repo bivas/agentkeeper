@@ -4,6 +4,7 @@ package system
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -11,13 +12,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	metricNoop "go.opentelemetry.io/otel/metric/noop"
 	traceNoop "go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 
 	"github.com/bivas/agentkeeper/internal/dashboard/identity"
+	dashboardservice "github.com/bivas/agentkeeper/internal/dashboard/service"
 	dashboardhttp "github.com/bivas/agentkeeper/internal/dashboard/transport/http"
 	dashboardadmin "github.com/bivas/agentkeeper/internal/dashboard/upstream/admin"
+	"github.com/bivas/agentkeeper/pkg/audit"
 )
 
 // bffUsersTestEnv holds a full Users-slice system-test stack:
@@ -27,6 +31,7 @@ type bffUsersTestEnv struct {
 	sessionURL string
 	bffURL     string
 	auditDir   string
+	adminPool  *pgxpool.Pool
 }
 
 // setupBFFUsersTestEnv boots Postgres, client-admin, session-manager, and dashboard-api
@@ -45,6 +50,7 @@ func setupBFFUsersTestEnv(t *testing.T) *bffUsersTestEnv {
 		sessionURL: akEnv.sessionURL,
 		bffURL:     srv.URL,
 		auditDir:   akEnv.auditDir,
+		adminPool:  akEnv.adminPool,
 	}
 }
 
@@ -76,14 +82,30 @@ func setupBFFUsersRouter(t *testing.T, adminBaseURL, _ string, devCfg identity.D
 		metricNoop.Meter{},
 	)
 
+	usersSvc := dashboardservice.NewUsersService(
+		adminClient,
+		nil,
+		noopUsersAuditEmitter{},
+		dashboardservice.UsersServiceConfig{
+			ActiveSessionCountLookback: 720 * time.Hour,
+			ActiveSessionCountWindow:   168 * time.Hour,
+			ActiveSessionCountMaxPages: 20,
+		},
+	)
+
 	return dashboardhttp.NewRouter(dashboardhttp.RouterDeps{
 		Logger:             logger,
 		IdentityMiddleware: identity.Mw(idCfg, logger, metrics),
 		MeHandler:          dashboardhttp.MeHandler(),
 		RolesHandler:       dashboardhttp.RolesHandler(adminClient),
+		UsersHandler:       dashboardhttp.NewUsersHandler(usersSvc),
 		Readiness:          adminClient,
 	})
 }
+
+type noopUsersAuditEmitter struct{}
+
+func (noopUsersAuditEmitter) Emit(context.Context, audit.Event) {}
 
 func (e *bffUsersTestEnv) auditEventCount(t *testing.T) int {
 	t.Helper()
@@ -122,6 +144,31 @@ func (e *bffUsersTestEnv) deleteWithOperator(t *testing.T, path, name, email str
 	requireNoError(t, err)
 	withOperatorHeaders(req, name, email)
 
+	resp, err := http.DefaultClient.Do(req)
+	requireNoError(t, err)
+	return resp
+}
+
+func (e *bffUsersTestEnv) postJSONAdmin(t *testing.T, path string, body any) *http.Response {
+	t.Helper()
+	data, err := json.Marshal(body)
+	requireNoError(t, err)
+	resp, err := http.Post(e.adminURL+path, "application/json", bytes.NewReader(data))
+	requireNoError(t, err)
+	return resp
+}
+
+func (e *bffUsersTestEnv) getAdmin(t *testing.T, path string) *http.Response {
+	t.Helper()
+	resp, err := http.Get(e.adminURL + path)
+	requireNoError(t, err)
+	return resp
+}
+
+func (e *bffUsersTestEnv) deleteAdmin(t *testing.T, path string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodDelete, e.adminURL+path, nil)
+	requireNoError(t, err)
 	resp, err := http.DefaultClient.Do(req)
 	requireNoError(t, err)
 	return resp

@@ -15,6 +15,7 @@ type RouterDeps struct {
 	IdentityMiddleware func(http.Handler) http.Handler
 	MeHandler          http.Handler
 	RolesHandler       http.Handler
+	UsersHandler       *UsersHandler
 	Readiness          ReadinessChecker
 }
 
@@ -46,6 +47,9 @@ func NewRouter(deps RouterDeps) chi.Router {
 		r.Use(PanicRecovery(deps.Logger))
 		r.Get("/api/me", deps.MeHandler.ServeHTTP)
 		r.Get("/api/roles", deps.RolesHandler.ServeHTTP)
+		if deps.UsersHandler != nil {
+			r.Get("/api/users", deps.UsersHandler.ListClients)
+		}
 	})
 
 	return r

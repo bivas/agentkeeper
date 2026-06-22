@@ -15,8 +15,10 @@ import (
 	"go.uber.org/zap/zapcore"
 
 	dashboardidentity "github.com/bivas/agentkeeper/internal/dashboard/identity"
+	dashboardservice "github.com/bivas/agentkeeper/internal/dashboard/service"
 	dashboardhttp "github.com/bivas/agentkeeper/internal/dashboard/transport/http"
 	dashboardadmin "github.com/bivas/agentkeeper/internal/dashboard/upstream/admin"
+	"github.com/bivas/agentkeeper/pkg/audit"
 )
 
 var cfgFile string
@@ -104,11 +106,23 @@ func runServer(configPath string) error {
 		otelResult.Meter,
 	)
 
+	usersSvc := dashboardservice.NewUsersService(
+		adminClient,
+		nil,
+		noopAuditEmitter{},
+		dashboardservice.UsersServiceConfig{
+			ActiveSessionCountLookback: cfg.BFF.ActiveSessionCountLookback,
+			ActiveSessionCountWindow:   cfg.BFF.ActiveSessionCountWindow,
+			ActiveSessionCountMaxPages: cfg.BFF.ActiveSessionCountMaxPages,
+		},
+	)
+
 	router := dashboardhttp.NewRouter(dashboardhttp.RouterDeps{
 		Logger:             logger,
 		IdentityMiddleware: dashboardidentity.Mw(identityCfg, logger, identityMetrics),
 		MeHandler:          dashboardhttp.MeHandler(),
 		RolesHandler:       dashboardhttp.RolesHandler(adminClient),
+		UsersHandler:       dashboardhttp.NewUsersHandler(usersSvc),
 		Readiness:          adminClient,
 	})
 
@@ -185,3 +199,7 @@ func buildLogger(cfg LogConfig) (*zap.Logger, error) {
 
 	return zapCfg.Build()
 }
+
+type noopAuditEmitter struct{}
+
+func (noopAuditEmitter) Emit(context.Context, audit.Event) {}

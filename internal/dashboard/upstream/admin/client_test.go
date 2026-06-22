@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -23,12 +24,30 @@ import (
 	traceNoop "go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 
+	"github.com/bivas/agentkeeper/internal/dashboard/domain"
 	"github.com/bivas/agentkeeper/internal/dashboard/identity"
+	"github.com/bivas/agentkeeper/internal/dashboard/upstream"
 	"github.com/bivas/agentkeeper/pkg/httpmw"
 	"github.com/bivas/agentkeeper/pkg/operator"
 )
 
 const testRolesJSON = `{"roles":[{"id":"role-2","name":"viewer","createdAt":"2026-06-02T11:30:00Z"},{"id":"role-1","name":"admin","createdAt":"2026-06-01T10:00:00Z"}]}`
+
+const testListClientsJSON = `{
+  "clients": [
+    {
+      "id": "11111111-1111-1111-1111-111111111111",
+      "displayName": "acme",
+      "status": "active",
+      "metadata": {"team": "payments"},
+      "roles": [{"id": "role-1", "name": "admin", "createdAt": "2026-06-01T10:00:00Z"}],
+      "pathRules": [],
+      "createdAt": "2026-06-22T10:00:00Z",
+      "updatedAt": "2026-06-22T11:00:00Z"
+    }
+  ],
+  "nextCursor": "opaque-cursor"
+}`
 
 func newTestClient(t *testing.T, url string, meter metric.Meter) *Client {
 	t.Helper()
@@ -46,6 +65,94 @@ func newTestClient(t *testing.T, url string, meter metric.Meter) *Client {
 		traceNoop.Tracer{},
 		meter,
 	)
+}
+
+func TestListClients_QueryForwarding(t *testing.T) {
+	var gotQuery url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodGet, r.Method)
+		assert.Equal(t, "/v1/clients", r.URL.Path)
+		gotQuery = r.URL.Query()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"clients":[],"nextCursor":""}`)
+	}))
+	defer srv.Close()
+
+	offset := 10
+	_, err := newTestClient(t, srv.URL, nil).ListClients(context.Background(), domain.ListClientsQuery{
+		PageSize:  25,
+		Cursor:    "abc",
+		Statuses:  []string{"active", "suspended"},
+		NameQuery: "acme",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "25", gotQuery.Get("pageSize"))
+	assert.Equal(t, "abc", gotQuery.Get("cursor"))
+	assert.Empty(t, gotQuery.Get("offset"))
+	assert.Equal(t, []string{"active", "suspended"}, gotQuery["status"])
+	assert.Equal(t, "acme", gotQuery.Get("name"))
+
+	gotQuery = nil
+	_, err = newTestClient(t, srv.URL, nil).ListClients(context.Background(), domain.ListClientsQuery{
+		PageSize: 50,
+		Offset:   &offset,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "50", gotQuery.Get("pageSize"))
+	assert.Equal(t, "10", gotQuery.Get("offset"))
+	assert.Empty(t, gotQuery.Get("cursor"))
+}
+
+func TestListClients_Success_DecodesClientsAndNextCursor(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/v1/clients", r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, testListClientsJSON)
+	}))
+	defer srv.Close()
+
+	page, err := newTestClient(t, srv.URL, nil).ListClients(context.Background(), domain.ListClientsQuery{PageSize: 50})
+	require.NoError(t, err)
+	require.Len(t, page.Clients, 1)
+	assert.Equal(t, "11111111-1111-1111-1111-111111111111", page.Clients[0].ID)
+	assert.Equal(t, "acme", page.Clients[0].DisplayName)
+	assert.Equal(t, "active", page.Clients[0].Status)
+	assert.Equal(t, "2026-06-22T10:00:00Z", page.Clients[0].CreatedAt)
+	assert.Equal(t, "2026-06-22T11:00:00Z", page.Clients[0].UpdatedAt)
+	assert.Equal(t, "opaque-cursor", page.NextCursor)
+}
+
+func TestListClients_Non2xx_ReturnsTypedError(t *testing.T) {
+	tests := []struct {
+		name     string
+		status   int
+		sentinel error
+	}{
+		{"404 not found", http.StatusNotFound, upstream.ErrUpstreamNotFound},
+		{"403 denied", http.StatusForbidden, upstream.ErrUpstreamDenied},
+		{"409 conflict", http.StatusConflict, upstream.ErrUpstreamConflict},
+		{"502 rejected", http.StatusBadGateway, upstream.ErrUpstreamRejected},
+		{"503 unavailable", http.StatusServiceUnavailable, upstream.ErrUpstreamUnavailable},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+			}))
+			defer srv.Close()
+
+			_, err := newTestClient(t, srv.URL, nil).ListClients(context.Background(), domain.ListClientsQuery{PageSize: 50})
+			require.Error(t, err)
+			assert.ErrorIs(t, err, tc.sentinel)
+		})
+	}
+}
+
+func TestListClients_TransportError(t *testing.T) {
+	_, err := newTestClient(t, "http://127.0.0.1:1", nil).ListClients(context.Background(), domain.ListClientsQuery{PageSize: 50})
+	require.Error(t, err)
+	assert.ErrorIs(t, err, upstream.ErrUpstreamUnavailable)
 }
 
 func TestListRoles_Success_VerbatimOrder(t *testing.T) {

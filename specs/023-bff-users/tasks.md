@@ -86,17 +86,17 @@ audit count is unchanged (FR-001/014, SC-006/007).
 
 ### Tests for User Story 1 ⚠️ (write first, must fail)
 
-- [ ] T012 [P] [US1] Client unit test for `admin.ListClients` (query forwarding 1:1, `200 {clients,nextCursor}` decode, non-2xx → typed error) against `httptest.Server` in `internal/bff/client/admin/client_test.go`.
-- [ ] T013 [P] [US1] Service unit test for `ListClients` (summary projection; **no** audit emit on reads) with mock ports + mock emitter in `internal/bff/service/users_service_test.go`.
-- [ ] T014 [P] [US1] Handler unit test for `GET /api/users` (query parse/validate: `pageSize`, repeatable `status`, `name`, `cursor`/`offset` mutual exclusion → `400`; empty match → `200 {clients:[]}`; no audit) in `internal/bff/transport/http/users_handler_test.go`.
-- [ ] T015 [P] [US1] System test `tests/system/us1_bff_users_list_test.go` (`//go:build system`): seed clients across statuses, exercise paging/status/name, assert results match `client-admin` and audit count unchanged (SC-006/007).
+- [x] T012 [P] [US1] Client unit test for `admin.ListClients` (query forwarding 1:1, `200 {clients,nextCursor}` decode, non-2xx → typed error) against `httptest.Server` in `internal/bff/client/admin/client_test.go`.
+- [x] T013 [P] [US1] Service unit test for `ListClients` (summary projection; **no** audit emit on reads) with mock ports + mock emitter in `internal/bff/service/users_service_test.go`.
+- [x] T014 [P] [US1] Handler unit test for `GET /api/users` (query parse/validate: `pageSize`, repeatable `status`, `name`, `cursor`/`offset` mutual exclusion → `400`; empty match → `200 {clients:[]}`; no audit) in `internal/bff/transport/http/users_handler_test.go`.
+- [x] T015 [P] [US1] System test `tests/system/us1_bff_users_list_test.go` (`//go:build system`): seed clients across statuses, exercise paging/status/name, assert results match `client-admin` and audit count unchanged (SC-006/007).
 
 ### Implementation for User Story 1
 
-- [ ] T016 [US1] Implement `admin.ListClients(ctx, query)` in `internal/bff/client/admin/client.go` (`GET /v1/clients`, query forwarded, `io.LimitReader` cap, typed errors).
-- [ ] T017 [US1] Implement `service.ListClients` (project profiles → `ClientSummary`, no audit) in `internal/bff/service/users_service.go`. Depends on T016.
-- [ ] T018 [US1] Implement the list handler (parse/validate query, call service, render `200`) in `internal/bff/transport/http/users_handler.go`. Depends on T017.
-- [ ] T019 [US1] Register `GET /api/users` (reads before `{clientId}` — research R2) in `internal/bff/transport/http/routes.go`. Depends on T018.
+- [x] T016 [US1] Implement `admin.ListClients(ctx, query)` in `internal/bff/client/admin/client.go` (`GET /v1/clients`, query forwarded, `io.LimitReader` cap, typed errors).
+- [x] T017 [US1] Implement `service.ListClients` (project profiles → `ClientSummary`, no audit) in `internal/bff/service/users_service.go`. Depends on T016.
+- [x] T018 [US1] Implement the list handler (parse/validate query, call service, render `200`) in `internal/bff/transport/http/users_handler.go`. Depends on T017.
+- [x] T019 [US1] Register `GET /api/users` (reads before `{clientId}` — research R2) in `internal/bff/transport/http/routes.go`. Depends on T018.
 
 **Checkpoint**: US1 independently functional and testable — minimal MVP.
 
