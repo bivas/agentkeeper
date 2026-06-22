@@ -708,3 +708,4 @@ func (s *SessionServiceImpl) List(ctx context.Context, filter domain.SessionFilt
 func auditActorFromContext(ctx context.Context) (actorType, actorID, actorName string) {
 	identity, _ := operator.FromContext(ctx)
 	return identity.Attribution()
+}

@@ -42,8 +42,8 @@ func TestUS1_ExportFilters_JSONLAttachment(t *testing.T) {
 	readEvent := validExportEvent("secret.read", "broker-a")
 	writeEvent := validExportEvent("secret.write", "broker-b")
 
-	postEvent(t, baseURL, readEvent)
-	postEvent(t, baseURL, writeEvent)
+	postExportEvent(t, baseURL, readEvent)
+	postExportEvent(t, baseURL, writeEvent)
 
 	from := time.Now().UTC().Add(-1 * time.Hour).Format(time.RFC3339)
 	to := time.Now().UTC().Add(1 * time.Hour).Format(time.RFC3339)
@@ -83,7 +83,7 @@ func TestUS1_ExportFilters_EmptyResult_Returns200EmptyBody(t *testing.T) {
 	t.Cleanup(func() { _ = auditorC.Close(context.Background()) })
 
 	baseURL := auditorC.BaseURL()
-	postEvent(t, baseURL, validExportEvent("secret.read", "broker-a"))
+	postExportEvent(t, baseURL, validExportEvent("secret.read", "broker-a"))
 
 	from := time.Now().UTC().Add(-1 * time.Hour).Format(time.RFC3339)
 	to := time.Now().UTC().Add(1 * time.Hour).Format(time.RFC3339)
@@ -148,7 +148,7 @@ func validExportEvent(action, service string) map[string]any {
 	}
 }
 
-func postEvent(t *testing.T, baseURL string, event map[string]any) {
+func postExportEvent(t *testing.T, baseURL string, event map[string]any) {
 	t.Helper()
 	body, err := json.Marshal(event)
 	require.NoError(t, err)

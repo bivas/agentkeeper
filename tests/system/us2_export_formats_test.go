@@ -158,7 +158,7 @@ func TestUS2_ExportFormats_EmptyWindow_HeaderOnlyCSV_EmptyJSONL(t *testing.T) {
 	t.Cleanup(func() { _ = auditorC.Close(context.Background()) })
 
 	baseURL := auditorC.BaseURL()
-	postEvent(t, baseURL, validExportEvent("secret.read", "broker-a"))
+	postExportEvent(t, baseURL, validExportEvent("secret.read", "broker-a"))
 
 	from := time.Now().UTC().Add(-1 * time.Hour).Format(time.RFC3339)
 	to := time.Now().UTC().Add(1 * time.Hour).Format(time.RFC3339)

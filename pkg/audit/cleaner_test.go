@@ -219,7 +219,7 @@ func auditFileName(date time.Time, seq int) string {
 	return fmt.Sprintf("audit-%s-%04d.jsonl", date.Format("20060102"), seq)
 }
 
-func writeAuditFile(t *testing.T, dir, name string, size int) {
+func writeAuditFileOfSize(t *testing.T, dir, name string, size int) {
 	t.Helper()
 	content := make([]byte, size)
 	for i := range content {
@@ -252,8 +252,8 @@ func TestAgePass_DeletesFilesOlderThanMaxAge(t *testing.T) {
 	oldName := auditFileName(time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC), 1)
 	recentName := auditFileName(time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC), 1)
 	const oldSize, recentSize = 100, 200
-	writeAuditFile(t, dir, oldName, oldSize)
-	writeAuditFile(t, dir, recentName, recentSize)
+	writeAuditFileOfSize(t, dir, oldName, oldSize)
+	writeAuditFileOfSize(t, dir, recentName, recentSize)
 
 	c, logs, reader := newAgeTestCleaner(t, dir, maxAge, fakeCurrentFile{}, now)
 	_, err := c.sweep(context.Background())
@@ -286,7 +286,7 @@ func TestAgePass_NoDeletionsWhenAllWithinLimit(t *testing.T) {
 		auditFileName(time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC), 2),
 	}
 	for _, name := range names {
-		writeAuditFile(t, dir, name, 64)
+		writeAuditFileOfSize(t, dir, name, 64)
 	}
 
 	c, logs, reader := newAgeTestCleaner(t, dir, maxAge, fakeCurrentFile{}, now)
@@ -316,10 +316,10 @@ func TestAgePass_MixedAgesDeletesOnlyOld(t *testing.T) {
 	}
 	var recentBytes int64
 	for _, name := range oldNames {
-		writeAuditFile(t, dir, name, 50)
+		writeAuditFileOfSize(t, dir, name, 50)
 	}
 	for _, name := range recentNames {
-		writeAuditFile(t, dir, name, 75)
+		writeAuditFileOfSize(t, dir, name, 75)
 		recentBytes += 75
 	}
 
@@ -352,8 +352,8 @@ func TestAgePass_ProtectedFileNeverDeletedEvenIfOld(t *testing.T) {
 
 	protectedName := auditFileName(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), 1)
 	otherOldName := auditFileName(time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), 1)
-	writeAuditFile(t, dir, protectedName, 128)
-	writeAuditFile(t, dir, otherOldName, 64)
+	writeAuditFileOfSize(t, dir, protectedName, 128)
+	writeAuditFileOfSize(t, dir, otherOldName, 64)
 
 	c, logs, _ := newAgeTestCleaner(t, dir, maxAge, fakeCurrentFile{name: protectedName}, now)
 	_, err := c.sweep(context.Background())
@@ -395,9 +395,9 @@ func TestSizePass_OldestFirstEvictionUntilUnderCap(t *testing.T) {
 	oldestSameDate := auditFileName(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), 1)
 	newerSameDate := auditFileName(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), 2)
 	newest := auditFileName(time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC), 1)
-	writeAuditFile(t, dir, oldestSameDate, fileSize)
-	writeAuditFile(t, dir, newerSameDate, fileSize)
-	writeAuditFile(t, dir, newest, fileSize)
+	writeAuditFileOfSize(t, dir, oldestSameDate, fileSize)
+	writeAuditFileOfSize(t, dir, newerSameDate, fileSize)
+	writeAuditFileOfSize(t, dir, newest, fileSize)
 
 	c, logs, reader := newSizeTestCleaner(t, dir, maxCap, maxAge, fakeCurrentFile{}, now)
 	_, err := c.sweep(context.Background())
@@ -432,7 +432,7 @@ func TestSizePass_NoDeletionsWhenUnderCap(t *testing.T) {
 		auditFileName(time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC), 1),
 	}
 	for _, name := range names {
-		writeAuditFile(t, dir, name, 64)
+		writeAuditFileOfSize(t, dir, name, 64)
 	}
 
 	c, logs, reader := newSizeTestCleaner(t, dir, maxCap, maxAge, fakeCurrentFile{}, now)
@@ -456,9 +456,9 @@ func TestSizePass_AgeThenSizeCombinedSweep(t *testing.T) {
 	oldName := auditFileName(time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC), 1)
 	midName := auditFileName(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), 1)
 	newName := auditFileName(time.Date(2026, 6, 20, 0, 0, 0, 0, time.UTC), 1)
-	writeAuditFile(t, dir, oldName, 100)
-	writeAuditFile(t, dir, midName, 150)
-	writeAuditFile(t, dir, newName, 150)
+	writeAuditFileOfSize(t, dir, oldName, 100)
+	writeAuditFileOfSize(t, dir, midName, 150)
+	writeAuditFileOfSize(t, dir, newName, 150)
 
 	c, logs, _ := newSizeTestCleaner(t, dir, maxCap, maxAge, fakeCurrentFile{}, now)
 	_, err := c.sweep(context.Background())
@@ -488,8 +488,8 @@ func TestSizePass_UnreachableCapKeepsOpenFile(t *testing.T) {
 
 	protectedName := auditFileName(now, 1)
 	safeName := auditFileName(now.AddDate(0, 0, -1), 1)
-	writeAuditFile(t, dir, protectedName, openSize)
-	writeAuditFile(t, dir, safeName, safeSize)
+	writeAuditFileOfSize(t, dir, protectedName, openSize)
+	writeAuditFileOfSize(t, dir, safeName, safeSize)
 
 	c, logs, _ := newSizeTestCleaner(t, dir, maxCap, maxAge, fakeCurrentFile{name: protectedName}, now)
 	_, err := c.sweep(context.Background())
@@ -653,7 +653,7 @@ func TestScheduling_PanicRecoveredLoopSurvives(t *testing.T) {
 func TestDisabledCleaner_NeverSweeps(t *testing.T) {
 	dir := t.TempDir()
 	oldName := auditFileName(time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC), 1)
-	writeAuditFile(t, dir, oldName, 64)
+	writeAuditFileOfSize(t, dir, oldName, 64)
 
 	core, logs := observer.New(zapcore.InfoLevel)
 	cfg := RetentionConfig{
