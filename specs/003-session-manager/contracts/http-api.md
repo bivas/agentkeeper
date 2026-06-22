@@ -280,6 +280,47 @@ Diagnostic endpoint for operators. Returns session metadata.
 
 ---
 
+### DELETE /v1/sessions/{sessionId} — Revoke a Single Session
+
+Revokes exactly one session by `{sessionId}`. Idempotent on repeat; sibling
+sessions of the same client are unaffected. Optional `X-Operator-Identity`
+header attributes the audit actor (defaults to system when absent).
+
+Full request/response contract, error codes, and audit semantics:
+[`specs/015-session-revoke-endpoint/contracts/http-api.md`](../../015-session-revoke-endpoint/contracts/http-api.md).
+
+**Response 200 OK** (freshly revoked or already revoked):
+```json
+{
+  "sessionId": "f1e2d3c4-b5a6-7890-fedc-ba0987654321",
+  "status": "revoked"
+}
+```
+
+**Response 400 Bad Request** (malformed `{sessionId}`):
+```json
+{
+  "error": "validation_failed",
+  "message": "Request validation failed",
+  "details": [
+    { "field": "sessionId", "message": "must be a valid UUID" }
+  ]
+}
+```
+
+**Response 404 Not Found** (unknown session):
+```json
+{
+  "error": "not_found",
+  "message": "Resource not found"
+}
+```
+
+**Audit events emitted**:
+- One `session.revoke` event per successful revoke (fresh or idempotent); none for 400/404
+
+---
+
 ### POST /v1/credentials — Provision a Client Credential (Admin, FR-014)
 
 Creates a shared-secret credential for a client. Returns the plaintext secret

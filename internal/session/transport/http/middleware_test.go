@@ -12,6 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
+
+	"github.com/bivas/agentkeeper/internal/session/domain"
 )
 
 func TestRequestIDMiddleware_GeneratesID(t *testing.T) {
@@ -251,4 +253,72 @@ func TestRequestLogging_IncludesRequestID(t *testing.T) {
 		fieldMap[f.Key] = f.Interface
 	}
 	assert.Contains(t, fieldMap, "request_id")
+}
+
+func TestOperatorIdentity_SetsOperatorFromHeader(t *testing.T) {
+	const operatorID = "test@example.com"
+	var captured domain.OperatorIdentity
+
+	handler := OperatorIdentity(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		captured = domain.OperatorFromContext(r.Context())
+	}))
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodDelete, "/v1/sessions/abc", nil)
+	require.NoError(t, err)
+	req.Header.Set(headerOperatorIdentity, operatorID)
+
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	assert.Equal(t, domain.OperatorIdentity{ID: operatorID, Type: "operator"}, captured)
+}
+
+func TestOperatorIdentity_DefaultsToSystemWithoutHeader(t *testing.T) {
+	var captured domain.OperatorIdentity
+
+	handler := OperatorIdentity(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		captured = domain.OperatorFromContext(r.Context())
+	}))
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodDelete, "/v1/sessions/abc", nil)
+	require.NoError(t, err)
+
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	assert.Equal(t, domain.DefaultOperatorIdentity, captured)
+}
+
+func TestOperatorIdentity_TreatsWhitespaceOnlyHeaderAsAbsent(t *testing.T) {
+	var captured domain.OperatorIdentity
+
+	handler := OperatorIdentity(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		captured = domain.OperatorFromContext(r.Context())
+	}))
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodDelete, "/v1/sessions/abc", nil)
+	require.NoError(t, err)
+	req.Header.Set(headerOperatorIdentity, "   ")
+
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	assert.Equal(t, domain.DefaultOperatorIdentity, captured)
+}
+
+func TestOperatorIdentity_TrimsHeaderValue(t *testing.T) {
+	var captured domain.OperatorIdentity
+
+	handler := OperatorIdentity(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		captured = domain.OperatorFromContext(r.Context())
+	}))
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodDelete, "/v1/sessions/abc", nil)
+	require.NoError(t, err)
+	req.Header.Set(headerOperatorIdentity, "  alice@example.com  ")
+
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	assert.Equal(t, domain.OperatorIdentity{ID: "alice@example.com", Type: "operator"}, captured)
 }

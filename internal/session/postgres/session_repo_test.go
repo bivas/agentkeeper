@@ -163,6 +163,83 @@ func TestSessionRepository_RevokeByClient(t *testing.T) {
 	assert.Equal(t, domain.SessionStatusActive, otherGot.Status)
 }
 
+func TestSessionRepository_RevokeByID_FreshActiveSession(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newSessionRepo(t, pool)
+	ctx := context.Background()
+
+	s := makeSession(uuid.New())
+	require.NoError(t, repo.Create(ctx, s))
+
+	got, err := repo.RevokeByID(ctx, s.ID)
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.Equal(t, s.ID, got.ID)
+	assert.Equal(t, domain.SessionStatusRevoked, got.Status)
+	require.NotNil(t, got.RevokedAt)
+	assert.False(t, got.RevokedAt.IsZero())
+
+	stored, err := repo.GetByID(ctx, s.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.SessionStatusRevoked, stored.Status)
+	require.NotNil(t, stored.RevokedAt)
+}
+
+func TestSessionRepository_RevokeByID_AlreadyRevoked_PreservesRevokedAt(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newSessionRepo(t, pool)
+	ctx := context.Background()
+
+	s := makeSession(uuid.New())
+	require.NoError(t, repo.Create(ctx, s))
+
+	first, err := repo.RevokeByID(ctx, s.ID)
+	require.NoError(t, err)
+	require.NotNil(t, first.RevokedAt)
+	originalRevokedAt := *first.RevokedAt
+
+	time.Sleep(10 * time.Millisecond)
+
+	second, err := repo.RevokeByID(ctx, s.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.SessionStatusRevoked, second.Status)
+	require.NotNil(t, second.RevokedAt)
+	assert.Equal(t, originalRevokedAt, *second.RevokedAt, "idempotent revoke must not re-stamp revoked_at")
+}
+
+func TestSessionRepository_RevokeByID_UnknownID(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newSessionRepo(t, pool)
+	ctx := context.Background()
+
+	_, err := repo.RevokeByID(ctx, uuid.New())
+	assert.ErrorIs(t, err, domain.ErrNotFound)
+}
+
+func TestSessionRepository_RevokeByID_SiblingRemainsActive(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newSessionRepo(t, pool)
+	ctx := context.Background()
+
+	clientID := uuid.New()
+
+	target := makeSession(clientID)
+	target.TokenHash = strings.Repeat("aa", 32)
+	require.NoError(t, repo.Create(ctx, target))
+
+	sibling := makeSession(clientID)
+	sibling.TokenHash = strings.Repeat("bb", 32)
+	require.NoError(t, repo.Create(ctx, sibling))
+
+	_, err := repo.RevokeByID(ctx, target.ID)
+	require.NoError(t, err)
+
+	siblingGot, err := repo.GetByID(ctx, sibling.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.SessionStatusActive, siblingGot.Status)
+	assert.Nil(t, siblingGot.RevokedAt)
+}
+
 func TestSessionRepository_RevokeByClient_NoActiveSessions(t *testing.T) {
 	pool := setupTestDB(t)
 	repo := newSessionRepo(t, pool)

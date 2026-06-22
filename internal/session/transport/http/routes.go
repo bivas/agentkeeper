@@ -24,11 +24,14 @@ func NewRouter(handler *Handler, health *HealthHandler, logger *zap.Logger) chi.
 	r.Get("/healthz", health.ServeHTTP)
 
 	r.Route("/v1", func(r chi.Router) {
+		r.Use(OperatorIdentity)
+
 		r.Post("/sessions", handler.CreateSession)
 		r.Get("/sessions", handler.ListSessions)
 		r.Post("/sessions/validate", handler.ValidateSession)
 		r.Post("/sessions/{sessionId}/refresh", handler.RefreshSession)
 		r.Get("/sessions/{sessionId}", handler.GetSession)
+		r.Delete("/sessions/{sessionId}", handler.RevokeSession)
 		r.Delete("/sessions/by-client/{clientId}", handler.RevokeByClient)
 		r.Post("/credentials", handler.CreateCredential)
 

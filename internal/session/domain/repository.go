@@ -15,6 +15,7 @@ type SessionRepository interface {
 	UpdateLastActivity(ctx context.Context, id uuid.UUID, at time.Time) error
 	RefreshExpiry(ctx context.Context, id uuid.UUID, newExpiresAt time.Time) error
 	RevokeByClient(ctx context.Context, clientID uuid.UUID) ([]uuid.UUID, error)
+	RevokeByID(ctx context.Context, id uuid.UUID) (*Session, error)
 	SweepExpired(ctx context.Context) ([]uuid.UUID, error)
 	List(ctx context.Context, filter SessionFilter) (*SessionPage, error)
 }
