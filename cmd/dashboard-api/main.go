@@ -1,0 +1,176 @@
+// Package main is the entrypoint for the dashboard-api BFF service.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/spf13/cobra"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+
+	dashboardhttp "github.com/bivas/agentkeeper/internal/dashboard/transport/http"
+)
+
+var cfgFile string
+
+func newRootCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:          "dashboard-api",
+		Short:        "Agentkeeper operator dashboard BFF",
+		SilenceUsage: true,
+		RunE: func(_ *cobra.Command, _ []string) error {
+			return runServer(cfgFile)
+		},
+	}
+	cmd.Flags().StringVar(&cfgFile, "config", "", "path to config file")
+	return cmd
+}
+
+func main() {
+	if err := newRootCmd().Execute(); err != nil {
+		os.Exit(1)
+	}
+}
+
+func runServer(configPath string) error {
+	cfg, err := loadConfig(configPath)
+	if err != nil {
+		return fmt.Errorf("loading config: %w", err)
+	}
+	if err := cfg.Validate(); err != nil {
+		return fmt.Errorf("validating config: %w", err)
+	}
+
+	logger, err := buildLogger(cfg.Log)
+	if err != nil {
+		return fmt.Errorf("building logger: %w", err)
+	}
+	defer func() { _ = logger.Sync() }()
+
+	logger.Info("starting dashboard-api",
+		zap.String("address", cfg.Server.Address),
+		zap.String("upstream_client_admin", cfg.Upstream.ClientAdmin.BaseURL),
+	)
+
+	ctx := context.Background()
+
+	otelResult, err := setupOTel(ctx, cfg.OTel)
+	if err != nil {
+		logger.Error("setting up OTel", zap.Error(err))
+		return fmt.Errorf("setting up OTel: %w", err)
+	}
+	logger.Info("OTel providers initialised",
+		zap.Bool("enabled", cfg.OTel.Enabled),
+		zap.String("metric_exporter", cfg.OTel.MetricExporter),
+		zap.String("trace_exporter", cfg.OTel.TraceExporter),
+	)
+
+	_ = otelResult.Meter
+	_ = otelResult.Tracer
+
+	readiness := &alwaysReadyChecker{}
+	router := dashboardhttp.NewRouter(dashboardhttp.RouterDeps{
+		Logger:             logger,
+		IdentityMiddleware: noopIdentityMiddleware,
+		MeHandler:          stubNotImplementedHandler("me"),
+		RolesHandler:       stubNotImplementedHandler("roles"),
+		Readiness:          readiness,
+	})
+
+	srv := &http.Server{
+		Addr:         cfg.Server.Address,
+		Handler:      router,
+		ReadTimeout:  cfg.Server.ReadTimeout,
+		WriteTimeout: cfg.Server.WriteTimeout,
+		IdleTimeout:  cfg.Server.IdleTimeout,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		logger.Info("HTTP server listening", zap.String("addr", cfg.Server.Address))
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+
+	select {
+	case sig := <-sigCh:
+		logger.Info("received signal, shutting down", zap.String("signal", sig.String()))
+	case err := <-errCh:
+		if err != nil {
+			logger.Error("server error", zap.Error(err))
+			return fmt.Errorf("server error: %w", err)
+		}
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
+	defer cancel()
+
+	var shutdownErr error
+
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		logger.Error("HTTP server shutdown error", zap.Error(err))
+		shutdownErr = err
+	}
+
+	otelShutdownCtx, otelShutdownCancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
+	defer otelShutdownCancel()
+
+	if err := otelResult.Shutdown(otelShutdownCtx); err != nil {
+		logger.Error("OTel shutdown error", zap.Error(err))
+		shutdownErr = err
+	}
+
+	logger.Info("shutdown complete")
+	return shutdownErr
+}
+
+type alwaysReadyChecker struct{}
+
+func (alwaysReadyChecker) Check(_ context.Context) error {
+	return nil
+}
+
+func noopIdentityMiddleware(next http.Handler) http.Handler {
+	return next
+}
+
+func stubNotImplementedHandler(route string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusNotImplemented)
+		_, _ = fmt.Fprintf(w, `{"error":"not_implemented","message":%q}`+"\n", route+" handler not wired")
+	})
+}
+
+func buildLogger(cfg LogConfig) (*zap.Logger, error) {
+	level, err := zapcore.ParseLevel(cfg.Level)
+	if err != nil {
+		level = zapcore.InfoLevel
+	}
+
+	encoding := cfg.Encoding
+	if encoding == "" {
+		encoding = "json"
+	}
+
+	zapCfg := zap.Config{
+		Level:            zap.NewAtomicLevelAt(level),
+		Encoding:         encoding,
+		OutputPaths:      []string{"stdout"},
+		ErrorOutputPaths: []string{"stderr"},
+		EncoderConfig:    zap.NewProductionEncoderConfig(),
+	}
+
+	return zapCfg.Build()
+}

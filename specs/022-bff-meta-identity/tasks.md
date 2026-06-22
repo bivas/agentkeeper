@@ -52,26 +52,26 @@ endpoints (readiness behind a checker seam), and the composition root.
 
 ### Configuration (`contracts/config.md`, `data-model.md` §4)
 
-- [ ] T003 [P] Write `cmd/dashboard-api/config_test.go`: assert defaults (`server.address` `:8084` + timeouts; `operator.name_header`/`email_header`; `operator.downstream.name_header`/`email_header`; `operator.dev.enabled=false`; `upstream.client_admin.base_url`/`timeout=5s`; `log`; `otel`), `AGENTKEEPER_*` env overrides (`.`→`_` replacer), and fail-fast validation (dev.enabled⇒dev.name non-blank; base_url required & parseable; `1s ≤ timeout ≤ 30s`). (Fail first.)
-- [ ] T004 Implement `cmd/dashboard-api/config.go`: `AppConfig` (`Server`, `Operator{NameHeader,EmailHeader,Downstream{NameHeader,EmailHeader},Dev{Enabled,Name,Email}}`, `Upstream{ClientAdmin{BaseURL,Timeout}}`, `Log`, `OTel`), viper defaults, `AGENTKEEPER_` env binding, and `Validate()`. Mirror `cmd/client-admin/config.go`. Make T003 pass.
+- [X] T003 [P] Write `cmd/dashboard-api/config_test.go`: assert defaults (`server.address` `:8084` + timeouts; `operator.name_header`/`email_header`; `operator.downstream.name_header`/`email_header`; `operator.dev.enabled=false`; `upstream.client_admin.base_url`/`timeout=5s`; `log`; `otel`), `AGENTKEEPER_*` env overrides (`.`→`_` replacer), and fail-fast validation (dev.enabled⇒dev.name non-blank; base_url required & parseable; `1s ≤ timeout ≤ 30s`). (Fail first.)
+- [X] T004 Implement `cmd/dashboard-api/config.go`: `AppConfig` (`Server`, `Operator{NameHeader,EmailHeader,Downstream{NameHeader,EmailHeader},Dev{Enabled,Name,Email}}`, `Upstream{ClientAdmin{BaseURL,Timeout}}`, `Log`, `OTel`), viper defaults, `AGENTKEEPER_` env binding, and `Validate()`. Mirror `cmd/client-admin/config.go`. Make T003 pass.
 
 ### OpenTelemetry providers (research R10)
 
-- [ ] T005 [P] Write `cmd/dashboard-api/otel_test.go` mirroring `cmd/client-admin/otel_test.go` (provider construction + clean shutdown; disabled-mode no-op). (Fail first.)
-- [ ] T006 [P] Implement `cmd/dashboard-api/otel.go`: meter + tracer providers (stdout exporters, `service_name=dashboard-api`) mirroring `cmd/client-admin/otel.go`. Make T005 pass.
+- [X] T005 [P] Write `cmd/dashboard-api/otel_test.go` mirroring `cmd/client-admin/otel_test.go` (provider construction + clean shutdown; disabled-mode no-op). (Fail first.)
+- [X] T006 [P] Implement `cmd/dashboard-api/otel.go`: meter + tracer providers (stdout exporters, `service_name=dashboard-api`) mirroring `cmd/client-admin/otel.go`. Make T005 pass.
 
 ### Transport baseline (`contracts/meta-endpoints.md` §Cross-cutting)
 
-- [ ] T007 [P] Write `internal/dashboard/transport/http/response_test.go`: JSON writer sets `application/json; charset=utf-8` + status; error envelope shape `{"error","message"}`; 404 `not_found` / 405 `method_not_allowed` helpers. (Fail first.)
-- [ ] T008 Implement `internal/dashboard/transport/http/response.go`: `writeJSON` + `errorResponse` envelope mirroring `internal/admin/transport/http/response.go`. Make T007 pass.
-- [ ] T009 [P] Write `internal/dashboard/transport/http/health_test.go`: `/healthz`→`200 {"status":"healthy"}`; `/readyz`→`200 {"status":"ready"}` when the injected checker returns nil, `503 {"status":"not_ready","reason":...}` when it errs (fake `ReadinessChecker`). (Fail first.)
-- [ ] T010 Implement `internal/dashboard/transport/http/health.go`: `HealthzHandler` + `ReadyzHandler` behind a narrow `ReadinessChecker` interface (`Check(ctx) error`); concrete client-admin checker wired later in US4. Make T009 pass.
-- [ ] T011 [P] Write `internal/dashboard/transport/http/router_test.go`: `NewRouter` applies the chain `otelhttp → RealIP → RequestID → operator-identity(seam) → RequestLogging → PanicRecovery`; registers `/api/me`, `/api/roles`, `/healthz`, `/readyz`; unknown route→404 envelope; wrong method→405 envelope; JSON content type. Use a no-op identity middleware + stub handlers. (Fail first.)
-- [ ] T012 Implement `internal/dashboard/transport/http/router.go`: `NewRouter(deps)` building the chi router, middleware chain, and route table, taking the identity middleware, `MeHandler`, `RolesHandler`, and readiness checker as injected dependencies. Make T011 pass.
+- [X] T007 [P] Write `internal/dashboard/transport/http/response_test.go`: JSON writer sets `application/json; charset=utf-8` + status; error envelope shape `{"error","message"}`; 404 `not_found` / 405 `method_not_allowed` helpers. (Fail first.)
+- [X] T008 Implement `internal/dashboard/transport/http/response.go`: `writeJSON` + `errorResponse` envelope mirroring `internal/admin/transport/http/response.go`. Make T007 pass.
+- [X] T009 [P] Write `internal/dashboard/transport/http/health_test.go`: `/healthz`→`200 {"status":"healthy"}`; `/readyz`→`200 {"status":"ready"}` when the injected checker returns nil, `503 {"status":"not_ready","reason":...}` when it errs (fake `ReadinessChecker`). (Fail first.)
+- [X] T010 Implement `internal/dashboard/transport/http/health.go`: `HealthzHandler` + `ReadyzHandler` behind a narrow `ReadinessChecker` interface (`Check(ctx) error`); concrete client-admin checker wired later in US4. Make T009 pass.
+- [X] T011 [P] Write `internal/dashboard/transport/http/router_test.go`: `NewRouter` applies the chain `otelhttp → RealIP → RequestID → operator-identity(seam) → RequestLogging → PanicRecovery`; registers `/api/me`, `/api/roles`, `/healthz`, `/readyz`; unknown route→404 envelope; wrong method→405 envelope; JSON content type. Use a no-op identity middleware + stub handlers. (Fail first.)
+- [X] T012 Implement `internal/dashboard/transport/http/router.go`: `NewRouter(deps)` building the chi router, middleware chain, and route table, taking the identity middleware, `MeHandler`, `RolesHandler`, and readiness checker as injected dependencies. Make T011 pass.
 
 ### Composition root (research R10)
 
-- [ ] T013 Implement `cmd/dashboard-api/main.go` skeleton: cobra root with `--config`; viper load (`config.go`) + `Validate()`; zap logger; OTel providers (`otel.go`); construct `http.Server` from `NewRouter` (health wired now; identity middleware + `me`/`roles` handlers wired in later phases); signalled graceful shutdown using `server.shutdown_timeout`. Mirror `cmd/client-admin/main.go`.
+- [X] T013 Implement `cmd/dashboard-api/main.go` skeleton: cobra root with `--config`; viper load (`config.go`) + `Validate()`; zap logger; OTel providers (`otel.go`); construct `http.Server` from `NewRouter` (health wired now; identity middleware + `me`/`roles` handlers wired in later phases); signalled graceful shutdown using `server.shutdown_timeout`. Mirror `cmd/client-admin/main.go`.
 
 **Checkpoint**: `make build` produces `dashboard-api`; it serves `/healthz`/`/readyz`, validates config, and emits OTel. User stories can begin.
 
