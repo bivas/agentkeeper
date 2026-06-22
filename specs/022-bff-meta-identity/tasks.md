@@ -36,8 +36,8 @@ backend services and `web/dashboard/` are untouched.
 
 **Purpose**: Confirm a green baseline and create the new service/package skeleton.
 
-- [ ] T001 Confirm baseline: run `make fmt lint test-unit build` and record the current green state (no code change).
-- [ ] T002 [P] Create the new directories `cmd/dashboard-api/`, `internal/dashboard/identity/`, `internal/dashboard/transport/http/`, and `internal/dashboard/upstream/admin/` (empty, ready for the phases below).
+- [X] T001 Confirm baseline: run `make fmt lint test-unit build` and record the current green state (no code change).
+- [X] T002 [P] Create the new directories `cmd/dashboard-api/`, `internal/dashboard/identity/`, `internal/dashboard/transport/http/`, and `internal/dashboard/upstream/admin/` (empty, ready for the phases below).
 
 ---
 
