@@ -144,7 +144,7 @@ func runServer(configPath string) error {
 	}
 
 	handler := transporthttp.NewHandler(clientSvc, roleSvc, authzSvc, pool, logger)
-	router := transporthttp.NewRouter(handler, logger)
+	router := transporthttp.NewRouter(handler, logger, cfg.Operator.NameHeader, cfg.Operator.EmailHeader)
 
 	srv := &http.Server{
 		Addr:         cfg.Server.Address,

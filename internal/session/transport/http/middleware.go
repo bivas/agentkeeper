@@ -11,6 +11,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/bivas/agentkeeper/internal/session/domain"
+	"github.com/bivas/agentkeeper/pkg/operator"
 )
 
 const maxRequestIDLen = 128
@@ -72,13 +73,20 @@ func RequestLogging(logger *zap.Logger) func(http.Handler) http.Handler {
 
 			next.ServeHTTP(sr, r)
 
-			logger.Info("http.request",
+			fields := []zap.Field{
 				zap.String("method", r.Method),
 				zap.String("path", r.URL.Path),
 				zap.Int("status", sr.statusCode),
 				zap.Float64("duration_ms", float64(time.Since(start).Microseconds())/1000.0),
 				zap.String("request_id", r.Header.Get(headerRequestID)),
-			)
+			}
+			if id, ok := operator.FromContext(r.Context()); ok {
+				_, _, name := id.Attribution()
+				fields = append(fields, zap.Bool("operator_present", true), zap.String("operator_name", name))
+			} else {
+				fields = append(fields, zap.Bool("operator_present", false))
+			}
+			logger.Info("http.request", fields...)
 		})
 	}
 }

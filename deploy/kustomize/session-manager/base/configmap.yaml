@@ -26,6 +26,13 @@ data:
       batch_fsync_interval: 0s
       drain_timeout: 30s
 
+    # operator: optional header names (019-operator-identity / FR-002).
+    # Defaults shown; override via AGENTKEEPER_OPERATOR_NAME_HEADER /
+    # AGENTKEEPER_OPERATOR_EMAIL_HEADER env vars.
+    operator:
+      name_header: X-Agentkeeper-Operator-Name
+      email_header: X-Agentkeeper-Operator-Email
+
     server:
       address: ":8082"
       read_timeout: 10s

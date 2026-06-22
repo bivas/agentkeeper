@@ -11,7 +11,7 @@ import (
 
 func TestNewRouter_OTelHTTPMiddleware(t *testing.T) {
 	h := newTestHandler()
-	router := NewRouter(h, zap.NewNop())
+	router := NewRouter(h, zap.NewNop(), "", "")
 
 	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	rr := httptest.NewRecorder()

@@ -135,10 +135,12 @@ func (s *APIKeyServiceImpl) Create(ctx context.Context, clientID uuid.UUID, expi
 		return nil, "", err
 	}
 
+	actorType, actorID, actorName := auditActorFromContext(ctx)
 	s.audit.Emit(ctx, domain.AuditEvent{
 		Action:     "apikey.created",
-		ActorType:  "system",
-		ActorID:    clientID.String(),
+		ActorType:  actorType,
+		ActorID:    actorID,
+		ActorName:  actorName,
 		TargetID:   key.ID.String(),
 		TargetType: "api_key",
 		Result:     "success",
@@ -203,10 +205,12 @@ func (s *APIKeyServiceImpl) Revoke(ctx context.Context, keyID uuid.UUID) error {
 		return err
 	}
 
+	actorType, actorID, actorName := auditActorFromContext(ctx)
 	s.audit.Emit(ctx, domain.AuditEvent{
 		Action:     "apikey.revoked",
-		ActorType:  "system",
-		ActorID:    key.ClientID.String(),
+		ActorType:  actorType,
+		ActorID:    actorID,
+		ActorName:  actorName,
 		TargetID:   keyID.String(),
 		TargetType: "api_key",
 		Result:     "success",

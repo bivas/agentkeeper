@@ -67,6 +67,7 @@ type AuditEvent struct {
 	Action     string
 	ActorID    string
 	ActorType  string
+	ActorName  string
 	TargetID   string
 	TargetType string
 	Result     string

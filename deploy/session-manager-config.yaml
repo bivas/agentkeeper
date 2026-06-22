@@ -42,6 +42,14 @@ audit:
 #   timeout: "5s"
 #   max_attempts: 4
 
+# operator: optional operator identity header names (019-operator-identity / FR-002 /
+# contracts/operator-identity-headers.md). Omit the block to use the same viper
+# defaults at startup. Override via env:
+#   AGENTKEEPER_OPERATOR_NAME_HEADER, AGENTKEEPER_OPERATOR_EMAIL_HEADER
+operator:
+  name_header: "X-Agentkeeper-Operator-Name"   # default
+  email_header: "X-Agentkeeper-Operator-Email"  # default
+
 server:
   address: ":8082"
   read_timeout: "10s"

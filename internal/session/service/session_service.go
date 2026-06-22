@@ -19,6 +19,7 @@ import (
 
 	sessioncache "github.com/bivas/agentkeeper/internal/session/cache"
 	"github.com/bivas/agentkeeper/internal/session/domain"
+	"github.com/bivas/agentkeeper/pkg/operator"
 )
 
 // SessionServiceImpl implements domain.SessionService.
@@ -534,10 +535,12 @@ func (s *SessionServiceImpl) RevokeByClient(ctx context.Context, clientID uuid.U
 	s.cache.InvalidateByClient(clientID)
 
 	for _, id := range ids {
+		actorType, actorID, actorName := auditActorFromContext(ctx)
 		s.audit.Emit(ctx, domain.AuditEvent{
 			Action:     "session.revoke",
-			ActorID:    "operator",
-			ActorType:  "operator",
+			ActorID:    actorID,
+			ActorType:  actorType,
+			ActorName:  actorName,
 			TargetID:   id.String(),
 			TargetType: "session",
 			Result:     "success",
@@ -701,3 +704,7 @@ func (s *SessionServiceImpl) List(ctx context.Context, filter domain.SessionFilt
 
 	return page, nil
 }
+
+func auditActorFromContext(ctx context.Context) (actorType, actorID, actorName string) {
+	identity, _ := operator.FromContext(ctx)
+	return identity.Attribution()

@@ -195,6 +195,31 @@ The Secret Broker exposes an MCP (Model Context Protocol) tool for AI agent fram
 
 In MCP mode, the broker is started with a pre-bound API key (`--caller-identity` or `AGENTKEEPER_CALLER_IDENTITY` env var). The agent calls the tool with only a `path` parameter — authentication is handled transparently via the pre-bound identity. The environment variable is recommended over the CLI flag to avoid `/proc` argument exposure.
 
+## Operator Identity Trust Boundary
+
+The `client-admin` and `session-manager` services attribute audit events to an **operator** when the
+`X-Agentkeeper-Operator-Name` and/or `X-Agentkeeper-Operator-Email` HTTP headers are present on an
+inbound request. The services consume these headers **as-is** — they do not authenticate the operator
+or verify that the value matches any stored identity.
+
+**Deployment requirement:** These services must never be directly reachable by untrusted clients.
+
+The trusted BFF (Backend-For-Frontend) or ingress layer is responsible for:
+
+1. **Stripping** any `X-Agentkeeper-Operator-*` headers supplied by end clients before forwarding the
+   request (prevent header spoofing / audit attribution forgery).
+2. **Injecting** the correct operator identity headers from the authenticated operator session (e.g.
+   from the BFF's own session token / OIDC claims) so the downstream services can attribute the audit
+   event to the real operator.
+
+Without this ingress guard, any caller that can reach `client-admin` or `session-manager` directly
+could set arbitrary operator headers and pollute the audit trail. See specs `#27`–`#30` (trusted BFF)
+for the full authentication design; producing/authenticating operator headers is out of scope for
+these services by design.
+
+Header validation in the services (printable ASCII, ≤128 bytes, whitespace-as-absent) is a defence-
+in-depth measure against log injection, not a substitute for the BFF trust boundary.
+
 ## Security Design
 
 - **API keys** stored as SHA-256 hashes — raw key returned once at creation, never persisted

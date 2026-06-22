@@ -18,6 +18,8 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/bivas/agentkeeper/internal/session/domain"
+	"github.com/bivas/agentkeeper/pkg/audit"
+	"github.com/bivas/agentkeeper/pkg/operator"
 )
 
 // --- mocks for APIKeyService tests ---
@@ -518,6 +520,212 @@ func TestAPIKeyService_Resolve_SHA256Determinism(t *testing.T) {
 }
 
 // --- Phase 7 (T040): Audit Event Verification ---
+
+func TestAPIKeyService_Create_OperatorAttribution(t *testing.T) {
+	clientID := uuid.New()
+	repo := &mockAPIKeyRepo{
+		countActiveByClientFn: func(_ context.Context, _ uuid.UUID) (int, error) { return 0, nil },
+	}
+	registry := &mockRegistryClient{
+		getClientFn: func(_ context.Context, id uuid.UUID) (*domain.RegistryClient, error) {
+			return &domain.RegistryClient{ID: id, Status: "active"}, nil
+		},
+	}
+	emitter := &mockEmitter{}
+	svc := newTestAPIKeyService(t, repo, registry, emitter, 5)
+
+	ctx := operator.WithIdentity(context.Background(), operator.Identity{Name: "alice"})
+	_, _, err := svc.Create(ctx, clientID, nil)
+	require.NoError(t, err)
+	require.Len(t, emitter.events, 1)
+	assert.Equal(t, "operator", emitter.events[0].ActorType)
+	assert.Equal(t, "alice", emitter.events[0].ActorName)
+	assert.Equal(t, "alice", emitter.events[0].ActorID)
+}
+
+func TestAPIKeyService_Revoke_OperatorAttribution(t *testing.T) {
+	keyID := uuid.New()
+	clientID := uuid.New()
+	repo := &mockAPIKeyRepo{
+		revokeFn: func(_ context.Context, id uuid.UUID, _ time.Time) (*domain.APIKey, error) {
+			return &domain.APIKey{
+				ID:        id,
+				ClientID:  clientID,
+				KeyPrefix: "abcdef01",
+				Status:    domain.APIKeyStatusRevoked,
+			}, nil
+		},
+	}
+	emitter := &mockEmitter{}
+	svc := newTestAPIKeyService(t, repo, &mockRegistryClient{}, emitter, 5)
+
+	ctx := operator.WithIdentity(context.Background(), operator.Identity{Name: "alice"})
+	require.NoError(t, svc.Revoke(ctx, keyID))
+	require.Len(t, emitter.events, 1)
+	assert.Equal(t, "operator", emitter.events[0].ActorType)
+	assert.Equal(t, "alice", emitter.events[0].ActorName)
+	assert.Equal(t, "alice", emitter.events[0].ActorID)
+}
+
+func TestAPIKeyService_Create_OperatorAttribution_EmailOnly(t *testing.T) {
+	clientID := uuid.New()
+	repo := &mockAPIKeyRepo{
+		countActiveByClientFn: func(_ context.Context, _ uuid.UUID) (int, error) { return 0, nil },
+	}
+	registry := &mockRegistryClient{
+		getClientFn: func(_ context.Context, id uuid.UUID) (*domain.RegistryClient, error) {
+			return &domain.RegistryClient{ID: id, Status: "active"}, nil
+		},
+	}
+	emitter := &mockEmitter{}
+	svc := newTestAPIKeyService(t, repo, registry, emitter, 5)
+
+	ctx := operator.WithIdentity(context.Background(), operator.Identity{Email: "ops@example.com"})
+	_, _, err := svc.Create(ctx, clientID, nil)
+	require.NoError(t, err)
+	require.Len(t, emitter.events, 1)
+	assert.Equal(t, "operator", emitter.events[0].ActorType)
+	assert.Equal(t, "ops@example.com", emitter.events[0].ActorID, "email used as actor ID when name absent")
+	assert.Empty(t, emitter.events[0].ActorName, "ActorName empty for email-only operator")
+}
+
+// --- T031 (US2): system attribution when no operator identity in ctx ---
+
+func TestAPIKeyService_Create_SystemAttribution(t *testing.T) {
+	clientID := uuid.New()
+	repo := &mockAPIKeyRepo{
+		countActiveByClientFn: func(_ context.Context, _ uuid.UUID) (int, error) { return 0, nil },
+	}
+	registry := &mockRegistryClient{
+		getClientFn: func(_ context.Context, id uuid.UUID) (*domain.RegistryClient, error) {
+			return &domain.RegistryClient{ID: id, Status: "active"}, nil
+		},
+	}
+	emitter := &mockEmitter{}
+	svc := newTestAPIKeyService(t, repo, registry, emitter, 5)
+
+	_, _, err := svc.Create(context.Background(), clientID, nil)
+	require.NoError(t, err)
+	require.Len(t, emitter.events, 1)
+	assert.Equal(t, "system", emitter.events[0].ActorType)
+	assert.Empty(t, emitter.events[0].ActorName)
+	assert.Equal(t, "system", emitter.events[0].ActorID)
+}
+
+func TestAPIKeyService_Revoke_SystemAttribution(t *testing.T) {
+	keyID := uuid.New()
+	clientID := uuid.New()
+	repo := &mockAPIKeyRepo{
+		revokeFn: func(_ context.Context, id uuid.UUID, _ time.Time) (*domain.APIKey, error) {
+			return &domain.APIKey{
+				ID:        id,
+				ClientID:  clientID,
+				KeyPrefix: "abcdef01",
+				Status:    domain.APIKeyStatusRevoked,
+			}, nil
+		},
+	}
+	emitter := &mockEmitter{}
+	svc := newTestAPIKeyService(t, repo, &mockRegistryClient{}, emitter, 5)
+
+	require.NoError(t, svc.Revoke(context.Background(), keyID))
+	require.Len(t, emitter.events, 1)
+	assert.Equal(t, "system", emitter.events[0].ActorType)
+	assert.Empty(t, emitter.events[0].ActorName)
+	assert.Equal(t, "system", emitter.events[0].ActorID)
+}
+
+func TestAPIKeyService_Resolve_StillSystemAttribution(t *testing.T) {
+	clientID := uuid.New()
+	now := time.Now().UTC()
+	hexBody := hex.EncodeToString(make([]byte, 32))
+	repo := &mockAPIKeyRepo{
+		getByKeyHashFn: func(_ context.Context, _ string) (*domain.APIKey, error) {
+			return &domain.APIKey{
+				ID:        uuid.New(),
+				ClientID:  clientID,
+				KeyPrefix: hexBody[:8],
+				Status:    domain.APIKeyStatusActive,
+				CreatedAt: now,
+			}, nil
+		},
+	}
+	registry := &mockRegistryClient{
+		getClientFn: func(_ context.Context, id uuid.UUID) (*domain.RegistryClient, error) {
+			return &domain.RegistryClient{ID: id, Status: "active"}, nil
+		},
+	}
+	emitter := &mockEmitter{}
+	svc := newTestAPIKeyService(t, repo, registry, emitter, 5)
+
+	ctx := operator.WithIdentity(context.Background(), operator.Identity{Name: "alice"})
+	_, err := svc.Resolve(ctx, "agk_"+hexBody)
+	require.NoError(t, err)
+	require.Len(t, emitter.events, 1)
+	assert.Equal(t, "system", emitter.events[0].ActorType)
+	assert.Empty(t, emitter.events[0].ActorName)
+}
+
+// --- T036 (US3): ActorName reaches audit.Actor.Name via the real emitter ---
+
+func newCapturingAPIKeyAuditEmitter(t *testing.T) (domain.AuditEmitter, func() audit.Event) {
+	t.Helper()
+	var captured audit.Event
+	auditor := &mockAuditor{
+		writeFn: func(_ context.Context, event audit.Event) (audit.WriteResult, error) {
+			captured = event
+			return audit.WriteResult{ID: "evt-1"}, nil
+		},
+	}
+	emitter, err := NewAuditEmitter(auditor, "session-manager", zap.NewNop(), metricNoop.Meter{}, traceNoop.Tracer{})
+	require.NoError(t, err)
+	return emitter, func() audit.Event { return captured }
+}
+
+func TestAPIKeyService_OperatorNameThreadedToAuditRecord(t *testing.T) {
+	clientID := uuid.New()
+	repo := &mockAPIKeyRepo{
+		countActiveByClientFn: func(_ context.Context, _ uuid.UUID) (int, error) { return 0, nil },
+	}
+	registry := &mockRegistryClient{
+		getClientFn: func(_ context.Context, id uuid.UUID) (*domain.RegistryClient, error) {
+			return &domain.RegistryClient{ID: id, Status: "active"}, nil
+		},
+	}
+	emitter, captured := newCapturingAPIKeyAuditEmitter(t)
+	svc := newTestAPIKeyService(t, repo, registry, emitter, 5)
+
+	ctx := operator.WithIdentity(context.Background(), operator.Identity{Name: "alice"})
+	_, _, err := svc.Create(ctx, clientID, nil)
+	require.NoError(t, err)
+
+	evt := captured()
+	assert.Equal(t, "alice", evt.Actor.Name)
+	assert.Equal(t, "alice", evt.Actor.ID)
+	assert.Equal(t, audit.ActorTypeOperator, evt.Actor.Type)
+}
+
+func TestAPIKeyService_SystemNameEmptyInAuditRecord(t *testing.T) {
+	clientID := uuid.New()
+	repo := &mockAPIKeyRepo{
+		countActiveByClientFn: func(_ context.Context, _ uuid.UUID) (int, error) { return 0, nil },
+	}
+	registry := &mockRegistryClient{
+		getClientFn: func(_ context.Context, id uuid.UUID) (*domain.RegistryClient, error) {
+			return &domain.RegistryClient{ID: id, Status: "active"}, nil
+		},
+	}
+	emitter, captured := newCapturingAPIKeyAuditEmitter(t)
+	svc := newTestAPIKeyService(t, repo, registry, emitter, 5)
+
+	_, _, err := svc.Create(context.Background(), clientID, nil)
+	require.NoError(t, err)
+
+	evt := captured()
+	assert.Empty(t, evt.Actor.Name)
+	assert.Equal(t, audit.ActorTypeSystem, evt.Actor.Type)
+	assert.Equal(t, audit.ActorTypeSystem, evt.Actor.ID)
+}
 
 func TestAPIKeyService_Create_AuditEventFields(t *testing.T) {
 	clientID := uuid.New()
