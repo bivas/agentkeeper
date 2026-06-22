@@ -56,13 +56,13 @@ func setupBFFAuditExportEnv(t *testing.T, auditorBaseURL string) *bffAuditExport
 	requireNoError(t, err)
 
 	router := dashboardhttp.NewRouter(dashboardhttp.RouterDeps{
-		Logger:              logger,
-		IdentityMiddleware:  identity.Mw(idCfg, logger, metrics),
-		MeHandler:           dashboardhttp.MeHandler(),
-		RolesHandler:        dashboardhttp.RolesHandler(stubRoleCatalog{}),
-		Readiness:           bffAlwaysReadyChecker{},
-		AuditQueryHandler:   httpaudit.NewQueryHandler(auditBackend, obs),
-		AuditExportHandler:  httpaudit.NewExportHandler(auditBackend, obs),
+		Logger:             logger,
+		IdentityMiddleware: identity.Mw(idCfg, logger, metrics),
+		MeHandler:          dashboardhttp.MeHandler(),
+		RolesHandler:       dashboardhttp.RolesHandler(stubRoleCatalog{}),
+		Readiness:          bffAlwaysReadyChecker{},
+		AuditQueryHandler:  httpaudit.NewQueryHandler(auditBackend, obs),
+		AuditExportHandler: httpaudit.NewExportHandler(auditBackend, obs),
 	})
 
 	srv := httptest.NewServer(router)

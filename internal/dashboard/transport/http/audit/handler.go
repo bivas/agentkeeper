@@ -1,7 +1,6 @@
 package audit
 
 import (
-	"errors"
 	"io"
 	"net/http"
 
@@ -27,12 +26,6 @@ func (h *QueryHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	status, hdr, body, err := h.backend.Query(ctx, rawQuery)
 	if err != nil {
-		if errors.Is(err, dashboardaudit.ErrAuditorUnavailable) {
-			h.obs.RecordQuery(ctx, OutcomeUpstreamError)
-			h.obs.LogQueryProxied()
-			writeUpstreamUnavailable(w)
-			return
-		}
 		h.obs.RecordQuery(ctx, OutcomeUpstreamError)
 		h.obs.LogQueryProxied()
 		writeUpstreamUnavailable(w)
