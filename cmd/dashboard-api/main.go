@@ -107,7 +107,34 @@ func runServer(configPath string) error {
 		otelResult.Meter,
 	)
 
-	sessionsSvc := &dashboardsessions.Service{}
+	downstreamHeaders := dashboardidentity.DownstreamHeaders{
+		NameHeader:  cfg.Operator.Downstream.NameHeader,
+		EmailHeader: cfg.Operator.Downstream.EmailHeader,
+	}
+	sessionsSvc := dashboardsessions.NewService(dashboardsessions.ServiceDeps{
+		Lister: dashboardsessions.NewSessionListerClient(dashboardsessions.DownstreamClientConfig(
+			cfg.Upstream.SessionManager.BaseURL,
+			cfg.Upstream.SessionManager.Timeout,
+			logger,
+			otelResult.Tracer,
+			otelResult.Meter,
+			downstreamHeaders,
+		)),
+		Namer: dashboardsessions.NewClientNamerClient(dashboardsessions.DownstreamClientConfig(
+			cfg.Upstream.ClientAdmin.BaseURL,
+			cfg.Dashboard.Sessions.NameResolutionTimeout,
+			logger,
+			otelResult.Tracer,
+			otelResult.Meter,
+			downstreamHeaders,
+		)),
+		Config: dashboardsessions.ServiceConfig{
+			DefaultWindow:       cfg.Dashboard.Sessions.DefaultWindow,
+			DefaultGroupLimit:   cfg.Dashboard.Sessions.DefaultGroupLimit,
+			MaxGroupLimit:       cfg.Dashboard.Sessions.MaxGroupLimit,
+			DownstreamPageLimit: cfg.Dashboard.Sessions.MaxGroupLimit,
+		},
+	})
 
 	router := dashboardhttp.NewRouter(dashboardhttp.RouterDeps{
 		Logger:             logger,

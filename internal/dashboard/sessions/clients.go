@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/bivas/agentkeeper/internal/dashboard/identity"
@@ -26,12 +28,13 @@ var ErrDownstreamTransport = errors.New("downstream transport error")
 
 // ListParams are the resolved query parameters for session-manager GET /v1/sessions.
 type ListParams struct {
-	Start    string
-	End      string
-	Status   []string
-	ClientID string
-	Limit    int
-	Cursor   string
+	Start     string
+	End       string
+	Status    []string
+	ClientID  string
+	Limit     int
+	Cursor    string
+	RequestID string
 }
 
 // DownstreamPage is one page of flat sessions from session-manager.
@@ -105,6 +108,25 @@ type downstreamClientConfig struct {
 	Tracer            trace.Tracer
 	Meter             metric.Meter
 	DownstreamHeaders identity.DownstreamHeaders
+}
+
+// DownstreamClientConfig builds a downstreamClientConfig from common wiring parameters.
+func DownstreamClientConfig(
+	baseURL string,
+	timeout time.Duration,
+	logger *zap.Logger,
+	tracer trace.Tracer,
+	meter metric.Meter,
+	headers identity.DownstreamHeaders,
+) downstreamClientConfig {
+	return downstreamClientConfig{
+		BaseURL:           baseURL,
+		Timeout:           timeout,
+		Logger:            logger,
+		Tracer:            tracer,
+		Meter:             meter,
+		DownstreamHeaders: headers,
+	}
 }
 
 func newDownstreamClient(cfg downstreamClientConfig) *downstreamClient {
@@ -254,4 +276,160 @@ func (c *downstreamClient) readSuccessJSON(resp *http.Response, dst any) error {
 func (c *downstreamClient) closeNonSuccess(resp *http.Response) (*DownstreamError, error) {
 	defer func() { _ = resp.Body.Close() }()
 	return decodePlatformError(resp)
+}
+
+type sessionListerClient struct {
+	*downstreamClient
+}
+
+type listSessionsResponse struct {
+	Sessions   []DownstreamSession `json:"sessions"`
+	NextCursor string              `json:"nextCursor"`
+}
+
+// NewSessionListerClient creates a SessionLister backed by session-manager HTTP.
+func NewSessionListerClient(cfg downstreamClientConfig) SessionLister {
+	return &sessionListerClient{downstreamClient: newDownstreamClient(cfg)}
+}
+
+func (c *sessionListerClient) List(ctx context.Context, params ListParams) (DownstreamPage, error) {
+	call := c.beginCall(ctx, "dashboard.sessions.list_sessions", "list_sessions",
+		attribute.String("start", params.Start),
+		attribute.String("end", params.End),
+	)
+	var err error
+	defer func() { c.endCall(call, err) }()
+
+	u, err := url.Parse(c.baseURL + "/v1/sessions")
+	if err != nil {
+		return DownstreamPage{}, fmt.Errorf("%w: parse base url: %w", ErrDownstreamTransport, err)
+	}
+	q := u.Query()
+	q.Set("start", params.Start)
+	q.Set("end", params.End)
+	for _, st := range params.Status {
+		q.Add("status", st)
+	}
+	if params.ClientID != "" {
+		q.Set("client_id", params.ClientID)
+	}
+	if params.Limit > 0 {
+		q.Set("limit", strconv.Itoa(params.Limit))
+	}
+	if params.Cursor != "" {
+		q.Set("cursor", params.Cursor)
+	}
+	u.RawQuery = q.Encode()
+
+	req, err := c.newRequest(call.ctx, http.MethodGet, u.String(), false)
+	if err != nil {
+		return DownstreamPage{}, err
+	}
+	if params.RequestID != "" {
+		req.Header.Set("X-Request-Id", params.RequestID)
+	}
+
+	resp, err := c.do(req)
+	if err != nil {
+		return DownstreamPage{}, err
+	}
+
+	var body listSessionsResponse
+	if readErr := c.readSuccessJSON(resp, &body); readErr != nil {
+		err = readErr
+		if de, ok := readErr.(*DownstreamError); ok {
+			return DownstreamPage{}, de
+		}
+		return DownstreamPage{}, readErr
+	}
+
+	return DownstreamPage{
+		Sessions:   body.Sessions,
+		NextCursor: body.NextCursor,
+	}, nil
+}
+
+type clientNamerClient struct {
+	*downstreamClient
+}
+
+type listClientsItem struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"displayName"`
+}
+
+type listClientsResponse struct {
+	Clients    []listClientsItem `json:"clients"`
+	NextCursor string            `json:"nextCursor"`
+}
+
+// NewClientNamerClient creates a ClientNamer backed by client-admin HTTP.
+func NewClientNamerClient(cfg downstreamClientConfig) ClientNamer {
+	return &clientNamerClient{downstreamClient: newDownstreamClient(cfg)}
+}
+
+func (c *clientNamerClient) Names(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error) {
+	if len(ids) == 0 {
+		return map[uuid.UUID]string{}, nil
+	}
+
+	call := c.beginCall(ctx, "dashboard.sessions.list_clients", "list_clients")
+	var err error
+	defer func() { c.endCall(call, err) }()
+
+	want := make(map[uuid.UUID]struct{}, len(ids))
+	for _, id := range ids {
+		want[id] = struct{}{}
+	}
+	found := make(map[uuid.UUID]string, len(ids))
+
+	cursor := ""
+	for len(found) < len(want) {
+		u, parseErr := url.Parse(c.baseURL + "/v1/clients")
+		if parseErr != nil {
+			err = fmt.Errorf("%w: parse base url: %w", ErrDownstreamTransport, parseErr)
+			return nil, err
+		}
+		q := u.Query()
+		q.Set("pageSize", "200")
+		if cursor != "" {
+			q.Set("cursor", cursor)
+		}
+		u.RawQuery = q.Encode()
+
+		req, reqErr := c.newRequest(call.ctx, http.MethodGet, u.String(), false)
+		if reqErr != nil {
+			err = reqErr
+			return nil, err
+		}
+
+		resp, doErr := c.do(req)
+		if doErr != nil {
+			err = doErr
+			return nil, err
+		}
+
+		var body listClientsResponse
+		if readErr := c.readSuccessJSON(resp, &body); readErr != nil {
+			err = readErr
+			return nil, readErr
+		}
+
+		for _, client := range body.Clients {
+			id, idErr := uuid.Parse(client.ID)
+			if idErr != nil {
+				continue
+			}
+			if _, ok := want[id]; ok && client.DisplayName != "" {
+				found[id] = client.DisplayName
+			}
+		}
+
+		if body.NextCursor == "" {
+			break
+		}
+		cursor = body.NextCursor
+	}
+
+	return found, nil
 }
