@@ -26,11 +26,11 @@ func TestNewRouter_MiddlewareChainAndRoutes(t *testing.T) {
 	router := NewRouter(RouterDeps{
 		Logger:             zap.NewNop(),
 		IdentityMiddleware: identityMw,
-		MeHandler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		MeHandler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			meCalled = true
 			writeJSON(w, http.StatusOK, map[string]string{"route": "me"})
 		}),
-		RolesHandler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		RolesHandler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			rolesCalled = true
 			writeJSON(w, http.StatusOK, map[string]string{"route": "roles"})
 		}),

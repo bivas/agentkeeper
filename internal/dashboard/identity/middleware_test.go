@@ -269,7 +269,7 @@ func TestMw_ProductionReject_NoUsableIdentity(t *testing.T) {
 			metrics, reader := newTestMetrics(t)
 
 			handler := identity.Mw(productionConfig(), zap.NewNop(), metrics)(
-				http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 					nextCalled = true
 					w.WriteHeader(http.StatusOK)
 				}),

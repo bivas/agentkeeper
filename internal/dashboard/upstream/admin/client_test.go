@@ -100,7 +100,7 @@ func TestListRoles_UndecodableBody(t *testing.T) {
 
 func TestListRoles_ContextCanceled(t *testing.T) {
 	block := make(chan struct{})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
 		<-block
 	}))
 	defer srv.Close()

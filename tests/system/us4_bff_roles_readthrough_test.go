@@ -21,13 +21,23 @@ type bffRolesResponse struct {
 func TestUS4_BFFRolesReadthrough(t *testing.T) {
 	env := setupBFFTestEnv(t)
 
+	auditBefore := len(env.admin.auditEvents(t))
+
 	adminRoles := decodeBody[adminListRolesResp](t, env.admin.get(t, "/v1/roles"))
 	require.NotEmpty(t, adminRoles.Roles, "client-admin must expose seed roles")
 
 	resp := env.getWithOperator(t, "/api/roles", "Catalog Reader", "reader@example.com")
 	require.Equal(t, http.StatusOK, resp.StatusCode)
-
 	bffRoles := decodeBody[bffRolesResponse](t, resp)
+
+	meResp := env.getWithOperator(t, "/api/me", "Catalog Reader", "reader@example.com")
+	require.Equal(t, http.StatusOK, meResp.StatusCode)
+	meResp.Body.Close()
+
+	auditAfter := env.admin.auditEvents(t)
+	require.Equal(t, auditBefore, len(auditAfter),
+		"SC-005: GET /v1/roles, /api/roles, and /api/me must emit no client-admin audit events")
+
 	require.Len(t, bffRoles.Roles, len(adminRoles.Roles))
 
 	for i, want := range adminRoles.Roles {

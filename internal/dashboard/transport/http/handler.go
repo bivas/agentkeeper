@@ -1,3 +1,4 @@
+// Package http provides the dashboard-api HTTP transport layer.
 package http
 
 import (

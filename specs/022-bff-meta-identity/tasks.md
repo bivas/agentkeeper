@@ -208,13 +208,13 @@ identical set; stop client-admin → `502`, no fabricated/partial catalog.
 
 **Purpose**: Deployability (constitution §Delivery), no-audit verification, and the full validation gates.
 
-- [ ] T039 [P] Add `deploy/dashboard-api-config.yaml` (sample config matching `contracts/config.md` schema + defaults).
-- [ ] T040 [P] Add `deploy/kustomize/dashboard-api/base/`: `configmap.yaml` (same schema), `deployment.yaml` (EXPOSE 8084, `/healthz` liveness, `/readyz` readiness), `service.yaml` (name `dashboard-api`, port 8084 — the name the SPA nginx proxies to), `kustomization.yaml`.
-- [ ] T041 Update `Dockerfile`: add the `cmd/dashboard-api` builder line + `FROM runtime AS dashboard-api` target (EXPOSE 8084).
-- [ ] T042 Update `Makefile`: add `DASHBOARDAPI_BINARY`/`DASHBOARDAPI_CMD` and `build` / `docker-dashboard-api` / `kind-*` plumbing.
-- [ ] T043 [P] Verify SC-005 (no audit events): confirm `dashboard-api` wires no auditor and that `/api/me` + `/api/roles` emit none, and that client-admin's `GET /v1/roles` read emits none (assert in the US4 system test / inspect the client-admin audit log).
-- [ ] T044 Run the quickstart §A automated gates from the worktree root: `make fmt` → `make lint` → `make test-unit` → `make test-system` → `make vulncheck` → `make build`; all green.
-- [ ] T045 Cross-check FR-001…FR-013 and SC-001…SC-006 against the implementation (use `plan.md` + `quickstart.md` traceability); confirm no `pkg/audit`/backend-service changes and no new external Go dependency. **Negative requirements** FR-011 (all operators equal — no per-operator authorization) and FR-012 (no password/cookie/session/IAM surface) are satisfied **by absence**: this task verifies no such authorization logic, login surface, or identity store exists (there is no positive behavior to unit/system test, so the cross-check is their verification).
+- [X] T039 [P] Add `deploy/dashboard-api-config.yaml` (sample config matching `contracts/config.md` schema + defaults).
+- [X] T040 [P] Add `deploy/kustomize/dashboard-api/base/`: `configmap.yaml` (same schema), `deployment.yaml` (EXPOSE 8084, `/healthz` liveness, `/readyz` readiness), `service.yaml` (name `dashboard-api`, port 8084 — the name the SPA nginx proxies to), `kustomization.yaml`.
+- [X] T041 Update `Dockerfile`: add the `cmd/dashboard-api` builder line + `FROM runtime AS dashboard-api` target (EXPOSE 8084).
+- [X] T042 Update `Makefile`: add `DASHBOARDAPI_BINARY`/`DASHBOARDAPI_CMD` and `build` / `docker-dashboard-api` / `kind-*` plumbing.
+- [X] T043 [P] Verify SC-005 (no audit events): confirm `dashboard-api` wires no auditor and that `/api/me` + `/api/roles` emit none, and that client-admin's `GET /v1/roles` read emits none (assert in the US4 system test / inspect the client-admin audit log).
+- [X] T044 Run the quickstart §A automated gates from the worktree root: `make fmt` → `make lint` → `make test-unit` → `make test-system` → `make vulncheck` → `make build`; all green.
+- [X] T045 Cross-check FR-001…FR-013 and SC-001…SC-006 against the implementation (use `plan.md` + `quickstart.md` traceability); confirm no `pkg/audit`/backend-service changes and no new external Go dependency. **Negative requirements** FR-011 (all operators equal — no per-operator authorization) and FR-012 (no password/cookie/session/IAM surface) are satisfied **by absence**: this task verifies no such authorization logic, login surface, or identity store exists (there is no positive behavior to unit/system test, so the cross-check is their verification).
 
 ---
 

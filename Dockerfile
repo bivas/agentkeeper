@@ -12,7 +12,8 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
     go build -ldflags="-s -w" -o /bin/client-admin ./cmd/client-admin && \
     go build -ldflags="-s -w" -o /bin/session-manager ./cmd/session-manager && \
     go build -ldflags="-s -w" -o /bin/secret-broker ./cmd/secret-broker && \
-    go build -ldflags="-s -w" -o /bin/secret-seeder ./cmd/secret-seeder
+    go build -ldflags="-s -w" -o /bin/secret-seeder ./cmd/secret-seeder && \
+    go build -ldflags="-s -w" -o /bin/dashboard-api ./cmd/dashboard-api
 
 FROM alpine:3.23 AS runtime
 
@@ -58,3 +59,10 @@ CMD ["--config", "/etc/agentkeeper/config.yaml"]
 FROM runtime AS secret-seeder
 COPY --from=builder /bin/secret-seeder /usr/local/bin/secret-seeder
 ENTRYPOINT ["secret-seeder"]
+
+# dashboard-api image (operator dashboard BFF)
+FROM runtime AS dashboard-api
+COPY --from=builder /bin/dashboard-api /usr/local/bin/dashboard-api
+EXPOSE 8084
+ENTRYPOINT ["dashboard-api"]
+CMD ["--config", "/etc/agentkeeper/config.yaml"]
