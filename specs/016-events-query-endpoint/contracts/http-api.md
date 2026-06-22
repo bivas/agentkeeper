@@ -40,6 +40,10 @@ Returns stored audit events matching the supplied filters, paginated. Supports a
 - All supplied filters combine with **AND**. Omitted filters are not applied.
 - `cursor` and `after_id` are opaque tokens obtained from a prior response's `next_cursor`
   (see "Cursor semantics"). Clients MUST treat them as opaque.
+- The filter parameters listed above (`start`/`end` and all field filters) are the **canonical names**
+  shared with `GET /v1/events/export` (`017-events-export-endpoint`). Both endpoints are parsed by
+  `internal/auditor/query.ParseFilter` — the single source of truth. Pagination params (`cursor`,
+  `after_id`, `page_size`) and `format` are endpoint-specific and not shared.
 
 ### Example request — backward (first page)
 

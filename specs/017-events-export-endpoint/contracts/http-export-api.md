@@ -4,18 +4,12 @@
 **Service**: `client-auditor`
 **Base Path**: `/v1`
 **Authentication**: Deferred to the service mesh (consistent with all `client-auditor` routes; see `specs/001-client-auditor` Board Q-1).
-**Consistency note**: The filter query parameters are the **same set** as `GET /v1/events`
-(FR-123, feature #25 / `016-events-query-endpoint`) and are parsed by the shared
-`internal/auditor/query.ParseFilter`. The `internal/auditor/query` package is the single source of
-truth for filter parsing/validation/matching, and this contract is the canonical enumeration of the
-parameter names; #25 MUST stay byte-compatible with it.
-
-> **Provisional pending #25 convergence (U1)**: Feature #25 (`016-events-query-endpoint`) is **not
-> present in this worktree**, so the exact parameter names below are **inferred from issue #26**.
-> When the #25/#26 branches converge, this set MUST be reconciled against #25's spec. Any
-> additions/renames are made in `internal/auditor/query` (the single source of truth) and both
-> endpoints inherit them — neither endpoint re-implements filter parsing. See `spec.md` →
-> Clarifications 2026-06-21.
+**Consistency note (U1 resolved)**: The filter query parameters are the **same canonical set** as
+`GET /v1/events` (`016-events-query-endpoint`). Both endpoints share the single implementation in
+`internal/auditor/query.ParseFilter` — neither endpoint re-implements filter parsing. The canonical
+parameter names are defined by `016-events-query-endpoint/contracts/http-api.md` and are enforced
+here. Any future filter additions or renames MUST be made in `internal/auditor/query` so both
+endpoints inherit them automatically.
 
 ---
 
@@ -27,19 +21,23 @@ The response is **streamed incrementally** and the full result set is never buff
 
 ### Query Parameters
 
+Canonical parameter names shared with `GET /v1/events` (see `016-events-query-endpoint/contracts/http-api.md`).
+
 | Param | Required | Type / Format | Description |
 |-------|----------|---------------|-------------|
 | `format` | **Yes** | `csv` \| `jsonl` | Output encoding. Any other/absent value → `400 unsupported_format`. |
-| `from` | **Yes** | RFC3339 timestamp | Inclusive window start. |
-| `to` | **Yes** | RFC3339 timestamp | Inclusive window end. Must be `> from` and `to - from <= max_window` (default 7 days). |
+| `start` | **Yes** | RFC3339 timestamp | Inclusive window start. |
+| `end` | **Yes** | RFC3339 timestamp | Inclusive window end. Must be `> start` and `end - start <= max_window` (default 7 days). |
 | `action` | No | string | Exact match on `action`. |
-| `actor.id` | No | string | Exact match on `actor.id`. |
-| `actor.type` | No | string | Exact match on `actor.type` (`client`/`agent`/`operator`/`system`). |
-| `target.id` | No | string | Exact match on `target.id`. |
-| `target.type` | No | string | Exact match on `target.type`. |
-| `result.status` | No | string | Exact match on `result.status` (`success`/`denied`/`error`). |
-| `source.service` | No | string | Exact match on `source.service`. |
-| `correlationId` | No | string | Exact match on `correlationId`. |
+| `actor_id` | No | string | Exact match on `actor.id`. |
+| `actor_type` | No | string | Exact match on `actor.type` (`client`/`agent`/`operator`/`system`). |
+| `actor_name` | No | string | Exact match on `actor.name`. |
+| `target_id` | No | string | Exact match on `target.id`. |
+| `target_type` | No | string | Exact match on `target.type`. |
+| `target_name` | No | string | Exact match on `target.name`. |
+| `result_status` | No | string | Exact match on `result.status` (`success`/`denied`/`error`). |
+| `source_service` | No | string | Exact match on `source.service`. |
+| `correlation_id` | No | string | Exact match on `correlationId`. |
 
 - Multiple filters are AND-combined. Unknown parameters are ignored (forward-compatible).
 - The time window cap (`max_window`, default `168h`) is enforced server-side from config; **no
@@ -87,17 +85,17 @@ the status is `200` and cannot change (see "Mid-stream failures" below).
 
 **`400 Bad Request` — missing time range**:
 ```json
-{ "error": "missing_range", "message": "both from and to are required (RFC3339)" }
+{ "error": "missing_range", "message": "both start and end are required (RFC3339)" }
 ```
 
 **`400 Bad Request` — invalid timestamp**:
 ```json
-{ "error": "invalid_timestamp", "message": "from/to must be RFC3339 timestamps" }
+{ "error": "invalid_timestamp", "message": "start/end must be RFC3339 timestamps" }
 ```
 
-**`400 Bad Request` — invalid range (`to <= from`)**:
+**`400 Bad Request` — invalid range (`end <= start`)**:
 ```json
-{ "error": "invalid_range", "message": "to must be after from" }
+{ "error": "invalid_range", "message": "end must be after start" }
 ```
 
 **`400 Bad Request` — window over cap (SC-005)**:
@@ -127,9 +125,9 @@ partial trailing lines are skipped (`audit.export.bad_line_skipped`) rather than
 | Error Code | HTTP Status | Phase | Description |
 |------------|-------------|-------|-------------|
 | `unsupported_format` | 400 | pre-stream | `format` missing or not `csv`/`jsonl` |
-| `missing_range` | 400 | pre-stream | `from` and/or `to` absent |
-| `invalid_timestamp` | 400 | pre-stream | `from`/`to` not RFC3339 |
-| `invalid_range` | 400 | pre-stream | `to` not strictly after `from` |
+| `missing_range` | 400 | pre-stream | `start` and/or `end` absent |
+| `invalid_timestamp` | 400 | pre-stream | `start`/`end` not RFC3339 |
+| `invalid_range` | 400 | pre-stream | `end` not strictly after `start` |
 | `window_too_large` | 400 | pre-stream | `to - from` exceeds `query.max_window` |
 | `service_unavailable` | 503 | pre-stream | audit store cannot be opened/listed |
 | (none — truncated body) | 200 | mid-stream | read error after stream start; logged + metered |

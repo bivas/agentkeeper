@@ -9,14 +9,26 @@ import (
 )
 
 // Filter holds parsed query criteria for audit event reads.
+//
+// Canonical query-string parameter names (shared by GET /v1/events and GET /v1/events/export;
+// defined by the 016-events-query-endpoint contract and enforced here as the single source of truth):
+//   - time window:  start, end
+//   - actor:        actor_id, actor_type, actor_name
+//   - action:       action
+//   - target:       target_id, target_type, target_name
+//   - result:       result_status
+//   - source:       source_service
+//   - correlation:  correlation_id
 type Filter struct {
-	From          time.Time
-	To            time.Time
+	Start         time.Time
+	End           time.Time
 	Action        string
 	ActorID       string
 	ActorType     string
+	ActorName     string
 	TargetID      string
 	TargetType    string
+	TargetName    string
 	ResultStatus  string
 	SourceService string
 	CorrelationID string
@@ -33,40 +45,41 @@ func (e *FilterError) Error() string {
 }
 
 // ParseFilter parses filter query parameters and validates the required time window.
+// Parameter names follow the 016-events-query-endpoint canonical contract.
 func ParseFilter(values url.Values, maxWindow time.Duration) (Filter, error) {
-	fromStr := values.Get("from")
-	toStr := values.Get("to")
-	if fromStr == "" || toStr == "" {
+	startStr := values.Get("start")
+	endStr := values.Get("end")
+	if startStr == "" || endStr == "" {
 		return Filter{}, &FilterError{
 			Code:    "missing_range",
-			Message: "both from and to are required (RFC3339)",
+			Message: "both start and end are required (RFC3339)",
 		}
 	}
 
-	from, err := time.Parse(time.RFC3339, fromStr)
+	start, err := time.Parse(time.RFC3339, startStr)
 	if err != nil {
 		return Filter{}, &FilterError{
 			Code:    "invalid_timestamp",
-			Message: "from/to must be RFC3339 timestamps",
+			Message: "start/end must be RFC3339 timestamps",
 		}
 	}
 
-	to, err := time.Parse(time.RFC3339, toStr)
+	end, err := time.Parse(time.RFC3339, endStr)
 	if err != nil {
 		return Filter{}, &FilterError{
 			Code:    "invalid_timestamp",
-			Message: "from/to must be RFC3339 timestamps",
+			Message: "start/end must be RFC3339 timestamps",
 		}
 	}
 
-	if !to.After(from) {
+	if !end.After(start) {
 		return Filter{}, &FilterError{
 			Code:    "invalid_range",
-			Message: "to must be after from",
+			Message: "end must be after start",
 		}
 	}
 
-	if to.Sub(from) > maxWindow {
+	if end.Sub(start) > maxWindow {
 		return Filter{}, &FilterError{
 			Code:    "window_too_large",
 			Message: fmt.Sprintf("time window exceeds maximum of %s", maxWindow),
@@ -74,22 +87,24 @@ func ParseFilter(values url.Values, maxWindow time.Duration) (Filter, error) {
 	}
 
 	return Filter{
-		From:          from,
-		To:            to,
+		Start:         start,
+		End:           end,
 		Action:        values.Get("action"),
-		ActorID:       values.Get("actor.id"),
-		ActorType:     values.Get("actor.type"),
-		TargetID:      values.Get("target.id"),
-		TargetType:    values.Get("target.type"),
-		ResultStatus:  values.Get("result.status"),
-		SourceService: values.Get("source.service"),
-		CorrelationID: values.Get("correlationId"),
+		ActorID:       values.Get("actor_id"),
+		ActorType:     values.Get("actor_type"),
+		ActorName:     values.Get("actor_name"),
+		TargetID:      values.Get("target_id"),
+		TargetType:    values.Get("target_type"),
+		TargetName:    values.Get("target_name"),
+		ResultStatus:  values.Get("result_status"),
+		SourceService: values.Get("source_service"),
+		CorrelationID: values.Get("correlation_id"),
 	}, nil
 }
 
 // Matches reports whether the event satisfies all non-empty filter fields (AND-combined).
 func (f Filter) Matches(e audit.Event) bool {
-	if e.Timestamp.Before(f.From) || e.Timestamp.After(f.To) {
+	if e.Timestamp.Before(f.Start) || e.Timestamp.After(f.End) {
 		return false
 	}
 	if f.Action != "" && e.Action != f.Action {
@@ -101,10 +116,16 @@ func (f Filter) Matches(e audit.Event) bool {
 	if f.ActorType != "" && e.Actor.Type != f.ActorType {
 		return false
 	}
+	if f.ActorName != "" && e.Actor.Name != f.ActorName {
+		return false
+	}
 	if f.TargetID != "" && e.Target.ID != f.TargetID {
 		return false
 	}
 	if f.TargetType != "" && e.Target.Type != f.TargetType {
+		return false
+	}
+	if f.TargetName != "" && e.Target.Name != f.TargetName {
 		return false
 	}
 	if f.ResultStatus != "" && e.Result.Status != f.ResultStatus {

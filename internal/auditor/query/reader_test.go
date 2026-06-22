@@ -40,8 +40,8 @@ func TestFileReader_MultipleFilesChronologicalOrder(t *testing.T) {
 
 	reader := NewFileReader(dir, zap.NewNop())
 	filter := Filter{
-		From: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
-		To:   time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
+		Start: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		End:   time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
 	}
 
 	var ids []string
@@ -60,8 +60,8 @@ func TestFileReader_YieldReceivesDecodedEventAndRawLine(t *testing.T) {
 
 	reader := NewFileReader(dir, zap.NewNop())
 	filter := Filter{
-		From: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
-		To:   time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
+		Start: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		End:   time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
 	}
 
 	var gotEv audit.Event
@@ -85,8 +85,8 @@ func TestFileReader_SkipsUndecodableLines(t *testing.T) {
 
 	reader := NewFileReader(dir, zap.NewNop())
 	filter := Filter{
-		From: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
-		To:   time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
+		Start: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		End:   time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
 	}
 
 	var ids []string
@@ -109,8 +109,8 @@ func TestFileReader_ContextCancellationStopsScan(t *testing.T) {
 
 	reader := NewFileReader(dir, zap.NewNop())
 	filter := Filter{
-		From: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
-		To:   time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
+		Start: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		End:   time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -137,8 +137,8 @@ func TestFileReader_SkipsFilesOutsideDateWindow(t *testing.T) {
 
 	reader := NewFileReader(dir, zap.NewNop())
 	filter := Filter{
-		From: time.Date(2026, 6, 21, 15, 0, 0, 0, time.UTC),
-		To:   time.Date(2026, 6, 22, 10, 0, 0, 0, time.UTC),
+		Start: time.Date(2026, 6, 21, 15, 0, 0, 0, time.UTC),
+		End:   time.Date(2026, 6, 22, 10, 0, 0, 0, time.UTC),
 	}
 
 	var ids []string
@@ -161,8 +161,8 @@ func TestFileReader_NoFullSetAccumulation(t *testing.T) {
 
 	reader := NewFileReader(dir, zap.NewNop())
 	filter := Filter{
-		From: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
-		To:   time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
+		Start: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		End:   time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
 	}
 
 	yieldCount := 0
@@ -188,8 +188,8 @@ func writeSyntheticStore(t testing.TB, dir string, eventCount int) {
 
 func wideFilter() Filter {
 	return Filter{
-		From: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
-		To:   time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
+		Start: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		End:   time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
 	}
 }
 

@@ -125,8 +125,8 @@ func (h *ExportHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 
 	h.logger.Info("audit.export.started",
 		zap.String("format", formatLabel),
-		zap.Time("from", filter.From),
-		zap.Time("to", filter.To),
+		zap.Time("start", filter.Start),
+		zap.Time("end", filter.End),
 		zap.Any("filter", filterSummary(filter)),
 		zap.String("request_id", reqID),
 	)
@@ -207,32 +207,38 @@ func (h *ExportHandler) logExportReadError(format, reqID string, err error) {
 
 func filterSummary(f query.Filter) map[string]string {
 	summary := map[string]string{
-		"from": f.From.Format(time.RFC3339),
-		"to":   f.To.Format(time.RFC3339),
+		"start": f.Start.Format(time.RFC3339),
+		"end":   f.End.Format(time.RFC3339),
 	}
 	if f.Action != "" {
 		summary["action"] = f.Action
 	}
 	if f.ActorID != "" {
-		summary["actor.id"] = f.ActorID
+		summary["actor_id"] = f.ActorID
 	}
 	if f.ActorType != "" {
-		summary["actor.type"] = f.ActorType
+		summary["actor_type"] = f.ActorType
+	}
+	if f.ActorName != "" {
+		summary["actor_name"] = f.ActorName
 	}
 	if f.TargetID != "" {
-		summary["target.id"] = f.TargetID
+		summary["target_id"] = f.TargetID
 	}
 	if f.TargetType != "" {
-		summary["target.type"] = f.TargetType
+		summary["target_type"] = f.TargetType
+	}
+	if f.TargetName != "" {
+		summary["target_name"] = f.TargetName
 	}
 	if f.ResultStatus != "" {
-		summary["result.status"] = f.ResultStatus
+		summary["result_status"] = f.ResultStatus
 	}
 	if f.SourceService != "" {
-		summary["source.service"] = f.SourceService
+		summary["source_service"] = f.SourceService
 	}
 	if f.CorrelationID != "" {
-		summary["correlationId"] = f.CorrelationID
+		summary["correlation_id"] = f.CorrelationID
 	}
 	return summary
 }

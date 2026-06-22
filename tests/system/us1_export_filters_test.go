@@ -50,10 +50,10 @@ func TestUS1_ExportFilters_JSONLAttachment(t *testing.T) {
 
 	exportURL := exportURL(baseURL, url.Values{
 		"format":         {"jsonl"},
-		"from":           {from},
-		"to":             {to},
+		"start":          {from},
+		"end":            {to},
 		"action":         {"secret.read"},
-		"source.service": {"broker-a"},
+		"source_service": {"broker-a"},
 	})
 
 	resp, err := http.Get(exportURL)
@@ -90,8 +90,8 @@ func TestUS1_ExportFilters_EmptyResult_Returns200EmptyBody(t *testing.T) {
 
 	exportURL := exportURL(baseURL, url.Values{
 		"format": {"jsonl"},
-		"from":   {from},
-		"to":     {to},
+		"start":  {from},
+		"end":    {to},
 		"action": {"nonexistent.action"},
 	})
 
@@ -119,8 +119,8 @@ func TestUS1_ExportFilters_WindowTooLarge_Returns400(t *testing.T) {
 
 	exportURL := exportURL(auditorC.BaseURL(), url.Values{
 		"format": {"jsonl"},
-		"from":   {"2026-01-01T00:00:00Z"},
-		"to":     {"2026-02-01T00:00:00Z"},
+		"start":  {"2026-01-01T00:00:00Z"},
+		"end":    {"2026-02-01T00:00:00Z"},
 	})
 
 	resp, err := http.Get(exportURL)

@@ -53,8 +53,8 @@ func (m *mockExportReader) Read(ctx context.Context, f query.Filter, yield query
 }
 
 const (
-	exportFrom = "2026-06-21T10:00:00Z"
-	exportTo   = "2026-06-21T12:00:00Z"
+	exportStart = "2026-06-21T10:00:00Z"
+	exportEnd   = "2026-06-21T12:00:00Z"
 )
 
 func sampleExportEvent(t *testing.T) (audit.Event, []byte) {
@@ -74,8 +74,8 @@ func exportRequestURL(base string, params url.Values) string {
 func baseExportParams() url.Values {
 	return url.Values{
 		"format": {"jsonl"},
-		"from":   {exportFrom},
-		"to":     {exportTo},
+		"start":  {exportStart},
+		"end":    {exportEnd},
 	}
 }
 
@@ -130,31 +130,35 @@ func TestHandleExport_FilterParamsPassedToReader(t *testing.T) {
 
 	params := baseExportParams()
 	params.Set("action", "secret.read")
-	params.Set("actor.id", "agent-001")
-	params.Set("actor.type", "agent")
-	params.Set("target.id", "secret-42")
-	params.Set("target.type", "secret")
-	params.Set("result.status", "success")
-	params.Set("source.service", "secret-broker")
-	params.Set("correlationId", "req-789")
+	params.Set("actor_id", "agent-001")
+	params.Set("actor_type", "agent")
+	params.Set("actor_name", "AgentOne")
+	params.Set("target_id", "secret-42")
+	params.Set("target_type", "secret")
+	params.Set("target_name", "SecretOne")
+	params.Set("result_status", "success")
+	params.Set("source_service", "secret-broker")
+	params.Set("correlation_id", "req-789")
 
 	req := httptest.NewRequest(http.MethodGet, exportRequestURL("", params), nil)
 	rec := httptest.NewRecorder()
 	handler.HandleExport(rec, req)
 
 	require.Equal(t, http.StatusOK, rec.Code)
-	from, err := time.Parse(time.RFC3339, exportFrom)
+	start, err := time.Parse(time.RFC3339, exportStart)
 	require.NoError(t, err)
-	to, err := time.Parse(time.RFC3339, exportTo)
+	end, err := time.Parse(time.RFC3339, exportEnd)
 	require.NoError(t, err)
 
-	assert.Equal(t, from, reader.capturedFilter.From)
-	assert.Equal(t, to, reader.capturedFilter.To)
+	assert.Equal(t, start, reader.capturedFilter.Start)
+	assert.Equal(t, end, reader.capturedFilter.End)
 	assert.Equal(t, "secret.read", reader.capturedFilter.Action)
 	assert.Equal(t, "agent-001", reader.capturedFilter.ActorID)
 	assert.Equal(t, "agent", reader.capturedFilter.ActorType)
+	assert.Equal(t, "AgentOne", reader.capturedFilter.ActorName)
 	assert.Equal(t, "secret-42", reader.capturedFilter.TargetID)
 	assert.Equal(t, "secret", reader.capturedFilter.TargetType)
+	assert.Equal(t, "SecretOne", reader.capturedFilter.TargetName)
 	assert.Equal(t, "success", reader.capturedFilter.ResultStatus)
 	assert.Equal(t, "secret-broker", reader.capturedFilter.SourceService)
 	assert.Equal(t, "req-789", reader.capturedFilter.CorrelationID)
@@ -171,16 +175,16 @@ func TestHandleExport_UnsupportedFormat_Returns400PreStream(t *testing.T) {
 		{
 			name: "missing format",
 			params: url.Values{
-				"from": {exportFrom},
-				"to":   {exportTo},
+				"start": {exportStart},
+				"end":   {exportEnd},
 			},
 		},
 		{
 			name: "invalid format",
 			params: url.Values{
 				"format": {"xml"},
-				"from":   {exportFrom},
-				"to":     {exportTo},
+				"start":  {exportStart},
+				"end":    {exportEnd},
 			},
 		},
 	}
@@ -191,7 +195,7 @@ func TestHandleExport_UnsupportedFormat_Returns400PreStream(t *testing.T) {
 			rec := httptest.NewRecorder()
 			handler.HandleExport(rec, req)
 			assertPreStreamJSONError(t, rec, http.StatusBadRequest, "unsupported_format")
-			assert.Empty(t, reader.capturedFilter.From)
+			assert.Empty(t, reader.capturedFilter.Start)
 		})
 	}
 }
@@ -200,7 +204,7 @@ func TestHandleExport_MissingRange_Returns400PreStream(t *testing.T) {
 	reader := &mockExportReader{}
 	handler := newExportHandler(reader, 168*time.Hour)
 
-	params := url.Values{"format": {"jsonl"}, "from": {exportFrom}}
+	params := url.Values{"format": {"jsonl"}, "start": {exportStart}}
 	req := httptest.NewRequest(http.MethodGet, exportRequestURL("", params), nil)
 	rec := httptest.NewRecorder()
 	handler.HandleExport(rec, req)
@@ -214,8 +218,8 @@ func TestHandleExport_InvalidTimestamp_Returns400PreStream(t *testing.T) {
 
 	params := url.Values{
 		"format": {"jsonl"},
-		"from":   {"not-a-date"},
-		"to":     {exportTo},
+		"start":  {"not-a-date"},
+		"end":    {exportEnd},
 	}
 	req := httptest.NewRequest(http.MethodGet, exportRequestURL("", params), nil)
 	rec := httptest.NewRecorder()
@@ -230,8 +234,8 @@ func TestHandleExport_InvalidRange_Returns400PreStream(t *testing.T) {
 
 	params := url.Values{
 		"format": {"jsonl"},
-		"from":   {exportTo},
-		"to":     {exportFrom},
+		"start":  {exportEnd},
+		"end":    {exportStart},
 	}
 	req := httptest.NewRequest(http.MethodGet, exportRequestURL("", params), nil)
 	rec := httptest.NewRecorder()
@@ -246,8 +250,8 @@ func TestHandleExport_WindowTooLarge_Returns400PreStream(t *testing.T) {
 
 	params := url.Values{
 		"format": {"jsonl"},
-		"from":   {"2026-06-01T00:00:00Z"},
-		"to":     {"2026-06-15T00:00:01Z"},
+		"start":  {"2026-06-01T00:00:00Z"},
+		"end":    {"2026-06-15T00:00:01Z"},
 	}
 	req := httptest.NewRequest(http.MethodGet, exportRequestURL("", params), nil)
 	rec := httptest.NewRecorder()
@@ -260,7 +264,7 @@ func TestHandleExport_PreStreamErrorDoesNotWriteStreamBody(t *testing.T) {
 	reader := &mockExportReader{}
 	handler := newExportHandler(reader, 168*time.Hour)
 
-	params := url.Values{"format": {"jsonl"}, "from": {exportFrom}}
+	params := url.Values{"format": {"jsonl"}, "start": {exportStart}}
 	req := httptest.NewRequest(http.MethodGet, exportRequestURL("", params), nil)
 
 	sw := &preStreamTracker{ResponseWriter: httptest.NewRecorder()}

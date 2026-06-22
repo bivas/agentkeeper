@@ -45,8 +45,8 @@ func TestUS3_ExportStreaming_IncrementalBytesAndBoundedMemory(t *testing.T) {
 	to := time.Now().UTC().Add(1 * time.Hour).Format(time.RFC3339)
 	exportURL := exportURL(baseURL, url.Values{
 		"format": {"jsonl"},
-		"from":   {from},
-		"to":     {to},
+		"start":  {from},
+		"end":    {to},
 	})
 
 	runtime.GC()

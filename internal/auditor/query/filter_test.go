@@ -13,14 +13,14 @@ import (
 func TestParseFilter_MissingRange(t *testing.T) {
 	maxWindow := 168 * time.Hour
 
-	t.Run("missing from", func(t *testing.T) {
-		v := url.Values{"to": {"2026-06-21T12:00:00Z"}}
+	t.Run("missing start", func(t *testing.T) {
+		v := url.Values{"end": {"2026-06-21T12:00:00Z"}}
 		_, err := ParseFilter(v, maxWindow)
 		requireFilterError(t, err, "missing_range")
 	})
 
-	t.Run("missing to", func(t *testing.T) {
-		v := url.Values{"from": {"2026-06-21T10:00:00Z"}}
+	t.Run("missing end", func(t *testing.T) {
+		v := url.Values{"start": {"2026-06-21T10:00:00Z"}}
 		_, err := ParseFilter(v, maxWindow)
 		requireFilterError(t, err, "missing_range")
 	})
@@ -34,19 +34,19 @@ func TestParseFilter_MissingRange(t *testing.T) {
 func TestParseFilter_InvalidTimestamp(t *testing.T) {
 	maxWindow := 168 * time.Hour
 
-	t.Run("invalid from", func(t *testing.T) {
+	t.Run("invalid start", func(t *testing.T) {
 		v := url.Values{
-			"from": {"not-a-date"},
-			"to":   {"2026-06-21T12:00:00Z"},
+			"start": {"not-a-date"},
+			"end":   {"2026-06-21T12:00:00Z"},
 		}
 		_, err := ParseFilter(v, maxWindow)
 		requireFilterError(t, err, "invalid_timestamp")
 	})
 
-	t.Run("invalid to", func(t *testing.T) {
+	t.Run("invalid end", func(t *testing.T) {
 		v := url.Values{
-			"from": {"2026-06-21T10:00:00Z"},
-			"to":   {"2026/06/21"},
+			"start": {"2026-06-21T10:00:00Z"},
+			"end":   {"2026/06/21"},
 		}
 		_, err := ParseFilter(v, maxWindow)
 		requireFilterError(t, err, "invalid_timestamp")
@@ -56,19 +56,19 @@ func TestParseFilter_InvalidTimestamp(t *testing.T) {
 func TestParseFilter_InvalidRange(t *testing.T) {
 	maxWindow := 168 * time.Hour
 
-	t.Run("to equals from", func(t *testing.T) {
+	t.Run("end equals start", func(t *testing.T) {
 		v := url.Values{
-			"from": {"2026-06-21T10:00:00Z"},
-			"to":   {"2026-06-21T10:00:00Z"},
+			"start": {"2026-06-21T10:00:00Z"},
+			"end":   {"2026-06-21T10:00:00Z"},
 		}
 		_, err := ParseFilter(v, maxWindow)
 		requireFilterError(t, err, "invalid_range")
 	})
 
-	t.Run("to before from", func(t *testing.T) {
+	t.Run("end before start", func(t *testing.T) {
 		v := url.Values{
-			"from": {"2026-06-21T12:00:00Z"},
-			"to":   {"2026-06-21T10:00:00Z"},
+			"start": {"2026-06-21T12:00:00Z"},
+			"end":   {"2026-06-21T10:00:00Z"},
 		}
 		_, err := ParseFilter(v, maxWindow)
 		requireFilterError(t, err, "invalid_range")
@@ -77,25 +77,25 @@ func TestParseFilter_InvalidRange(t *testing.T) {
 
 func TestParseFilter_WindowTooLarge(t *testing.T) {
 	maxWindow := 168 * time.Hour
-	from := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	start := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 
 	t.Run("window exactly at cap passes", func(t *testing.T) {
-		to := from.Add(maxWindow)
+		end := start.Add(maxWindow)
 		v := url.Values{
-			"from": {from.Format(time.RFC3339)},
-			"to":   {to.Format(time.RFC3339)},
+			"start": {start.Format(time.RFC3339)},
+			"end":   {end.Format(time.RFC3339)},
 		}
 		f, err := ParseFilter(v, maxWindow)
 		require.NoError(t, err)
-		assert.Equal(t, from, f.From)
-		assert.Equal(t, to, f.To)
+		assert.Equal(t, start, f.Start)
+		assert.Equal(t, end, f.End)
 	})
 
 	t.Run("window cap plus one fails", func(t *testing.T) {
-		to := from.Add(maxWindow + time.Second)
+		end := start.Add(maxWindow + time.Second)
 		v := url.Values{
-			"from": {from.Format(time.RFC3339)},
-			"to":   {to.Format(time.RFC3339)},
+			"start": {start.Format(time.RFC3339)},
+			"end":   {end.Format(time.RFC3339)},
 		}
 		_, err := ParseFilter(v, maxWindow)
 		requireFilterError(t, err, "window_too_large")
@@ -104,58 +104,64 @@ func TestParseFilter_WindowTooLarge(t *testing.T) {
 
 func TestParseFilter_ValidFullFilter(t *testing.T) {
 	maxWindow := 168 * time.Hour
-	from := time.Date(2026, 6, 21, 10, 0, 0, 0, time.UTC)
-	to := time.Date(2026, 6, 21, 12, 0, 0, 0, time.UTC)
+	start := time.Date(2026, 6, 21, 10, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 6, 21, 12, 0, 0, 0, time.UTC)
 
 	v := url.Values{
-		"from":           {from.Format(time.RFC3339)},
-		"to":             {to.Format(time.RFC3339)},
+		"start":          {start.Format(time.RFC3339)},
+		"end":            {end.Format(time.RFC3339)},
 		"action":         {"secret.read"},
-		"actor.id":       {"agent-1"},
-		"actor.type":     {"agent"},
-		"target.id":      {"secret-42"},
-		"target.type":    {"secret"},
-		"result.status":  {"success"},
-		"source.service": {"secret-broker"},
-		"correlationId":  {"req-789"},
+		"actor_id":       {"agent-1"},
+		"actor_type":     {"agent"},
+		"actor_name":     {"AgentOne"},
+		"target_id":      {"secret-42"},
+		"target_type":    {"secret"},
+		"target_name":    {"SecretOne"},
+		"result_status":  {"success"},
+		"source_service": {"secret-broker"},
+		"correlation_id": {"req-789"},
 		"unknown.param":  {"ignored"},
 	}
 
 	f, err := ParseFilter(v, maxWindow)
 	require.NoError(t, err)
-	assert.Equal(t, from, f.From)
-	assert.Equal(t, to, f.To)
+	assert.Equal(t, start, f.Start)
+	assert.Equal(t, end, f.End)
 	assert.Equal(t, "secret.read", f.Action)
 	assert.Equal(t, "agent-1", f.ActorID)
 	assert.Equal(t, "agent", f.ActorType)
+	assert.Equal(t, "AgentOne", f.ActorName)
 	assert.Equal(t, "secret-42", f.TargetID)
 	assert.Equal(t, "secret", f.TargetType)
+	assert.Equal(t, "SecretOne", f.TargetName)
 	assert.Equal(t, "success", f.ResultStatus)
 	assert.Equal(t, "secret-broker", f.SourceService)
 	assert.Equal(t, "req-789", f.CorrelationID)
 }
 
 func TestFilter_Matches_InclusiveTimeGate(t *testing.T) {
-	from := time.Date(2026, 6, 21, 10, 0, 0, 0, time.UTC)
-	to := time.Date(2026, 6, 21, 12, 0, 0, 0, time.UTC)
-	f := Filter{From: from, To: to}
+	start := time.Date(2026, 6, 21, 10, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 6, 21, 12, 0, 0, 0, time.UTC)
+	f := Filter{Start: start, End: end}
 
-	assert.True(t, f.Matches(audit.Event{Timestamp: from}))
-	assert.True(t, f.Matches(audit.Event{Timestamp: to}))
-	assert.True(t, f.Matches(audit.Event{Timestamp: from.Add(time.Hour)}))
-	assert.False(t, f.Matches(audit.Event{Timestamp: from.Add(-time.Second)}))
-	assert.False(t, f.Matches(audit.Event{Timestamp: to.Add(time.Second)}))
+	assert.True(t, f.Matches(audit.Event{Timestamp: start}))
+	assert.True(t, f.Matches(audit.Event{Timestamp: end}))
+	assert.True(t, f.Matches(audit.Event{Timestamp: start.Add(time.Hour)}))
+	assert.False(t, f.Matches(audit.Event{Timestamp: start.Add(-time.Second)}))
+	assert.False(t, f.Matches(audit.Event{Timestamp: end.Add(time.Second)}))
 }
 
 func TestFilter_Matches_ScalarFields(t *testing.T) {
 	base := Filter{
-		From:          time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
-		To:            time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
+		Start:         time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		End:           time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
 		Action:        "secret.read",
 		ActorID:       "agent-1",
 		ActorType:     "agent",
+		ActorName:     "AgentOne",
 		TargetID:      "t-1",
 		TargetType:    "secret",
+		TargetName:    "SecretOne",
 		ResultStatus:  "success",
 		SourceService: "broker",
 		CorrelationID: "corr-1",
@@ -164,8 +170,8 @@ func TestFilter_Matches_ScalarFields(t *testing.T) {
 	ev := audit.Event{
 		Timestamp:     time.Date(2026, 6, 21, 10, 0, 0, 0, time.UTC),
 		Action:        "secret.read",
-		Actor:         audit.Actor{ID: "agent-1", Type: "agent"},
-		Target:        audit.Target{ID: "t-1", Type: "secret"},
+		Actor:         audit.Actor{ID: "agent-1", Type: "agent", Name: "AgentOne"},
+		Target:        audit.Target{ID: "t-1", Type: "secret", Name: "SecretOne"},
 		Result:        audit.Result{Status: "success"},
 		Source:        audit.Source{Service: "broker"},
 		CorrelationID: "corr-1",
@@ -173,19 +179,20 @@ func TestFilter_Matches_ScalarFields(t *testing.T) {
 	assert.True(t, base.Matches(ev))
 
 	assert.False(t, base.Matches(audit.Event{
-		Timestamp: ev.Timestamp,
-		Action:    "other.action",
-		Actor:     ev.Actor,
-		Target:    ev.Target,
-		Result:    ev.Result,
-		Source:    ev.Source,
+		Timestamp:     ev.Timestamp,
+		Action:        "other.action",
+		Actor:         ev.Actor,
+		Target:        ev.Target,
+		Result:        ev.Result,
+		Source:        ev.Source,
+		CorrelationID: ev.CorrelationID,
 	}))
 }
 
 func TestFilter_Matches_EmptyFieldsIgnored(t *testing.T) {
 	f := Filter{
-		From: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
-		To:   time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
+		Start: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		End:   time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
 	}
 	ev := audit.Event{
 		Timestamp: time.Date(2026, 6, 21, 10, 0, 0, 0, time.UTC),
@@ -196,8 +203,8 @@ func TestFilter_Matches_EmptyFieldsIgnored(t *testing.T) {
 
 func TestFilter_Matches_ANDCombined(t *testing.T) {
 	f := Filter{
-		From:    time.Date(2026, 6, 21, 0, 0, 0, 0, time.UTC),
-		To:      time.Date(2026, 6, 22, 0, 0, 0, 0, time.UTC),
+		Start:   time.Date(2026, 6, 21, 0, 0, 0, 0, time.UTC),
+		End:     time.Date(2026, 6, 22, 0, 0, 0, 0, time.UTC),
 		Action:  "secret.read",
 		ActorID: "agent-1",
 	}
@@ -217,6 +224,31 @@ func TestFilter_Matches_ANDCombined(t *testing.T) {
 	wrongAction := match
 	wrongAction.Action = "other"
 	assert.False(t, f.Matches(wrongAction))
+}
+
+func TestFilter_Matches_ActorNameAndTargetName(t *testing.T) {
+	f := Filter{
+		Start:      time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		End:        time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
+		ActorName:  "AgentOne",
+		TargetName: "SecretOne",
+	}
+	ts := time.Date(2026, 6, 21, 10, 0, 0, 0, time.UTC)
+
+	matchEv := audit.Event{
+		Timestamp: ts,
+		Actor:     audit.Actor{ID: "a", Type: "agent", Name: "AgentOne"},
+		Target:    audit.Target{ID: "t", Type: "secret", Name: "SecretOne"},
+	}
+	assert.True(t, f.Matches(matchEv))
+
+	wrongActorName := matchEv
+	wrongActorName.Actor.Name = "Other"
+	assert.False(t, f.Matches(wrongActorName))
+
+	wrongTargetName := matchEv
+	wrongTargetName.Target.Name = "Other"
+	assert.False(t, f.Matches(wrongTargetName))
 }
 
 func requireFilterError(t *testing.T, err error, code string) {
