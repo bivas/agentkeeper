@@ -423,3 +423,22 @@ func TestFileWriter_FsyncPerEvent_DataDurableImmediately(t *testing.T) {
 	assert.NoError(t, err, "flushed data must be valid JSON")
 	assert.Equal(t, wr.ID, obj["id"], "persisted ID must match returned ID")
 }
+
+// T003: CurrentFile returns the open file base name while writing and "" after Close.
+func TestFileWriter_CurrentFile(t *testing.T) {
+	dir := t.TempDir()
+	fw, err := newFileWriter(testConfig(dir), zap.NewNop())
+	require.NoError(t, err)
+
+	current := fw.CurrentFile()
+	require.NotEmpty(t, current)
+	assert.True(t, strings.HasPrefix(current, "audit-"))
+	assert.True(t, strings.HasSuffix(current, ".jsonl"))
+
+	_, err = fw.Write(context.Background(), validTestEvent())
+	require.NoError(t, err)
+	assert.Equal(t, current, fw.CurrentFile(), "CurrentFile must stay stable while the file is open")
+
+	require.NoError(t, fw.Close(context.Background()))
+	assert.Empty(t, fw.CurrentFile(), "CurrentFile must return empty string after Close")
+}

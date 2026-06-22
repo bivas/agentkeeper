@@ -35,10 +35,11 @@ type QueryConfig struct {
 
 // AppConfig is the top-level configuration loaded from YAML + env overrides.
 type AppConfig struct {
-	Audit  audit.Config `mapstructure:"audit"`
-	Server ServerConfig `mapstructure:"server"`
-	Log    LogConfig    `mapstructure:"log"`
-	Query  QueryConfig  `mapstructure:"query"`
+	Audit     audit.Config          `mapstructure:"audit"`
+	Retention audit.RetentionConfig `mapstructure:"retention"`
+	Server    ServerConfig          `mapstructure:"server"`
+	Log       LogConfig             `mapstructure:"log"`
+	Query     QueryConfig           `mapstructure:"query"`
 }
 
 // Load reads configuration from the given YAML file path and overlays
@@ -83,6 +84,11 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("audit.fsync_per_event", true)
 	v.SetDefault("audit.batch_fsync_interval", "0s")
 	v.SetDefault("audit.drain_timeout", "30s")
+
+	v.SetDefault("retention.enabled", true)
+	v.SetDefault("retention.max_age", "2160h")
+	v.SetDefault("retention.max_total_size", 10<<30)
+	v.SetDefault("retention.interval", "24h")
 
 	v.SetDefault("server.address", ":8088")
 	v.SetDefault("server.read_timeout", "10s")
