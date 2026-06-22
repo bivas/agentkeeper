@@ -24,6 +24,7 @@ type mockSessionRepo struct {
 	refreshExpiryFn      func(ctx context.Context, id uuid.UUID, newExpiresAt time.Time) error
 	revokeByClientFn     func(ctx context.Context, clientID uuid.UUID) ([]uuid.UUID, error)
 	sweepExpiredFn       func(ctx context.Context) ([]uuid.UUID, error)
+	listFn               func(ctx context.Context, filter domain.SessionFilter) (*domain.SessionPage, error)
 }
 
 func (m *mockSessionRepo) Create(ctx context.Context, session *domain.Session) error {
@@ -71,6 +72,13 @@ func (m *mockSessionRepo) RevokeByClient(ctx context.Context, clientID uuid.UUID
 func (m *mockSessionRepo) SweepExpired(ctx context.Context) ([]uuid.UUID, error) {
 	if m.sweepExpiredFn != nil {
 		return m.sweepExpiredFn(ctx)
+	}
+	return nil, nil
+}
+
+func (m *mockSessionRepo) List(ctx context.Context, filter domain.SessionFilter) (*domain.SessionPage, error) {
+	if m.listFn != nil {
+		return m.listFn(ctx, filter)
 	}
 	return nil, nil
 }

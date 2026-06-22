@@ -42,6 +42,8 @@ type SessionServiceImpl struct {
 	refreshCounter   metric.Int64Counter
 	revokeCounter    metric.Int64Counter
 	sweepCounter     metric.Int64Counter
+	listCounter      metric.Int64Counter
+	listDuration     metric.Float64Histogram
 }
 
 // NewSessionService creates a SessionService with all dependencies.
@@ -98,6 +100,18 @@ func NewSessionService(
 	if err != nil {
 		return nil, fmt.Errorf("create session_sweep_expired_total counter: %w", err)
 	}
+	listCounter, err := meter.Int64Counter("session_list_total",
+		metric.WithDescription("Total session list outcomes"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create session_list_total counter: %w", err)
+	}
+	listDuration, err := meter.Float64Histogram("session_list_duration_seconds",
+		metric.WithDescription("Session list duration in seconds"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create session_list_duration_seconds histogram: %w", err)
+	}
 
 	svc := &SessionServiceImpl{
 		sessions:         sessions,
@@ -116,6 +130,8 @@ func NewSessionService(
 		refreshCounter:   refreshCounter,
 		revokeCounter:    revokeCounter,
 		sweepCounter:     sweepCounter,
+		listCounter:      listCounter,
+		listDuration:     listDuration,
 	}
 	for _, o := range opts {
 		o(svc)
@@ -573,4 +589,38 @@ func (s *SessionServiceImpl) SweepExpired(ctx context.Context) (int, error) {
 	s.sweepCounter.Add(ctx, int64(n))
 
 	return n, nil
+}
+
+// List returns a paginated slice of sessions matching the filter.
+func (s *SessionServiceImpl) List(ctx context.Context, filter domain.SessionFilter) (*domain.SessionPage, error) {
+	pageSize := filter.Limit
+	if pageSize == 0 {
+		pageSize = domain.DefaultPageSize
+	}
+
+	ctx, span := s.tracer.Start(ctx, "session.list", trace.WithAttributes(
+		attribute.Bool("has_client_filter", filter.ClientID != nil),
+		attribute.Int("status_filter_count", len(filter.Statuses)),
+		attribute.Int("page_size", pageSize),
+	))
+	defer span.End()
+
+	start := time.Now()
+	page, err := s.sessions.List(ctx, filter)
+	s.listDuration.Record(ctx, time.Since(start).Seconds())
+
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "list failed")
+		s.listCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("result", "error")))
+		s.logger.Error("session.list.failed", zap.Error(err))
+		return nil, err
+	}
+
+	returned := len(page.Sessions)
+	span.SetAttributes(attribute.Int("returned", returned))
+	s.listCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("result", "success")))
+	s.logger.Debug("session.list.success", zap.Int("returned", returned))
+
+	return page, nil
 }

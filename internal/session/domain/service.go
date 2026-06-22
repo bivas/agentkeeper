@@ -27,6 +27,7 @@ type SessionService interface {
 	RevokeByClient(ctx context.Context, clientID uuid.UUID) (int, error)
 	Get(ctx context.Context, sessionID uuid.UUID) (*Session, error)
 	SweepExpired(ctx context.Context) (int, error)
+	List(ctx context.Context, filter SessionFilter) (*SessionPage, error)
 }
 
 // Authenticator verifies client credentials against stored hashes.
