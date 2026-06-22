@@ -40,7 +40,7 @@ US2 (live-tail) is **P2**. They are ordered US1 → US2 → US3 for incremental 
 **Purpose**: Create the new package skeletons this slice adds (the two new `internal/dashboard`
 packages); everything else is foundation-owned.
 
-- [ ] T001 Create new packages `internal/dashboard/transport/http/audit/` (handlers + observability) and `internal/dashboard/audit/` (downstream seam) with package doc files (`internal/dashboard/transport/http/audit/doc.go`, `internal/dashboard/audit/doc.go`), noting the foundation-#30 reconciliation in each doc comment
+- [x] T001 Create new packages `internal/dashboard/transport/http/audit/` (handlers + observability) and `internal/dashboard/audit/` (downstream seam) with package doc files (`internal/dashboard/transport/http/audit/doc.go`, `internal/dashboard/audit/doc.go`), noting the foundation-#30 reconciliation in each doc comment
 
 ---
 
