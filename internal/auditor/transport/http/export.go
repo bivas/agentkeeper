@@ -111,6 +111,18 @@ func (h *ExportHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if probeErr := h.reader.Probe(ctx); probeErr != nil {
+		h.logger.Error("audit.export.rejected",
+			zap.String("format", formatLabel),
+			zap.String("reason", "store_unavailable"),
+			zap.String("request_id", reqID),
+			zap.Error(probeErr),
+		)
+		writeExportStoreUnavailable(w, h.logger)
+		recordExportRequest(formatLabel, "rejected", start)
+		return
+	}
+
 	h.logger.Info("audit.export.started",
 		zap.String("format", formatLabel),
 		zap.Time("from", filter.From),
@@ -123,16 +135,16 @@ func (h *ExportHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="audit-export.%s"`, format.FileExtension()))
 	w.WriteHeader(http.StatusOK)
 
+	cw := newCountingWriter(w)
 	var rows int64
-	var bytesWritten int64
 
-	if err := enc.WriteHeader(w); err != nil {
+	if err := enc.WriteHeader(cw); err != nil {
 		h.logExportReadError(formatLabel, reqID, err)
 		recordExportRequest(formatLabel, "error", start)
 		return
 	}
 	if format == export.FormatCSV {
-		if err := enc.Flush(w); err != nil {
+		if err := enc.Flush(cw); err != nil {
 			h.logExportReadError(formatLabel, reqID, err)
 			recordExportRequest(formatLabel, "error", start)
 			return
@@ -141,21 +153,20 @@ func (h *ExportHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 	flushResponse(w)
 
 	readErr := h.reader.Read(ctx, filter, func(ev audit.Event, raw []byte) error {
-		if err := enc.WriteEvent(w, ev, raw); err != nil {
+		if err := enc.WriteEvent(cw, ev, raw); err != nil {
 			return err
 		}
 		if format == export.FormatCSV {
-			if err := enc.Flush(w); err != nil {
+			if err := enc.Flush(cw); err != nil {
 				return err
 			}
 		}
 		flushResponse(w)
 		rows++
-		bytesWritten += int64(len(raw) + 1)
 		return nil
 	})
 
-	if flushErr := enc.Flush(w); flushErr != nil && readErr == nil {
+	if flushErr := enc.Flush(cw); flushErr != nil && readErr == nil {
 		readErr = flushErr
 	}
 
@@ -170,7 +181,7 @@ func (h *ExportHandler) HandleExport(w http.ResponseWriter, r *http.Request) {
 	h.logger.Info("audit.export.completed",
 		zap.String("format", formatLabel),
 		zap.Int64("rows", rows),
-		zap.Int64("bytes", bytesWritten),
+		zap.Int64("bytes", cw.n),
 		zap.Duration("duration", duration),
 		zap.String("request_id", reqID),
 	)
@@ -224,6 +235,24 @@ func filterSummary(f query.Filter) map[string]string {
 		summary["correlationId"] = f.CorrelationID
 	}
 	return summary
+}
+
+// countingWriter wraps an http.ResponseWriter and counts the total bytes written
+// so that audit.export.completed logs the actual emitted size rather than the
+// raw JSON source length (which is incorrect for CSV output).
+type countingWriter struct {
+	http.ResponseWriter
+	n int64
+}
+
+func newCountingWriter(w http.ResponseWriter) *countingWriter {
+	return &countingWriter{ResponseWriter: w}
+}
+
+func (cw *countingWriter) Write(b []byte) (int, error) {
+	n, err := cw.ResponseWriter.Write(b)
+	cw.n += int64(n)
+	return n, err
 }
 
 // flushResponse pushes buffered bytes to the client when the writer supports it.

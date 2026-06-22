@@ -20,6 +20,17 @@ func writeAuditFile(tb testing.TB, dir, name, content string) {
 	require.NoError(tb, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644))
 }
 
+func TestFileReader_Probe_AccessibleDirectory(t *testing.T) {
+	dir := t.TempDir()
+	reader := NewFileReader(dir, zap.NewNop())
+	assert.NoError(t, reader.Probe(context.Background()))
+}
+
+func TestFileReader_Probe_MissingDirectory(t *testing.T) {
+	reader := NewFileReader("/nonexistent/path/that/does/not/exist", zap.NewNop())
+	assert.Error(t, reader.Probe(context.Background()))
+}
+
 func TestFileReader_MultipleFilesChronologicalOrder(t *testing.T) {
 	dir := t.TempDir()
 	writeAuditFile(t, dir, "audit-20260622-0001.jsonl",

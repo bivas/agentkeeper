@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -31,6 +32,11 @@ type mockExportReader struct {
 	events         []exportEvent
 	capturedFilter query.Filter
 	readFunc       func(ctx context.Context, filter query.Filter, yield query.YieldFunc) error
+	probeErr       error
+}
+
+func (m *mockExportReader) Probe(_ context.Context) error {
+	return m.probeErr
 }
 
 func (m *mockExportReader) Read(ctx context.Context, f query.Filter, yield query.YieldFunc) error {
@@ -426,6 +432,17 @@ func TestHandleExport_JSONL_FlushesIncrementallyPerEvent(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, w.inner.Code)
 	assertFlushesInterleavedWithWrites(t, w.ops, 3)
+}
+
+func TestHandleExport_StoreUnreadable_Returns503PreStream(t *testing.T) {
+	reader := &mockExportReader{probeErr: errors.New("output dir inaccessible")}
+	handler := newExportHandler(reader, 168*time.Hour)
+
+	req := httptest.NewRequest(http.MethodGet, exportRequestURL("", baseExportParams()), nil)
+	rec := httptest.NewRecorder()
+	handler.HandleExport(rec, req)
+
+	assertPreStreamJSONError(t, rec, http.StatusServiceUnavailable, "service_unavailable")
 }
 
 func TestHandleExport_CSV_FlushesIncrementallyPerRow(t *testing.T) {

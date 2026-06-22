@@ -20,6 +20,11 @@ type YieldFunc func(ev audit.Event, raw []byte) error
 
 // Reader streams matching audit events in chronological order.
 type Reader interface {
+	// Probe checks whether the audit store is accessible without reading any events.
+	// It returns a non-nil error if the store is unavailable (e.g. missing or
+	// inaccessible output directory), allowing callers to return 503 before
+	// committing response headers.
+	Probe(ctx context.Context) error
 	Read(ctx context.Context, f Filter, yield YieldFunc) error
 }
 
@@ -37,6 +42,15 @@ func NewFileReader(outputDir string, logger *zap.Logger) *FileReader {
 		logger = zap.NewNop()
 	}
 	return &FileReader{outputDir: outputDir, logger: logger}
+}
+
+// Probe verifies that the output directory is accessible. Returns a non-nil error
+// if the directory does not exist or cannot be stat'd.
+func (r *FileReader) Probe(_ context.Context) error {
+	if _, err := os.Stat(r.outputDir); err != nil {
+		return fmt.Errorf("audit store unavailable: %w", err)
+	}
+	return nil
 }
 
 // Read scans matching events in file-name order, invoking yield for each match.
