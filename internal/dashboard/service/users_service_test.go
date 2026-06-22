@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -10,6 +11,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	traceNoop "go.opentelemetry.io/otel/trace/noop"
+	"go.uber.org/zap"
 
 	"github.com/bivas/agentkeeper/internal/dashboard/domain"
 	"github.com/bivas/agentkeeper/internal/dashboard/upstream"
@@ -86,6 +88,9 @@ func (m *mockClientAdminPort) RevokePathRule(ctx context.Context, clientID, rule
 
 type mockSessionManagerPort struct {
 	listAPIKeysFn         func(ctx context.Context, clientID string) ([]domain.ApiKeySummary, error)
+	createAPIKeyFn        func(ctx context.Context, clientID string, expiresAt *string) (domain.ApiKeyCreated, error)
+	revokeAPIKeyFn        func(ctx context.Context, keyID string) error
+	createCredentialFn    func(ctx context.Context, clientID string) (domain.CredentialCreated, error)
 	countActiveSessionsFn func(ctx context.Context, clientID string) (int, bool, error)
 }
 
@@ -96,15 +101,24 @@ func (m *mockSessionManagerPort) ListAPIKeys(ctx context.Context, clientID strin
 	return nil, nil
 }
 
-func (m *mockSessionManagerPort) CreateAPIKey(_ context.Context, _ string, _ *string) (domain.ApiKeyCreated, error) {
+func (m *mockSessionManagerPort) CreateAPIKey(ctx context.Context, clientID string, expiresAt *string) (domain.ApiKeyCreated, error) {
+	if m.createAPIKeyFn != nil {
+		return m.createAPIKeyFn(ctx, clientID, expiresAt)
+	}
 	return domain.ApiKeyCreated{}, nil
 }
 
-func (m *mockSessionManagerPort) RevokeAPIKey(_ context.Context, _ string) error {
+func (m *mockSessionManagerPort) RevokeAPIKey(ctx context.Context, keyID string) error {
+	if m.revokeAPIKeyFn != nil {
+		return m.revokeAPIKeyFn(ctx, keyID)
+	}
 	return nil
 }
 
-func (m *mockSessionManagerPort) CreateCredential(_ context.Context, _ string) (domain.CredentialCreated, error) {
+func (m *mockSessionManagerPort) CreateCredential(ctx context.Context, clientID string) (domain.CredentialCreated, error) {
+	if m.createCredentialFn != nil {
+		return m.createCredentialFn(ctx, clientID)
+	}
 	return domain.CredentialCreated{}, nil
 }
 
@@ -595,4 +609,116 @@ func TestAssignRole_FailureStillAuditsError(t *testing.T) {
 	require.Len(t, auditRec.events, 1)
 	assert.Equal(t, domain.ActionRoleAssign, auditRec.events[0].Action)
 	assert.Equal(t, audit.ResultStatusError, auditRec.events[0].Result.Status)
+}
+
+const (
+	testSecretRawKey    = "agk_cafebabecafebabecafebabecafebabecafebabecafebabecafebabecafebabe"
+	testSecretKeyPrefix = "cafebabe"
+	testSecretKeyID     = "44444444-4444-4444-4444-444444444444"
+	testSecretRawCred   = "super-secret-credential-value-once"
+	testSecretCredID    = "55555555-5555-5555-5555-555555555555"
+)
+
+func assertEventNeverContainsSecret(t *testing.T, evt audit.Event, secret string) {
+	t.Helper()
+	raw, err := json.Marshal(evt)
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), secret, "audit event must never contain raw secret")
+}
+
+func TestCreateAPIKey_EmitsRedactedAuditOnSuccess(t *testing.T) {
+	session := &mockSessionManagerPort{
+		createAPIKeyFn: func(_ context.Context, clientID string, _ *string) (domain.ApiKeyCreated, error) {
+			assert.Equal(t, testDetailClientID, clientID)
+			return domain.ApiKeyCreated{
+				ID: testSecretKeyID, ClientID: clientID, Key: testSecretRawKey,
+				KeyPrefix: testSecretKeyPrefix, Status: "active", CreatedAt: "2026-06-22T10:00:00Z",
+			}, nil
+		},
+	}
+	auditRec := &recordingAuditEmitter{}
+
+	svc := NewUsersService(&mockClientAdminPort{}, session, auditRec, UsersServiceConfig{})
+	created, err := svc.CreateAPIKey(context.Background(), testDetailClientID, nil)
+	require.NoError(t, err)
+	assert.Equal(t, testSecretRawKey, created.Key)
+	require.Len(t, auditRec.events, 1)
+
+	evt := auditRec.events[0]
+	assert.Equal(t, domain.ActionAPIKeyCreate, evt.Action)
+	assert.Equal(t, audit.TargetTypeAPIKey, evt.Target.Type)
+	assert.Equal(t, testSecretKeyID, evt.Target.ID)
+	assert.Equal(t, testSecretKeyPrefix, evt.Metadata[domain.MetaKeyPrefix])
+	assertEventNeverContainsSecret(t, evt, testSecretRawKey)
+
+	sanitized := audit.Sanitize(evt, zap.NewNop())
+	assert.Equal(t, testSecretKeyPrefix, sanitized.Metadata[domain.MetaKeyPrefix])
+	assert.Equal(t, testSecretKeyID, sanitized.Target.ID)
+}
+
+func TestRevokeAPIKey_EmitsPairedAuditOnSuccess(t *testing.T) {
+	session := &mockSessionManagerPort{
+		revokeAPIKeyFn: func(_ context.Context, keyID string) error {
+			assert.Equal(t, testSecretKeyID, keyID)
+			return nil
+		},
+	}
+	auditRec := &recordingAuditEmitter{}
+
+	svc := NewUsersService(&mockClientAdminPort{}, session, auditRec, UsersServiceConfig{})
+	require.NoError(t, svc.RevokeAPIKey(context.Background(), testSecretKeyID))
+	require.Len(t, auditRec.events, 1)
+
+	evt := auditRec.events[0]
+	assert.Equal(t, domain.ActionAPIKeyRevoke, evt.Action)
+	assert.Equal(t, audit.TargetTypeAPIKey, evt.Target.Type)
+	assert.Equal(t, testSecretKeyID, evt.Target.ID)
+	assert.Empty(t, evt.Metadata)
+	assert.Equal(t, audit.ResultStatusSuccess, evt.Result.Status)
+}
+
+func TestCreateCredential_EmitsRedactedAuditOnSuccess(t *testing.T) {
+	session := &mockSessionManagerPort{
+		createCredentialFn: func(_ context.Context, clientID string) (domain.CredentialCreated, error) {
+			assert.Equal(t, testDetailClientID, clientID)
+			return domain.CredentialCreated{
+				CredentialID: testSecretCredID, ClientID: clientID,
+				Secret: testSecretRawCred, CreatedAt: "2026-06-22T10:00:00Z",
+			}, nil
+		},
+	}
+	auditRec := &recordingAuditEmitter{}
+
+	svc := NewUsersService(&mockClientAdminPort{}, session, auditRec, UsersServiceConfig{})
+	created, err := svc.CreateCredential(context.Background(), testDetailClientID)
+	require.NoError(t, err)
+	assert.Equal(t, testSecretRawCred, created.Secret)
+	require.Len(t, auditRec.events, 1)
+
+	evt := auditRec.events[0]
+	assert.Equal(t, domain.ActionCredentialCreate, evt.Action)
+	assert.Equal(t, audit.TargetTypeClient, evt.Target.Type)
+	assert.Equal(t, testDetailClientID, evt.Target.ID)
+	assert.Equal(t, testSecretCredID, evt.Metadata[domain.MetaKeyCredentialID])
+	assertEventNeverContainsSecret(t, evt, testSecretRawCred)
+
+	sanitized := audit.Sanitize(evt, zap.NewNop())
+	assert.Equal(t, testSecretCredID, sanitized.Metadata[domain.MetaKeyCredentialID])
+}
+
+func TestCreateAPIKey_FailureStillAuditsWithoutSecret(t *testing.T) {
+	session := &mockSessionManagerPort{
+		createAPIKeyFn: func(_ context.Context, _ string, _ *string) (domain.ApiKeyCreated, error) {
+			return domain.ApiKeyCreated{}, upstream.ErrUpstreamUnavailable
+		},
+	}
+	auditRec := &recordingAuditEmitter{}
+
+	svc := NewUsersService(&mockClientAdminPort{}, session, auditRec, UsersServiceConfig{})
+	_, err := svc.CreateAPIKey(context.Background(), testDetailClientID, nil)
+	require.Error(t, err)
+	require.Len(t, auditRec.events, 1)
+	assert.Equal(t, domain.ActionAPIKeyCreate, auditRec.events[0].Action)
+	assert.Equal(t, audit.ResultStatusError, auditRec.events[0].Result.Status)
+	assert.Empty(t, auditRec.events[0].Target.ID)
 }

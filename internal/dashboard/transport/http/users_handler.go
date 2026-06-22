@@ -307,6 +307,73 @@ func (h *UsersHandler) RevokePathRule(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+type createAPIKeyHTTPRequest struct {
+	ExpiresAt *string `json:"expiresAt"`
+}
+
+// CreateAPIKey handles POST /api/users/{clientId}/api-keys.
+func (h *UsersHandler) CreateAPIKey(w http.ResponseWriter, r *http.Request) {
+	clientID := chi.URLParam(r, "clientId")
+	if _, err := uuid.Parse(clientID); err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "invalid clientId")
+		return
+	}
+
+	var req createAPIKeyHTTPRequest
+	if r.ContentLength > 0 {
+		if err := decodeJSONBody(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "validation_failed", "invalid request body")
+			return
+		}
+	}
+
+	created, err := h.svc.CreateAPIKey(r.Context(), clientID, req.ExpiresAt)
+	if err != nil {
+		writeUpstreamError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, created)
+}
+
+// RevokeAPIKey handles DELETE /api/users/{clientId}/api-keys/{keyId}.
+func (h *UsersHandler) RevokeAPIKey(w http.ResponseWriter, r *http.Request) {
+	clientID := chi.URLParam(r, "clientId")
+	if _, err := uuid.Parse(clientID); err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "invalid clientId")
+		return
+	}
+	keyID := chi.URLParam(r, "keyId")
+	if _, err := uuid.Parse(keyID); err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "invalid keyId")
+		return
+	}
+
+	if err := h.svc.RevokeAPIKey(r.Context(), keyID); err != nil {
+		writeUpstreamError(w, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// CreateCredential handles POST /api/users/{clientId}/credentials.
+func (h *UsersHandler) CreateCredential(w http.ResponseWriter, r *http.Request) {
+	clientID := chi.URLParam(r, "clientId")
+	if _, err := uuid.Parse(clientID); err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "invalid clientId")
+		return
+	}
+
+	created, err := h.svc.CreateCredential(r.Context(), clientID)
+	if err != nil {
+		writeUpstreamError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, created)
+}
+
 func decodeJSONBody(r *http.Request, v any) error {
 	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
 	return dec.Decode(v)

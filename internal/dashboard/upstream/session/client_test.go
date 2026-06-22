@@ -390,3 +390,120 @@ func TestCountActiveSessions_MultipleWindowsSum(t *testing.T) {
 	assert.Equal(t, 3, count)
 	assert.True(t, capped)
 }
+
+const (
+	testKeyID        = "22222222-2222-2222-2222-222222222222"
+	testRawAPIKey    = "agk_deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+	testKeyPrefix    = "deadbeef"
+	testRawSecret    = "cred-secret-raw-once-value-xyz"
+	testCredentialID = "33333333-3333-3333-3333-333333333333"
+)
+
+func TestCreateAPIKey_Success_DecodesRawKey(t *testing.T) {
+	expires := "2026-12-31T00:00:00Z"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/v1/api-keys", r.URL.Path)
+
+		var body createAPIKeyWireRequest
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		assert.Equal(t, testClientID, body.ClientID)
+		require.NotNil(t, body.ExpiresAt)
+		assert.Equal(t, expires, *body.ExpiresAt)
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, fmt.Sprintf(`{
+			"id": %q,
+			"client_id": %q,
+			"key": %q,
+			"key_prefix": %q,
+			"status": "active",
+			"created_at": "2026-06-22T10:00:00Z",
+			"expires_at": %q
+		}`, testKeyID, testClientID, testRawAPIKey, testKeyPrefix, expires))
+	}))
+	defer srv.Close()
+
+	created, err := newTestClient(t, srv.URL, CountConfig{}).CreateAPIKey(
+		context.Background(), testClientID, &expires,
+	)
+	require.NoError(t, err)
+	assert.Equal(t, testKeyID, created.ID)
+	assert.Equal(t, testClientID, created.ClientID)
+	assert.Equal(t, testRawAPIKey, created.Key)
+	assert.Equal(t, testKeyPrefix, created.KeyPrefix)
+	assert.Equal(t, "active", created.Status)
+}
+
+func TestCreateAPIKey_Non2xx_ReturnsTypedError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+	}))
+	defer srv.Close()
+
+	_, err := newTestClient(t, srv.URL, CountConfig{}).CreateAPIKey(context.Background(), testClientID, nil)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, upstream.ErrUpstreamConflict)
+}
+
+func TestRevokeAPIKey_Success(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodDelete, r.Method)
+		assert.Equal(t, "/v1/api-keys/"+testKeyID, r.URL.Path)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	err := newTestClient(t, srv.URL, CountConfig{}).RevokeAPIKey(context.Background(), testKeyID)
+	require.NoError(t, err)
+}
+
+func TestRevokeAPIKey_NotFound_ReturnsTypedError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	err := newTestClient(t, srv.URL, CountConfig{}).RevokeAPIKey(context.Background(), testKeyID)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, upstream.ErrUpstreamNotFound)
+}
+
+func TestCreateCredential_Success_DecodesRawSecret(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/v1/credentials", r.URL.Path)
+
+		var body createCredentialWireRequest
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		assert.Equal(t, testClientID, body.ClientID)
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, fmt.Sprintf(`{
+			"credentialId": %q,
+			"clientId": %q,
+			"secret": %q,
+			"createdAt": "2026-06-22T10:00:00Z"
+		}`, testCredentialID, testClientID, testRawSecret))
+	}))
+	defer srv.Close()
+
+	created, err := newTestClient(t, srv.URL, CountConfig{}).CreateCredential(context.Background(), testClientID)
+	require.NoError(t, err)
+	assert.Equal(t, testCredentialID, created.CredentialID)
+	assert.Equal(t, testClientID, created.ClientID)
+	assert.Equal(t, testRawSecret, created.Secret)
+}
+
+func TestCreateCredential_Non2xx_ReturnsTypedError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+
+	_, err := newTestClient(t, srv.URL, CountConfig{}).CreateCredential(context.Background(), testClientID)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, upstream.ErrUpstreamUnavailable)
+}

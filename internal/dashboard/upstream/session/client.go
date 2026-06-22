@@ -2,6 +2,7 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -101,6 +102,32 @@ type listAPIKeysWireResponse struct {
 type listSessionsWireResponse struct {
 	Sessions   []json.RawMessage `json:"sessions"`
 	NextCursor string            `json:"nextCursor"`
+}
+
+type createAPIKeyWireRequest struct {
+	ClientID  string  `json:"client_id"`
+	ExpiresAt *string `json:"expires_at,omitempty"`
+}
+
+type createAPIKeyWireResponse struct {
+	ID        string  `json:"id"`
+	ClientID  string  `json:"client_id"`
+	Key       string  `json:"key"`
+	KeyPrefix string  `json:"key_prefix"`
+	Status    string  `json:"status"`
+	CreatedAt string  `json:"created_at"`
+	ExpiresAt *string `json:"expires_at,omitempty"`
+}
+
+type createCredentialWireRequest struct {
+	ClientID string `json:"clientId"`
+}
+
+type createCredentialWireResponse struct {
+	CredentialID string `json:"credentialId"`
+	ClientID     string `json:"clientId"`
+	Secret       string `json:"secret"`
+	CreatedAt    string `json:"createdAt"`
 }
 
 // ListAPIKeys fetches non-secret API key summaries for a client.
@@ -305,19 +332,186 @@ func (c *Client) listActiveSessionsPage(
 	return wire.Sessions, wire.NextCursor, nil
 }
 
-// CreateAPIKey is not yet implemented (US5).
-func (c *Client) CreateAPIKey(_ context.Context, _ string, _ *string) (domain.ApiKeyCreated, error) {
-	return domain.ApiKeyCreated{}, fmt.Errorf("%w: create api key not implemented", upstream.ErrUpstreamRejected)
+// CreateAPIKey mints an API key via session-manager POST /v1/api-keys.
+// The raw key is returned to the caller and must never be logged or traced.
+func (c *Client) CreateAPIKey(ctx context.Context, clientID string, expiresAt *string) (domain.ApiKeyCreated, error) {
+	start := time.Now()
+	defer func() {
+		if c.callDuration != nil {
+			c.callDuration.Record(ctx, time.Since(start).Seconds(),
+				metric.WithAttributes(attribute.String("operation", "create_api_key")))
+		}
+	}()
+
+	ctx, span := c.tracer.Start(ctx, "dashboard.session_manager.create_api_key")
+	defer span.End()
+
+	reqBody, err := json.Marshal(createAPIKeyWireRequest{
+		ClientID:  clientID,
+		ExpiresAt: expiresAt,
+	})
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "marshal request failed")
+		return domain.ApiKeyCreated{}, fmt.Errorf("%w: %w", upstream.ErrUpstreamRejected, err)
+	}
+
+	reqURL := fmt.Sprintf("%s/v1/api-keys", c.baseURL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, bytes.NewReader(reqBody))
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "build request failed")
+		return domain.ApiKeyCreated{}, fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	identity.InjectDownstream(ctx, req, c.downstreamHeaders)
+	c.propagator.Inject(ctx, propagation.HeaderCarrier(req.Header))
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "session-manager call failed")
+		c.logger.Error("dashboard.session_manager.create_api_key.unavailable", zap.Error(err))
+		return domain.ApiKeyCreated{}, fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusCreated {
+		span.SetStatus(codes.Error, "session-manager returned non-201")
+		c.logger.Error("dashboard.session_manager.create_api_key.failed",
+			zap.Int("status_code", resp.StatusCode),
+		)
+		return domain.ApiKeyCreated{}, classifyHTTPStatus(resp.StatusCode)
+	}
+
+	const maxResponseBytes = 1 << 20
+	var wire createAPIKeyWireResponse
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&wire); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "decode response failed")
+		return domain.ApiKeyCreated{}, fmt.Errorf("%w: decode response: %w", upstream.ErrUpstreamRejected, err)
+	}
+
+	return domain.ApiKeyCreated{
+		ID:        wire.ID,
+		ClientID:  wire.ClientID,
+		Key:       wire.Key,
+		KeyPrefix: wire.KeyPrefix,
+		Status:    wire.Status,
+		CreatedAt: wire.CreatedAt,
+		ExpiresAt: wire.ExpiresAt,
+	}, nil
 }
 
-// RevokeAPIKey is not yet implemented (US5).
-func (c *Client) RevokeAPIKey(_ context.Context, _ string) error {
-	return fmt.Errorf("%w: revoke api key not implemented", upstream.ErrUpstreamRejected)
+// RevokeAPIKey revokes an API key via session-manager DELETE /v1/api-keys/{keyId}.
+func (c *Client) RevokeAPIKey(ctx context.Context, keyID string) error {
+	start := time.Now()
+	defer func() {
+		if c.callDuration != nil {
+			c.callDuration.Record(ctx, time.Since(start).Seconds(),
+				metric.WithAttributes(attribute.String("operation", "revoke_api_key")))
+		}
+	}()
+
+	ctx, span := c.tracer.Start(ctx, "dashboard.session_manager.revoke_api_key")
+	defer span.End()
+
+	reqURL := fmt.Sprintf("%s/v1/api-keys/%s", c.baseURL, keyID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, reqURL, nil)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "build request failed")
+		return fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
+	}
+
+	identity.InjectDownstream(ctx, req, c.downstreamHeaders)
+	c.propagator.Inject(ctx, propagation.HeaderCarrier(req.Header))
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "session-manager call failed")
+		c.logger.Error("dashboard.session_manager.revoke_api_key.unavailable", zap.Error(err))
+		return fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusNoContent {
+		span.SetStatus(codes.Error, "session-manager returned non-204")
+		c.logger.Error("dashboard.session_manager.revoke_api_key.failed",
+			zap.Int("status_code", resp.StatusCode),
+		)
+		return classifyHTTPStatus(resp.StatusCode)
+	}
+
+	return nil
 }
 
-// CreateCredential is not yet implemented (US5).
-func (c *Client) CreateCredential(_ context.Context, _ string) (domain.CredentialCreated, error) {
-	return domain.CredentialCreated{}, fmt.Errorf("%w: create credential not implemented", upstream.ErrUpstreamRejected)
+// CreateCredential mints a client credential via session-manager POST /v1/credentials.
+// The raw secret is returned to the caller and must never be logged or traced.
+func (c *Client) CreateCredential(ctx context.Context, clientID string) (domain.CredentialCreated, error) {
+	start := time.Now()
+	defer func() {
+		if c.callDuration != nil {
+			c.callDuration.Record(ctx, time.Since(start).Seconds(),
+				metric.WithAttributes(attribute.String("operation", "create_credential")))
+		}
+	}()
+
+	ctx, span := c.tracer.Start(ctx, "dashboard.session_manager.create_credential")
+	defer span.End()
+
+	reqBody, err := json.Marshal(createCredentialWireRequest{ClientID: clientID})
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "marshal request failed")
+		return domain.CredentialCreated{}, fmt.Errorf("%w: %w", upstream.ErrUpstreamRejected, err)
+	}
+
+	reqURL := fmt.Sprintf("%s/v1/credentials", c.baseURL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, bytes.NewReader(reqBody))
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "build request failed")
+		return domain.CredentialCreated{}, fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	identity.InjectDownstream(ctx, req, c.downstreamHeaders)
+	c.propagator.Inject(ctx, propagation.HeaderCarrier(req.Header))
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "session-manager call failed")
+		c.logger.Error("dashboard.session_manager.create_credential.unavailable", zap.Error(err))
+		return domain.CredentialCreated{}, fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusCreated {
+		span.SetStatus(codes.Error, "session-manager returned non-201")
+		c.logger.Error("dashboard.session_manager.create_credential.failed",
+			zap.Int("status_code", resp.StatusCode),
+		)
+		return domain.CredentialCreated{}, classifyHTTPStatus(resp.StatusCode)
+	}
+
+	const maxResponseBytes = 1 << 20
+	var wire createCredentialWireResponse
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&wire); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "decode response failed")
+		return domain.CredentialCreated{}, fmt.Errorf("%w: decode response: %w", upstream.ErrUpstreamRejected, err)
+	}
+
+	return domain.CredentialCreated{
+		CredentialID: wire.CredentialID,
+		ClientID:     wire.ClientID,
+		Secret:       wire.Secret,
+		CreatedAt:    wire.CreatedAt,
+	}, nil
 }
 
 // RevokeClientSessions is not yet implemented (US6).

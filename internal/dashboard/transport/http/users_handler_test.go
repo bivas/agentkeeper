@@ -12,6 +12,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/bivas/agentkeeper/internal/dashboard/domain"
 	"github.com/bivas/agentkeeper/internal/dashboard/upstream"
@@ -523,4 +526,190 @@ func TestUsersHandler_RevokePathRule_Success(t *testing.T) {
 	handler.RevokePathRule(rr, req)
 
 	assert.Equal(t, http.StatusNoContent, rr.Code)
+}
+
+const (
+	handlerTestClientID = "11111111-1111-1111-1111-111111111111"
+	handlerTestKeyID    = "22222222-2222-2222-2222-222222222222"
+	handlerTestRawKey   = "agk_feedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedface"
+	handlerTestRawSecret = "bff-credential-secret-once-xyz"
+)
+
+func TestUsersHandler_CreateAPIKey_Success(t *testing.T) {
+	svc := &mockUsersService{
+		createAPIKeyFn: func(_ context.Context, clientID string, expiresAt *string) (domain.ApiKeyCreated, error) {
+			assert.Equal(t, handlerTestClientID, clientID)
+			require.NotNil(t, expiresAt)
+			return domain.ApiKeyCreated{
+				ID: handlerTestKeyID, ClientID: clientID, Key: handlerTestRawKey,
+				KeyPrefix: "feedface", Status: "active", CreatedAt: "2026-06-22T10:00:00Z",
+				ExpiresAt: expiresAt,
+			}, nil
+		},
+	}
+	handler := NewUsersHandler(svc)
+
+	body := bytes.NewBufferString(`{"expiresAt":"2026-12-31T00:00:00Z"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/users/"+handlerTestClientID+"/api-keys", body)
+	req = withChiURLParam(req, "clientId", handlerTestClientID)
+	req.Header.Set("Content-Type", "application/json")
+	rr := httptest.NewRecorder()
+	handler.CreateAPIKey(rr, req)
+
+	assert.Equal(t, http.StatusCreated, rr.Code)
+	var resp domain.ApiKeyCreated
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, handlerTestRawKey, resp.Key)
+	assert.Equal(t, handlerTestKeyID, resp.ID)
+}
+
+func TestUsersHandler_CreateCredential_Success(t *testing.T) {
+	svc := &mockUsersService{
+		createCredentialFn: func(_ context.Context, clientID string) (domain.CredentialCreated, error) {
+			assert.Equal(t, handlerTestClientID, clientID)
+			return domain.CredentialCreated{
+				CredentialID: "33333333-3333-3333-3333-333333333333",
+				ClientID:     clientID,
+				Secret:       handlerTestRawSecret,
+				CreatedAt:    "2026-06-22T10:00:00Z",
+			}, nil
+		},
+	}
+	handler := NewUsersHandler(svc)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/users/"+handlerTestClientID+"/credentials", nil)
+	req = withChiURLParam(req, "clientId", handlerTestClientID)
+	rr := httptest.NewRecorder()
+	handler.CreateCredential(rr, req)
+
+	assert.Equal(t, http.StatusCreated, rr.Code)
+	var resp domain.CredentialCreated
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, handlerTestRawSecret, resp.Secret)
+}
+
+func TestUsersHandler_RevokeAPIKey_Success(t *testing.T) {
+	svc := &mockUsersService{
+		revokeAPIKeyFn: func(_ context.Context, keyID string) error {
+			assert.Equal(t, handlerTestKeyID, keyID)
+			return nil
+		},
+	}
+	handler := NewUsersHandler(svc)
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/users/"+handlerTestClientID+"/api-keys/"+handlerTestKeyID, nil)
+	req = withChiURLParam(req, "clientId", handlerTestClientID)
+	req = withChiURLParam(req, "keyId", handlerTestKeyID)
+	rr := httptest.NewRecorder()
+	handler.RevokeAPIKey(rr, req)
+
+	assert.Equal(t, http.StatusNoContent, rr.Code)
+	assert.Empty(t, rr.Body.String())
+}
+
+func TestUsersHandler_SecretRoutes_SuppressBodyLogging(t *testing.T) {
+	core, logs := observer.New(zapcore.InfoLevel)
+	logger := zap.New(core)
+
+	usersHandler := NewUsersHandler(&mockUsersService{
+		createAPIKeyFn: func(_ context.Context, _ string, _ *string) (domain.ApiKeyCreated, error) {
+			return domain.ApiKeyCreated{
+				ID: handlerTestKeyID, ClientID: handlerTestClientID, Key: handlerTestRawKey,
+				KeyPrefix: "feedface", Status: "active", CreatedAt: "2026-06-22T10:00:00Z",
+			}, nil
+		},
+		createCredentialFn: func(_ context.Context, _ string) (domain.CredentialCreated, error) {
+			return domain.CredentialCreated{
+				CredentialID: "33333333-3333-3333-3333-333333333333",
+				ClientID:     handlerTestClientID, Secret: handlerTestRawSecret, CreatedAt: "2026-06-22T10:00:00Z",
+			}, nil
+		},
+		revokeAPIKeyFn: func(_ context.Context, _ string) error { return nil },
+	})
+
+	router := NewRouter(RouterDeps{
+		Logger:             logger,
+		IdentityMiddleware: func(next http.Handler) http.Handler { return next },
+		MeHandler:          http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, map[string]string{}) }),
+		RolesHandler:       http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, map[string]string{}) }),
+		UsersHandler:       usersHandler,
+		Readiness:          &fakeReadinessChecker{err: nil},
+	})
+
+	tests := []struct {
+		name string
+		req  *http.Request
+	}{
+		{
+			name: "create api key",
+			req: func() *http.Request {
+				req := httptest.NewRequest(http.MethodPost, "/api/users/"+handlerTestClientID+"/api-keys", bytes.NewBufferString(`{"expiresAt":"2026-12-31T00:00:00Z"}`))
+				req.Header.Set("Content-Type", "application/json")
+				return req
+			}(),
+		},
+		{
+			name: "create credential",
+			req: httptest.NewRequest(http.MethodPost, "/api/users/"+handlerTestClientID+"/credentials", nil),
+		},
+		{
+			name: "revoke api key",
+			req: httptest.NewRequest(http.MethodDelete, "/api/users/"+handlerTestClientID+"/api-keys/"+handlerTestKeyID, nil),
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			logs.TakeAll()
+			rr := httptest.NewRecorder()
+			router.ServeHTTP(rr, tc.req)
+
+			for _, entry := range logs.All() {
+				for _, field := range entry.Context {
+					if field.Type == zapcore.StringType || field.Type == zapcore.ByteStringType {
+						val := field.String
+						if field.Type == zapcore.ByteStringType {
+							val = string(field.Interface.([]byte))
+						}
+						assert.NotContains(t, val, handlerTestRawKey, "raw key must not appear in log field %q", field.Key)
+						assert.NotContains(t, val, handlerTestRawSecret, "raw secret must not appear in log field %q", field.Key)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestUsersHandler_NonSecretRoute_LogsBodies(t *testing.T) {
+	core, logs := observer.New(zapcore.InfoLevel)
+	logger := zap.New(core)
+
+	router := NewRouter(RouterDeps{
+		Logger:             logger,
+		IdentityMiddleware: func(next http.Handler) http.Handler { return next },
+		MeHandler:          http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, map[string]string{}) }),
+		RolesHandler:       http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, map[string]string{}) }),
+		UsersHandler: NewUsersHandler(&mockUsersService{
+			createClientFn: func(_ context.Context, displayName string, _ map[string]string) (domain.ClientCreated, error) {
+				return domain.ClientCreated{ID: handlerTestClientID, DisplayName: displayName, Status: "active"}, nil
+			},
+		}),
+		Readiness: &fakeReadinessChecker{err: nil},
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/users", bytes.NewBufferString(`{"displayName":"logged-body"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rr := httptest.NewRecorder()
+	router.ServeHTTP(rr, req)
+
+	var foundRequestBody bool
+	for _, entry := range logs.All() {
+		for _, field := range entry.Context {
+			if field.Key == "request_body" {
+				foundRequestBody = true
+				assert.Contains(t, string(field.Interface.([]byte)), "logged-body")
+			}
+		}
+	}
+	assert.True(t, foundRequestBody, "non-secret routes should log request bodies")
 }

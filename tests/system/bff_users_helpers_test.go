@@ -42,7 +42,7 @@ func setupBFFUsersTestEnv(t *testing.T) *bffUsersTestEnv {
 	t.Helper()
 
 	akEnv := setupSessionAPIKeyTestEnv(t)
-	router := setupBFFUsersRouter(t, akEnv.adminURL, akEnv.sessionURL, akEnv.auditDir, identity.DevConfig{Enabled: false})
+	router := setupBFFUsersRouter(t, akEnv.adminURL, akEnv.sessionURL, akEnv.auditDir, identity.DevConfig{Enabled: false}, zap.NewNop())
 
 	srv := httptest.NewServer(router)
 	t.Cleanup(srv.Close)
@@ -57,10 +57,12 @@ func setupBFFUsersTestEnv(t *testing.T) *bffUsersTestEnv {
 	}
 }
 
-func setupBFFUsersRouter(t *testing.T, adminBaseURL, sessionURL, auditDir string, devCfg identity.DevConfig) http.Handler {
+func setupBFFUsersRouter(t *testing.T, adminBaseURL, sessionURL, auditDir string, devCfg identity.DevConfig, logger *zap.Logger) http.Handler {
 	t.Helper()
 
-	logger := zap.NewNop()
+	if logger == nil {
+		logger = zap.NewNop()
+	}
 	if devCfg.Enabled {
 		identity.AnnounceDevOperator(logger, devCfg)
 	}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 
 	"github.com/bivas/agentkeeper/internal/dashboard/identity"
 )
@@ -121,7 +122,7 @@ func TestUS2_BFFUsersDetail(t *testing.T) {
 		akEnv := setupSessionAPIKeyTestEnv(t)
 		clientID := adminCreateClient(t, akEnv.adminURL, "bff-detail-partial")
 
-		router := setupBFFUsersRouter(t, akEnv.adminURL, "http://127.0.0.1:1", akEnv.auditDir, identity.DevConfig{Enabled: false})
+		router := setupBFFUsersRouter(t, akEnv.adminURL, "http://127.0.0.1:1", akEnv.auditDir, identity.DevConfig{Enabled: false}, zap.NewNop())
 		srv := httptest.NewServer(router)
 		t.Cleanup(srv.Close)
 

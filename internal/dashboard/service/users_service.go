@@ -246,16 +246,45 @@ func (s *UsersService) RevokePathRule(ctx context.Context, clientID, ruleID stri
 	return err
 }
 
-func (s *UsersService) CreateAPIKey(_ context.Context, _ string, _ *string) (domain.ApiKeyCreated, error) {
-	return domain.ApiKeyCreated{}, errNotImplemented("create api key")
+func (s *UsersService) CreateAPIKey(ctx context.Context, clientID string, expiresAt *string) (domain.ApiKeyCreated, error) {
+	created, err := s.session.CreateAPIKey(ctx, clientID, expiresAt)
+
+	targetID := ""
+	meta := map[string]string{}
+	if err == nil {
+		targetID = created.ID
+		meta[domain.MetaKeyPrefix] = created.KeyPrefix
+	}
+	s.emitOperatorIntent(ctx, domain.ActionAPIKeyCreate, audit.Target{
+		Type: audit.TargetTypeAPIKey,
+		ID:   targetID,
+	}, meta, err)
+
+	return created, err
 }
 
-func (s *UsersService) RevokeAPIKey(_ context.Context, _ string) error {
-	return errNotImplemented("revoke api key")
+func (s *UsersService) RevokeAPIKey(ctx context.Context, keyID string) error {
+	err := s.session.RevokeAPIKey(ctx, keyID)
+	s.emitOperatorIntent(ctx, domain.ActionAPIKeyRevoke, audit.Target{
+		Type: audit.TargetTypeAPIKey,
+		ID:   keyID,
+	}, nil, err)
+	return err
 }
 
-func (s *UsersService) CreateCredential(_ context.Context, _ string) (domain.CredentialCreated, error) {
-	return domain.CredentialCreated{}, errNotImplemented("create credential")
+func (s *UsersService) CreateCredential(ctx context.Context, clientID string) (domain.CredentialCreated, error) {
+	created, err := s.session.CreateCredential(ctx, clientID)
+
+	meta := map[string]string{}
+	if err == nil {
+		meta[domain.MetaKeyCredentialID] = created.CredentialID
+	}
+	s.emitOperatorIntent(ctx, domain.ActionCredentialCreate, audit.Target{
+		Type: audit.TargetTypeClient,
+		ID:   clientID,
+	}, meta, err)
+
+	return created, err
 }
 
 func (s *UsersService) RevokeAllSessions(_ context.Context, _ string) (domain.SessionsRevoked, error) {
