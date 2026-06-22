@@ -6,15 +6,22 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	traceNoop "go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/bivas/agentkeeper/internal/dashboard/domain"
 	"github.com/bivas/agentkeeper/internal/dashboard/upstream"
 	"github.com/bivas/agentkeeper/pkg/audit"
+	"github.com/bivas/agentkeeper/pkg/operator"
 )
 
 type mockClientAdminPort struct {
 	listClientsFn      func(ctx context.Context, q domain.ListClientsQuery) (domain.ClientListPage, error)
 	getClientProfileFn func(ctx context.Context, clientID string) (domain.ClientProfile, error)
+	createClientFn     func(ctx context.Context, displayName string, metadata map[string]string) (domain.ClientCreated, error)
+	deleteClientFn     func(ctx context.Context, clientID string) error
 }
 
 func (m *mockClientAdminPort) ListClients(ctx context.Context, q domain.ListClientsQuery) (domain.ClientListPage, error) {
@@ -31,11 +38,17 @@ func (m *mockClientAdminPort) GetClientProfile(ctx context.Context, clientID str
 	return domain.ClientProfile{}, nil
 }
 
-func (m *mockClientAdminPort) CreateClient(_ context.Context, _ string, _ map[string]string) (domain.ClientCreated, error) {
+func (m *mockClientAdminPort) CreateClient(ctx context.Context, displayName string, metadata map[string]string) (domain.ClientCreated, error) {
+	if m.createClientFn != nil {
+		return m.createClientFn(ctx, displayName, metadata)
+	}
 	return domain.ClientCreated{}, nil
 }
 
-func (m *mockClientAdminPort) DeleteClient(_ context.Context, _ string) error {
+func (m *mockClientAdminPort) DeleteClient(ctx context.Context, clientID string) error {
+	if m.deleteClientFn != nil {
+		return m.deleteClientFn(ctx, clientID)
+	}
 	return nil
 }
 
@@ -296,4 +309,135 @@ func TestGetClientDetail_DoesNotEmitAudit(t *testing.T) {
 	_, err := svc.GetClientDetail(context.Background(), testDetailClientID)
 	require.NoError(t, err)
 	assert.Empty(t, auditRec.events)
+}
+
+func TestCreateClient_EmitsPairedAuditOnSuccess(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	otel.SetTracerProvider(tp)
+	t.Cleanup(func() { otel.SetTracerProvider(traceNoop.NewTracerProvider()) })
+
+	const (
+		displayName = "acme"
+		clientID    = "22222222-2222-2222-2222-222222222222"
+	)
+	admin := &mockClientAdminPort{
+		createClientFn: func(_ context.Context, name string, metadata map[string]string) (domain.ClientCreated, error) {
+			assert.Equal(t, displayName, name)
+			assert.Equal(t, map[string]string{"team": "payments"}, metadata)
+			return domain.ClientCreated{
+				ID:          clientID,
+				DisplayName: displayName,
+				Status:      "active",
+				CreatedAt:   "2026-06-22T10:00:00Z",
+				UpdatedAt:   "2026-06-22T11:00:00Z",
+			}, nil
+		},
+	}
+	auditRec := &recordingAuditEmitter{}
+
+	ctx := operator.WithIdentity(context.Background(), operator.Identity{
+		Name:  "Alice Operator",
+		Email: "alice@example.com",
+	})
+	ctx, span := tp.Tracer("test").Start(ctx, "create")
+	defer span.End()
+	traceID := span.SpanContext().TraceID().String()
+
+	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{})
+	created, err := svc.CreateClient(ctx, displayName, map[string]string{"team": "payments"})
+	require.NoError(t, err)
+	assert.Equal(t, clientID, created.ID)
+	require.Len(t, auditRec.events, 1)
+	evt := auditRec.events[0]
+	assert.Equal(t, domain.ActionClientCreate, evt.Action)
+	assert.Equal(t, traceID, evt.CorrelationID)
+	assert.Equal(t, audit.ActorTypeOperator, evt.Actor.Type)
+	assert.Equal(t, "Alice Operator", evt.Actor.ID)
+	assert.Equal(t, "Alice Operator", evt.Actor.Name)
+	assert.Equal(t, audit.TargetTypeClient, evt.Target.Type)
+	assert.Equal(t, clientID, evt.Target.ID)
+	assert.Equal(t, displayName, evt.Metadata[domain.MetaKeyDisplayName])
+	assert.Equal(t, audit.ResultStatusSuccess, evt.Result.Status)
+	assert.Equal(t, "dashboard-api", evt.Source.Service)
+}
+
+func TestCreateClient_FailureStillAuditsError(t *testing.T) {
+	admin := &mockClientAdminPort{
+		createClientFn: func(_ context.Context, _ string, _ map[string]string) (domain.ClientCreated, error) {
+			return domain.ClientCreated{}, upstream.ErrUpstreamUnavailable
+		},
+	}
+	auditRec := &recordingAuditEmitter{}
+	ctx := operator.WithIdentity(context.Background(), operator.Identity{Name: "Alice Operator"})
+
+	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{})
+	_, err := svc.CreateClient(ctx, "acme", nil)
+	require.Error(t, err)
+	require.Len(t, auditRec.events, 1)
+	assert.Equal(t, domain.ActionClientCreate, auditRec.events[0].Action)
+	assert.Equal(t, audit.ResultStatusError, auditRec.events[0].Result.Status)
+	assert.Empty(t, auditRec.events[0].Target.ID)
+}
+
+func TestDeleteClient_EmitsPairedAuditOnSuccess(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	otel.SetTracerProvider(tp)
+	t.Cleanup(func() { otel.SetTracerProvider(traceNoop.NewTracerProvider()) })
+
+	clientID := testDetailClientID
+	admin := &mockClientAdminPort{
+		deleteClientFn: func(_ context.Context, id string) error {
+			assert.Equal(t, clientID, id)
+			return nil
+		},
+	}
+	auditRec := &recordingAuditEmitter{}
+
+	ctx := operator.WithIdentity(context.Background(), operator.Identity{Name: "Bob Operator"})
+	ctx, span := tp.Tracer("test").Start(ctx, "delete")
+	defer span.End()
+	traceID := span.SpanContext().TraceID().String()
+
+	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{})
+	require.NoError(t, svc.DeleteClient(ctx, clientID))
+	require.Len(t, auditRec.events, 1)
+	evt := auditRec.events[0]
+	assert.Equal(t, domain.ActionClientDelete, evt.Action)
+	assert.Equal(t, traceID, evt.CorrelationID)
+	assert.Equal(t, audit.ActorTypeOperator, evt.Actor.Type)
+	assert.Equal(t, "Bob Operator", evt.Actor.ID)
+	assert.Equal(t, clientID, evt.Target.ID)
+	assert.Equal(t, audit.ResultStatusSuccess, evt.Result.Status)
+}
+
+func TestDeleteClient_DeniedStillAudits(t *testing.T) {
+	admin := &mockClientAdminPort{
+		deleteClientFn: func(_ context.Context, _ string) error {
+			return upstream.ErrUpstreamDenied
+		},
+	}
+	auditRec := &recordingAuditEmitter{}
+
+	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{})
+	err := svc.DeleteClient(context.Background(), testDetailClientID)
+	require.Error(t, err)
+	require.Len(t, auditRec.events, 1)
+	assert.Equal(t, audit.ResultStatusDenied, auditRec.events[0].Result.Status)
+}
+
+func TestDeleteClient_NotFoundStillAuditsError(t *testing.T) {
+	admin := &mockClientAdminPort{
+		deleteClientFn: func(_ context.Context, _ string) error {
+			return upstream.ErrUpstreamNotFound
+		},
+	}
+	auditRec := &recordingAuditEmitter{}
+
+	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{})
+	err := svc.DeleteClient(context.Background(), testDetailClientID)
+	require.Error(t, err)
+	require.Len(t, auditRec.events, 1)
+	assert.Equal(t, audit.ResultStatusError, auditRec.events[0].Result.Status)
 }

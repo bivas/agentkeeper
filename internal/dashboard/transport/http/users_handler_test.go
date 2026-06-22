@@ -1,6 +1,7 @@
 package http
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -225,4 +227,125 @@ func withChiURLParam(r *http.Request, key, value string) *http.Request {
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add(key, value)
 	return r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, rctx))
+}
+
+func TestUsersHandler_CreateClient_Success(t *testing.T) {
+	svc := &mockUsersService{
+		createClientFn: func(_ context.Context, displayName string, metadata map[string]string) (domain.ClientCreated, error) {
+			assert.Equal(t, "acme", displayName)
+			assert.Equal(t, map[string]string{"team": "payments"}, metadata)
+			return domain.ClientCreated{
+				ID:          "22222222-2222-2222-2222-222222222222",
+				DisplayName: displayName,
+				Status:      "active",
+				Metadata:    metadata,
+				CreatedAt:   "2026-06-22T10:00:00Z",
+				UpdatedAt:   "2026-06-22T11:00:00Z",
+			}, nil
+		},
+	}
+	handler := NewUsersHandler(svc)
+
+	body := bytes.NewBufferString(`{"displayName":"acme","metadata":{"team":"payments"}}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/users", body)
+	req.Header.Set("Content-Type", "application/json")
+	rr := httptest.NewRecorder()
+	handler.CreateClient(rr, req)
+
+	assert.Equal(t, http.StatusCreated, rr.Code)
+	var resp domain.ClientCreated
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "22222222-2222-2222-2222-222222222222", resp.ID)
+	assert.Equal(t, "acme", resp.DisplayName)
+}
+
+func TestUsersHandler_CreateClient_ValidationErrors(t *testing.T) {
+	handler := NewUsersHandler(&mockUsersService{})
+
+	tests := []struct {
+		name string
+		body string
+	}{
+		{"missing displayName", `{"metadata":{"team":"payments"}}`},
+		{"empty displayName", `{"displayName":""}`},
+		{"invalid json", `{not-json`},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/api/users", bytes.NewBufferString(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			rr := httptest.NewRecorder()
+			handler.CreateClient(rr, req)
+
+			assert.Equal(t, http.StatusBadRequest, rr.Code)
+			var resp errorResponse
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+			assert.Equal(t, "validation_failed", resp.Error)
+		})
+	}
+}
+
+func TestUsersHandler_DeleteClient_Success(t *testing.T) {
+	clientID := "11111111-1111-1111-1111-111111111111"
+	svc := &mockUsersService{
+		deleteClientFn: func(_ context.Context, id string) error {
+			assert.Equal(t, clientID, id)
+			return nil
+		},
+	}
+	handler := NewUsersHandler(svc)
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/users/"+clientID, nil)
+	req = withChiURLParam(req, "clientId", clientID)
+	rr := httptest.NewRecorder()
+	handler.DeleteClient(rr, req)
+
+	assert.Equal(t, http.StatusNoContent, rr.Code)
+	assert.Empty(t, rr.Body.String())
+}
+
+func TestUsersHandler_DeleteClient_InvalidUUID(t *testing.T) {
+	handler := NewUsersHandler(&mockUsersService{})
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/users/not-a-uuid", nil)
+	req = withChiURLParam(req, "clientId", "not-a-uuid")
+	rr := httptest.NewRecorder()
+	handler.DeleteClient(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+}
+
+func TestUsersHandler_DeleteClient_NotFound(t *testing.T) {
+	clientID := "11111111-1111-1111-1111-111111111111"
+	svc := &mockUsersService{
+		deleteClientFn: func(_ context.Context, _ string) error {
+			return upstream.ErrUpstreamNotFound
+		},
+	}
+	handler := NewUsersHandler(svc)
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/users/"+clientID, nil)
+	req = withChiURLParam(req, "clientId", clientID)
+	rr := httptest.NewRecorder()
+	handler.DeleteClient(rr, req)
+
+	assert.Equal(t, http.StatusNotFound, rr.Code)
+}
+
+func TestUsersHandler_DeleteClient_NonExistentUUID(t *testing.T) {
+	clientID := uuid.New().String()
+	handler := NewUsersHandler(&mockUsersService{
+		deleteClientFn: func(_ context.Context, id string) error {
+			assert.Equal(t, clientID, id)
+			return upstream.ErrUpstreamNotFound
+		},
+	})
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/users/"+clientID, nil)
+	req = withChiURLParam(req, "clientId", clientID)
+	rr := httptest.NewRecorder()
+	handler.DeleteClient(rr, req)
+
+	assert.Equal(t, http.StatusNotFound, rr.Code)
 }

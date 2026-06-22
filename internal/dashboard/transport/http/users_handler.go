@@ -2,6 +2,8 @@ package http
 
 import (
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"strconv"
 
@@ -157,4 +159,51 @@ func (h *UsersHandler) GetClientDetail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, detail)
+}
+
+type createClientHTTPRequest struct {
+	DisplayName string            `json:"displayName"`
+	Metadata    map[string]string `json:"metadata"`
+}
+
+// CreateClient handles POST /api/users.
+func (h *UsersHandler) CreateClient(w http.ResponseWriter, r *http.Request) {
+	var req createClientHTTPRequest
+	if err := decodeJSONBody(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "invalid request body")
+		return
+	}
+	if req.DisplayName == "" {
+		writeError(w, http.StatusBadRequest, "validation_failed", "displayName is required")
+		return
+	}
+
+	created, err := h.svc.CreateClient(r.Context(), req.DisplayName, req.Metadata)
+	if err != nil {
+		writeUpstreamError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, created)
+}
+
+// DeleteClient handles DELETE /api/users/{clientId}.
+func (h *UsersHandler) DeleteClient(w http.ResponseWriter, r *http.Request) {
+	clientID := chi.URLParam(r, "clientId")
+	if _, err := uuid.Parse(clientID); err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "invalid clientId")
+		return
+	}
+
+	if err := h.svc.DeleteClient(r.Context(), clientID); err != nil {
+		writeUpstreamError(w, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func decodeJSONBody(r *http.Request, v any) error {
+	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	return dec.Decode(v)
 }

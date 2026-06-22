@@ -2,6 +2,7 @@
 package admin
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -288,14 +289,132 @@ func wireToClientProfile(wire clientProfileDetailWire) domain.ClientProfile {
 	}
 }
 
-// CreateClient is not yet implemented (US3).
-func (c *Client) CreateClient(_ context.Context, _ string, _ map[string]string) (domain.ClientCreated, error) {
-	return domain.ClientCreated{}, fmt.Errorf("%w: create client not implemented", upstream.ErrUpstreamRejected)
+type createClientWireRequest struct {
+	DisplayName string            `json:"displayName"`
+	Metadata    map[string]string `json:"metadata,omitempty"`
 }
 
-// DeleteClient is not yet implemented (US3).
-func (c *Client) DeleteClient(_ context.Context, _ string) error {
-	return fmt.Errorf("%w: delete client not implemented", upstream.ErrUpstreamRejected)
+type clientCreatedWire struct {
+	ID          string            `json:"id"`
+	DisplayName string            `json:"displayName"`
+	Status      string            `json:"status"`
+	Metadata    map[string]string `json:"metadata,omitempty"`
+	CreatedAt   time.Time         `json:"createdAt"`
+	UpdatedAt   time.Time         `json:"updatedAt"`
+}
+
+// CreateClient registers a client via client-admin POST /v1/clients.
+func (c *Client) CreateClient(ctx context.Context, displayName string, metadata map[string]string) (domain.ClientCreated, error) {
+	start := time.Now()
+	defer func() {
+		if c.callDuration != nil {
+			c.callDuration.Record(ctx, time.Since(start).Seconds(),
+				metric.WithAttributes(attribute.String("operation", "create_client")))
+		}
+	}()
+
+	ctx, span := c.tracer.Start(ctx, "dashboard.client_admin.create_client")
+	defer span.End()
+
+	body, err := json.Marshal(createClientWireRequest{
+		DisplayName: displayName,
+		Metadata:    metadata,
+	})
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "marshal request failed")
+		return domain.ClientCreated{}, fmt.Errorf("%w: %w", upstream.ErrUpstreamRejected, err)
+	}
+
+	reqURL := fmt.Sprintf("%s/v1/clients", c.baseURL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, bytes.NewReader(body))
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "build request failed")
+		return domain.ClientCreated{}, fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	identity.InjectDownstream(ctx, req, c.downstreamHeaders)
+	c.propagator.Inject(ctx, propagation.HeaderCarrier(req.Header))
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "client-admin call failed")
+		c.logger.Error("dashboard.client_admin.create_client.unavailable", zap.Error(err))
+		return domain.ClientCreated{}, fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusCreated {
+		span.SetStatus(codes.Error, "client-admin returned non-201")
+		c.logger.Error("dashboard.client_admin.create_client.failed",
+			zap.Int("status_code", resp.StatusCode),
+		)
+		return domain.ClientCreated{}, classifyHTTPStatus(resp.StatusCode)
+	}
+
+	const maxResponseBytes = 1 << 20
+	var wire clientCreatedWire
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&wire); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "decode response failed")
+		return domain.ClientCreated{}, fmt.Errorf("%w: decode response: %w", upstream.ErrUpstreamRejected, err)
+	}
+
+	return domain.ClientCreated{
+		ID:          wire.ID,
+		DisplayName: wire.DisplayName,
+		Status:      wire.Status,
+		Metadata:    wire.Metadata,
+		CreatedAt:   wire.CreatedAt.UTC().Format(time.RFC3339),
+		UpdatedAt:   wire.UpdatedAt.UTC().Format(time.RFC3339),
+	}, nil
+}
+
+// DeleteClient removes a client via client-admin DELETE /v1/clients/{id}.
+func (c *Client) DeleteClient(ctx context.Context, clientID string) error {
+	start := time.Now()
+	defer func() {
+		if c.callDuration != nil {
+			c.callDuration.Record(ctx, time.Since(start).Seconds(),
+				metric.WithAttributes(attribute.String("operation", "delete_client")))
+		}
+	}()
+
+	ctx, span := c.tracer.Start(ctx, "dashboard.client_admin.delete_client")
+	defer span.End()
+
+	reqURL := fmt.Sprintf("%s/v1/clients/%s", c.baseURL, clientID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, reqURL, nil)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "build request failed")
+		return fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
+	}
+
+	identity.InjectDownstream(ctx, req, c.downstreamHeaders)
+	c.propagator.Inject(ctx, propagation.HeaderCarrier(req.Header))
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "client-admin call failed")
+		c.logger.Error("dashboard.client_admin.delete_client.unavailable", zap.Error(err))
+		return fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusNoContent {
+		span.SetStatus(codes.Error, "client-admin returned non-204")
+		c.logger.Error("dashboard.client_admin.delete_client.failed",
+			zap.Int("status_code", resp.StatusCode),
+		)
+		return classifyHTTPStatus(resp.StatusCode)
+	}
+
+	return nil
 }
 
 // AssignRole is not yet implemented (US4).

@@ -3,11 +3,16 @@ package service
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"golang.org/x/sync/errgroup"
 
 	"github.com/bivas/agentkeeper/internal/dashboard/domain"
+	"github.com/bivas/agentkeeper/internal/dashboard/identity"
+	"github.com/bivas/agentkeeper/internal/dashboard/upstream"
+	"github.com/bivas/agentkeeper/pkg/audit"
+	"github.com/bivas/agentkeeper/pkg/operator"
 )
 
 // UsersServiceConfig holds slice-specific settings for Users orchestration.
@@ -119,12 +124,84 @@ func (s *UsersService) GetClientDetail(ctx context.Context, clientID string) (do
 	}, nil
 }
 
-func (s *UsersService) CreateClient(_ context.Context, _ string, _ map[string]string) (domain.ClientCreated, error) {
-	return domain.ClientCreated{}, errNotImplemented("create client")
+// CreateClient registers a client downstream and emits one operator-intent audit event.
+func (s *UsersService) CreateClient(ctx context.Context, displayName string, metadata map[string]string) (domain.ClientCreated, error) {
+	created, err := s.admin.CreateClient(ctx, displayName, metadata)
+
+	targetID := ""
+	if err == nil {
+		targetID = created.ID
+	}
+	meta := map[string]string{domain.MetaKeyDisplayName: displayName}
+	s.emitOperatorIntent(ctx, domain.ActionClientCreate, audit.Target{
+		Type: audit.TargetTypeClient,
+		ID:   targetID,
+	}, meta, err)
+
+	return created, err
 }
 
-func (s *UsersService) DeleteClient(_ context.Context, _ string) error {
-	return errNotImplemented("delete client")
+// DeleteClient removes a client downstream and emits one operator-intent audit event.
+func (s *UsersService) DeleteClient(ctx context.Context, clientID string) error {
+	err := s.admin.DeleteClient(ctx, clientID)
+	s.emitOperatorIntent(ctx, domain.ActionClientDelete, audit.Target{
+		Type: audit.TargetTypeClient,
+		ID:   clientID,
+	}, nil, err)
+	return err
+}
+
+func (s *UsersService) emitOperatorIntent(
+	ctx context.Context,
+	action string,
+	target audit.Target,
+	metadata map[string]string,
+	downstreamErr error,
+) {
+	actorType, actorID, actorName := operatorActor(ctx)
+	status, reason := resultFromUpstreamErr(downstreamErr)
+
+	meta := make(map[string]string, len(metadata))
+	for k, v := range metadata {
+		meta[k] = v
+	}
+
+	s.audit.Emit(ctx, audit.Event{
+		SchemaVersion: "1.0",
+		Action:        action,
+		Actor: audit.Actor{
+			Type: actorType,
+			ID:   actorID,
+			Name: actorName,
+		},
+		Target: target,
+		Result: audit.Result{
+			Status: status,
+			Reason: reason,
+		},
+		Source: audit.Source{
+			Service: "dashboard-api",
+		},
+		CorrelationID: identity.ResolveCorrelationID(ctx),
+		Metadata:      meta,
+	})
+}
+
+func operatorActor(ctx context.Context) (actorType, actorID, actorName string) {
+	if id, ok := operator.FromContext(ctx); ok {
+		return id.Attribution()
+	}
+	return operator.Identity{}.Attribution()
+}
+
+func resultFromUpstreamErr(err error) (status, reason string) {
+	if err == nil {
+		return audit.ResultStatusSuccess, ""
+	}
+	if errors.Is(err, upstream.ErrUpstreamDenied) {
+		return audit.ResultStatusDenied, err.Error()
+	}
+	return audit.ResultStatusError, err.Error()
 }
 
 func (s *UsersService) AssignRole(_ context.Context, _, _ string) (domain.RoleAssignment, error) {

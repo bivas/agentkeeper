@@ -121,7 +121,7 @@ func TestUS2_BFFUsersDetail(t *testing.T) {
 		akEnv := setupSessionAPIKeyTestEnv(t)
 		clientID := adminCreateClient(t, akEnv.adminURL, "bff-detail-partial")
 
-		router := setupBFFUsersRouter(t, akEnv.adminURL, "http://127.0.0.1:1", identity.DevConfig{Enabled: false})
+		router := setupBFFUsersRouter(t, akEnv.adminURL, "http://127.0.0.1:1", akEnv.auditDir, identity.DevConfig{Enabled: false})
 		srv := httptest.NewServer(router)
 		t.Cleanup(srv.Close)
 

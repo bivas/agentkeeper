@@ -434,3 +434,133 @@ func TestGetClientProfile_NotFound_ReturnsErrUpstreamNotFound(t *testing.T) {
 	require.Error(t, err)
 	assert.ErrorIs(t, err, upstream.ErrUpstreamNotFound)
 }
+
+const testCreateClientJSON = `{
+  "id": "22222222-2222-2222-2222-222222222222",
+  "displayName": "acme",
+  "status": "active",
+  "metadata": {"team": "payments"},
+  "createdAt": "2026-06-22T10:00:00Z",
+  "updatedAt": "2026-06-22T11:00:00Z"
+}`
+
+func TestCreateClient_Success_RequestBodyAndHeaders(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	otel.SetTracerProvider(tp)
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+	t.Cleanup(func() {
+		otel.SetTracerProvider(traceNoop.NewTracerProvider())
+	})
+
+	var captured struct {
+		method  string
+		path    string
+		body    createClientWireRequest
+		headers http.Header
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		captured.method = r.Method
+		captured.path = r.URL.Path
+		captured.headers = r.Header.Clone()
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&captured.body))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, testCreateClientJSON)
+	}))
+	defer srv.Close()
+
+	ctx := operator.WithIdentity(context.Background(), operator.Identity{
+		Name:  "Alice Operator",
+		Email: "alice@example.com",
+	})
+	ctx, span := tp.Tracer("test").Start(ctx, "create-client")
+	defer span.End()
+	traceID := span.SpanContext().TraceID().String()
+
+	created, err := newTestClient(t, srv.URL, nil).CreateClient(ctx, "acme", map[string]string{"team": "payments"})
+	require.NoError(t, err)
+	assert.Equal(t, http.MethodPost, captured.method)
+	assert.Equal(t, "/v1/clients", captured.path)
+	assert.Equal(t, "acme", captured.body.DisplayName)
+	assert.Equal(t, map[string]string{"team": "payments"}, captured.body.Metadata)
+	assert.Equal(t, "Alice Operator", captured.headers.Get(httpmw.DefaultOperatorNameHeader))
+	assert.Equal(t, "alice@example.com", captured.headers.Get(httpmw.DefaultOperatorEmailHeader))
+	assert.Equal(t, traceID, captured.headers.Get(identity.HeaderCorrelationID))
+	assert.Equal(t, "22222222-2222-2222-2222-222222222222", created.ID)
+	assert.Equal(t, "acme", created.DisplayName)
+	assert.Equal(t, "active", created.Status)
+}
+
+func TestCreateClient_Non2xx_ReturnsTypedError(t *testing.T) {
+	tests := []struct {
+		name     string
+		status   int
+		sentinel error
+	}{
+		{"403 denied", http.StatusForbidden, upstream.ErrUpstreamDenied},
+		{"409 conflict", http.StatusConflict, upstream.ErrUpstreamConflict},
+		{"502 rejected", http.StatusBadGateway, upstream.ErrUpstreamRejected},
+		{"503 unavailable", http.StatusServiceUnavailable, upstream.ErrUpstreamUnavailable},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+			}))
+			defer srv.Close()
+
+			_, err := newTestClient(t, srv.URL, nil).CreateClient(context.Background(), "acme", nil)
+			require.Error(t, err)
+			assert.ErrorIs(t, err, tc.sentinel)
+		})
+	}
+}
+
+func TestDeleteClient_Success_OperatorAndCorrelationHeaders(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	otel.SetTracerProvider(tp)
+	t.Cleanup(func() {
+		otel.SetTracerProvider(traceNoop.NewTracerProvider())
+	})
+
+	clientID := "11111111-1111-1111-1111-111111111111"
+	var captured http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodDelete, r.Method)
+		assert.Equal(t, "/v1/clients/"+clientID, r.URL.Path)
+		captured = r.Header.Clone()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	ctx := operator.WithIdentity(context.Background(), operator.Identity{
+		Name:  "Bob Operator",
+		Email: "bob@example.com",
+	})
+	ctx, span := tp.Tracer("test").Start(ctx, "delete-client")
+	defer span.End()
+	traceID := span.SpanContext().TraceID().String()
+
+	err := newTestClient(t, srv.URL, nil).DeleteClient(ctx, clientID)
+	require.NoError(t, err)
+	assert.Equal(t, "Bob Operator", captured.Get(httpmw.DefaultOperatorNameHeader))
+	assert.Equal(t, "bob@example.com", captured.Get(httpmw.DefaultOperatorEmailHeader))
+	assert.Equal(t, traceID, captured.Get(identity.HeaderCorrelationID))
+}
+
+func TestDeleteClient_NotFound_ReturnsErrUpstreamNotFound(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	err := newTestClient(t, srv.URL, nil).DeleteClient(
+		context.Background(),
+		"11111111-1111-1111-1111-111111111111",
+	)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, upstream.ErrUpstreamNotFound)
+}

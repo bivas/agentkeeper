@@ -42,7 +42,7 @@ func setupBFFUsersTestEnv(t *testing.T) *bffUsersTestEnv {
 	t.Helper()
 
 	akEnv := setupSessionAPIKeyTestEnv(t)
-	router := setupBFFUsersRouter(t, akEnv.adminURL, akEnv.sessionURL, identity.DevConfig{Enabled: false})
+	router := setupBFFUsersRouter(t, akEnv.adminURL, akEnv.sessionURL, akEnv.auditDir, identity.DevConfig{Enabled: false})
 
 	srv := httptest.NewServer(router)
 	t.Cleanup(srv.Close)
@@ -57,7 +57,7 @@ func setupBFFUsersTestEnv(t *testing.T) *bffUsersTestEnv {
 	}
 }
 
-func setupBFFUsersRouter(t *testing.T, adminBaseURL, sessionURL string, devCfg identity.DevConfig) http.Handler {
+func setupBFFUsersRouter(t *testing.T, adminBaseURL, sessionURL, auditDir string, devCfg identity.DevConfig) http.Handler {
 	t.Helper()
 
 	logger := zap.NewNop()
@@ -102,10 +102,16 @@ func setupBFFUsersRouter(t *testing.T, adminBaseURL, sessionURL string, devCfg i
 		metricNoop.Meter{},
 	)
 
+	bffAuditor, err := audit.NewFileAuditor(audit.Config{
+		OutputDir: auditDir, MaxFileSize: 1 << 30, FsyncPerEvent: true,
+	}, logger)
+	requireNoError(t, err)
+	t.Cleanup(func() { _ = bffAuditor.Close(context.Background()) })
+
 	usersSvc := dashboardservice.NewUsersService(
 		adminClient,
 		sessionClient,
-		noopUsersAuditEmitter{},
+		fileAuditEmitter{auditor: bffAuditor},
 		dashboardservice.UsersServiceConfig{
 			ActiveSessionCountLookback: 720 * time.Hour,
 			ActiveSessionCountWindow:   168 * time.Hour,
@@ -123,9 +129,13 @@ func setupBFFUsersRouter(t *testing.T, adminBaseURL, sessionURL string, devCfg i
 	})
 }
 
-type noopUsersAuditEmitter struct{}
+type fileAuditEmitter struct {
+	auditor audit.Auditor
+}
 
-func (noopUsersAuditEmitter) Emit(context.Context, audit.Event) {}
+func (e fileAuditEmitter) Emit(ctx context.Context, event audit.Event) {
+	_, _ = e.auditor.Write(ctx, event)
+}
 
 func (e *bffUsersTestEnv) auditEventCount(t *testing.T) int {
 	t.Helper()
