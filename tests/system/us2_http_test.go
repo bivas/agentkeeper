@@ -37,7 +37,10 @@ func startTestServer(t *testing.T) (*httptest.Server, string) {
 	auditor, err := audit.NewFileAuditor(cfg, logger)
 	require.NoError(t, err)
 
-	handler := transporthttp.NewHandler(auditor, logger)
+	querier, err := audit.NewFileScanQuerier(dir, logger)
+	require.NoError(t, err)
+
+	handler := transporthttp.NewHandler(auditor, querier, logger)
 	router := transporthttp.NewRouter(handler, logger)
 	srv := httptest.NewServer(router)
 

@@ -20,5 +20,5 @@ This project is bootstrapped with Spec Kit v0.6.1. Use the installed `speckit-*`
 <!-- SPECKIT START -->
 For additional context about technologies to be used, project structure,
 shell commands, and other important information, read the current plan:
-`specs/015-session-revoke-endpoint/plan.md`.
+`specs/016-events-query-endpoint/plan.md`.
 <!-- SPECKIT END -->

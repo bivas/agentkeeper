@@ -198,7 +198,7 @@ the expected total with no duplicates, missing entries, or malformed lines.
 - The Agentkeeper platform is deployed on Kubernetes with PersistentVolumeClaim support and a storage class that honors fsync semantics.
 - Internal consumers are Go services that can import the audit library directly. Non-Go consumers use the HTTP API.
 - Authentication on the HTTP API is deferred to the service mesh (Board Decision Q-1). A CISO review is planned for a future stage.
-- Audit log querying, retention/cleanup, remote log shipping, encryption at rest, and a read API are all out of scope for this feature (PRD §11).
+- Audit log querying, retention/cleanup, remote log shipping, encryption at rest, and a read API are all out of scope for this feature (PRD §11). **Note:** Feature 016 (`016-events-query-endpoint`) overturns this exclusion by adding `GET /v1/events`.
 - The `Auditor` interface enables future backend implementations (e.g., database) but only file persistence is in scope.
 - The schema version field enables forward-compatible evolution; breaking changes require a major version bump with a documented migration path.
 - Configuration is loaded with environment variable override precedence over config file values.
