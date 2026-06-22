@@ -14,8 +14,8 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 
-	dashboardidentity "github.com/bivas/agentkeeper/internal/dashboard/identity"
 	dashboardaudit "github.com/bivas/agentkeeper/internal/dashboard/audit"
+	dashboardidentity "github.com/bivas/agentkeeper/internal/dashboard/identity"
 	dashboardhttp "github.com/bivas/agentkeeper/internal/dashboard/transport/http"
 	httpaudit "github.com/bivas/agentkeeper/internal/dashboard/transport/http/audit"
 	dashboardadmin "github.com/bivas/agentkeeper/internal/dashboard/upstream/admin"

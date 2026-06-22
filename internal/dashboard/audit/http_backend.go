@@ -32,11 +32,11 @@ func NewHTTPAuditBackend(
 	downstream identity.DownstreamHeaders,
 ) AuditBackend {
 	return &httpAuditBackend{
-		baseURL:      baseURL,
-		queryClient:  &http.Client{Timeout: queryTimeout},
-		exportClient: &http.Client{},
+		baseURL:           baseURL,
+		queryClient:       &http.Client{Timeout: queryTimeout},
+		exportClient:      &http.Client{},
 		downstreamHeaders: downstream,
-		propagator:   otel.GetTextMapPropagator(),
+		propagator:        otel.GetTextMapPropagator(),
 	}
 }
 

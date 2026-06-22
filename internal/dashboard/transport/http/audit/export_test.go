@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -229,6 +230,88 @@ func TestExportHandler_NoEmitterInvoked_OnlyExportPath(t *testing.T) {
 	assert.Equal(t, http.StatusOK, rr.Code)
 	require.Len(t, backend.exportCalls, 1)
 	assert.Empty(t, backend.queryCalls, "export handler must not invoke Query (read-only, no audit-of-audit)")
+}
+
+// discardResponseWriter drains streamed export bodies without retaining them,
+// mirroring a client download while keeping allocations attributable to the relay path.
+type discardResponseWriter struct {
+	header http.Header
+	status int
+}
+
+func (d *discardResponseWriter) Header() http.Header {
+	if d.header == nil {
+		d.header = make(http.Header)
+	}
+	return d.header
+}
+
+func (d *discardResponseWriter) Write(p []byte) (int, error) { return len(p), nil }
+
+func (d *discardResponseWriter) WriteHeader(statusCode int) { d.status = statusCode }
+
+func (d *discardResponseWriter) Flush() {}
+
+func exportBodyBackend(body string) *fakeAuditBackend {
+	return &fakeAuditBackend{
+		exportFn: func(_ context.Context, _ string) (int, http.Header, io.ReadCloser, error) {
+			hdr := exportHeaders("application/x-ndjson", `attachment; filename="audit-export.jsonl"`)
+			return http.StatusOK, hdr, io.NopCloser(strings.NewReader(body)), nil
+		},
+	}
+}
+
+// TestExportHandler_StreamAllocationBound verifies the streaming relay uses a fixed working set
+// and does not allocate proportionally to the downstream body size (SC-003 / FR-005).
+func TestExportHandler_StreamAllocationBound(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipped in short mode")
+	}
+
+	const maxAllocsPerRequest = 80.0
+
+	allocsPerRequest := func(bodyBytes int) float64 {
+		body := strings.Repeat("x", bodyBytes)
+		handler, _, _ := newExportHandler(t, exportBodyBackend(body), nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/audit/events/export?format=jsonl&start=2026-06-01T00:00:00Z&end=2026-06-02T00:00:00Z", nil)
+
+		return testing.AllocsPerRun(3, func() {
+			w := &discardResponseWriter{}
+			handler.ServeHTTP(w, req)
+		})
+	}
+
+	small := allocsPerRequest(256 * 1024)
+	large := allocsPerRequest(8 * 1024 * 1024)
+
+	assert.LessOrEqual(t, small, maxAllocsPerRequest, "256KiB body: allocs/request must stay bounded")
+	assert.LessOrEqual(t, large, maxAllocsPerRequest, "8MiB body: allocs/request must stay bounded")
+	assert.InDelta(t, small, large, 15.0, "allocs/request must not scale with body size")
+}
+
+func BenchmarkExportHandler_StreamCopy(b *testing.B) {
+	sizes := []int{256 * 1024, 8 * 1024 * 1024}
+	for _, size := range sizes {
+		b.Run(fmt.Sprintf("bodyBytes=%d", size), func(b *testing.B) {
+			body := strings.Repeat("y", size)
+			backend := exportBodyBackend(body)
+			reader := sdkmetric.NewManualReader()
+			mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+			obs, err := httpaudit.NewObservability(mp.Meter("bench"), zap.NewNop())
+			if err != nil {
+				b.Fatal(err)
+			}
+			handler := httpaudit.NewExportHandler(backend, obs)
+			req := httptest.NewRequest(http.MethodGet, "/api/audit/events/export?format=jsonl&start=2026-06-01T00:00:00Z&end=2026-06-02T00:00:00Z", nil)
+
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				w := &discardResponseWriter{}
+				handler.ServeHTTP(w, req)
+			}
+		})
+	}
 }
 
 func TestExportHandler_RecordsMetricsPerOutcomePath(t *testing.T) {

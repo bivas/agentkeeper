@@ -29,6 +29,11 @@ data:
         base_url: http://client-admin:8081
         timeout: 5s
 
+    downstreams:
+      auditor:
+        base_url: http://client-auditor:8088
+        timeout: 10s
+
     log:
       level: info
       encoding: json

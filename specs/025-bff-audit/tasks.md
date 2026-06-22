@@ -148,11 +148,11 @@ with header preservation + mid-stream abort + zero audit events.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T020 [P] Add the cross-story no-audit-of-audit system test: against a real `client-auditor` with its ingest path observable, exercise a query and an export (US1 + US3 flows) and assert **zero** new audit events were written and the BFF emitted none (FR-007, SC-005) in `tests/system/us_bff_audit_noaudit_test.go` (`//go:build system`)
-- [ ] T021 [P] Add the bounded-memory assertion for the export relay path (SC-003 / FR-005): an allocation benchmark (`-benchmem`) or peak-memory check over the streaming copy proving `allocs/op` + `B/op` stay roughly constant and do **not** scale with result-set size (mirrors 017's `BenchmarkFileReader_Read` approach) in `internal/dashboard/transport/http/audit/export_test.go`
-- [ ] T022 [P] Add the `dashboard-api` deploy deltas: `downstreams.auditor.base_url: http://client-auditor:8088` in `deploy/kustomize/dashboard-api/base/configmap.yaml` and an **egress** allowance `dashboard-api → client-auditor:8088` in `deploy/kustomize/dashboard-api/base/networkpolicy.yaml` (plan §Kubernetes deployability) — both **(foundation #30)**-owned bases; add only these keys/rules
-- [ ] T023 [P] Run the `quickstart.md` validation (Scenarios 1–7: filtered query, live-tail, streamed export + headers, window cap, no-audit-of-audit, mid-stream failure, upstream-unavailable) per `specs/025-bff-audit/quickstart.md`
-- [ ] T024 Run the full quality gate: `make fmt && make lint && make test-unit && make test-system && make vulncheck && make build`
+- [x] T020 [P] Add the cross-story no-audit-of-audit system test: against a real `client-auditor` with its ingest path observable, exercise a query and an export (US1 + US3 flows) and assert **zero** new audit events were written and the BFF emitted none (FR-007, SC-005) in `tests/system/us_bff_audit_noaudit_test.go` (`//go:build system`)
+- [x] T021 [P] Add the bounded-memory assertion for the export relay path (SC-003 / FR-005): an allocation benchmark (`-benchmem`) or peak-memory check over the streaming copy proving `allocs/op` + `B/op` stay roughly constant and do **not** scale with result-set size (mirrors 017's `BenchmarkFileReader_Read` approach) in `internal/dashboard/transport/http/audit/export_test.go`
+- [x] T022 [P] Add the `dashboard-api` deploy deltas: `downstreams.auditor.base_url: http://client-auditor:8088` in `deploy/kustomize/dashboard-api/base/configmap.yaml` and an **egress** allowance `dashboard-api → client-auditor:8088` in `deploy/kustomize/dashboard-api/base/networkpolicy.yaml` (plan §Kubernetes deployability) — both **(foundation #30)**-owned bases; add only these keys/rules
+- [x] T023 [P] Run the `quickstart.md` validation (Scenarios 1–7: filtered query, live-tail, streamed export + headers, window cap, no-audit-of-audit, mid-stream failure, upstream-unavailable) per `specs/025-bff-audit/quickstart.md`
+- [x] T024 Run the full quality gate: `make fmt && make lint && make test-unit && make test-system && make vulncheck && make build`
 
 ---
 
