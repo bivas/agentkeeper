@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
+	"github.com/bivas/agentkeeper/internal/auditor/query"
 	transporthttp "github.com/bivas/agentkeeper/internal/auditor/transport/http"
 	"github.com/bivas/agentkeeper/pkg/audit"
 )
@@ -41,7 +42,9 @@ func startTestServer(t *testing.T) (*httptest.Server, string) {
 	require.NoError(t, err)
 
 	handler := transporthttp.NewHandler(auditor, querier, logger)
-	router := transporthttp.NewRouter(handler, logger)
+	fileReader := query.NewFileReader(dir, logger)
+	exportHandler := transporthttp.NewExportHandler(fileReader, 168*time.Hour, logger)
+	router := transporthttp.NewRouter(handler, exportHandler, logger)
 	srv := httptest.NewServer(router)
 
 	t.Cleanup(func() {

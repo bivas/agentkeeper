@@ -28,11 +28,17 @@ type LogConfig struct {
 	ErrorOutputPaths []string `mapstructure:"error_output_paths"`
 }
 
+// QueryConfig holds shared audit query settings (export and future query endpoint).
+type QueryConfig struct {
+	MaxWindow time.Duration `mapstructure:"max_window"`
+}
+
 // AppConfig is the top-level configuration loaded from YAML + env overrides.
 type AppConfig struct {
 	Audit  audit.Config `mapstructure:"audit"`
 	Server ServerConfig `mapstructure:"server"`
 	Log    LogConfig    `mapstructure:"log"`
+	Query  QueryConfig  `mapstructure:"query"`
 }
 
 // Load reads configuration from the given YAML file path and overlays
@@ -89,4 +95,6 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("log.encoding", "json")
 	v.SetDefault("log.output_paths", []string{"stdout"})
 	v.SetDefault("log.error_output_paths", []string{"stderr"})
+
+	v.SetDefault("query.max_window", "168h")
 }
