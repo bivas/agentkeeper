@@ -4,21 +4,17 @@ import (
 	"fmt"
 	"net/http"
 	"runtime/debug"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
-	"github.com/bivas/agentkeeper/internal/session/domain"
 	"github.com/bivas/agentkeeper/pkg/operator"
 )
 
 const maxRequestIDLen = 128
 
 const headerRequestID = "X-Request-Id"
-
-const headerOperatorIdentity = "X-Operator-Identity"
 
 // RequestID ensures every request carries a unique X-Request-Id.
 // If the caller provides a valid one (printable ASCII, ≤128 chars) it is
@@ -45,22 +41,6 @@ func isValidRequestID(id string) bool {
 		}
 	}
 	return true
-}
-
-// OperatorIdentity reads the X-Operator-Identity request header and, when present
-// and non-empty after trimming, stores the operator on the request context.
-// When absent or blank, the request passes through unchanged and downstream
-// code defaults to the system identity.
-func OperatorIdentity(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if id := strings.TrimSpace(r.Header.Get(headerOperatorIdentity)); id != "" {
-			r = r.WithContext(domain.WithOperator(r.Context(), domain.OperatorIdentity{
-				ID:   id,
-				Type: "operator",
-			}))
-		}
-		next.ServeHTTP(w, r)
-	})
 }
 
 // RequestLogging returns middleware that logs each request with method, path,

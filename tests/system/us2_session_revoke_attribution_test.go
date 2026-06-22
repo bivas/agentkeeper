@@ -24,8 +24,12 @@ func TestUS2_RevokeByID_OperatorAttribution(t *testing.T) {
 
 	created := env.createSession(t, clientID, secret)
 
-	const operatorID = "test@example.com"
-	resp := env.deleteHTTPWithHeader(t, fmt.Sprintf("/v1/sessions/%s", created.SessionID), "X-Operator-Identity", operatorID)
+	const operatorEmail = "test@example.com"
+	req, err := http.NewRequest(http.MethodDelete, env.baseURL+fmt.Sprintf("/v1/sessions/%s", created.SessionID), nil)
+	require.NoError(t, err)
+	withOperatorHeaders(req, "", operatorEmail)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	resp.Body.Close()
 
@@ -36,7 +40,7 @@ func TestUS2_RevokeByID_OperatorAttribution(t *testing.T) {
 	require.Len(t, revokeEvts, 1, "exactly one session.revoke audit event")
 	evt := revokeEvts[0]
 	assert.Equal(t, audit.ActorTypeOperator, evt.Actor.Type)
-	assert.Equal(t, operatorID, evt.Actor.ID)
+	assert.Equal(t, operatorEmail, evt.Actor.ID)
 	assert.Equal(t, audit.TargetTypeSession, evt.Target.Type)
 	assert.Equal(t, created.SessionID, evt.Target.ID)
 }
@@ -66,12 +70,3 @@ func TestUS2_RevokeByID_SystemAttributionWithoutHeader(t *testing.T) {
 	assert.Equal(t, created.SessionID, evt.Target.ID)
 }
 
-func (e *sessionTestEnv) deleteHTTPWithHeader(t *testing.T, path, header, value string) *http.Response {
-	t.Helper()
-	req, err := http.NewRequest(http.MethodDelete, e.baseURL+path, nil)
-	require.NoError(t, err)
-	req.Header.Set(header, value)
-	resp, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
-	return resp
-}

@@ -1366,7 +1366,7 @@ func TestSessionService_Revoke_OperatorAttribution(t *testing.T) {
 	emitter := &mockEmitter{}
 	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
 
-	ctx := domain.WithOperator(context.Background(), domain.OperatorIdentity{ID: operatorID, Type: "operator"})
+	ctx := operator.WithIdentity(context.Background(), operator.Identity{Email: operatorID})
 	_, err := svc.Revoke(ctx, sessionID)
 	require.NoError(t, err)
 

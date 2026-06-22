@@ -569,6 +569,9 @@ func (s *SessionServiceImpl) Revoke(ctx context.Context, sessionID uuid.UUID) (*
 	ctx, span := s.tracer.Start(ctx, "session.revoke_by_id", trace.WithAttributes(attribute.String("session_id", sessionID.String())))
 	defer span.End()
 
+	// Pre-read to detect not-found (404) and capture the pre-revoke status for the
+	// idempotent audit flag. Eliminating this would require RevokeByID to return an
+	// alreadyRevoked bool — deferred as YAGNI at current scale (COMPLETE_REVIEW.md §Note 2).
 	wasAlreadyRevoked := false
 	existing, err := s.sessions.GetByID(ctx, sessionID)
 	if err != nil {
@@ -607,18 +610,23 @@ func (s *SessionServiceImpl) Revoke(ctx context.Context, sessionID uuid.UUID) (*
 
 	s.cache.InvalidateByClient(session.ClientID)
 
-	operator := domain.OperatorFromContext(ctx)
+	actorType, actorID, actorName := auditActorFromContext(ctx)
 	metadata := map[string]string{
 		"client_id": session.ClientID.String(),
 	}
+	// wasAlreadyRevoked is determined by a pre-read before RevokeByID; under concurrent
+	// revokes of the same session ID the losing caller may read false here even when the
+	// winner has already revoked it. This affects only the audit metadata flag, not
+	// correctness — WONTFIX-acceptable per COMPLETE_REVIEW.md §Note 3.
 	if wasAlreadyRevoked {
 		metadata["idempotent"] = "true"
 	}
 
 	s.audit.Emit(ctx, domain.AuditEvent{
 		Action:     "session.revoke",
-		ActorID:    operator.ID,
-		ActorType:  operator.Type,
+		ActorID:    actorID,
+		ActorType:  actorType,
+		ActorName:  actorName,
 		TargetID:   sessionID.String(),
 		TargetType: "session",
 		Result:     "success",
