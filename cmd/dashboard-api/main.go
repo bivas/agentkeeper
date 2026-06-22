@@ -120,6 +120,7 @@ func runServer(configPath string) error {
 		},
 	)
 	auditQueryHandler := httpaudit.NewQueryHandler(auditBackend, auditObs)
+	auditExportHandler := httpaudit.NewExportHandler(auditBackend, auditObs)
 
 	router := dashboardhttp.NewRouter(dashboardhttp.RouterDeps{
 		Logger:             logger,
@@ -128,6 +129,7 @@ func runServer(configPath string) error {
 		RolesHandler:       dashboardhttp.RolesHandler(adminClient),
 		Readiness:          adminClient,
 		AuditQueryHandler:  auditQueryHandler,
+		AuditExportHandler: auditExportHandler,
 	})
 
 	srv := &http.Server{
