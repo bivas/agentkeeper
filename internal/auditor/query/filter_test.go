@@ -57,12 +57,14 @@ func TestParseFilter_InvalidRange(t *testing.T) {
 	maxWindow := 168 * time.Hour
 
 	t.Run("end equals start", func(t *testing.T) {
+		ts := "2026-06-21T10:00:00Z"
 		v := url.Values{
-			"start": {"2026-06-21T10:00:00Z"},
-			"end":   {"2026-06-21T10:00:00Z"},
+			"start": {ts},
+			"end":   {ts},
 		}
-		_, err := ParseFilter(v, maxWindow)
-		requireFilterError(t, err, "invalid_range")
+		f, err := ParseFilter(v, maxWindow)
+		require.NoError(t, err)
+		assert.Equal(t, f.Start, f.End)
 	})
 
 	t.Run("end before start", func(t *testing.T) {

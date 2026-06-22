@@ -4,6 +4,7 @@ package http
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -14,9 +15,9 @@ import (
 
 // HandleQuery handles GET /v1/events for backward and forward event queries.
 func (h *Handler) HandleQuery(w http.ResponseWriter, r *http.Request) {
-	q, err := parseQueryRequest(r)
+	q, err := h.parseQueryRequest(r)
 	if err != nil {
-		if writeQueryError(w, h.logger, err) {
+		if h.writeQueryError(w, err) {
 			return
 		}
 		h.logger.Error("unexpected query parse error", zap.Error(err))
@@ -29,7 +30,7 @@ func (h *Handler) HandleQuery(w http.ResponseWriter, r *http.Request) {
 
 	page, err := h.querier.Query(r.Context(), q)
 	if err != nil {
-		if writeQueryError(w, h.logger, err) {
+		if h.writeQueryError(w, err) {
 			return
 		}
 		h.logger.Error("unexpected query error", zap.Error(err))
@@ -60,7 +61,7 @@ func (e queryParseError) Error() string {
 	return e.message
 }
 
-func parseQueryRequest(r *http.Request) (audit.Query, error) {
+func (h *Handler) parseQueryRequest(r *http.Request) (audit.Query, error) {
 	q := r.URL.Query()
 
 	startRaw := q.Get("start")
@@ -116,40 +117,40 @@ func parseQueryRequest(r *http.Request) (audit.Query, error) {
 		query.PageSize = pageSize
 	}
 
-	if err := query.Validate(); err != nil {
+	if err := query.Validate(h.maxWindow); err != nil {
 		return audit.Query{}, err
 	}
 
 	return query, nil
 }
 
-func writeQueryError(w http.ResponseWriter, logger *zap.Logger, err error) bool {
+func (h *Handler) writeQueryError(w http.ResponseWriter, err error) bool {
 	var qe queryParseError
 	if errors.As(err, &qe) {
-		writeBadRequest(w, logger, qe.code, qe.message)
+		writeBadRequest(w, h.logger, qe.code, qe.message)
 		return true
 	}
 
 	switch {
 	case errors.Is(err, audit.ErrTimeRangeRequired):
-		writeBadRequest(w, logger, "time_range_required", "start and end query parameters are required")
+		writeBadRequest(w, h.logger, "time_range_required", "start and end query parameters are required")
 	case errors.Is(err, audit.ErrInvalidTimeRange):
-		writeBadRequest(w, logger, "invalid_time_range", "start must be before or equal to end")
+		writeBadRequest(w, h.logger, "invalid_time_range", "start must be before or equal to end")
 	case errors.Is(err, audit.ErrWindowTooLarge):
-		writeBadRequest(w, logger, "window_too_large", "time range must not exceed 7 days")
+		writeBadRequest(w, h.logger, "window_too_large", fmt.Sprintf("time range must not exceed %s", h.maxWindow))
 	case errors.Is(err, audit.ErrConflictingCursor):
-		writeBadRequest(w, logger, "conflicting_cursor", "cursor and after_id are mutually exclusive")
+		writeBadRequest(w, h.logger, "conflicting_cursor", "cursor and after_id are mutually exclusive")
 	case errors.Is(err, audit.ErrInvalidCursor):
-		writeBadRequest(w, logger, "invalid_cursor", "invalid or stale cursor")
+		writeBadRequest(w, h.logger, "invalid_cursor", "invalid or stale cursor")
 	case errors.Is(err, context.Canceled):
-		logger.Warn("query canceled by client")
-		writeJSON(w, logger, 499, errorResponse{
+		h.logger.Warn("query canceled by client")
+		writeJSON(w, h.logger, 499, errorResponse{
 			Error:   "request_canceled",
 			Message: "Request was canceled by the client",
 		})
 	case errors.Is(err, context.DeadlineExceeded):
-		logger.Warn("query deadline exceeded", zap.Error(err))
-		writeJSON(w, logger, http.StatusGatewayTimeout, errorResponse{
+		h.logger.Warn("query deadline exceeded", zap.Error(err))
+		writeJSON(w, h.logger, http.StatusGatewayTimeout, errorResponse{
 			Error:   "request_timeout",
 			Message: "Request exceeded its deadline",
 		})

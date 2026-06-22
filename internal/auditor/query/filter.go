@@ -72,10 +72,10 @@ func ParseFilter(values url.Values, maxWindow time.Duration) (Filter, error) {
 		}
 	}
 
-	if !end.After(start) {
+	if start.After(end) {
 		return Filter{}, &FilterError{
 			Code:    "invalid_range",
-			Message: "end must be after start",
+			Message: "start must not be after end",
 		}
 	}
 

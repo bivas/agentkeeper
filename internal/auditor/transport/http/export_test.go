@@ -228,6 +228,26 @@ func TestHandleExport_InvalidTimestamp_Returns400PreStream(t *testing.T) {
 	assertPreStreamJSONError(t, rec, http.StatusBadRequest, "invalid_timestamp")
 }
 
+func TestHandleExport_StartEqualsEnd_Returns200(t *testing.T) {
+	reader := &mockExportReader{}
+	handler := newExportHandler(reader, 168*time.Hour)
+
+	params := url.Values{
+		"format": {"jsonl"},
+		"start":  {exportStart},
+		"end":    {exportStart},
+	}
+	req := httptest.NewRequest(http.MethodGet, exportRequestURL("", params), nil)
+	rec := httptest.NewRecorder()
+	handler.HandleExport(rec, req)
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	start, err := time.Parse(time.RFC3339, exportStart)
+	require.NoError(t, err)
+	assert.Equal(t, start, reader.capturedFilter.Start)
+	assert.Equal(t, start, reader.capturedFilter.End)
+}
+
 func TestHandleExport_InvalidRange_Returns400PreStream(t *testing.T) {
 	reader := &mockExportReader{}
 	handler := newExportHandler(reader, 168*time.Hour)

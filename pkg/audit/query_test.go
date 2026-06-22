@@ -38,7 +38,7 @@ func TestQuery_Validate_MissingRange(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := tt.query.Validate()
+			err := tt.query.Validate(MaxQueryWindow)
 			require.ErrorIs(t, err, ErrTimeRangeRequired)
 		})
 	}
@@ -48,7 +48,7 @@ func TestQuery_Validate_InvalidTimeRange(t *testing.T) {
 	start, end := validQueryRange()
 	q := Query{Start: end, End: start}
 
-	err := q.Validate()
+	err := q.Validate(MaxQueryWindow)
 	require.ErrorIs(t, err, ErrInvalidTimeRange)
 }
 
@@ -57,7 +57,7 @@ func TestQuery_Validate_WindowTooLarge(t *testing.T) {
 	end := start.Add(MaxQueryWindow + time.Second)
 
 	q := Query{Start: start, End: end}
-	err := q.Validate()
+	err := q.Validate(MaxQueryWindow)
 	require.ErrorIs(t, err, ErrWindowTooLarge)
 }
 
@@ -70,7 +70,7 @@ func TestQuery_Validate_ConflictingCursor(t *testing.T) {
 		AfterID: "after-token",
 	}
 
-	err := q.Validate()
+	err := q.Validate(MaxQueryWindow)
 	require.ErrorIs(t, err, ErrConflictingCursor)
 }
 
@@ -79,26 +79,47 @@ func TestQuery_Validate_PageSizeClamp(t *testing.T) {
 
 	t.Run("zero defaults to 50", func(t *testing.T) {
 		q := Query{Start: start, End: end, PageSize: 0}
-		require.NoError(t, q.Validate())
+		require.NoError(t, q.Validate(MaxQueryWindow))
 		assert.Equal(t, DefaultPageSize, q.PageSize)
 	})
 
 	t.Run("negative defaults to 50", func(t *testing.T) {
 		q := Query{Start: start, End: end, PageSize: -1}
-		require.NoError(t, q.Validate())
+		require.NoError(t, q.Validate(MaxQueryWindow))
 		assert.Equal(t, DefaultPageSize, q.PageSize)
 	})
 
 	t.Run("over max clamped to 500", func(t *testing.T) {
 		q := Query{Start: start, End: end, PageSize: 600}
-		require.NoError(t, q.Validate())
+		require.NoError(t, q.Validate(MaxQueryWindow))
 		assert.Equal(t, MaxPageSize, q.PageSize)
 	})
 
 	t.Run("within range unchanged", func(t *testing.T) {
 		q := Query{Start: start, End: end, PageSize: 100}
-		require.NoError(t, q.Validate())
+		require.NoError(t, q.Validate(MaxQueryWindow))
 		assert.Equal(t, 100, q.PageSize)
+	})
+}
+
+func TestQuery_Validate_StartEqualsEndAllowed(t *testing.T) {
+	ts := time.Date(2026, 6, 21, 10, 0, 0, 0, time.UTC)
+	q := Query{Start: ts, End: ts}
+	require.NoError(t, q.Validate(MaxQueryWindow))
+}
+
+func TestQuery_Validate_ConfigurableMaxWindow(t *testing.T) {
+	start := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	customWindow := 72 * time.Hour
+
+	t.Run("within custom cap passes", func(t *testing.T) {
+		q := Query{Start: start, End: start.Add(customWindow)}
+		require.NoError(t, q.Validate(customWindow))
+	})
+
+	t.Run("over custom cap fails", func(t *testing.T) {
+		q := Query{Start: start, End: start.Add(customWindow + time.Second)}
+		require.ErrorIs(t, q.Validate(customWindow), ErrWindowTooLarge)
 	})
 }
 

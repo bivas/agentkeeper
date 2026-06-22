@@ -52,7 +52,7 @@ func run() int {
 		return 1
 	}
 
-	querier, err := audit.NewFileScanQuerier(cfg.Audit.OutputDir, logger)
+	querier, err := audit.NewFileScanQuerier(cfg.Audit.OutputDir, cfg.Query.MaxWindow, logger)
 	if err != nil {
 		logger.Error("creating querier", zap.Error(err))
 		return 1
@@ -76,7 +76,7 @@ func run() int {
 		cleaner.Start(ctx)
 	}
 
-	handler := transporthttp.NewHandler(auditor, querier, logger)
+	handler := transporthttp.NewHandler(auditor, querier, cfg.Query.MaxWindow, logger)
 	fileReader := query.NewFileReader(cfg.Audit.OutputDir, logger)
 	exportHandler := transporthttp.NewExportHandler(fileReader, cfg.Query.MaxWindow, logger)
 	router := transporthttp.NewRouter(handler, exportHandler, logger)

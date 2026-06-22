@@ -27,7 +27,7 @@ Canonical parameter names shared with `GET /v1/events` (see `016-events-query-en
 |-------|----------|---------------|-------------|
 | `format` | **Yes** | `csv` \| `jsonl` | Output encoding. Any other/absent value → `400 unsupported_format`. |
 | `start` | **Yes** | RFC3339 timestamp | Inclusive window start. |
-| `end` | **Yes** | RFC3339 timestamp | Inclusive window end. Must be `> start` and `end - start <= max_window` (default 7 days). |
+| `end` | **Yes** | RFC3339 timestamp | Inclusive window end. Must be `>= start` and `end - start <= max_window` (default 7 days). |
 | `action` | No | string | Exact match on `action`. |
 | `actor_id` | No | string | Exact match on `actor.id`. |
 | `actor_type` | No | string | Exact match on `actor.type` (`client`/`agent`/`operator`/`system`). |
@@ -93,9 +93,9 @@ the status is `200` and cannot change (see "Mid-stream failures" below).
 { "error": "invalid_timestamp", "message": "start/end must be RFC3339 timestamps" }
 ```
 
-**`400 Bad Request` — invalid range (`end <= start`)**:
+**`400 Bad Request` — invalid range (`start > end`)**:
 ```json
-{ "error": "invalid_range", "message": "end must be after start" }
+{ "error": "invalid_range", "message": "start must not be after end" }
 ```
 
 **`400 Bad Request` — window over cap (SC-005)**:
@@ -127,7 +127,7 @@ partial trailing lines are skipped (`audit.export.bad_line_skipped`) rather than
 | `unsupported_format` | 400 | pre-stream | `format` missing or not `csv`/`jsonl` |
 | `missing_range` | 400 | pre-stream | `start` and/or `end` absent |
 | `invalid_timestamp` | 400 | pre-stream | `start`/`end` not RFC3339 |
-| `invalid_range` | 400 | pre-stream | `end` not strictly after `start` |
+| `invalid_range` | 400 | pre-stream | `start` is after `end` |
 | `window_too_large` | 400 | pre-stream | `to - from` exceeds `query.max_window` |
 | `service_unavailable` | 503 | pre-stream | audit store cannot be opened/listed |
 | (none — truncated body) | 200 | mid-stream | read error after stream start; logged + metered |
