@@ -10,6 +10,7 @@ import (
 
 	"github.com/bivas/agentkeeper/internal/admin/cache"
 	"github.com/bivas/agentkeeper/internal/admin/domain"
+	"github.com/bivas/agentkeeper/pkg/operator"
 )
 
 type clientService struct {
@@ -89,10 +90,12 @@ func (s *clientService) Create(ctx context.Context, req domain.CreateClientReque
 		zap.String("display_name", client.DisplayName),
 	)
 
+	actorType, actorID, actorName := auditActorFromContext(ctx)
 	s.auditEmitter.Emit(ctx, domain.AuditEvent{
 		Action:     "client.create",
-		ActorID:    "system",
-		ActorType:  "system",
+		ActorID:    actorID,
+		ActorType:  actorType,
+		ActorName:  actorName,
 		TargetID:   client.ID.String(),
 		TargetType: "client",
 		Result:     "success",
@@ -108,6 +111,14 @@ func (s *clientService) Get(ctx context.Context, id uuid.UUID) (*domain.ClientPr
 		return nil, fmt.Errorf("get client profile: %w", err)
 	}
 	return profile, nil
+}
+
+func (s *clientService) List(ctx context.Context, q domain.ListClientsQuery) (*domain.ClientPage, error) {
+	page, err := s.clientRepo.List(ctx, q)
+	if err != nil {
+		return nil, fmt.Errorf("list clients: %w", err)
+	}
+	return page, nil
 }
 
 func (s *clientService) Delete(ctx context.Context, id uuid.UUID) error {
@@ -131,10 +142,12 @@ func (s *clientService) Delete(ctx context.Context, id uuid.UUID) error {
 		zap.String("client_id", id.String()),
 	)
 
+	actorType, actorID, actorName := auditActorFromContext(ctx)
 	s.auditEmitter.Emit(ctx, domain.AuditEvent{
 		Action:     "client.delete",
-		ActorID:    "system",
-		ActorType:  "system",
+		ActorID:    actorID,
+		ActorType:  actorType,
+		ActorName:  actorName,
 		TargetID:   id.String(),
 		TargetType: "client",
 		Result:     "success",
@@ -163,14 +176,19 @@ func (s *clientService) AssignRole(ctx context.Context, clientID, roleID uuid.UU
 		zap.String("role_id", roleID.String()),
 	)
 
+	actorType, actorID, actorName := auditActorFromContext(ctx)
 	s.auditEmitter.Emit(ctx, domain.AuditEvent{
 		Action:     "client.role.assign",
-		ActorID:    assignedBy,
-		ActorType:  "operator",
+		ActorID:    actorID,
+		ActorType:  actorType,
+		ActorName:  actorName,
 		TargetID:   clientID.String(),
 		TargetType: "client",
 		Result:     "success",
-		Metadata:   map[string]string{"role_id": roleID.String()},
+		Metadata: map[string]string{
+			"role_id":     roleID.String(),
+			"assigned_by": assignedBy,
+		},
 	})
 
 	return nil
@@ -190,10 +208,12 @@ func (s *clientService) RevokeRole(ctx context.Context, clientID, roleID uuid.UU
 		zap.String("role_id", roleID.String()),
 	)
 
+	actorType, actorID, actorName := auditActorFromContext(ctx)
 	s.auditEmitter.Emit(ctx, domain.AuditEvent{
 		Action:     "client.role.revoke",
-		ActorID:    "system",
-		ActorType:  "system",
+		ActorID:    actorID,
+		ActorType:  actorType,
+		ActorName:  actorName,
 		TargetID:   clientID.String(),
 		TargetType: "client",
 		Result:     "success",
@@ -232,16 +252,19 @@ func (s *clientService) GrantPathRule(ctx context.Context, req domain.GrantPathR
 		zap.String("pattern", req.Pattern),
 	)
 
+	actorType, actorID, actorName := auditActorFromContext(ctx)
 	s.auditEmitter.Emit(ctx, domain.AuditEvent{
 		Action:     "client.path.grant",
-		ActorID:    req.CreatedBy,
-		ActorType:  "operator",
+		ActorID:    actorID,
+		ActorType:  actorType,
+		ActorName:  actorName,
 		TargetID:   req.ClientID.String(),
 		TargetType: "client",
 		Result:     "success",
 		Metadata: map[string]string{
-			"rule_id": rule.ID.String(),
-			"pattern": req.Pattern,
+			"rule_id":    rule.ID.String(),
+			"pattern":    req.Pattern,
+			"created_by": req.CreatedBy,
 		},
 	})
 
@@ -273,10 +296,12 @@ func (s *clientService) RevokePathRule(ctx context.Context, clientID, ruleID uui
 		zap.String("client_id", rule.ClientID.String()),
 	)
 
+	actorType, actorID, actorName := auditActorFromContext(ctx)
 	s.auditEmitter.Emit(ctx, domain.AuditEvent{
 		Action:     "client.path.revoke",
-		ActorID:    "system",
-		ActorType:  "system",
+		ActorID:    actorID,
+		ActorType:  actorType,
+		ActorName:  actorName,
 		TargetID:   rule.ClientID.String(),
 		TargetType: "client",
 		Result:     "success",
@@ -298,4 +323,9 @@ func (s *clientService) requireActiveClient(ctx context.Context, clientID uuid.U
 		return fmt.Errorf("%w: client status is %q", domain.ErrClientNotActive, client.Status)
 	}
 	return nil
+}
+
+func auditActorFromContext(ctx context.Context) (actorType, actorID, actorName string) {
+	identity, _ := operator.FromContext(ctx)
+	return identity.Attribution()
 }

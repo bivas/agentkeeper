@@ -4,6 +4,7 @@ package http
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -102,26 +103,99 @@ func (h *Handler) CreateClient(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// GetClient handles GET /v1/clients/{clientId}.
-func (h *Handler) GetClient(w http.ResponseWriter, r *http.Request) {
-	id, err := parseUUID(chi.URLParam(r, "clientId"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "validation_failed", "Invalid client ID")
+type listClientsResponse struct {
+	Clients    []clientProfileResponse `json:"clients"`
+	NextCursor string                  `json:"nextCursor,omitempty"`
+}
+
+const (
+	defaultListPageSize = 50
+	maxListPageSize     = 200
+)
+
+// ListClients handles GET /v1/clients.
+func (h *Handler) ListClients(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+
+	cursorParam, hasCursor := q["cursor"]
+	offsetParam, hasOffset := q["offset"]
+	if hasCursor && len(cursorParam) > 0 && cursorParam[0] != "" && hasOffset && len(offsetParam) > 0 {
+		writeError(w, http.StatusBadRequest, "validation_failed", "cursor and offset are mutually exclusive")
 		return
 	}
 
-	profile, err := h.clients.Get(r.Context(), id)
+	pageSize := defaultListPageSize
+	if ps := q.Get("pageSize"); ps != "" {
+		n, err := strconv.Atoi(ps)
+		if err != nil || n < 1 {
+			writeError(w, http.StatusBadRequest, "validation_failed", "invalid pageSize")
+			return
+		}
+		if n > maxListPageSize {
+			n = maxListPageSize
+		}
+		pageSize = n
+	}
+
+	listQuery := domain.ListClientsQuery{PageSize: pageSize}
+
+	if hasCursor && len(cursorParam) > 0 && cursorParam[0] != "" {
+		cursor, err := decodeCursor(cursorParam[0])
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "validation_failed", "invalid cursor")
+			return
+		}
+		listQuery.Cursor = &cursor
+	} else if hasOffset && len(offsetParam) > 0 {
+		offset, err := strconv.Atoi(offsetParam[0])
+		if err != nil || offset < 0 {
+			writeError(w, http.StatusBadRequest, "validation_failed", "invalid offset")
+			return
+		}
+		listQuery.Offset = &offset
+	}
+
+	if statusParams := q["status"]; len(statusParams) > 0 {
+		for _, s := range statusParams {
+			status := domain.ClientStatus(s)
+			if !domain.IsValidClientStatus(status) {
+				writeError(w, http.StatusBadRequest, "validation_failed", "invalid status")
+				return
+			}
+			listQuery.Statuses = append(listQuery.Statuses, status)
+		}
+	}
+
+	if name := q.Get("name"); name != "" {
+		listQuery.NameQuery = name
+	}
+
+	page, err := h.clients.List(r.Context(), listQuery)
 	if err != nil {
 		writeServiceError(w, err)
 		return
 	}
 
+	clients := make([]clientProfileResponse, len(page.Clients))
+	for i, profile := range page.Clients {
+		clients[i] = clientProfileToResponse(profile)
+	}
+
+	resp := listClientsResponse{Clients: clients}
+	if page.NextCursor != nil {
+		resp.NextCursor = encodeCursor(*page.NextCursor)
+	}
+
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func clientProfileToResponse(profile domain.ClientProfile) clientProfileResponse {
 	roles := make([]roleRefResponse, len(profile.Roles))
-	for i, r := range profile.Roles {
+	for i, role := range profile.Roles {
 		roles[i] = roleRefResponse{
-			ID:        r.ID.String(),
-			Name:      r.Name,
-			CreatedAt: r.CreatedAt,
+			ID:        role.ID.String(),
+			Name:      role.Name,
+			CreatedAt: role.CreatedAt,
 		}
 	}
 
@@ -137,7 +211,7 @@ func (h *Handler) GetClient(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	writeJSON(w, http.StatusOK, clientProfileResponse{
+	return clientProfileResponse{
 		ID:          profile.Client.ID.String(),
 		DisplayName: profile.Client.DisplayName,
 		Status:      string(profile.Client.Status),
@@ -147,7 +221,24 @@ func (h *Handler) GetClient(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:   profile.Client.CreatedAt,
 		UpdatedAt:   profile.Client.UpdatedAt,
 		DeletedAt:   profile.Client.DeletedAt,
-	})
+	}
+}
+
+// GetClient handles GET /v1/clients/{clientId}.
+func (h *Handler) GetClient(w http.ResponseWriter, r *http.Request) {
+	id, err := parseUUID(chi.URLParam(r, "clientId"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "Invalid client ID")
+		return
+	}
+
+	profile, err := h.clients.Get(r.Context(), id)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, clientProfileToResponse(*profile))
 }
 
 // DeleteClient handles DELETE /v1/clients/{clientId}.

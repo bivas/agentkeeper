@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/bivas/agentkeeper/pkg/audit"
 	"go.uber.org/zap"
@@ -17,15 +18,22 @@ const (
 	maxBatchBodyBytes  = 10 << 20 // 10 MiB
 )
 
-// Handler provides HTTP endpoints for audit event ingestion.
+// Handler provides HTTP endpoints for audit event ingestion and query.
 type Handler struct {
-	auditor audit.Auditor
-	logger  *zap.Logger
+	auditor   audit.Auditor
+	querier   audit.Querier
+	maxWindow time.Duration
+	logger    *zap.Logger
 }
 
-// NewHandler creates a Handler backed by the given Auditor.
-func NewHandler(a audit.Auditor, logger *zap.Logger) *Handler {
-	return &Handler{auditor: a, logger: logger}
+// NewHandler creates a Handler backed by the given Auditor and Querier.
+// maxWindow is the configured query.max_window cap shared with export; values <= 0
+// fall back to audit.MaxQueryWindow.
+func NewHandler(a audit.Auditor, q audit.Querier, maxWindow time.Duration, logger *zap.Logger) *Handler {
+	if maxWindow <= 0 {
+		maxWindow = audit.MaxQueryWindow
+	}
+	return &Handler{auditor: a, querier: q, maxWindow: maxWindow, logger: logger}
 }
 
 // HandleEvent handles POST /v1/events for single event ingestion.

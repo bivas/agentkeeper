@@ -15,6 +15,7 @@ import (
 	"go.uber.org/zap/zapcore"
 
 	"github.com/bivas/agentkeeper/internal/auditor/config"
+	"github.com/bivas/agentkeeper/internal/auditor/query"
 	transporthttp "github.com/bivas/agentkeeper/internal/auditor/transport/http"
 	"github.com/bivas/agentkeeper/pkg/audit"
 )
@@ -51,8 +52,34 @@ func run() int {
 		return 1
 	}
 
-	handler := transporthttp.NewHandler(auditor, logger)
-	router := transporthttp.NewRouter(handler, logger)
+	querier, err := audit.NewFileScanQuerier(cfg.Audit.OutputDir, cfg.Query.MaxWindow, logger)
+	if err != nil {
+		logger.Error("creating querier", zap.Error(err))
+		return 1
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var cleaner *audit.Cleaner
+	if cfg.Retention.Enabled {
+		fw, ok := auditor.(*audit.FileWriter)
+		if !ok {
+			logger.Error("retention enabled but auditor is not a FileWriter")
+			return 1
+		}
+		cleaner, err = audit.NewCleaner(cfg.Audit.OutputDir, cfg.Retention, fw, logger)
+		if err != nil {
+			logger.Error("creating retention cleaner", zap.Error(err))
+			return 1
+		}
+		cleaner.Start(ctx)
+	}
+
+	handler := transporthttp.NewHandler(auditor, querier, cfg.Query.MaxWindow, logger)
+	fileReader := query.NewFileReader(cfg.Audit.OutputDir, logger)
+	exportHandler := transporthttp.NewExportHandler(fileReader, cfg.Query.MaxWindow, logger)
+	router := transporthttp.NewRouter(handler, exportHandler, logger)
 
 	srv := &http.Server{
 		Addr:         cfg.Server.Address,
@@ -89,6 +116,10 @@ func run() int {
 
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		logger.Error("HTTP server shutdown error", zap.Error(err))
+	}
+
+	if cleaner != nil {
+		cleaner.Stop()
 	}
 
 	closeCtx, closeCancel := context.WithTimeout(context.Background(), cfg.Audit.DrainTimeout)

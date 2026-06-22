@@ -58,6 +58,7 @@ type FileWriter struct {
 }
 
 var _ Auditor = (*FileWriter)(nil)
+var _ CurrentFileProvider = (*FileWriter)(nil)
 
 func newFileWriter(cfg Config, logger *zap.Logger) (*FileWriter, error) {
 	if err := os.MkdirAll(cfg.OutputDir, 0o755); err != nil {
@@ -347,6 +348,17 @@ func (fw *FileWriter) WriteBatch(ctx context.Context, events []Event) ([]BatchRe
 	}
 
 	return results, nil
+}
+
+// CurrentFile returns the base name of the file currently open for writing,
+// or "" if none. Safe for concurrent use.
+func (fw *FileWriter) CurrentFile() string {
+	fw.mu.Lock()
+	defer fw.mu.Unlock()
+	if fw.closed || fw.file == nil {
+		return ""
+	}
+	return filepath.Base(fw.file.Name())
 }
 
 // ActiveWriters returns the current number of goroutines in the Write path.

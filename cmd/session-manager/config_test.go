@@ -115,3 +115,30 @@ func TestLoadConfig_AuditorYAMLOverrides(t *testing.T) {
 	assert.Equal(t, 9*time.Second, cfg.Auditor.Timeout)
 	assert.Equal(t, 2, cfg.Auditor.MaxAttempts)
 }
+
+func TestLoadConfig_OperatorDefaults(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.yaml")
+	require.NoError(t, os.WriteFile(cfgPath, []byte("{}"), 0o644))
+
+	cfg, err := loadConfig(cfgPath)
+	require.NoError(t, err)
+
+	assert.Equal(t, "X-Agentkeeper-Operator-Name", cfg.Operator.NameHeader)
+	assert.Equal(t, "X-Agentkeeper-Operator-Email", cfg.Operator.EmailHeader)
+}
+
+func TestLoadConfig_OperatorEnvOverrides(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.yaml")
+	require.NoError(t, os.WriteFile(cfgPath, []byte("{}"), 0o644))
+
+	t.Setenv("AGENTKEEPER_OPERATOR_NAME_HEADER", "X-Custom-Operator-Name")
+	t.Setenv("AGENTKEEPER_OPERATOR_EMAIL_HEADER", "X-Custom-Operator-Email")
+
+	cfg, err := loadConfig(cfgPath)
+	require.NoError(t, err)
+
+	assert.Equal(t, "X-Custom-Operator-Name", cfg.Operator.NameHeader)
+	assert.Equal(t, "X-Custom-Operator-Email", cfg.Operator.EmailHeader)
+}

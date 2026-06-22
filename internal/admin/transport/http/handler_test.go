@@ -924,6 +924,348 @@ func TestHandler_CheckAuthorization_InvalidJSON(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, rr.Code)
 }
 
+// --- US1: ListClients handler tests (T009) ---
+
+type listClientsTestResp struct {
+	Clients    []clientProfileResponse `json:"clients"`
+	NextCursor string                  `json:"nextCursor"`
+}
+
+func sampleClientProfile(id uuid.UUID, name string, now time.Time) domain.ClientProfile {
+	roleID := uuid.New()
+	ruleID := uuid.New()
+	return domain.ClientProfile{
+		Client: domain.Client{
+			ID:          id,
+			DisplayName: name,
+			Status:      domain.ClientStatusActive,
+			Metadata:    map[string]string{"team": "platform"},
+			CreatedAt:   now,
+			UpdatedAt:   now,
+		},
+		Roles: []domain.Role{
+			{ID: roleID, Name: "reader", CreatedAt: now},
+		},
+		PathRules: []domain.PathRule{
+			{ID: ruleID, ClientID: id, Pattern: "secrets/*", PatternType: domain.PatternTypePrefixWildcard, Effect: "allow", CreatedAt: now},
+		},
+	}
+}
+
+func TestHandler_ListClients_DefaultPageSize(t *testing.T) {
+	h := newTestHandler()
+	var gotPageSize int
+	h.clients = &mockClientService{
+		ListFunc: func(_ context.Context, q domain.ListClientsQuery) (*domain.ClientPage, error) {
+			gotPageSize = q.PageSize
+			return &domain.ClientPage{Clients: []domain.ClientProfile{}}, nil
+		},
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/clients", nil)
+	rr := httptest.NewRecorder()
+	h.ListClients(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+	assert.Equal(t, 50, gotPageSize)
+}
+
+func TestHandler_ListClients_ItemShape(t *testing.T) {
+	clientID := uuid.New()
+	now := time.Now().UTC().Truncate(time.Second)
+
+	h := newTestHandler()
+	h.clients = &mockClientService{
+		ListFunc: func(_ context.Context, _ domain.ListClientsQuery) (*domain.ClientPage, error) {
+			return &domain.ClientPage{
+				Clients: []domain.ClientProfile{sampleClientProfile(clientID, "agent-1", now)},
+			}, nil
+		},
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/clients", nil)
+	rr := httptest.NewRecorder()
+	h.ListClients(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+
+	var resp listClientsTestResp
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	require.Len(t, resp.Clients, 1)
+
+	item := resp.Clients[0]
+	assert.Equal(t, clientID.String(), item.ID)
+	assert.Equal(t, "agent-1", item.DisplayName)
+	assert.Equal(t, "active", item.Status)
+	assert.Equal(t, "platform", item.Metadata["team"])
+	require.Len(t, item.Roles, 1)
+	assert.NotEmpty(t, item.Roles[0].ID)
+	assert.Equal(t, "reader", item.Roles[0].Name)
+	require.Len(t, item.PathRules, 1)
+	assert.Equal(t, clientID.String(), item.PathRules[0].ClientID)
+	assert.Equal(t, "secrets/*", item.PathRules[0].Pattern)
+	assert.Equal(t, "prefix_wildcard", item.PathRules[0].PatternType)
+	assert.Equal(t, "allow", item.PathRules[0].Effect)
+}
+
+func TestHandler_ListClients_NextCursorWhenMoreRows(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	next := &domain.ClientCursor{CreatedAt: now, ID: uuid.New()}
+
+	h := newTestHandler()
+	h.clients = &mockClientService{
+		ListFunc: func(_ context.Context, _ domain.ListClientsQuery) (*domain.ClientPage, error) {
+			return &domain.ClientPage{
+				Clients:    []domain.ClientProfile{sampleClientProfile(uuid.New(), "a", now)},
+				NextCursor: next,
+			}, nil
+		},
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/clients?pageSize=1", nil)
+	rr := httptest.NewRecorder()
+	h.ListClients(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+
+	var resp listClientsTestResp
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.NotEmpty(t, resp.NextCursor)
+	assert.Equal(t, encodeCursor(*next), resp.NextCursor)
+}
+
+func TestHandler_ListClients_NextCursorEmptyOnLastPage(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+
+	h := newTestHandler()
+	h.clients = &mockClientService{
+		ListFunc: func(_ context.Context, _ domain.ListClientsQuery) (*domain.ClientPage, error) {
+			return &domain.ClientPage{
+				Clients:    []domain.ClientProfile{sampleClientProfile(uuid.New(), "last", now)},
+				NextCursor: nil,
+			}, nil
+		},
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/clients", nil)
+	rr := httptest.NewRecorder()
+	h.ListClients(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	_, hasCursor := resp["nextCursor"]
+	assert.False(t, hasCursor)
+}
+
+func TestHandler_ListClients_StaleCursorReturnsEmptyPage(t *testing.T) {
+	stale := domain.ClientCursor{CreatedAt: time.Now().UTC(), ID: uuid.New()}
+	token := encodeCursor(stale)
+
+	h := newTestHandler()
+	h.clients = &mockClientService{
+		ListFunc: func(_ context.Context, q domain.ListClientsQuery) (*domain.ClientPage, error) {
+			require.NotNil(t, q.Cursor)
+			assert.Equal(t, stale.ID, q.Cursor.ID)
+			return &domain.ClientPage{Clients: []domain.ClientProfile{}}, nil
+		},
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/clients?cursor="+token, nil)
+	rr := httptest.NewRecorder()
+	h.ListClients(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	clients := resp["clients"].([]any)
+	assert.Len(t, clients, 0)
+	_, hasCursor := resp["nextCursor"]
+	assert.False(t, hasCursor)
+}
+
+func TestHandler_ListClients_OffsetMode(t *testing.T) {
+	h := newTestHandler()
+	var gotOffset *int
+	h.clients = &mockClientService{
+		ListFunc: func(_ context.Context, q domain.ListClientsQuery) (*domain.ClientPage, error) {
+			gotOffset = q.Offset
+			assert.Nil(t, q.Cursor)
+			return &domain.ClientPage{Clients: []domain.ClientProfile{}}, nil
+		},
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/clients?offset=10", nil)
+	rr := httptest.NewRecorder()
+	h.ListClients(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+	require.NotNil(t, gotOffset)
+	assert.Equal(t, 10, *gotOffset)
+}
+
+func TestHandler_ListClients_OversizedPageSizeCapped(t *testing.T) {
+	h := newTestHandler()
+	var gotPageSize int
+	h.clients = &mockClientService{
+		ListFunc: func(_ context.Context, q domain.ListClientsQuery) (*domain.ClientPage, error) {
+			gotPageSize = q.PageSize
+			return &domain.ClientPage{Clients: []domain.ClientProfile{}}, nil
+		},
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/clients?pageSize=500", nil)
+	rr := httptest.NewRecorder()
+	h.ListClients(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+	assert.Equal(t, 200, gotPageSize)
+}
+
+func TestHandler_ListClients_InvalidCursorReturns400(t *testing.T) {
+	h := newTestHandler()
+	req := httptest.NewRequest(http.MethodGet, "/v1/clients?cursor=not-valid", nil)
+	rr := httptest.NewRecorder()
+	h.ListClients(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+	var resp errorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "validation_failed", resp.Error)
+}
+
+func TestHandler_ListClients_InvalidPageSizeReturns400(t *testing.T) {
+	h := newTestHandler()
+
+	for _, query := range []string{"pageSize=abc", "pageSize=0"} {
+		t.Run(query, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/v1/clients?"+query, nil)
+			rr := httptest.NewRecorder()
+			h.ListClients(rr, req)
+			assert.Equal(t, http.StatusBadRequest, rr.Code)
+		})
+	}
+}
+
+func TestHandler_ListClients_InvalidOffsetReturns400(t *testing.T) {
+	h := newTestHandler()
+
+	for _, query := range []string{"offset=abc", "offset=-1"} {
+		t.Run(query, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/v1/clients?"+query, nil)
+			rr := httptest.NewRecorder()
+			h.ListClients(rr, req)
+			assert.Equal(t, http.StatusBadRequest, rr.Code)
+		})
+	}
+}
+
+func TestHandler_ListClients_CursorAndOffsetBothSuppliedReturns400(t *testing.T) {
+	token := encodeCursor(domain.ClientCursor{CreatedAt: time.Now().UTC(), ID: uuid.New()})
+	h := newTestHandler()
+	req := httptest.NewRequest(http.MethodGet, "/v1/clients?cursor="+token+"&offset=0", nil)
+	rr := httptest.NewRecorder()
+	h.ListClients(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+}
+
+// --- US2: ListClients status filter handler tests (T015) ---
+
+func TestHandler_ListClients_StatusFilterMultiple(t *testing.T) {
+	h := newTestHandler()
+	var gotStatuses []domain.ClientStatus
+	h.clients = &mockClientService{
+		ListFunc: func(_ context.Context, q domain.ListClientsQuery) (*domain.ClientPage, error) {
+			gotStatuses = q.Statuses
+			return &domain.ClientPage{Clients: []domain.ClientProfile{}}, nil
+		},
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/clients?status=active&status=suspended", nil)
+	rr := httptest.NewRecorder()
+	h.ListClients(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+	require.Len(t, gotStatuses, 2)
+	assert.Equal(t, domain.ClientStatusActive, gotStatuses[0])
+	assert.Equal(t, domain.ClientStatusSuspended, gotStatuses[1])
+}
+
+func TestHandler_ListClients_InvalidStatusReturns400(t *testing.T) {
+	h := newTestHandler()
+	req := httptest.NewRequest(http.MethodGet, "/v1/clients?status=invalid", nil)
+	rr := httptest.NewRecorder()
+	h.ListClients(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+	var resp errorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "validation_failed", resp.Error)
+}
+
+func TestHandler_ListClients_NoStatusFilter(t *testing.T) {
+	h := newTestHandler()
+	var gotStatuses []domain.ClientStatus
+	h.clients = &mockClientService{
+		ListFunc: func(_ context.Context, q domain.ListClientsQuery) (*domain.ClientPage, error) {
+			gotStatuses = q.Statuses
+			return &domain.ClientPage{Clients: []domain.ClientProfile{}}, nil
+		},
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/clients", nil)
+	rr := httptest.NewRecorder()
+	h.ListClients(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+	assert.Empty(t, gotStatuses)
+}
+
+// --- US3: ListClients name search handler tests (T020) ---
+
+func TestHandler_ListClients_NameQueryPopulated(t *testing.T) {
+	h := newTestHandler()
+	var gotNameQuery string
+	h.clients = &mockClientService{
+		ListFunc: func(_ context.Context, q domain.ListClientsQuery) (*domain.ClientPage, error) {
+			gotNameQuery = q.NameQuery
+			return &domain.ClientPage{Clients: []domain.ClientProfile{}}, nil
+		},
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/clients?name=foo", nil)
+	rr := httptest.NewRecorder()
+	h.ListClients(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+	assert.Equal(t, "foo", gotNameQuery)
+}
+
+func TestHandler_ListClients_NoNameFilter(t *testing.T) {
+	h := newTestHandler()
+	var gotNameQuery string
+	h.clients = &mockClientService{
+		ListFunc: func(_ context.Context, q domain.ListClientsQuery) (*domain.ClientPage, error) {
+			gotNameQuery = q.NameQuery
+			return &domain.ClientPage{Clients: []domain.ClientProfile{}}, nil
+		},
+	}
+
+	for _, query := range []string{"/v1/clients", "/v1/clients?name="} {
+		t.Run(query, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, query, nil)
+			rr := httptest.NewRecorder()
+			h.ListClients(rr, req)
+
+			assert.Equal(t, http.StatusOK, rr.Code)
+			assert.Empty(t, gotNameQuery)
+		})
+	}
+}
+
 func TestHandler_CheckAuthorization_ServiceError(t *testing.T) {
 	h := newTestHandler()
 	h.authz = &mockAuthorizationService{

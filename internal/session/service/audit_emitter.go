@@ -49,6 +49,7 @@ func (e *auditEmitter) Emit(ctx context.Context, evt domain.AuditEvent) {
 		Actor: audit.Actor{
 			ID:   evt.ActorID,
 			Type: evt.ActorType,
+			Name: evt.ActorName,
 		},
 		Target: audit.Target{
 			ID:   evt.TargetID,

@@ -28,11 +28,18 @@ type LogConfig struct {
 	ErrorOutputPaths []string `mapstructure:"error_output_paths"`
 }
 
+// QueryConfig holds shared audit query settings (export and future query endpoint).
+type QueryConfig struct {
+	MaxWindow time.Duration `mapstructure:"max_window"`
+}
+
 // AppConfig is the top-level configuration loaded from YAML + env overrides.
 type AppConfig struct {
-	Audit  audit.Config `mapstructure:"audit"`
-	Server ServerConfig `mapstructure:"server"`
-	Log    LogConfig    `mapstructure:"log"`
+	Audit     audit.Config          `mapstructure:"audit"`
+	Retention audit.RetentionConfig `mapstructure:"retention"`
+	Server    ServerConfig          `mapstructure:"server"`
+	Log       LogConfig             `mapstructure:"log"`
+	Query     QueryConfig           `mapstructure:"query"`
 }
 
 // Load reads configuration from the given YAML file path and overlays
@@ -78,6 +85,11 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("audit.batch_fsync_interval", "0s")
 	v.SetDefault("audit.drain_timeout", "30s")
 
+	v.SetDefault("retention.enabled", true)
+	v.SetDefault("retention.max_age", "2160h")
+	v.SetDefault("retention.max_total_size", 10<<30)
+	v.SetDefault("retention.interval", "24h")
+
 	v.SetDefault("server.address", ":8088")
 	v.SetDefault("server.read_timeout", "10s")
 	v.SetDefault("server.write_timeout", "10s")
@@ -89,4 +101,6 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("log.encoding", "json")
 	v.SetDefault("log.output_paths", []string{"stdout"})
 	v.SetDefault("log.error_output_paths", []string{"stderr"})
+
+	v.SetDefault("query.max_window", "168h")
 }

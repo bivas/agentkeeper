@@ -280,7 +280,7 @@ curl -fsS -X POST http://localhost:8080/v1/secrets/access \
 ```bash
 # ── Step 8: ping-audit ────────────────────────────────────────────────────────
 # POST /v1/events  →  202  { id, timestamp }
-# Note: the auditor exposes only POST — there is no GET/query endpoint.
+# GET  /v1/events  →  200  { items, next_cursor, elapsed_ms }  (query; see 016-events-query-endpoint)
 # This step confirms the auditor service is reachable and ingesting events.
 curl -fsS -X POST http://localhost:8088/v1/events \
   -H 'Content-Type: application/json' \

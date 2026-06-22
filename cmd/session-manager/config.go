@@ -80,6 +80,12 @@ type APIKeysConfig struct {
 	MaxPerClient int `mapstructure:"max_per_client"`
 }
 
+// OperatorConfig holds configurable operator identity header names.
+type OperatorConfig struct {
+	NameHeader  string `mapstructure:"name_header"`
+	EmailHeader string `mapstructure:"email_header"`
+}
+
 // AppConfig is the top-level configuration loaded from YAML + env overrides.
 type AppConfig struct {
 	Database       DatabaseConfig       `mapstructure:"database"`
@@ -88,6 +94,7 @@ type AppConfig struct {
 	ClientRegistry ClientRegistryConfig `mapstructure:"client_registry"`
 	Audit          AuditConfig          `mapstructure:"audit"`
 	Auditor        AuditorConfig        `mapstructure:"auditor"`
+	Operator       OperatorConfig       `mapstructure:"operator"`
 	APIKeys        APIKeysConfig        `mapstructure:"api_keys"`
 	Server         ServerConfig         `mapstructure:"server"`
 	Log            LogConfig            `mapstructure:"log"`
@@ -169,6 +176,9 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("auditor.base_url", "")
 	v.SetDefault("auditor.timeout", "5s")
 	v.SetDefault("auditor.max_attempts", 4)
+
+	v.SetDefault("operator.name_header", "X-Agentkeeper-Operator-Name")
+	v.SetDefault("operator.email_header", "X-Agentkeeper-Operator-Email")
 
 	v.SetDefault("server.address", ":8082")
 	v.SetDefault("server.read_timeout", "10s")

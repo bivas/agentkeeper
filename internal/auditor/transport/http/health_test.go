@@ -30,7 +30,7 @@ func TestHandleHealth_Healthy_Returns200(t *testing.T) {
 		},
 	}
 
-	handler := transporthttp.NewHandler(mock, zap.NewNop())
+	handler := transporthttp.NewHandler(mock, nil, audit.MaxQueryWindow, zap.NewNop())
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/healthz", nil)
 	require.NoError(t, err)
 	rec := httptest.NewRecorder()
@@ -59,7 +59,7 @@ func TestHandleHealth_Unhealthy_Returns503(t *testing.T) {
 		},
 	}
 
-	handler := transporthttp.NewHandler(mock, zap.NewNop())
+	handler := transporthttp.NewHandler(mock, nil, audit.MaxQueryWindow, zap.NewNop())
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/healthz", nil)
 	require.NoError(t, err)
 	rec := httptest.NewRecorder()

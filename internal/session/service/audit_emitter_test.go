@@ -75,6 +75,58 @@ func TestAuditEmitter_SuccessfulEmission(t *testing.T) {
 	assert.Equal(t, map[string]string{"client_id": "abc"}, captured.Metadata)
 }
 
+func TestAuditEmitter_ActorNameMapping(t *testing.T) {
+	t.Run("operator_name_set", func(t *testing.T) {
+		var captured audit.Event
+		auditor := &mockAuditor{
+			writeFn: func(_ context.Context, event audit.Event) (audit.WriteResult, error) {
+				captured = event
+				return audit.WriteResult{ID: "evt-1"}, nil
+			},
+		}
+
+		emitter, err := NewAuditEmitter(auditor, "session-manager", zap.NewNop(), noop.Meter{}, traceNoop.Tracer{})
+		require.NoError(t, err)
+
+		emitter.Emit(context.Background(), domain.AuditEvent{
+			Action:     "session.revoke",
+			ActorID:    "alice",
+			ActorType:  audit.ActorTypeOperator,
+			ActorName:  "alice",
+			TargetID:   "session-123",
+			TargetType: "session",
+			Result:     "success",
+		})
+
+		assert.Equal(t, "alice", captured.Actor.Name)
+	})
+
+	t.Run("system_name_empty", func(t *testing.T) {
+		var captured audit.Event
+		auditor := &mockAuditor{
+			writeFn: func(_ context.Context, event audit.Event) (audit.WriteResult, error) {
+				captured = event
+				return audit.WriteResult{ID: "evt-2"}, nil
+			},
+		}
+
+		emitter, err := NewAuditEmitter(auditor, "session-manager", zap.NewNop(), noop.Meter{}, traceNoop.Tracer{})
+		require.NoError(t, err)
+
+		emitter.Emit(context.Background(), domain.AuditEvent{
+			Action:     "session.revoke",
+			ActorID:    audit.ActorTypeSystem,
+			ActorType:  audit.ActorTypeSystem,
+			ActorName:  "",
+			TargetID:   "session-456",
+			TargetType: "session",
+			Result:     "success",
+		})
+
+		assert.Empty(t, captured.Actor.Name)
+	})
+}
+
 func TestAuditEmitter_FailureWithBestEffort(t *testing.T) {
 	core, logs := observer.New(zap.ErrorLevel)
 	logger := zap.New(core)

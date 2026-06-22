@@ -11,7 +11,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
+
+	"github.com/bivas/agentkeeper/pkg/httpmw"
 )
 
 func TestRequestIDMiddleware_GeneratesID(t *testing.T) {
@@ -251,4 +254,31 @@ func TestRequestLogging_IncludesRequestID(t *testing.T) {
 		fieldMap[f.Key] = f.Interface
 	}
 	assert.Contains(t, fieldMap, "request_id")
+}
+
+func TestRequestLogging_IncludesOperatorFields(t *testing.T) {
+	core, logs := observer.New(zap.InfoLevel)
+	logger := zap.New(core)
+
+	inner := RequestLogging(logger)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	handler := httpmw.OperatorIdentity("X-Agentkeeper-Operator-Name", "X-Agentkeeper-Operator-Email")(inner)
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/sessions", nil)
+	require.NoError(t, err)
+	req.Header.Set("X-Agentkeeper-Operator-Name", "alice")
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	require.GreaterOrEqual(t, logs.Len(), 1)
+	for _, f := range logs.All()[0].Context {
+		switch f.Key {
+		case "operator_present":
+			assert.Equal(t, zapcore.BoolType, f.Type)
+			assert.Equal(t, int64(1), f.Integer)
+		case "operator_name":
+			assert.Equal(t, "alice", f.String)
+		}
+	}
 }

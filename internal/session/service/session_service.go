@@ -19,6 +19,7 @@ import (
 
 	sessioncache "github.com/bivas/agentkeeper/internal/session/cache"
 	"github.com/bivas/agentkeeper/internal/session/domain"
+	"github.com/bivas/agentkeeper/pkg/operator"
 )
 
 // SessionServiceImpl implements domain.SessionService.
@@ -42,6 +43,8 @@ type SessionServiceImpl struct {
 	refreshCounter   metric.Int64Counter
 	revokeCounter    metric.Int64Counter
 	sweepCounter     metric.Int64Counter
+	listCounter      metric.Int64Counter
+	listDuration     metric.Float64Histogram
 }
 
 // NewSessionService creates a SessionService with all dependencies.
@@ -98,6 +101,18 @@ func NewSessionService(
 	if err != nil {
 		return nil, fmt.Errorf("create session_sweep_expired_total counter: %w", err)
 	}
+	listCounter, err := meter.Int64Counter("session_list_total",
+		metric.WithDescription("Total session list outcomes"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create session_list_total counter: %w", err)
+	}
+	listDuration, err := meter.Float64Histogram("session_list_duration_seconds",
+		metric.WithDescription("Session list duration in seconds"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create session_list_duration_seconds histogram: %w", err)
+	}
 
 	svc := &SessionServiceImpl{
 		sessions:         sessions,
@@ -116,6 +131,8 @@ func NewSessionService(
 		refreshCounter:   refreshCounter,
 		revokeCounter:    revokeCounter,
 		sweepCounter:     sweepCounter,
+		listCounter:      listCounter,
+		listDuration:     listDuration,
 	}
 	for _, o := range opts {
 		o(svc)
@@ -518,10 +535,12 @@ func (s *SessionServiceImpl) RevokeByClient(ctx context.Context, clientID uuid.U
 	s.cache.InvalidateByClient(clientID)
 
 	for _, id := range ids {
+		actorType, actorID, actorName := auditActorFromContext(ctx)
 		s.audit.Emit(ctx, domain.AuditEvent{
 			Action:     "session.revoke",
-			ActorID:    "operator",
-			ActorType:  "operator",
+			ActorID:    actorID,
+			ActorType:  actorType,
+			ActorName:  actorName,
 			TargetID:   id.String(),
 			TargetType: "session",
 			Result:     "success",
@@ -537,9 +556,74 @@ func (s *SessionServiceImpl) RevokeByClient(ctx context.Context, clientID uuid.U
 		zap.String("client_id", clientID.String()),
 		zap.Int("revoked_count", count),
 	)
-	s.revokeCounter.Add(ctx, 1)
+	s.revokeCounter.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("scope", "client"),
+		attribute.String("result", "success"),
+	))
 
 	return count, nil
+}
+
+// Revoke revokes a single session by ID.
+func (s *SessionServiceImpl) Revoke(ctx context.Context, sessionID uuid.UUID) (*domain.Session, error) {
+	ctx, span := s.tracer.Start(ctx, "session.revoke_by_id", trace.WithAttributes(attribute.String("session_id", sessionID.String())))
+	defer span.End()
+
+	session, alreadyRevoked, err := s.sessions.RevokeByID(ctx, sessionID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			s.revokeCounter.Add(ctx, 1, metric.WithAttributes(
+				attribute.String("scope", "session"),
+				attribute.String("result", "not_found"),
+			))
+			s.logger.Info("session.revoke.not_found",
+				zap.String("session_id", sessionID.String()),
+			)
+			return nil, domain.ErrNotFound
+		}
+		s.revokeCounter.Add(ctx, 1, metric.WithAttributes(
+			attribute.String("scope", "session"),
+			attribute.String("result", "error"),
+		))
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "session revoke failed")
+		return nil, err
+	}
+
+	s.cache.InvalidateByClient(session.ClientID)
+
+	actorType, actorID, actorName := auditActorFromContext(ctx)
+	metadata := map[string]string{
+		"client_id": session.ClientID.String(),
+	}
+	// Same-session revokes are serialized in RevokeByID via pg_advisory_xact_lock;
+	// alreadyRevoked is determined atomically within that transaction.
+	if alreadyRevoked {
+		metadata["idempotent"] = "true"
+	}
+
+	s.audit.Emit(ctx, domain.AuditEvent{
+		Action:     "session.revoke",
+		ActorID:    actorID,
+		ActorType:  actorType,
+		ActorName:  actorName,
+		TargetID:   sessionID.String(),
+		TargetType: "session",
+		Result:     "success",
+		Metadata:   metadata,
+	})
+
+	s.logger.Info("session.revoke.success",
+		zap.String("session_id", sessionID.String()),
+		zap.String("client_id", session.ClientID.String()),
+		zap.Bool("idempotent", alreadyRevoked),
+	)
+	s.revokeCounter.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("scope", "session"),
+		attribute.String("result", "success"),
+	))
+
+	return session, nil
 }
 
 // Get loads a session by ID from persistent storage.
@@ -573,4 +657,43 @@ func (s *SessionServiceImpl) SweepExpired(ctx context.Context) (int, error) {
 	s.sweepCounter.Add(ctx, int64(n))
 
 	return n, nil
+}
+
+// List returns a paginated slice of sessions matching the filter.
+func (s *SessionServiceImpl) List(ctx context.Context, filter domain.SessionFilter) (*domain.SessionPage, error) {
+	pageSize := filter.Limit
+	if pageSize == 0 {
+		pageSize = domain.DefaultPageSize
+	}
+
+	ctx, span := s.tracer.Start(ctx, "session.list", trace.WithAttributes(
+		attribute.Bool("has_client_filter", filter.ClientID != nil),
+		attribute.Int("status_filter_count", len(filter.Statuses)),
+		attribute.Int("page_size", pageSize),
+	))
+	defer span.End()
+
+	start := time.Now()
+	page, err := s.sessions.List(ctx, filter)
+	s.listDuration.Record(ctx, time.Since(start).Seconds())
+
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "list failed")
+		s.listCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("result", "error")))
+		s.logger.Error("session.list.failed", zap.Error(err))
+		return nil, err
+	}
+
+	returned := len(page.Sessions)
+	span.SetAttributes(attribute.Int("returned", returned))
+	s.listCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("result", "success")))
+	s.logger.Debug("session.list.success", zap.Int("returned", returned))
+
+	return page, nil
+}
+
+func auditActorFromContext(ctx context.Context) (actorType, actorID, actorName string) {
+	identity, _ := operator.FromContext(ctx)
+	return identity.Attribution()
 }

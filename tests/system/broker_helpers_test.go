@@ -138,7 +138,7 @@ func setupBrokerTestEnvWithTTL(t *testing.T, sessionTTL time.Duration, opts ...b
 	require.NoError(t, err)
 
 	adminHandler := admintransport.NewHandler(clientSvc, roleSvc, authzSvc, adminPool, logger)
-	adminRouter := admintransport.NewRouter(adminHandler, logger)
+	adminRouter := admintransport.NewRouter(adminHandler, logger, "", "")
 	adminSrv := httptest.NewServer(adminRouter)
 	t.Cleanup(adminSrv.Close)
 
@@ -169,7 +169,7 @@ func setupBrokerTestEnvWithTTL(t *testing.T, sessionTTL time.Duration, opts ...b
 	credSvc := sessionsvc.NewCredentialService(credRepo)
 	sessionHandler := sessiontransport.NewHandler(sessionSvc, credSvc, nil, logger)
 	sessionHealthHandler := sessiontransport.NewHealthHandler(sessionPool, false)
-	sessionRouter := sessiontransport.NewRouter(sessionHandler, sessionHealthHandler, logger)
+	sessionRouter := sessiontransport.NewRouter(sessionHandler, sessionHealthHandler, logger, "", "")
 	sessionSrv := httptest.NewServer(sessionRouter)
 	t.Cleanup(sessionSrv.Close)
 
@@ -467,7 +467,7 @@ func setupBrokerMCPTestEnvWithTTL(t *testing.T, sessionTTL time.Duration, opts .
 	require.NoError(t, err)
 
 	adminHandler := admintransport.NewHandler(clientSvc, roleSvc, authzSvc, adminPool, logger)
-	adminRouter := admintransport.NewRouter(adminHandler, logger)
+	adminRouter := admintransport.NewRouter(adminHandler, logger, "", "")
 	adminSrv := httptest.NewServer(adminRouter)
 	t.Cleanup(adminSrv.Close)
 
@@ -498,7 +498,7 @@ func setupBrokerMCPTestEnvWithTTL(t *testing.T, sessionTTL time.Duration, opts .
 	credSvc := sessionsvc.NewCredentialService(credRepo)
 	sessionHandler := sessiontransport.NewHandler(sessionSvc, credSvc, nil, logger)
 	sessionHealthHandler := sessiontransport.NewHealthHandler(sessionPool, false)
-	sessionRouter := sessiontransport.NewRouter(sessionHandler, sessionHealthHandler, logger)
+	sessionRouter := sessiontransport.NewRouter(sessionHandler, sessionHealthHandler, logger, "", "")
 	sessionSrv := httptest.NewServer(sessionRouter)
 	t.Cleanup(sessionSrv.Close)
 
@@ -677,7 +677,7 @@ func setupBrokerIdentityMCPTestEnvWithTTL(t *testing.T, sessionTTL, revalidation
 	require.NoError(t, err)
 
 	adminHandler := admintransport.NewHandler(clientSvc, roleSvc, authzSvc, adminPool, logger)
-	adminRouter := admintransport.NewRouter(adminHandler, logger)
+	adminRouter := admintransport.NewRouter(adminHandler, logger, "", "")
 	adminSrv := httptest.NewServer(adminRouter)
 	t.Cleanup(adminSrv.Close)
 
@@ -713,7 +713,7 @@ func setupBrokerIdentityMCPTestEnvWithTTL(t *testing.T, sessionTTL, revalidation
 	credSvc := sessionsvc.NewCredentialService(credRepo)
 	sessionHandler := sessiontransport.NewHandler(sessionSvc, credSvc, apiKeySvc, logger)
 	sessionHealthHandler := sessiontransport.NewHealthHandler(sessionPool, false)
-	sessionRouter := sessiontransport.NewRouter(sessionHandler, sessionHealthHandler, logger)
+	sessionRouter := sessiontransport.NewRouter(sessionHandler, sessionHealthHandler, logger, "", "")
 	sessionSrv := httptest.NewServer(sessionRouter)
 	t.Cleanup(sessionSrv.Close)
 
@@ -856,7 +856,7 @@ func setupSessionAPIKeyTestEnv(t *testing.T) *sessionAPIKeyTestEnv {
 	require.NoError(t, err)
 
 	adminHandler := admintransport.NewHandler(clientSvc, roleSvc, authzSvc, adminPool, logger)
-	adminRouter := admintransport.NewRouter(adminHandler, logger)
+	adminRouter := admintransport.NewRouter(adminHandler, logger, "", "")
 	adminSrv := httptest.NewServer(adminRouter)
 	t.Cleanup(adminSrv.Close)
 
@@ -892,7 +892,7 @@ func setupSessionAPIKeyTestEnv(t *testing.T) *sessionAPIKeyTestEnv {
 	credSvc := sessionsvc.NewCredentialService(credRepo)
 	sessionHandler := sessiontransport.NewHandler(sessionSvc, credSvc, apiKeySvc, logger)
 	sessionHealthHandler := sessiontransport.NewHealthHandler(sessionPool, false)
-	sessionRouter := sessiontransport.NewRouter(sessionHandler, sessionHealthHandler, logger)
+	sessionRouter := sessiontransport.NewRouter(sessionHandler, sessionHealthHandler, logger, "", "")
 	sessionSrv := httptest.NewServer(sessionRouter)
 	t.Cleanup(sessionSrv.Close)
 

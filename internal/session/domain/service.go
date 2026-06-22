@@ -25,8 +25,10 @@ type SessionService interface {
 	Validate(ctx context.Context, token string) (*ValidationResult, error)
 	Refresh(ctx context.Context, sessionID uuid.UUID) (*Session, error)
 	RevokeByClient(ctx context.Context, clientID uuid.UUID) (int, error)
+	Revoke(ctx context.Context, sessionID uuid.UUID) (*Session, error)
 	Get(ctx context.Context, sessionID uuid.UUID) (*Session, error)
 	SweepExpired(ctx context.Context) (int, error)
+	List(ctx context.Context, filter SessionFilter) (*SessionPage, error)
 }
 
 // Authenticator verifies client credentials against stored hashes.
@@ -80,6 +82,7 @@ type AuditEvent struct {
 	Action     string
 	ActorID    string
 	ActorType  string
+	ActorName  string
 	TargetID   string
 	TargetType string
 	Result     string

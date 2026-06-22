@@ -35,6 +35,7 @@ type AuthorizationResult struct {
 type ClientService interface {
 	Create(ctx context.Context, req CreateClientRequest) (*Client, error)
 	Get(ctx context.Context, id uuid.UUID) (*ClientProfile, error)
+	List(ctx context.Context, q ListClientsQuery) (*ClientPage, error)
 	Delete(ctx context.Context, id uuid.UUID) error
 	AssignRole(ctx context.Context, clientID, roleID uuid.UUID, assignedBy string) error
 	RevokeRole(ctx context.Context, clientID, roleID uuid.UUID) error
@@ -66,6 +67,7 @@ type AuditEvent struct {
 	Action     string
 	ActorID    string
 	ActorType  string
+	ActorName  string
 	TargetID   string
 	TargetType string
 	Result     string

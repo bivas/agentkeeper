@@ -63,7 +63,7 @@ func TestHandleEvent_ValidEvent_Returns202(t *testing.T) {
 		return audit.WriteResult{ID: "550e8400-e29b-41d4-a716-446655440000", Timestamp: time.Now().UTC()}, nil
 	}
 
-	handler := transporthttp.NewHandler(mock, zap.NewNop())
+	handler := transporthttp.NewHandler(mock, nil, audit.MaxQueryWindow, zap.NewNop())
 	body, _ := json.Marshal(validEventJSON())
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/events", bytes.NewReader(body))
 	require.NoError(t, err)
@@ -88,7 +88,7 @@ func TestHandleEvent_InvalidEvent_Returns400(t *testing.T) {
 		}}
 	}
 
-	handler := transporthttp.NewHandler(mock, zap.NewNop())
+	handler := transporthttp.NewHandler(mock, nil, audit.MaxQueryWindow, zap.NewNop())
 	invalid := map[string]any{
 		"schemaVersion": "1.0",
 		"action":        "secret.read",
@@ -123,7 +123,7 @@ func TestHandleEvent_WriterUnavailable_Returns503(t *testing.T) {
 		},
 	}
 
-	handler := transporthttp.NewHandler(mock, zap.NewNop())
+	handler := transporthttp.NewHandler(mock, nil, audit.MaxQueryWindow, zap.NewNop())
 	body, _ := json.Marshal(validEventJSON())
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/events", bytes.NewReader(body))
 	require.NoError(t, err)
@@ -145,7 +145,7 @@ func TestHandleEvent_MalformedJSON_Returns400(t *testing.T) {
 		return audit.WriteResult{}, nil
 	}
 
-	handler := transporthttp.NewHandler(mock, zap.NewNop())
+	handler := transporthttp.NewHandler(mock, nil, audit.MaxQueryWindow, zap.NewNop())
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/events", bytes.NewReader([]byte(`{bad json`)))
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", "application/json")
@@ -168,7 +168,7 @@ func TestHandleBatch_AllValid_Returns202(t *testing.T) {
 		return results, nil
 	}
 
-	handler := transporthttp.NewHandler(mock, zap.NewNop())
+	handler := transporthttp.NewHandler(mock, nil, audit.MaxQueryWindow, zap.NewNop())
 	body, _ := json.Marshal(map[string]any{
 		"events": []any{validEventJSON(), validEventJSON()},
 	})
@@ -201,7 +201,7 @@ func TestHandleBatch_PartialSuccess_Returns207(t *testing.T) {
 		}, nil
 	}
 
-	handler := transporthttp.NewHandler(mock, zap.NewNop())
+	handler := transporthttp.NewHandler(mock, nil, audit.MaxQueryWindow, zap.NewNop())
 	ev1 := validEventJSON()
 	ev2 := validEventJSON()
 	ev2["actor"] = map[string]any{"id": "a1", "type": "unknown"}
@@ -234,7 +234,7 @@ func TestHandleBatch_AllRejected_Returns400(t *testing.T) {
 		}, nil
 	}
 
-	handler := transporthttp.NewHandler(mock, zap.NewNop())
+	handler := transporthttp.NewHandler(mock, nil, audit.MaxQueryWindow, zap.NewNop())
 	ev1 := validEventJSON()
 	ev2 := validEventJSON()
 	body, _ := json.Marshal(map[string]any{"events": []any{ev1, ev2}})
@@ -259,7 +259,7 @@ func TestHandleBatch_TooLarge_Returns400(t *testing.T) {
 		return nil, audit.ErrBatchTooLarge
 	}
 
-	handler := transporthttp.NewHandler(mock, zap.NewNop())
+	handler := transporthttp.NewHandler(mock, nil, audit.MaxQueryWindow, zap.NewNop())
 	events := make([]any, 1001)
 	for i := range events {
 		events[i] = validEventJSON()
@@ -289,7 +289,7 @@ func TestHandleBatch_WriterUnavailable_Returns503(t *testing.T) {
 		},
 	}
 
-	handler := transporthttp.NewHandler(mock, zap.NewNop())
+	handler := transporthttp.NewHandler(mock, nil, audit.MaxQueryWindow, zap.NewNop())
 	body, _ := json.Marshal(map[string]any{"events": []any{validEventJSON()}})
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/events/batch", bytes.NewReader(body))
 	require.NoError(t, err)
@@ -307,7 +307,7 @@ func TestHandleBatch_MalformedJSON_Returns400(t *testing.T) {
 		return nil, nil
 	}
 
-	handler := transporthttp.NewHandler(mock, zap.NewNop())
+	handler := transporthttp.NewHandler(mock, nil, audit.MaxQueryWindow, zap.NewNop())
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/events/batch", bytes.NewReader([]byte(`{bad`)))
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", "application/json")

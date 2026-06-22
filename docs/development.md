@@ -154,6 +154,32 @@ export AGENTKEEPER_CALLER_IDENTITY="agk_..."
 # {"method": "tools/call", "params": {"name": "agentkeeper_secret_get", "arguments": {"path": "payments/db-password"}}}
 ```
 
+### Session Revocation
+
+Per-session revocation is available on the session-manager (`:8082`). See
+[`specs/015-session-revoke-endpoint/contracts/http-api.md`](../specs/015-session-revoke-endpoint/contracts/http-api.md)
+for the full HTTP contract (status codes, error envelope, audit semantics).
+
+```bash
+# Revoke a single session by id (idempotent — repeat returns 200 revoked)
+curl -X DELETE http://localhost:8082/v1/sessions/<session-uuid>
+# → {"sessionId":"<session-uuid>","status":"revoked"}
+
+# Optional operator attribution for audit events (defaults to system when omitted)
+curl -X DELETE http://localhost:8082/v1/sessions/<session-uuid> \
+  -H 'X-Operator-Identity: alice@example.com'
+
+# Confirm the token no longer validates
+curl -X POST http://localhost:8082/v1/sessions/validate \
+  -H 'Content-Type: application/json' \
+  -d '{"token":"<session-token>"}'
+# → {"valid":false,"reason":"session revoked",...}
+```
+
+To revoke **all** sessions for a client, use
+`DELETE /v1/sessions/by-client/{clientId}` (see
+[`specs/003-session-manager/contracts/http-api.md`](../specs/003-session-manager/contracts/http-api.md)).
+
 ### API Key Management
 
 ```bash
@@ -173,6 +199,31 @@ The Secret Broker exposes an MCP (Model Context Protocol) tool for AI agent fram
 - **Transport**: stdio
 
 In MCP mode, the broker is started with a pre-bound API key (`--caller-identity` or `AGENTKEEPER_CALLER_IDENTITY` env var). The agent calls the tool with only a `path` parameter — authentication is handled transparently via the pre-bound identity. The environment variable is recommended over the CLI flag to avoid `/proc` argument exposure.
+
+## Operator Identity Trust Boundary
+
+The `client-admin` and `session-manager` services attribute audit events to an **operator** when the
+`X-Agentkeeper-Operator-Name` and/or `X-Agentkeeper-Operator-Email` HTTP headers are present on an
+inbound request. The services consume these headers **as-is** — they do not authenticate the operator
+or verify that the value matches any stored identity.
+
+**Deployment requirement:** These services must never be directly reachable by untrusted clients.
+
+The trusted BFF (Backend-For-Frontend) or ingress layer is responsible for:
+
+1. **Stripping** any `X-Agentkeeper-Operator-*` headers supplied by end clients before forwarding the
+   request (prevent header spoofing / audit attribution forgery).
+2. **Injecting** the correct operator identity headers from the authenticated operator session (e.g.
+   from the BFF's own session token / OIDC claims) so the downstream services can attribute the audit
+   event to the real operator.
+
+Without this ingress guard, any caller that can reach `client-admin` or `session-manager` directly
+could set arbitrary operator headers and pollute the audit trail. See specs `#27`–`#30` (trusted BFF)
+for the full authentication design; producing/authenticating operator headers is out of scope for
+these services by design.
+
+Header validation in the services (printable ASCII, ≤128 bytes, whitespace-as-absent) is a defence-
+in-depth measure against log injection, not a substitute for the BFF trust boundary.
 
 ## Security Design
 

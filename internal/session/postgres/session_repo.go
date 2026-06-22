@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"time"
 
 	"github.com/google/uuid"
@@ -136,6 +137,63 @@ func (r *SessionRepository) RevokeByClient(ctx context.Context, clientID uuid.UU
 	return ids, err
 }
 
+// RevokeByID revokes a single session by primary key. The returned bool is true
+// when the session was already revoked before this call. Same-session revokes are
+// serialized via a transaction-scoped advisory lock keyed on the session id.
+func (r *SessionRepository) RevokeByID(ctx context.Context, id uuid.UUID) (*domain.Session, bool, error) {
+	var s *domain.Session
+	var alreadyRevoked bool
+	err := r.inst.observe(ctx, "UPDATE", "sessions", func(ctx context.Context) error {
+		tx, err := r.pool.Begin(ctx)
+		if err != nil {
+			return fmt.Errorf("begin tx: %w", err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+
+		// Compute a stable 64-bit advisory lock key (FNV-1a) over the session id.
+		// The FOR UPDATE row lock below is the correctness backstop; this advisory
+		// lock serializes concurrent same-session revoke calls before they hit the row.
+		h := fnv.New64a()
+		_, _ = h.Write([]byte("session_revoke_" + id.String()))
+		lockKey := int64(h.Sum64()) //nolint:gosec
+
+		_, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, lockKey)
+		if err != nil {
+			return fmt.Errorf("acquire advisory lock: %w", err)
+		}
+
+		row := tx.QueryRow(ctx,
+			`SELECT id, client_id, token_hash, status, created_at, expires_at, last_activity_at, revoked_at
+			 FROM sessions WHERE id = $1 FOR UPDATE`,
+			id,
+		)
+		existing, scanErr := scanSession(row)
+		if scanErr != nil {
+			return scanErr
+		}
+
+		if existing.Status == domain.SessionStatusRevoked {
+			s = existing
+			alreadyRevoked = true
+			return tx.Commit(ctx)
+		}
+
+		row = tx.QueryRow(ctx,
+			`UPDATE sessions SET status = 'revoked', revoked_at = now()
+			 WHERE id = $1
+			 RETURNING id, client_id, token_hash, status, created_at, expires_at, last_activity_at, revoked_at`,
+			id,
+		)
+		session, scanErr := scanSession(row)
+		if scanErr != nil {
+			return fmt.Errorf("revoke session by id: %w", scanErr)
+		}
+		s = session
+		return tx.Commit(ctx)
+	})
+	return s, alreadyRevoked, err
+}
+
 // SweepExpired marks active sessions past their expiry as expired, returning
 // the IDs of affected sessions.
 func (r *SessionRepository) SweepExpired(ctx context.Context) ([]uuid.UUID, error) {
@@ -161,6 +219,94 @@ func (r *SessionRepository) SweepExpired(ctx context.Context) ([]uuid.UUID, erro
 		return rows.Err()
 	})
 	return ids, err
+}
+
+// List returns a paginated slice of sessions matching the filter.
+func (r *SessionRepository) List(ctx context.Context, filter domain.SessionFilter) (*domain.SessionPage, error) {
+	if filter.Limit <= 0 {
+		filter.Limit = domain.DefaultPageSize
+	}
+	var page *domain.SessionPage
+	err := r.inst.observe(ctx, "SELECT", "sessions", func(ctx context.Context) error {
+		query, args := buildListQuery(filter)
+
+		rows, err := r.pool.Query(ctx, query, args...)
+		if err != nil {
+			return fmt.Errorf("list sessions: %w", err)
+		}
+		defer rows.Close()
+
+		var sessions []*domain.Session
+		for rows.Next() {
+			s, err := scanSession(rows)
+			if err != nil {
+				return fmt.Errorf("list sessions scan: %w", err)
+			}
+			sessions = append(sessions, s)
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("list sessions rows: %w", err)
+		}
+
+		limit := filter.Limit
+		var nextCursor *domain.SessionCursor
+		if len(sessions) > limit {
+			last := sessions[limit-1]
+			nextCursor = &domain.SessionCursor{
+				ClientID:  last.ClientID,
+				CreatedAt: last.CreatedAt,
+				ID:        last.ID,
+			}
+			sessions = sessions[:limit]
+		}
+
+		page = &domain.SessionPage{
+			Sessions:   sessions,
+			NextCursor: nextCursor,
+		}
+		return nil
+	})
+	return page, err
+}
+
+func buildListQuery(filter domain.SessionFilter) (string, []any) {
+	args := []any{filter.Start, filter.End}
+	query := `SELECT id, client_id, token_hash, status, created_at, expires_at, last_activity_at, revoked_at
+FROM sessions
+WHERE created_at >= $1 AND created_at <= $2`
+
+	argIdx := 3
+
+	if filter.ClientID != nil {
+		query += fmt.Sprintf(" AND client_id = $%d", argIdx)
+		args = append(args, *filter.ClientID)
+		argIdx++
+	}
+
+	if len(filter.Statuses) > 0 {
+		statuses := make([]string, len(filter.Statuses))
+		for i, s := range filter.Statuses {
+			statuses[i] = string(s)
+		}
+		query += fmt.Sprintf(" AND status = ANY($%d::text[])", argIdx)
+		args = append(args, statuses)
+		argIdx++
+	}
+
+	if filter.Cursor != nil {
+		query += fmt.Sprintf(` AND (
+			(client_id > $%d)
+			OR (client_id = $%d AND created_at < $%d)
+			OR (client_id = $%d AND created_at = $%d AND id > $%d)
+		)`, argIdx, argIdx, argIdx+1, argIdx, argIdx+1, argIdx+2)
+		args = append(args, filter.Cursor.ClientID, filter.Cursor.CreatedAt, filter.Cursor.ID)
+		argIdx += 3
+	}
+
+	query += fmt.Sprintf(" ORDER BY client_id ASC, created_at DESC, id ASC LIMIT $%d", argIdx)
+	args = append(args, filter.Limit+1)
+
+	return query, args
 }
 
 func scanSession(row pgx.Row) (*domain.Session, error) {

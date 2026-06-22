@@ -28,6 +28,33 @@ func TestLoad_DefaultValues(t *testing.T) {
 	assert.Equal(t, 1000, cfg.Server.MaxBatchSize)
 	assert.Equal(t, "info", cfg.Log.Level)
 	assert.Equal(t, "json", cfg.Log.Encoding)
+	assert.Equal(t, 168*time.Hour, cfg.Query.MaxWindow)
+}
+
+func TestLoad_QueryMaxWindow_YAMLOverride(t *testing.T) {
+	dir := t.TempDir()
+	cfgFile := filepath.Join(dir, "config.yaml")
+	yaml := `
+query:
+  max_window: 72h
+`
+	require.NoError(t, os.WriteFile(cfgFile, []byte(yaml), 0o644))
+
+	cfg, err := Load(cfgFile)
+	require.NoError(t, err)
+	assert.Equal(t, 72*time.Hour, cfg.Query.MaxWindow)
+}
+
+func TestLoad_QueryMaxWindow_EnvOverride(t *testing.T) {
+	dir := t.TempDir()
+	cfgFile := filepath.Join(dir, "config.yaml")
+	require.NoError(t, os.WriteFile(cfgFile, []byte("{}"), 0o644))
+
+	t.Setenv("AGENTKEEPER_QUERY_MAX_WINDOW", "48h")
+
+	cfg, err := Load(cfgFile)
+	require.NoError(t, err)
+	assert.Equal(t, 48*time.Hour, cfg.Query.MaxWindow)
 }
 
 func TestLoad_YAMLOverrides(t *testing.T) {
@@ -86,4 +113,38 @@ func TestLoad_EmptyPath_UsesDefaults(t *testing.T) {
 	cfg, err := Load("")
 	require.NoError(t, err)
 	assert.Equal(t, "/var/lib/agentkeeper/audit", cfg.Audit.OutputDir)
+}
+
+// T009: retention defaults load and AGENTKEEPER_RETENTION_* env overrides apply.
+func TestLoad_RetentionDefaults(t *testing.T) {
+	dir := t.TempDir()
+	cfgFile := filepath.Join(dir, "config.yaml")
+	require.NoError(t, os.WriteFile(cfgFile, []byte("{}"), 0o644))
+
+	cfg, err := Load(cfgFile)
+	require.NoError(t, err)
+
+	assert.True(t, cfg.Retention.Enabled)
+	assert.Equal(t, 2160*time.Hour, cfg.Retention.MaxAge)
+	assert.Equal(t, int64(10<<30), cfg.Retention.MaxTotalSize)
+	assert.Equal(t, 24*time.Hour, cfg.Retention.Interval)
+}
+
+func TestLoad_RetentionEnvOverrides(t *testing.T) {
+	dir := t.TempDir()
+	cfgFile := filepath.Join(dir, "config.yaml")
+	require.NoError(t, os.WriteFile(cfgFile, []byte("{}"), 0o644))
+
+	t.Setenv("AGENTKEEPER_RETENTION_ENABLED", "false")
+	t.Setenv("AGENTKEEPER_RETENTION_MAX_AGE", "720h")
+	t.Setenv("AGENTKEEPER_RETENTION_MAX_TOTAL_SIZE", "5368709120")
+	t.Setenv("AGENTKEEPER_RETENTION_INTERVAL", "12h")
+
+	cfg, err := Load(cfgFile)
+	require.NoError(t, err)
+
+	assert.False(t, cfg.Retention.Enabled)
+	assert.Equal(t, 720*time.Hour, cfg.Retention.MaxAge)
+	assert.Equal(t, int64(5368709120), cfg.Retention.MaxTotalSize)
+	assert.Equal(t, 12*time.Hour, cfg.Retention.Interval)
 }

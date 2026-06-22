@@ -50,6 +50,12 @@ type healthResponse struct {
 	FileSizeBytes int64  `json:"fileSizeBytes"`
 }
 
+type eventPageResponse struct {
+	Items      []audit.Event `json:"items"`
+	NextCursor string        `json:"next_cursor"`
+	ElapsedMS  int64         `json:"elapsed_ms"`
+}
+
 func writeValidationError(w http.ResponseWriter, logger *zap.Logger, ve *audit.ValidationError) {
 	writeJSON(w, logger, http.StatusBadRequest, errorResponse{
 		Error:   "validation_failed",
@@ -70,4 +76,19 @@ func writeBadRequest(w http.ResponseWriter, logger *zap.Logger, code, message st
 		Error:   code,
 		Message: message,
 	})
+}
+
+func writeExportUnsupportedFormat(w http.ResponseWriter, logger *zap.Logger) {
+	writeBadRequest(w, logger, "unsupported_format", "format must be one of: csv, jsonl")
+}
+
+func writeExportStoreUnavailable(w http.ResponseWriter, logger *zap.Logger) {
+	writeJSON(w, logger, http.StatusServiceUnavailable, errorResponse{
+		Error:   "service_unavailable",
+		Message: "audit store cannot be read",
+	})
+}
+
+func writeExportFilterError(w http.ResponseWriter, logger *zap.Logger, code, message string) {
+	writeBadRequest(w, logger, code, message)
 }

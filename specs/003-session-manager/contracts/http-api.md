@@ -185,6 +185,61 @@ revocation endpoint and the cross-service integration point for client deletion
 
 ---
 
+### GET /v1/sessions — List Sessions (014, FR-121)
+
+Filterable, cursor-paginated session list for operator dashboards. Read-only;
+returns session metadata in default client-grouped order (`client_id ASC`,
+`created_at DESC`, `id ASC` tiebreak).
+
+**Query parameters**:
+
+| Param       | Required | Description                                                                 |
+|-------------|----------|-----------------------------------------------------------------------------|
+| `start`     | yes      | RFC 3339 lower bound on `created_at` (inclusive)                            |
+| `end`       | yes      | RFC 3339 upper bound on `created_at` (inclusive); window must be ≤ 7 days   |
+| `client_id` | no       | UUID; restrict to a single client                                           |
+| `status`    | no       | Repeatable; one of `active`, `expired`, `revoked` (matches ANY supplied)    |
+| `limit`     | no       | Page size 1–200; default 50                                                 |
+| `cursor`    | no       | Opaque next-page token from a previous response                             |
+
+**Response 200 OK**:
+```json
+{
+  "sessions": [
+    {
+      "sessionId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "clientId": "550e8400-e29b-41d4-a716-446655440000",
+      "status": "active",
+      "createdAt": "2026-06-20T12:00:00Z",
+      "expiresAt": "2026-06-20T13:00:00Z",
+      "lastActivityAt": "2026-06-20T12:30:00Z",
+      "revokedAt": null
+    }
+  ],
+  "nextCursor": "eyJjIjoiNTUw..."
+}
+```
+
+When no further pages exist, `nextCursor` is an empty string. When no sessions
+match the filters, `sessions` is an empty array and `nextCursor` is `""` (200 OK).
+
+**Response 400 Bad Request** (validation failure — missing range, window > 7 days,
+invalid `client_id`, unknown `status`, malformed `cursor`):
+```json
+{
+  "error": "validation_failed",
+  "message": "Request validation failed",
+  "details": [
+    { "field": "start", "message": "start is required" }
+  ]
+}
+```
+
+> Full contract (error matrix, cursor encoding, ordering guarantees):
+> `specs/014-sessions-list-endpoint/contracts/session-list-api.md`.
+
+---
+
 ### GET /v1/sessions/{sessionId} — Get Session Status (US-6, FR-007)
 
 Diagnostic endpoint for operators. Returns session metadata.
@@ -222,6 +277,47 @@ Diagnostic endpoint for operators. Returns session metadata.
   "message": "Session not found"
 }
 ```
+
+---
+
+### DELETE /v1/sessions/{sessionId} — Revoke a Single Session
+
+Revokes exactly one session by `{sessionId}`. Idempotent on repeat; sibling
+sessions of the same client are unaffected. Optional `X-Operator-Identity`
+header attributes the audit actor (defaults to system when absent).
+
+Full request/response contract, error codes, and audit semantics:
+[`specs/015-session-revoke-endpoint/contracts/http-api.md`](../../015-session-revoke-endpoint/contracts/http-api.md).
+
+**Response 200 OK** (freshly revoked or already revoked):
+```json
+{
+  "sessionId": "f1e2d3c4-b5a6-7890-fedc-ba0987654321",
+  "status": "revoked"
+}
+```
+
+**Response 400 Bad Request** (malformed `{sessionId}`):
+```json
+{
+  "error": "validation_failed",
+  "message": "Request validation failed",
+  "details": [
+    { "field": "sessionId", "message": "must be a valid UUID" }
+  ]
+}
+```
+
+**Response 404 Not Found** (unknown session):
+```json
+{
+  "error": "not_found",
+  "message": "Resource not found"
+}
+```
+
+**Audit events emitted**:
+- One `session.revoke` event per successful revoke (fresh or idempotent); none for 400/404
 
 ---
 

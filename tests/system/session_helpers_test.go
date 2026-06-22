@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 	metricNoop "go.opentelemetry.io/otel/metric/noop"
@@ -109,7 +110,7 @@ func setupSessionTestEnv(t *testing.T) *sessionTestEnv {
 	credSvc := service.NewCredentialService(credRepo)
 	handler := transporthttp.NewHandler(sessionSvc, credSvc, nil, logger)
 	healthHandler := transporthttp.NewHealthHandler(pool, false)
-	router := transporthttp.NewRouter(handler, healthHandler, logger)
+	router := transporthttp.NewRouter(handler, healthHandler, logger, "", "")
 
 	srv := httptest.NewServer(router)
 	t.Cleanup(srv.Close)
@@ -189,7 +190,7 @@ func setupSessionTestEnvWithShortTTL(t *testing.T, ttl time.Duration) *sessionTe
 	credSvc := service.NewCredentialService(credRepo)
 	handler := transporthttp.NewHandler(sessionSvc, credSvc, nil, logger)
 	healthHandler := transporthttp.NewHealthHandler(pool, false)
-	router := transporthttp.NewRouter(handler, healthHandler, logger)
+	router := transporthttp.NewRouter(handler, healthHandler, logger, "", "")
 
 	srv := httptest.NewServer(router)
 	t.Cleanup(srv.Close)
@@ -271,7 +272,7 @@ func setupSessionTestEnvWithCache(t *testing.T) *sessionTestEnv {
 	credSvc := service.NewCredentialService(credRepo)
 	handler := transporthttp.NewHandler(sessionSvc, credSvc, nil, logger)
 	healthHandler := transporthttp.NewHealthHandler(pool, true)
-	router := transporthttp.NewRouter(handler, healthHandler, logger)
+	router := transporthttp.NewRouter(handler, healthHandler, logger, "", "")
 
 	srv := httptest.NewServer(router)
 	t.Cleanup(srv.Close)
@@ -356,7 +357,7 @@ func setupSessionTestEnvWithTypedNilCache(t *testing.T) *sessionTestEnv {
 	credSvc := service.NewCredentialService(credRepo)
 	handler := transporthttp.NewHandler(sessionSvc, credSvc, nil, logger)
 	healthHandler := transporthttp.NewHealthHandler(pool, false)
-	router := transporthttp.NewRouter(handler, healthHandler, logger)
+	router := transporthttp.NewRouter(handler, healthHandler, logger, "", "")
 
 	srv := httptest.NewServer(router)
 	t.Cleanup(srv.Close)
@@ -590,7 +591,7 @@ func setupSessionTestEnvWithValidationAudit(t *testing.T) *sessionTestEnv {
 	credSvc := service.NewCredentialService(credRepo)
 	handler := transporthttp.NewHandler(sessionSvc, credSvc, nil, logger)
 	healthHandler := transporthttp.NewHealthHandler(pool, false)
-	router := transporthttp.NewRouter(handler, healthHandler, logger)
+	router := transporthttp.NewRouter(handler, healthHandler, logger, "", "")
 
 	srv := httptest.NewServer(router)
 	t.Cleanup(srv.Close)
@@ -614,4 +615,44 @@ func (e *sessionTestEnv) querySessionStatus(t *testing.T, sessionID string) stri
 		"SELECT status FROM sessions WHERE id = $1", sessionID).Scan(&status)
 	require.NoError(t, err, "query session status")
 	return status
+}
+
+func (e *sessionTestEnv) seedSession(t *testing.T, clientID uuid.UUID, status domain.SessionStatus, createdAt time.Time) uuid.UUID {
+	t.Helper()
+	id := uuid.New()
+	tokenHash := strings.ReplaceAll(id.String()+uuid.New().String(), "-", "")
+	_, err := e.pool.Exec(context.Background(),
+		`INSERT INTO sessions (id, client_id, token_hash, status, created_at, expires_at, last_activity_at, revoked_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		id, clientID, tokenHash, string(status),
+		createdAt, createdAt.Add(time.Hour), createdAt, nil,
+	)
+	require.NoError(t, err)
+	return id
+}
+
+type sessionListItem struct {
+	SessionID string `json:"sessionId"`
+	ClientID  string `json:"clientId"`
+	Status    string `json:"status"`
+	CreatedAt string `json:"createdAt"`
+}
+
+type sessionListResp struct {
+	Sessions   []sessionListItem `json:"sessions"`
+	NextCursor string            `json:"nextCursor"`
+}
+
+func (e *sessionTestEnv) listSessionsRaw(t *testing.T, query string) *http.Response {
+	t.Helper()
+	resp, err := http.Get(e.baseURL + "/v1/sessions" + query)
+	require.NoError(t, err)
+	return resp
+}
+
+func (e *sessionTestEnv) listSessions(t *testing.T, query string) sessionListResp {
+	t.Helper()
+	resp := e.listSessionsRaw(t, query)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	return decodeSessionBody[sessionListResp](t, resp)
 }
