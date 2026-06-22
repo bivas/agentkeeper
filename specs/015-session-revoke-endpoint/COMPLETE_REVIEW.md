@@ -3,7 +3,7 @@
 **Branch**: `015-session-revoke-endpoint`
 **Worktree**: `/Users/eliran.bivas/projects/personal/agentkeeper--015-session-revoke-endpoint`
 **Date**: 2026-06-21
-**Overall Status**: ✅ COMPLETED — All 5 phases PASS; 0 gaps; 5 LOW polish notes; ready for PR.
+**Overall Status**: ✅ COMPLETED — All 5 phases PASS; 0 gaps; 5 LOW polish notes; all P1/P2 items fixed; ready for PR.
 
 ---
 
@@ -142,26 +142,31 @@ Documented the new endpoint in `specs/003-session-manager/contracts/http-api.md`
 No functional gaps. The complete review validation identified 5 LOW polish notes (none blocking):
 
 ### Note 1 (LOW) — Infra-failure revokes not counted on `session_revoke_total`
+**Status**: ✅ FIXED (see commit below)
 **Location**: `internal/session/service/session_service.go` (infra-error branch in `Revoke`)
 **Issue**: Only `result="success"` and `result="not_found"` increment the counter; infrastructure errors return without incrementing. The error is still surfaced (503 + `span.RecordError`), so FR-009 is satisfied, but observability completeness could be improved.
-**Suggested fix**: Add `revokeCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("scope","session"), attribute.String("result","error")))` on the infra-error paths (~2 lines). Effort: S.
+**Fix applied**: Added `revokeCounter.Add(ctx, 1, metric.WithAttributes(..., "result","error"))` on both infra-error paths (GetByID failure and RevokeByID failure). Also added `TestSessionService_Revoke_RepoError` metric assertion and new `TestSessionService_Revoke_GetByIDInfraError` test.
 
 ### Note 2 (LOW) — Extra upfront `GetByID` in `Revoke` (2 DB reads for fresh revoke)
+**Status**: DEFERRED to combined stage — YAGNI-acceptable at current scale.
 **Location**: `internal/session/service/session_service.go` `Revoke` method
 **Issue**: A preliminary `GetByID` is performed solely to detect the idempotent case before calling `RevokeByID`, resulting in 2 DB reads for a fresh revoke and 3 for an already-revoked one.
 **Suggested fix**: Have `RevokeByID` return an `alreadyRevoked bool` alongside the session, eliminating the pre-read. Effort: M. YAGNI-acceptable at current scale.
 
 ### Note 3 (LOW) — `idempotent` metadata flag TOCTOU under concurrent revokes
+**Status**: DEFERRED to combined stage — WONTFIX-acceptable; only affects audit metadata flag, not correctness.
 **Location**: `internal/session/service/session_service.go` `Revoke` method
 **Issue**: Under concurrent revokes of the same id, the `wasAlreadyRevoked` flag from the pre-read can be inaccurate for the losing caller. This only affects the audit metadata flag, not correctness.
 **Suggested fix**: WONTFIX-acceptable; or serialize concurrent revokes per session-id with a short-lived advisory lock. Effort: L.
 
 ### Note 4 (LOW) — US2 test compares ID to type constant
+**Status**: ✅ FIXED (see commit below)
 **Location**: `tests/system/us2_session_revoke_attribution_test.go`
 **Issue**: `assert(evt.Actor.ID == audit.ActorTypeSystem)` compares an ID field to a type constant — it passes only because both equal `"system"`. This is a fragile assertion.
-**Suggested fix**: Change to `assert(evt.Actor.ID == "system")` for clarity. Effort: S.
+**Fix applied**: Changed to `assert.Equal(t, "system", evt.Actor.ID)` literal comparison.
 
 ### Note 5 (LOW, informational) — TDD RED state not empirically re-derivable
+**Status**: PROCESS-SKIP — process/meta item; no code change needed.
 **Issue**: Tests and implementation are committed together per phase, so the literal RED-before-GREEN state can't be confirmed from git history alone.
 **Suggested fix**: In future features, commit test files separately before implementation files (separate micro-commits). Effort: process change only.
 
@@ -169,18 +174,29 @@ No functional gaps. The complete review validation identified 5 LOW polish notes
 
 ## D. Action Items (Prioritized)
 
-| Priority | Item | Effort | Blocking? |
-|----------|------|--------|-----------|
-| **P1** (recommended before merge) | Address Note 1: Add `result="error"` increment to `session_revoke_total` on infra-failure path | S | No |
-| **P2** (optional polish) | Address Note 4: Fix US2 system test assertion (`Actor.ID == "system"` literal) | S | No |
-| **P3** (optional) | Address Note 2: Return `alreadyRevoked bool` from `RevokeByID` to eliminate pre-read | M | No |
-| **P4** (process) | Note 5: Adopt per-layer micro-commits (test commit → impl commit) in future features | Process | No |
-| **P5** (deferred) | Note 3: Per-session advisory lock for concurrent-revoke TOCTOU on metadata | L | No |
-| **Deferred** | `make test-system` Docker-based system tests (US1-AC1–AC4, US2-AC1–AC3) — run in CI | Env | No |
-| **Deferred** | `make vulncheck` — run after network is available | Env | No |
-| **Deferred** | Authenticated operator-identity mechanism — owned by feature #32 (`019-operator-identity`) | Cross-feature | No |
-| **Deferred** | Per-session cache eviction (`InvalidateBySession`) — out of scope per research Decision 4 | YAGNI | No |
+| Priority | Item | Effort | Status |
+|----------|------|--------|--------|
+| **P1** (recommended before merge) | Note 1: Add `result="error"` increment to `session_revoke_total` on infra-failure path | S | ✅ FIXED |
+| **P2** (optional polish) | Note 4: Fix US2 system test assertion (`Actor.ID == "system"` literal) | S | ✅ FIXED |
+| **P3** (optional) | Note 2: Return `alreadyRevoked bool` from `RevokeByID` to eliminate pre-read | M | DEFERRED to combined stage (YAGNI) |
+| **P4** (process) | Note 5: Adopt per-layer micro-commits in future features | Process | PROCESS-SKIP |
+| **P5** (deferred) | Note 3: Per-session advisory lock for concurrent-revoke TOCTOU on metadata | L | DEFERRED to combined stage (WONTFIX-acceptable) |
+| **Env** | `make test-system` Docker-based system tests — run in CI | Env | DEFERRED to combined stage |
+| **Env** | `make vulncheck` — run after network is available | Env | DEFERRED to combined stage |
+| **Cross-feature** | Authenticated operator-identity mechanism — owned by feature #32 (`019-operator-identity`) | Cross-feature | DEFERRED to combined stage |
+| **YAGNI** | Per-session cache eviction (`InvalidateBySession`) — out of scope per research Decision 4 | YAGNI | DEFERRED to combined stage |
+
+## E. Fix Commit Summary
+
+All code/doc fixes committed locally (not pushed):
+
+- **Note 1 fix**: `internal/session/service/session_service.go` — `result="error"` counter on GetByID infra-error + RevokeByID error paths; `session_service_test.go` — updated `Revoke_RepoError` with counter assertion + new `Revoke_GetByIDInfraError` test.
+- **Note 4 fix**: `tests/system/us2_session_revoke_attribution_test.go` — `evt.Actor.ID` compared to `"system"` literal.
+
+## F. Post-Fix Review-Run Result
+
+Second `/speckit-review-run` (all agents: code, errors, tests, types, comments, simplify): **CLEAN** — no new actionable code items. All review criteria met.
 
 ---
 
-*Generated by the implementation orchestrator. All commits are local only; feature is ready for PR.*
+*Updated by the fix agent. All commits are local only; nothing pushed.*

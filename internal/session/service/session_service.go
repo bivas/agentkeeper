@@ -563,6 +563,10 @@ func (s *SessionServiceImpl) Revoke(ctx context.Context, sessionID uuid.UUID) (*
 			)
 			return nil, domain.ErrNotFound
 		}
+		s.revokeCounter.Add(ctx, 1, metric.WithAttributes(
+			attribute.String("scope", "session"),
+			attribute.String("result", "error"),
+		))
 		span.RecordError(err)
 		span.SetStatus(codes.Error, "session lookup failed")
 		return nil, err
@@ -573,6 +577,10 @@ func (s *SessionServiceImpl) Revoke(ctx context.Context, sessionID uuid.UUID) (*
 
 	session, err := s.sessions.RevokeByID(ctx, sessionID)
 	if err != nil {
+		s.revokeCounter.Add(ctx, 1, metric.WithAttributes(
+			attribute.String("scope", "session"),
+			attribute.String("result", "error"),
+		))
 		span.RecordError(err)
 		span.SetStatus(codes.Error, "session revoke failed")
 		return nil, err

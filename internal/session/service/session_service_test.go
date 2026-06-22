@@ -1151,12 +1151,51 @@ func TestSessionService_Revoke_RepoError(t *testing.T) {
 	}
 
 	emitter := &mockEmitter{}
-	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	meter := mp.Meter("test")
 
-	_, err := svc.Revoke(context.Background(), uuid.New())
+	svc, err := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, zap.NewNop(), meter, traceNoop.Tracer{}, time.Hour)
+	require.NoError(t, err)
+
+	_, err = svc.Revoke(context.Background(), uuid.New())
 	require.Error(t, err)
 	assert.ErrorIs(t, err, domain.ErrInfrastructure)
 	assert.Empty(t, emitter.events)
+
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(context.Background(), &rm))
+	assert.Equal(t, int64(1), findRevokeCounterValue(t, rm, "session", "error"))
+}
+
+func TestSessionService_Revoke_GetByIDInfraError(t *testing.T) {
+	infraErr := fmt.Errorf("%w: db connection lost", domain.ErrInfrastructure)
+	sessionRepo := &mockSessionRepo{
+		getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
+			return nil, infraErr
+		},
+		revokeByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
+			t.Fatal("RevokeByID should not be called when GetByID fails with infra error")
+			return nil, nil
+		},
+	}
+
+	emitter := &mockEmitter{}
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	meter := mp.Meter("test")
+
+	svc, err := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, zap.NewNop(), meter, traceNoop.Tracer{}, time.Hour)
+	require.NoError(t, err)
+
+	_, err = svc.Revoke(context.Background(), uuid.New())
+	require.Error(t, err)
+	assert.ErrorIs(t, err, domain.ErrInfrastructure)
+	assert.Empty(t, emitter.events)
+
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(context.Background(), &rm))
+	assert.Equal(t, int64(1), findRevokeCounterValue(t, rm, "session", "error"))
 }
 
 func TestSessionService_Revoke_OperatorAttribution(t *testing.T) {
