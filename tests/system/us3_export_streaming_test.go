@@ -84,8 +84,13 @@ func TestUS3_ExportStreaming_IncrementalBytesAndBoundedMemory(t *testing.T) {
 
 	var after runtime.MemStats
 	runtime.ReadMemStats(&after)
-	heapGrowth := after.HeapInuse - before.HeapInuse
-	const maxHeapGrowthBytes = 32 << 20 // 32 MiB — far below buffering all events
+	// Guard against uint64 underflow: if GC ran during the export the heap may
+	// have shrunk, which is fine — memory is definitely bounded.
+	var heapGrowth uint64
+	if after.HeapInuse > before.HeapInuse {
+		heapGrowth = after.HeapInuse - before.HeapInuse
+	}
+	const maxHeapGrowthBytes uint64 = 32 << 20 // 32 MiB — far below buffering all events
 	assert.Less(t, heapGrowth, maxHeapGrowthBytes,
 		"peak heap growth during export must stay bounded and not scale with match count")
 }

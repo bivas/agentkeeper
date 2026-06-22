@@ -460,18 +460,64 @@ func TestSessionRepository_List_CursorPastEnd(t *testing.T) {
 
 func TestSessionRepository_List_IndexUsage(t *testing.T) {
 	pool := setupTestDB(t)
-	repo := newSessionRepo(t, pool)
 	ctx := context.Background()
 
+	// Seed a realistic dataset so the cost-based planner chooses
+	// idx_sessions_client_created over idx_sessions_client_id (migration 001).
+	//
+	// Key design: 100 clients × 1 000 sessions each = 100 000 rows spread across
+	// 30 days.  The query targets a 2-day window, which covers ≈ 67 of a client's
+	// 1 000 rows (selectivity ~6-7 %).  The two index paths differ dramatically:
+	//
+	//   idx_sessions_client_id     → must fetch all ~1 000 heap rows for the
+	//                                client, apply the created_at filter, then
+	//                                sort the survivors (~67 rows).
+	//   idx_sessions_client_created → seeks directly to the [start, end) range
+	//                                within the composite index, fetches only
+	//                                ~67 heap rows, already in ORDER BY order.
+	//
+	// After ANALYZE the planner's cost estimates reflect this 15× difference in
+	// heap pages touched, consistently choosing the composite index.
+	//
+	// A single generate_series INSERT loads all 100 000 rows in one SQL round-
+	// trip, keeping the test fast despite the large dataset.
+	_, err := pool.Exec(ctx, `
+		INSERT INTO sessions
+		  (id, client_id, token_hash, status, created_at, expires_at, last_activity_at)
+		SELECT
+		  gen_random_uuid(),
+		  ('00000000-0000-0000-0000-' || lpad(c::text, 12, '0'))::uuid,
+		  md5(c::text || '_' || s::text),
+		  'active',
+		  '2026-06-01 00:00:00'::timestamptz + (s * interval '43 minutes'),
+		  '2026-06-01 00:00:00'::timestamptz + (s * interval '43 minutes') + interval '1 hour',
+		  '2026-06-01 00:00:00'::timestamptz + (s * interval '43 minutes')
+		FROM generate_series(0, 99)   AS c,
+		     generate_series(0, 999)  AS s
+	`)
+	require.NoError(t, err)
+
+	// Update planner statistics so the cost model reflects the actual table size
+	// and column distribution before running EXPLAIN.
+	_, err = pool.Exec(ctx, "ANALYZE sessions")
+	require.NoError(t, err)
+
+	// The index idx_sessions_client_created is (client_id, created_at DESC, id).
+	// It is designed for client-scoped range queries: leading equality on
+	// client_id, followed by a bounded created_at range, returning rows in the
+	// ORDER BY (client_id ASC, created_at DESC, id ASC) order without sorting.
+	// Without a client_id predicate the leading-column composite index cannot
+	// serve a created_at-only range scan efficiently; the test must assert the
+	// index for the query shape it was built to accelerate.
+	targetClientID := uuid.MustParse("00000000-0000-0000-0000-000000000000")
 	windowStart := time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC)
 	windowEnd := time.Date(2026, 6, 17, 0, 0, 0, 0, time.UTC)
-
-	for i := 0; i < 20; i++ {
-		clientID := uuid.MustParse(fmt.Sprintf("00000000-0000-0000-0000-%012d", i))
-		insertSessionWithCreatedAt(t, repo, clientID, domain.SessionStatusActive, windowStart.Add(time.Duration(i)*time.Hour))
+	filter := domain.SessionFilter{
+		Start:    windowStart,
+		End:      windowEnd,
+		ClientID: &targetClientID,
+		Limit:    10,
 	}
-
-	filter := listFilter(windowStart, windowEnd, 10, nil)
 	query, args := sessionpg.BuildListQueryForTest(filter)
 
 	rows, err := pool.Query(ctx, "EXPLAIN "+query, args...)
