@@ -138,6 +138,16 @@ writing the client response (research Decision 4):
 | 503 | `service_unavailable` | auditor (relayed) | audit store unreadable |
 | **502** | **`upstream_unavailable`** | **BFF** | auditor unreachable before any response |
 
+> **Note — error-vocabulary divergence is intentional (verbatim relay).** The query path and the
+> export path return **different `error` codes for the same logical "missing/invalid time range"**:
+> the query relays the 016 vocabulary (`time_range_required`, `invalid_time_range`) while the export
+> relays the 017 vocabulary (`missing_range`, `invalid_timestamp`, `invalid_range`). This drift is
+> **inherited from the two distinct downstream contracts and is correct by design** — the BFF relays
+> each downstream's error body verbatim (research Decisions 1–2) and deliberately does **not**
+> normalize the codes into a shared vocabulary. The HTTP **status** (`400`) is consistent across both
+> paths; only the `error` string differs. Dashboard clients MUST treat each endpoint's `error` codes
+> independently and not assume a unified set. (No behavioral change — documentation only.)
+
 ### Mid-stream failure (research Decision 5)
 
 If the downstream stream fails **after** `200` + the first bytes have been sent to the client,

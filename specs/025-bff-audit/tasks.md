@@ -115,7 +115,7 @@ with `after_id` and confirm only the newer event is returned; with no new events
 
 ### Implementation for User Story 2
 
-- [ ] T015 [US2] Confirm and document (handler doc comment) that `after_id` is carried by verbatim raw-query forwarding with **no** BFF-side cursor parsing/minting; add no special-casing — making T013/T014 pass via the US1 handler path in `internal/dashboard/transport/http/audit/handler.go` (depends on T011)
+- [ ] T015 [US2] Add the live-tail regression-guard assertion (no new prod code; locks the US1 passthrough): a table-driven handler test (fake `AuditBackend`) proving — **input** an inbound query string carrying `after_id=<token>` → **output** `AuditBackend.Query` receives that raw query **byte-for-byte unchanged** (assert the captured `rawQuery` equals the inbound `r.URL.RawQuery`, with `after_id` neither parsed, renamed, dropped, nor re-minted); and an idle-poll downstream `200 {items:[],next_cursor:"<echoes after_id>"}` is relayed as `200` with that body intact (not converted to `204`/error). Guards against a future change that starts interpreting `after_id`. Add a one-line handler doc comment pointing to this guard in `internal/dashboard/transport/http/audit/handler_test.go` (asserts the `handler.go` path; depends on T011)
 
 **Checkpoint**: US1 + US2 both pass independently; forward live-tail works through pure passthrough.
 
@@ -165,7 +165,8 @@ with header preservation + mid-stream abort + zero audit events.
 - **User Stories (Phases 3–5)**: all depend on Foundational. They are independent of each other:
   - **US1 (P1)**: depends only on Foundational. MVP.
   - **US2 (P2)**: depends on Foundational + US1's `Handler` (T011) — it is coverage-only over the
-    same query path and adds no new production code (T015 is a doc/guard task).
+    same query path and adds no new production code (T015 is a regression-guard test asserting the
+    `after_id` passthrough, not a doc-only task).
   - **US3 (P1)**: depends only on Foundational (its own `export.go` handler). Independent of US1/US2.
 - **Polish (Phase 6)**: depends on the user stories it exercises (T020 needs US1+US3; T021 needs US3;
   T023/T024 need all desired stories complete). T022 (deploy) depends only on the config block (T007).
@@ -232,11 +233,16 @@ Once Foundational is done: Developer A takes US1 (+US2 coverage); Developer B ta
 ## Notes
 
 - `[P]` = different files, no incomplete-task dependency.
-- **Foundation #30 not in this branch**: T007 (config block), T012/T019 (router + `main.go` wiring),
-  and T022 (kustomize bases) register into foundation-owned files. Exact `internal/dashboard` package
-  names + the config struct field path (`cfg.Downstreams.Auditor`) MUST be reconciled when branches
-  converge — bounded naming reconciliation, not a design change (plan §Structure; same pattern `017`
-  used for the absent `016`). Until convergence these tasks may target placeholder skeletons.
+- **Foundation #30 not in this branch — ACCEPTED RISK / CONVERGENCE PREREQUISITE (do NOT merge #30
+  here).** T007 (config block), T012/T019 (router + `main.go` wiring), and T022 (kustomize bases)
+  register into foundation-owned files (`config.go`, `router.go`, `cmd/dashboard-api/main.go`, the
+  kustomize bases). Foundation #30 (`022-bff-meta-identity`) is **intentionally not merged into this
+  branch**; this is a deliberate, accepted cross-branch dependency, not an oversight. Exact
+  `internal/dashboard` package names + the config struct field path (`cfg.Downstreams.Auditor`) MUST
+  be reconciled when branches converge — bounded naming reconciliation, not a design change (plan
+  §Structure; same pattern `017` used for the absent `016`). **Convergence prerequisite**: #30 MUST
+  land before these foundation-owned tasks (T007/T012/T019/T022) can move past placeholder skeletons;
+  until then they may target placeholders, and merge of this slice is gated on that reconciliation.
 - **No audit-of-audit is structural** (FR-007/SC-005): the audit handlers and `httpAuditBackend` have
   **no** dependency on any emitter and call only the auditor's read endpoints — asserted in the US1
   handler test (T009), the export handler test (T016), and the cross-story system test (T020).

@@ -69,7 +69,7 @@ An operator wants to download the audit results matching their current filters a
 ### Edge Cases
 
 - What happens when a time window beyond the allowed maximum is requested? The allowed-window cap is enforced consistently with the audit service.
-- What happens when the export stream fails partway through? The failure is surfaced; the BFF does not silently return a truncated file as if complete. *(Exact mid-stream failure signaling is finalized in planning.)*
+- What happens when the export stream fails partway through? The failure is surfaced; the BFF does not silently return a truncated file as if complete. *(On a mid-stream downstream failure the BFF aborts the connection — it sends no terminating chunk — so the client observes a broken/incomplete download and cannot mistake the truncated file for a complete one; see research Decision 5.)*
 - What happens when a query matches no events? An empty page is returned (not an error).
 - What happens when the forward (live-tail) cursor points past the newest event? An empty result is returned.
 
@@ -99,7 +99,7 @@ An operator wants to download the audit results matching their current filters a
 
 - **SC-001**: The events query returns results consistent with the audit service for 100% of filter combinations and supplies a continuation cursor whenever more results exist.
 - **SC-002**: With a forward cursor, the query returns only events newer than the cursor for 100% of live-tail polls.
-- **SC-003**: Exports stream through the BFF without buffering the full result set, verified to hold memory roughly constant regardless of result-set size.
+- **SC-003**: Exports stream through the BFF without buffering the full result set — operationalized by task T021 as a `-benchmem` allocation bound where `allocs/op` and `B/op` for the export relay path stay within a constant factor (target ≤ 2×) of the small-result baseline and do not scale with result-set size (a fixed, bounded copy buffer rather than a per-result allocation).
 - **SC-004**: Exported downloads preserve the correct content type and filename for 100% of exports.
 - **SC-005**: 0 audit events are emitted by the events query or the export.
 - **SC-006**: The allowed time-window cap is enforced on 100% of queries and exports.

@@ -5,8 +5,8 @@
 This document resolves the open questions in the Technical Context and records the design
 decisions that shape Phase 1. Each decision is stated with its rationale and the alternatives
 considered. The single spec marker that required resolution — the **mid-stream export failure
-signal** (spec Edge Cases: *"Exact mid-stream failure signaling is finalized in planning."*) —
-is resolved in **Decision 5**.
+signal**, which the spec Edge Cases originally deferred to planning — is resolved in **Decision 5**
+(the spec Edge Cases now states the resolved abort-on-mid-stream behavior directly).
 
 ---
 
