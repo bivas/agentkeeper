@@ -144,6 +144,7 @@ function Topbar({ route, goto, t }) {
   }
   return (
     <header className="topbar">
+      <span className="design-ref-label" title="Non-shipping prototype — mock data only">design reference · mock data</span>
       <div className="crumbs">
         {crumbs.map((c, i) => (
           <React.Fragment key={i}>

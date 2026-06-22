@@ -18,6 +18,21 @@
 
   <script src="data.js"></script>
 
+  <!--
+    SHARED GLOBAL SCOPE WARNING
+    Babel-standalone transpiles every <script type="text/babel"> file into the
+    same window scope. Any top-level `function` or `var` declaration becomes a
+    global property and will silently overwrite an earlier declaration with the
+    same name (last file loaded wins). Rules for all page files:
+      • Prefix every page-local helper with the page name, e.g. `clientStatusVariant`,
+        `sessionStatusVariant`, `resultVariant` — never a bare generic name like
+        `statusVariant` that is likely to clash across pages.
+      • Prefer `const`/`let` for module-level constants; they are still global but
+        at least produce a ReferenceError on redeclaration rather than silently
+        winning or losing.
+      • Only values that MUST be shared across pages (e.g. `React`, `Badge`,
+        `ClientsPage`) should live on `window` explicitly.
+  -->
   <script type="text/babel" src="tweaks-panel.jsx"></script>
   <script type="text/babel" src="components.jsx"></script>
   <script type="text/babel" src="pages/overview.jsx"></script>
