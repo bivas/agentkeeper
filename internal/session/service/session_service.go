@@ -596,6 +596,8 @@ func (s *SessionServiceImpl) Revoke(ctx context.Context, sessionID uuid.UUID) (*
 	metadata := map[string]string{
 		"client_id": session.ClientID.String(),
 	}
+	// Same-session revokes are serialized in RevokeByID via pg_advisory_xact_lock;
+	// alreadyRevoked is determined atomically within that transaction.
 	if alreadyRevoked {
 		metadata["idempotent"] = "true"
 	}

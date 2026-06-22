@@ -137,7 +137,8 @@ func (r *SessionRepository) RevokeByClient(ctx context.Context, clientID uuid.UU
 }
 
 // RevokeByID revokes a single session by primary key. The returned bool is true
-// when the session was already revoked before this call.
+// when the session was already revoked before this call. Same-session revokes are
+// serialized via a transaction-scoped advisory lock keyed on the session id.
 func (r *SessionRepository) RevokeByID(ctx context.Context, id uuid.UUID) (*domain.Session, bool, error) {
 	var s *domain.Session
 	var alreadyRevoked bool
@@ -147,6 +148,14 @@ func (r *SessionRepository) RevokeByID(ctx context.Context, id uuid.UUID) (*doma
 			return fmt.Errorf("begin tx: %w", err)
 		}
 		defer func() { _ = tx.Rollback(ctx) }()
+
+		_, err = tx.Exec(ctx,
+			`SELECT pg_advisory_xact_lock(hashtext('session_revoke_' || $1::text))`,
+			id,
+		)
+		if err != nil {
+			return fmt.Errorf("acquire advisory lock: %w", err)
+		}
 
 		row := tx.QueryRow(ctx,
 			`SELECT id, client_id, token_hash, status, created_at, expires_at, last_activity_at, revoked_at
