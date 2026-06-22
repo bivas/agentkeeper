@@ -125,7 +125,7 @@ func TestUS3_RetentionSafety(t *testing.T) {
 			Interval:     20 * time.Millisecond,
 		}, fw, zap.NewNop())
 		require.NoError(t, err)
-		audit.SetRetentionNowFunc(c, func() time.Time { return fixedNow })
+		c.NowFunc = func() time.Time { return fixedNow }
 		c.Start(ctx)
 
 		time.Sleep(200 * time.Millisecond)
@@ -158,7 +158,7 @@ func TestUS3_RetentionSafety(t *testing.T) {
 			Interval:     30 * time.Millisecond,
 		}, staticCurrentFile{}, zap.New(core))
 		require.NoError(t, err)
-		audit.SetRetentionNowFunc(c, func() time.Time { return fixedNow })
+		c.NowFunc = func() time.Time { return fixedNow }
 
 		require.NoError(t, os.Chmod(dir, 0o555))
 		t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
@@ -211,9 +211,9 @@ func TestUS3_RetentionSafety(t *testing.T) {
 			Interval:     24 * time.Hour,
 		}, staticCurrentFile{}, zap.New(core))
 		require.NoError(t, err)
-		audit.SetRetentionNowFunc(c, func() time.Time { return fixedNow })
+		c.NowFunc = func() time.Time { return fixedNow }
 
-		require.NoError(t, audit.RunRetentionSweep(context.Background(), c))
+		require.NoError(t, c.Sweep(context.Background()))
 
 		require.Equal(t, 1, logs.FilterMessage("audit.retention.deleted").Len())
 		entry := logs.FilterMessage("audit.retention.deleted").All()[0]
@@ -240,7 +240,7 @@ func TestUS3_RetentionSafety(t *testing.T) {
 			Interval:     20 * time.Millisecond,
 		}, staticCurrentFile{}, zap.New(core))
 		require.NoError(t, err)
-		audit.SetRetentionNowFunc(c, func() time.Time { return fixedNow })
+		c.NowFunc = func() time.Time { return fixedNow }
 
 		ctx, cancel := context.WithCancel(context.Background())
 		t.Cleanup(cancel)

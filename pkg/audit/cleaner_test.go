@@ -239,7 +239,7 @@ func newAgeTestCleaner(t *testing.T, dir string, maxAge time.Duration, protected
 	}
 	c, err := NewCleaner(dir, cfg, protected, zap.New(core))
 	require.NoError(t, err)
-	c.now = now.UTC
+	c.NowFunc = now.UTC
 	return c, logs, reader
 }
 
@@ -380,7 +380,7 @@ func newSizeTestCleaner(t *testing.T, dir string, maxTotalSize int64, maxAge tim
 	}
 	c, err := NewCleaner(dir, cfg, protected, zap.New(core))
 	require.NoError(t, err)
-	c.now = now.UTC
+	c.NowFunc = now.UTC
 	return c, logs, reader
 }
 
@@ -646,4 +646,38 @@ func TestScheduling_PanicRecoveredLoopSurvives(t *testing.T) {
 	c.Stop()
 
 	assert.GreaterOrEqual(t, attempts.Load(), int32(2), "loop must continue after panic")
+}
+
+// TestDisabledCleaner_NeverSweeps verifies FR-012 behaviorally: when Retention.Enabled=false,
+// Start() is a no-op, no sweep runs, and no files are deleted.
+func TestDisabledCleaner_NeverSweeps(t *testing.T) {
+	dir := t.TempDir()
+	oldName := auditFileName(time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC), 1)
+	writeAuditFile(t, dir, oldName, 64)
+
+	core, logs := observer.New(zapcore.InfoLevel)
+	cfg := RetentionConfig{
+		Enabled:      false,
+		MaxAge:       24 * time.Hour,
+		MaxTotalSize: 10 << 30,
+		Interval:     10 * time.Millisecond,
+	}
+	c, err := NewCleaner(dir, cfg, fakeCurrentFile{}, zap.New(core))
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	c.Start(ctx)
+
+	// Give enough time for sweeps to run if incorrectly started.
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	c.Stop()
+
+	_, statErr := os.Stat(filepath.Join(dir, oldName))
+	require.NoError(t, statErr, "disabled retention must never delete files")
+	assert.Equal(t, 0, logs.FilterMessage("audit.retention.sweep_started").Len(),
+		"disabled retention must not start any sweeps")
+	assert.Equal(t, 1, logs.FilterMessage("audit.retention.disabled").Len(),
+		"disabled retention must log the disabled event")
 }

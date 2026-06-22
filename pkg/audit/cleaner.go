@@ -15,6 +15,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 )
 
@@ -76,7 +77,11 @@ type Cleaner struct {
 	cfg       RetentionConfig
 	protected CurrentFileProvider
 	logger    *zap.Logger
-	now       func() time.Time
+	tracer    trace.Tracer
+
+	// NowFunc returns the current time used for sweep cutoff calculations.
+	// Defaults to time.Now().UTC; override in tests for deterministic behaviour.
+	NowFunc func() time.Time
 
 	stop     chan struct{}
 	stopOnce sync.Once
@@ -111,7 +116,8 @@ func NewCleaner(dir string, cfg RetentionConfig, protected CurrentFileProvider, 
 		cfg:       cfg,
 		protected: protected,
 		logger:    logger,
-		now:       func() time.Time { return time.Now().UTC() },
+		tracer:    otel.Tracer(tracerName),
+		NowFunc:   func() time.Time { return time.Now().UTC() },
 		stop:      make(chan struct{}),
 		done:      make(chan struct{}),
 	}
@@ -165,8 +171,14 @@ func (c *Cleaner) initMetrics() error {
 	return nil
 }
 
-// Start launches the background sweep loop.
+// Start launches the background sweep loop. When cfg.Enabled is false the
+// loop is not started and the Cleaner becomes a no-op.
 func (c *Cleaner) Start(ctx context.Context) {
+	if !c.cfg.Enabled {
+		c.logger.Info("audit.retention.disabled")
+		close(c.done)
+		return
+	}
 	go c.runLoop(ctx)
 }
 
@@ -175,6 +187,13 @@ func (c *Cleaner) Stop() {
 	c.stopOnce.Do(func() {
 		close(c.stop)
 	})
+}
+
+// Sweep executes one retention sweep immediately and returns any error.
+// Intended for testing and one-shot operational use.
+func (c *Cleaner) Sweep(ctx context.Context) error {
+	_, err := c.sweep(ctx)
+	return err
 }
 
 func (c *Cleaner) runLoop(ctx context.Context) {
@@ -197,17 +216,6 @@ func (c *Cleaner) runLoop(ctx context.Context) {
 
 func (c *Cleaner) runSweep(ctx context.Context) {
 	start := time.Now()
-
-	files, _, err := c.listAuditFiles()
-	if err != nil {
-		c.logger.Error("audit.retention.sweep_failed", zap.Error(err))
-		c.retentionErrors.Add(ctx, 1)
-		return
-	}
-
-	c.logger.Info("audit.retention.sweep_started",
-		zap.Int("files_scanned", len(files)),
-	)
 
 	var stats sweepStats
 	func() {
@@ -233,12 +241,10 @@ func (c *Cleaner) runSweep(ctx context.Context) {
 		if sweepErr != nil {
 			c.logger.Error("audit.retention.sweep_failed", zap.Error(sweepErr))
 			c.retentionErrors.Add(ctx, 1)
-			return
 		}
 	}()
 
 	duration := time.Since(start)
-	stats.filesScanned = len(files)
 
 	c.logger.Info("audit.retention.sweep_completed",
 		zap.Int("files_scanned", stats.filesScanned),
@@ -250,8 +256,20 @@ func (c *Cleaner) runSweep(ctx context.Context) {
 	c.sweepDuration.Record(ctx, duration.Seconds())
 }
 
-func (c *Cleaner) sweep(ctx context.Context) (sweepStats, error) {
-	var stats sweepStats
+// sweep performs one age-then-size retention pass. It emits sweep_started before
+// doing any work. The file list from the initial scan is threaded through both
+// passes so the directory is read exactly once per sweep.
+func (c *Cleaner) sweep(ctx context.Context) (stats sweepStats, err error) {
+	ctx, span := c.tracer.Start(ctx, "Cleaner.sweep")
+	defer func() {
+		span.SetAttributes(
+			attribute.Int("files_scanned", stats.filesScanned),
+			attribute.Int("files_deleted", stats.filesDeleted),
+			attribute.Int64("bytes_deleted", stats.bytesDeleted),
+			attribute.Int64("remaining_bytes", stats.remainingBytes),
+		)
+		span.End()
+	}()
 
 	files, total, err := c.listAuditFiles()
 	if err != nil {
@@ -260,33 +278,36 @@ func (c *Cleaner) sweep(ctx context.Context) (sweepStats, error) {
 	stats.filesScanned = len(files)
 	stats.remainingBytes = total
 
-	cutoff := c.now().Add(-c.cfg.MaxAge)
+	c.logger.Info("audit.retention.sweep_started",
+		zap.Int("files_scanned", len(files)),
+	)
+
+	// Age pass: delete files older than MaxAge; keep a surviving list for the size pass.
+	cutoff := c.NowFunc().Add(-c.cfg.MaxAge)
+	surviving := make([]auditFile, 0, len(files))
 	for _, f := range files {
-		if !f.date.Before(cutoff) {
-			continue
+		if f.date.Before(cutoff) {
+			if c.deleteAndObserve(ctx, f, "age", &total) {
+				stats.filesDeleted++
+				stats.bytesDeleted += f.size
+				continue
+			}
 		}
-		if c.deleteAndObserve(ctx, f, "age", &total) {
-			stats.filesDeleted++
-			stats.bytesDeleted += f.size
-		}
+		surviving = append(surviving, f)
 	}
 	stats.remainingBytes = total
 
+	// Size pass: evict oldest surviving files until usage falls within cap.
 	if total > c.cfg.MaxTotalSize {
-		files, total, err = c.listAuditFiles()
-		if err != nil {
-			return stats, err
-		}
-
-		sort.Slice(files, func(i, j int) bool {
-			if !files[i].date.Equal(files[j].date) {
-				return files[i].date.Before(files[j].date)
+		sort.Slice(surviving, func(i, j int) bool {
+			if !surviving[i].date.Equal(surviving[j].date) {
+				return surviving[i].date.Before(surviving[j].date)
 			}
-			return files[i].seq < files[j].seq
+			return surviving[i].seq < surviving[j].seq
 		})
 
 		protectedName := c.protected.CurrentFile()
-		for _, f := range files {
+		for _, f := range surviving {
 			if total <= c.cfg.MaxTotalSize {
 				break
 			}
@@ -303,7 +324,7 @@ func (c *Cleaner) sweep(ctx context.Context) (sweepStats, error) {
 			c.logger.Info("audit.retention.cap_unreachable",
 				zap.Int64("remaining_bytes", total),
 				zap.Int64("max_total_size", c.cfg.MaxTotalSize),
-				zap.String("protected_file", protectedName),
+				zap.String("open_file", protectedName),
 			)
 		}
 	}
@@ -379,9 +400,9 @@ func (c *Cleaner) listAuditFiles() ([]auditFile, int64, error) {
 	return files, total, nil
 }
 
-// deleteAndObserve removes one audit file, emitting logs and metrics. Returns true when
-// the file was deleted. On os.Remove failure it logs ERROR, increments the error counter,
-// and returns false without panicking.
+// deleteAndObserve removes one audit file, emitting logs, span events, and metrics.
+// Returns true when the file was deleted. On os.Remove failure it logs ERROR,
+// increments the error counter, and returns false without panicking.
 func (c *Cleaner) deleteAndObserve(ctx context.Context, f auditFile, reason string, remaining *int64) bool {
 	if f.name == c.protected.CurrentFile() {
 		c.logger.Debug("audit.retention.skipped_open_file", zap.String("file", f.name))
@@ -406,6 +427,10 @@ func (c *Cleaner) deleteAndObserve(ctx context.Context, f auditFile, reason stri
 		zap.Int64("bytes_deleted", f.size),
 		zap.Int64("remaining_bytes", *remaining),
 	)
+	trace.SpanFromContext(ctx).AddEvent("deletion", trace.WithAttributes(
+		attribute.String("file", f.name),
+		attribute.String("reason", reason),
+	))
 	c.filesDeleted.Add(ctx, 1, metric.WithAttributes(attribute.String("reason", reason)))
 	c.bytesDeleted.Add(ctx, f.size)
 	return true

@@ -60,9 +60,9 @@ func TestUS1_RetentionAge(t *testing.T) {
 	}
 	c, err := audit.NewCleaner(dir, cfg, staticCurrentFile{}, zap.NewNop())
 	require.NoError(t, err)
-	audit.SetRetentionNowFunc(c, func() time.Time { return fixedNow })
+	c.NowFunc = func() time.Time { return fixedNow }
 
-	require.NoError(t, audit.RunRetentionSweep(context.Background(), c))
+	require.NoError(t, c.Sweep(context.Background()))
 
 	for i, d := range oldDates {
 		name := fmt.Sprintf("audit-%s-%04d.jsonl", d.Format("20060102"), i+1)

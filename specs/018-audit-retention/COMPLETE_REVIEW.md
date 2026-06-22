@@ -2,8 +2,8 @@
 
 **Worktree:** `/Users/eliran.bivas/projects/personal/agentkeeper--018-audit-retention`
 **Branch:** `018-audit-retention`
-**Review Date:** 2026-06-21
-**Status:** PASS-WITH-CAVEATS
+**Review Date:** 2026-06-21 (fixed 2026-06-22)
+**Status:** PASS
 
 ---
 
@@ -116,37 +116,24 @@
 
 ### Gap Analysis
 
-| # | Severity | FR/Contract | Description | Suggested Fix |
-|---|----------|-------------|-------------|---------------|
-| G1 | **Major** | Plan contract | `cleaner_testinject.go` exports test-only seams (`RunRetentionSweep`, `SetRetentionNowFunc`, `SetRetentionSweepHook`) as public production API of `pkg/audit` — a shared package imported by session-manager and secret-broker. The original contract (`retention-config.md §2`) specified these as **unexported** test seams. `SetRetentionSweepHook` in particular allows replacing entire sweep behavior at runtime. | Rename `pkg/audit/cleaner_testinject.go` → `pkg/audit/export_test.go` (same package, `_test.go` suffix). The seams become test-only and never shipped in production binary. System tests will still work because they use `//go:build system` and can import from `_test.go` export files. |
-| G2 | **Minor** | Plan, contracts/observability.md §3 | OTel tracing is specified in `plan.md` and `contracts/observability.md` ("one span per sweep `Cleaner.sweep`, deletions recorded as span events") but not implemented. This is not an FR, so it doesn't block the spec. | Either add a span in `sweep()` wrapping the age and size passes, or explicitly update the plan/contracts to mark tracing as out-of-scope/deferred. |
-| G3 | **Minor** | FR-012 | The "disabled ⇒ no sweeper started, no sweep, no deletion" path has only config-level test coverage (`TestLoad_RetentionEnvOverrides` checks `Enabled=false` is parsed) and a trivial `if cfg.Retention.Enabled` guard, but no automated behavioral test asserting that, when disabled, no files are deleted and no ticker runs. | Add a unit or integration test: create a `Cleaner` with `Enabled=false` (or test `main.go` wiring path), verify `Start` is never called and no sweep runs. |
-| G4 | **Minor** | Plan §Performance | Up to 3 `os.ReadDir` calls per size-triggering sweep (one pre-scan + age-pass scan + size-pass re-scan). Negligible at daily cadence but slightly wasteful. | Collapse pre-scan into the single `listAuditFiles` call in `sweep()`; thread the result through from age pass to size pass. |
-| G5 | **Cosmetic** | contracts/observability.md | `cap_unreachable` log entry emits `protected_file` field name (`cleaner.go`), but the observability contract specifies `open_file`. | Change the zap field key from `"protected_file"` to `"open_file"` in the `cap_unreachable` log call. |
-| G6 | **Cosmetic** | Process | TDD compliance (tests failing before implementation) cannot be verified from git history — tests and implementation are co-committed per phase. | Process note only; no code change needed. Consider separate "write failing tests" and "implement to green" commits in future features. |
-
-### Detailed Suggested Fix for G1 (Major)
-
-The fix for Gap G1 is straightforward:
-
-```bash
-# In the worktree
-mv pkg/audit/cleaner_testinject.go pkg/audit/export_test.go
-```
-
-The file must keep its `package audit` declaration (not `package audit_test`). The system tests in `tests/system/` that call these functions will continue to work because `_test.go` files in the same package are accessible to tests in the same module with the right build tags.
-
-If the system tests use `package audit_test` (external test package), then the export file must also be `package audit_test` — check the system tests' package declaration. If they use the internal package directly, the internal export approach works.
+| # | Severity | FR/Contract | Description | Resolution |
+|---|----------|-------------|-------------|------------|
+| G1 | **Major** | Plan contract | `cleaner_testinject.go` exports test-only seams as public production API of `pkg/audit`. | **FIXED** — `cleaner_testinject.go` deleted. `NowFunc` exported as a public field (legitimate clock-injection API, used directly by system tests). `Sweep()` added as a public method. `SetRetentionSweepHook` (internal-test-only seam) moved to `pkg/audit/export_test.go`. System tests updated to use `c.NowFunc =` and `c.Sweep()` directly. |
+| G2 | **Minor** | Plan, contracts/observability.md §3 | OTel tracing per sweep not implemented. | **FIXED** — `Cleaner` now holds a `trace.Tracer`; `sweep()` opens a `"Cleaner.sweep"` span with `files_scanned`/`files_deleted`/`bytes_deleted`/`remaining_bytes` attributes; `deleteAndObserve` records a `"deletion"` span event with `file` + `reason` per the contract. |
+| G3 | **Minor** | FR-012 | No behavioral test for `Retention.Enabled=false` path. | **FIXED** — `Start()` now checks `cfg.Enabled` and returns early (logs `audit.retention.disabled`); `TestDisabledCleaner_NeverSweeps` added to `cleaner_test.go`, asserting no files deleted and no `sweep_started` log. |
+| G4 | **Minor** | Plan §Performance | Up to 3 `os.ReadDir` calls per sweep (pre-scan + age-pass scan + size-pass re-scan). | **FIXED** — pre-scan removed from `runSweep`; age pass now threads surviving file list into the size pass, reducing worst-case scans from 3 to 1. `sweep_started` log moved into `sweep()`. |
+| G5 | **Cosmetic** | contracts/observability.md | `cap_unreachable` emits `protected_file` field instead of contract-specified `open_file`. | **FIXED** — field renamed from `"protected_file"` to `"open_file"` in `cleaner.go`. |
+| G6 | **Cosmetic** | Process | TDD compliance not visible in git history. | **PROCESS-SKIP** — no code change needed; process note for future features. |
 
 ---
 
 ## Part E — Consolidated Action Items
 
-### Priority Checklist
+### Priority Checklist (Post-Fix Status)
 
-- [ ] **[P0 — Pre-merge, 10 min]** Fix Gap G1: rename `pkg/audit/cleaner_testinject.go` → `pkg/audit/export_test.go` to stop exporting test seams as production API. Verify `make build && make test-unit && go test -tags=system ./tests/system/... -run 'TestUS[123]_Retention' -timeout 60s` still passes.
-- [ ] **[P1 — Nice-to-have, 1h]** Fix Gap G5: change `"protected_file"` → `"open_file"` in the `cap_unreachable` log call in `cleaner.go` to match `contracts/observability.md`.
-- [ ] **[P1 — Nice-to-have, 30 min]** Fix Gap G3: add a small test asserting that when `Retention.Enabled=false`, the cleaner is never started and no files are deleted.
-- [ ] **[P2 — Deferred]** Decide on Gap G2 (tracing): either implement one span per sweep with deletion events, or add a comment in `plan.md` and `contracts/observability.md` marking tracing as deferred to a future ticket.
-- [ ] **[P3 — Optional refactor]** Fix Gap G4: consolidate `os.ReadDir` calls in `sweep()` to reduce from 3 to 1 on size-triggering sweeps.
-- [ ] **[P3 — Process only]** Note for future features (Gap G6): commit "write failing tests" and "implement to green" as separate commits to make TDD compliance visible in git history.
+- [x] **[P0 — FIXED]** G1: `cleaner_testinject.go` deleted; `NowFunc`/`Sweep()` exposed as proper public API; `SetRetentionSweepHook` in `export_test.go`; system tests updated.
+- [x] **[P1 — FIXED]** G5: `"protected_file"` → `"open_file"` in `cap_unreachable` log.
+- [x] **[P1 — FIXED]** G3: `Start()` respects `cfg.Enabled`; `TestDisabledCleaner_NeverSweeps` added.
+- [x] **[P2 — FIXED]** G2: OTel per-sweep span with deletion events implemented in `sweep()` and `deleteAndObserve()`.
+- [x] **[P3 — FIXED]** G4: Single `ReadDir` scan per sweep; age-pass surviving list threaded into size pass.
+- [ ] **[P3 — PROCESS-SKIP]** G6: Process note only; no code change needed.
