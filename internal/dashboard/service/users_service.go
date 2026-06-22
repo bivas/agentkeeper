@@ -4,6 +4,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strconv"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -287,8 +288,19 @@ func (s *UsersService) CreateCredential(ctx context.Context, clientID string) (d
 	return created, err
 }
 
-func (s *UsersService) RevokeAllSessions(_ context.Context, _ string) (domain.SessionsRevoked, error) {
-	return domain.SessionsRevoked{}, errNotImplemented("revoke all sessions")
+func (s *UsersService) RevokeAllSessions(ctx context.Context, clientID string) (domain.SessionsRevoked, error) {
+	revoked, err := s.session.RevokeClientSessions(ctx, clientID)
+
+	meta := map[string]string{}
+	if err == nil {
+		meta[domain.MetaKeyRevokedCount] = strconv.Itoa(revoked.RevokedCount)
+	}
+	s.emitOperatorIntent(ctx, domain.ActionSessionRevokeAll, audit.Target{
+		Type: audit.TargetTypeClient,
+		ID:   clientID,
+	}, meta, err)
+
+	return revoked, err
 }
 
 type notImplementedError string

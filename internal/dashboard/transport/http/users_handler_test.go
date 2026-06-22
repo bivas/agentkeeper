@@ -713,3 +713,39 @@ func TestUsersHandler_NonSecretRoute_LogsBodies(t *testing.T) {
 	}
 	assert.True(t, foundRequestBody, "non-secret routes should log request bodies")
 }
+
+func TestUsersHandler_RevokeAllSessions_Success(t *testing.T) {
+	const revokedCount = 2
+	svc := &mockUsersService{
+		revokeAllSessionsFn: func(_ context.Context, clientID string) (domain.SessionsRevoked, error) {
+			assert.Equal(t, handlerTestClientID, clientID)
+			return domain.SessionsRevoked{ClientID: clientID, RevokedCount: revokedCount}, nil
+		},
+	}
+	handler := NewUsersHandler(svc)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/users/"+handlerTestClientID+"/sessions/revoke-all", nil)
+	req = withChiURLParam(req, "clientId", handlerTestClientID)
+	rr := httptest.NewRecorder()
+	handler.RevokeAllSessions(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+	var resp domain.SessionsRevoked
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, handlerTestClientID, resp.ClientID)
+	assert.Equal(t, revokedCount, resp.RevokedCount)
+}
+
+func TestUsersHandler_RevokeAllSessions_InvalidClientID(t *testing.T) {
+	handler := NewUsersHandler(&mockUsersService{})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/users/not-a-uuid/sessions/revoke-all", nil)
+	req = withChiURLParam(req, "clientId", "not-a-uuid")
+	rr := httptest.NewRecorder()
+	handler.RevokeAllSessions(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+	var errBody map[string]string
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &errBody))
+	assert.Equal(t, "validation_failed", errBody["error"])
+}

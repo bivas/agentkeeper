@@ -59,6 +59,7 @@ func NewRouter(deps RouterDeps) chi.Router {
 			r.With(WithSuppressBodyLogging).Post("/api/users/{clientId}/api-keys", deps.UsersHandler.CreateAPIKey)
 			r.With(WithSuppressBodyLogging).Delete("/api/users/{clientId}/api-keys/{keyId}", deps.UsersHandler.RevokeAPIKey)
 			r.With(WithSuppressBodyLogging).Post("/api/users/{clientId}/credentials", deps.UsersHandler.CreateCredential)
+			r.Post("/api/users/{clientId}/sessions/revoke-all", deps.UsersHandler.RevokeAllSessions)
 		}
 	})
 

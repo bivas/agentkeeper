@@ -87,11 +87,12 @@ func (m *mockClientAdminPort) RevokePathRule(ctx context.Context, clientID, rule
 }
 
 type mockSessionManagerPort struct {
-	listAPIKeysFn         func(ctx context.Context, clientID string) ([]domain.ApiKeySummary, error)
-	createAPIKeyFn        func(ctx context.Context, clientID string, expiresAt *string) (domain.ApiKeyCreated, error)
-	revokeAPIKeyFn        func(ctx context.Context, keyID string) error
-	createCredentialFn    func(ctx context.Context, clientID string) (domain.CredentialCreated, error)
-	countActiveSessionsFn func(ctx context.Context, clientID string) (int, bool, error)
+	listAPIKeysFn           func(ctx context.Context, clientID string) ([]domain.ApiKeySummary, error)
+	createAPIKeyFn          func(ctx context.Context, clientID string, expiresAt *string) (domain.ApiKeyCreated, error)
+	revokeAPIKeyFn          func(ctx context.Context, keyID string) error
+	createCredentialFn      func(ctx context.Context, clientID string) (domain.CredentialCreated, error)
+	countActiveSessionsFn   func(ctx context.Context, clientID string) (int, bool, error)
+	revokeClientSessionsFn  func(ctx context.Context, clientID string) (domain.SessionsRevoked, error)
 }
 
 func (m *mockSessionManagerPort) ListAPIKeys(ctx context.Context, clientID string) ([]domain.ApiKeySummary, error) {
@@ -129,7 +130,10 @@ func (m *mockSessionManagerPort) CountActiveSessions(ctx context.Context, client
 	return 0, false, nil
 }
 
-func (m *mockSessionManagerPort) RevokeClientSessions(_ context.Context, _ string) (domain.SessionsRevoked, error) {
+func (m *mockSessionManagerPort) RevokeClientSessions(ctx context.Context, clientID string) (domain.SessionsRevoked, error) {
+	if m.revokeClientSessionsFn != nil {
+		return m.revokeClientSessionsFn(ctx, clientID)
+	}
 	return domain.SessionsRevoked{}, nil
 }
 
@@ -721,4 +725,68 @@ func TestCreateAPIKey_FailureStillAuditsWithoutSecret(t *testing.T) {
 	assert.Equal(t, domain.ActionAPIKeyCreate, auditRec.events[0].Action)
 	assert.Equal(t, audit.ResultStatusError, auditRec.events[0].Result.Status)
 	assert.Empty(t, auditRec.events[0].Target.ID)
+}
+
+func TestRevokeAllSessions_EmitsPairedAuditOnSuccess(t *testing.T) {
+	const revokedCount = 3
+	session := &mockSessionManagerPort{
+		revokeClientSessionsFn: func(_ context.Context, clientID string) (domain.SessionsRevoked, error) {
+			assert.Equal(t, testDetailClientID, clientID)
+			return domain.SessionsRevoked{ClientID: clientID, RevokedCount: revokedCount}, nil
+		},
+	}
+	auditRec := &recordingAuditEmitter{}
+
+	svc := NewUsersService(&mockClientAdminPort{}, session, auditRec, UsersServiceConfig{})
+	result, err := svc.RevokeAllSessions(context.Background(), testDetailClientID)
+	require.NoError(t, err)
+	assert.Equal(t, revokedCount, result.RevokedCount)
+	require.Len(t, auditRec.events, 1)
+
+	evt := auditRec.events[0]
+	assert.Equal(t, domain.ActionSessionRevokeAll, evt.Action)
+	assert.Equal(t, audit.TargetTypeClient, evt.Target.Type)
+	assert.Equal(t, testDetailClientID, evt.Target.ID)
+	assert.Equal(t, "3", evt.Metadata[domain.MetaKeyRevokedCount])
+	assert.Equal(t, audit.ResultStatusSuccess, evt.Result.Status)
+}
+
+func TestRevokeAllSessions_ZeroCountStillAudits(t *testing.T) {
+	session := &mockSessionManagerPort{
+		revokeClientSessionsFn: func(_ context.Context, clientID string) (domain.SessionsRevoked, error) {
+			return domain.SessionsRevoked{ClientID: clientID, RevokedCount: 0}, nil
+		},
+	}
+	auditRec := &recordingAuditEmitter{}
+
+	svc := NewUsersService(&mockClientAdminPort{}, session, auditRec, UsersServiceConfig{})
+	result, err := svc.RevokeAllSessions(context.Background(), testDetailClientID)
+	require.NoError(t, err)
+	assert.Equal(t, 0, result.RevokedCount)
+	require.Len(t, auditRec.events, 1)
+
+	evt := auditRec.events[0]
+	assert.Equal(t, domain.ActionSessionRevokeAll, evt.Action)
+	assert.Equal(t, "0", evt.Metadata[domain.MetaKeyRevokedCount])
+	assert.Equal(t, audit.ResultStatusSuccess, evt.Result.Status)
+}
+
+func TestRevokeAllSessions_FailureStillAudits(t *testing.T) {
+	session := &mockSessionManagerPort{
+		revokeClientSessionsFn: func(_ context.Context, _ string) (domain.SessionsRevoked, error) {
+			return domain.SessionsRevoked{}, upstream.ErrUpstreamUnavailable
+		},
+	}
+	auditRec := &recordingAuditEmitter{}
+
+	svc := NewUsersService(&mockClientAdminPort{}, session, auditRec, UsersServiceConfig{})
+	_, err := svc.RevokeAllSessions(context.Background(), testDetailClientID)
+	require.Error(t, err)
+	require.Len(t, auditRec.events, 1)
+
+	evt := auditRec.events[0]
+	assert.Equal(t, domain.ActionSessionRevokeAll, evt.Action)
+	assert.Equal(t, testDetailClientID, evt.Target.ID)
+	assert.Empty(t, evt.Metadata[domain.MetaKeyRevokedCount])
+	assert.Equal(t, audit.ResultStatusError, evt.Result.Status)
 }

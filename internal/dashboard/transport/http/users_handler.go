@@ -374,6 +374,23 @@ func (h *UsersHandler) CreateCredential(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusCreated, created)
 }
 
+// RevokeAllSessions handles POST /api/users/{clientId}/sessions/revoke-all.
+func (h *UsersHandler) RevokeAllSessions(w http.ResponseWriter, r *http.Request) {
+	clientID := chi.URLParam(r, "clientId")
+	if _, err := uuid.Parse(clientID); err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "invalid clientId")
+		return
+	}
+
+	result, err := h.svc.RevokeAllSessions(r.Context(), clientID)
+	if err != nil {
+		writeUpstreamError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, result)
+}
+
 func decodeJSONBody(r *http.Request, v any) error {
 	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
 	return dec.Decode(v)

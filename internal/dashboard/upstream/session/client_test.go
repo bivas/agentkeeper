@@ -507,3 +507,47 @@ func TestCreateCredential_Non2xx_ReturnsTypedError(t *testing.T) {
 	require.Error(t, err)
 	assert.ErrorIs(t, err, upstream.ErrUpstreamUnavailable)
 }
+
+func TestRevokeClientSessions_Success_DecodesRevokedCount(t *testing.T) {
+	const revokedCount = 3
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodDelete, r.Method)
+		assert.Equal(t, "/v1/sessions/by-client/"+testClientID, r.URL.Path)
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, fmt.Sprintf(`{"clientId":%q,"revokedCount":%d}`, testClientID, revokedCount))
+	}))
+	defer srv.Close()
+
+	result, err := newTestClient(t, srv.URL, CountConfig{}).RevokeClientSessions(context.Background(), testClientID)
+	require.NoError(t, err)
+	assert.Equal(t, testClientID, result.ClientID)
+	assert.Equal(t, revokedCount, result.RevokedCount)
+}
+
+func TestRevokeClientSessions_ZeroCount_Success(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodDelete, r.Method)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, fmt.Sprintf(`{"clientId":%q,"revokedCount":0}`, testClientID))
+	}))
+	defer srv.Close()
+
+	result, err := newTestClient(t, srv.URL, CountConfig{}).RevokeClientSessions(context.Background(), testClientID)
+	require.NoError(t, err)
+	assert.Equal(t, testClientID, result.ClientID)
+	assert.Equal(t, 0, result.RevokedCount)
+}
+
+func TestRevokeClientSessions_Non2xx_ReturnsTypedError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+
+	_, err := newTestClient(t, srv.URL, CountConfig{}).RevokeClientSessions(context.Background(), testClientID)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, upstream.ErrUpstreamUnavailable)
+}

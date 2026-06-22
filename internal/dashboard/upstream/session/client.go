@@ -514,9 +514,62 @@ func (c *Client) CreateCredential(ctx context.Context, clientID string) (domain.
 	}, nil
 }
 
-// RevokeClientSessions is not yet implemented (US6).
-func (c *Client) RevokeClientSessions(_ context.Context, _ string) (domain.SessionsRevoked, error) {
-	return domain.SessionsRevoked{}, fmt.Errorf("%w: revoke client sessions not implemented", upstream.ErrUpstreamRejected)
+// RevokeClientSessions revokes all active sessions for a client via session-manager DELETE /v1/sessions/by-client/{clientId}.
+func (c *Client) RevokeClientSessions(ctx context.Context, clientID string) (domain.SessionsRevoked, error) {
+	start := time.Now()
+	defer func() {
+		if c.callDuration != nil {
+			c.callDuration.Record(ctx, time.Since(start).Seconds(),
+				metric.WithAttributes(attribute.String("operation", "revoke_client_sessions")))
+		}
+	}()
+
+	ctx, span := c.tracer.Start(ctx, "dashboard.session_manager.revoke_client_sessions")
+	defer span.End()
+
+	reqURL := fmt.Sprintf("%s/v1/sessions/by-client/%s", c.baseURL, clientID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, reqURL, nil)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "build request failed")
+		return domain.SessionsRevoked{}, fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
+	}
+
+	identity.InjectDownstream(ctx, req, c.downstreamHeaders)
+	c.propagator.Inject(ctx, propagation.HeaderCarrier(req.Header))
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "session-manager call failed")
+		c.logger.Error("dashboard.session_manager.revoke_client_sessions.unavailable", zap.Error(err))
+		return domain.SessionsRevoked{}, fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		span.SetStatus(codes.Error, "session-manager returned non-200")
+		c.logger.Error("dashboard.session_manager.revoke_client_sessions.failed",
+			zap.Int("status_code", resp.StatusCode),
+		)
+		return domain.SessionsRevoked{}, classifyHTTPStatus(resp.StatusCode)
+	}
+
+	const maxResponseBytes = 1 << 20
+	var wire struct {
+		ClientID     string `json:"clientId"`
+		RevokedCount int    `json:"revokedCount"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&wire); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "decode response failed")
+		return domain.SessionsRevoked{}, fmt.Errorf("%w: decode response: %w", upstream.ErrUpstreamRejected, err)
+	}
+
+	return domain.SessionsRevoked{
+		ClientID:     wire.ClientID,
+		RevokedCount: wire.RevokedCount,
+	}, nil
 }
 
 // HealthCheck probes session-manager GET /healthz for readiness.
