@@ -15,6 +15,7 @@ import (
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
@@ -22,7 +23,7 @@ import (
 
 const maxScanTokenSize = 2 * 1024 * 1024 // ~1 MiB events with headroom
 
-var auditFilePattern = regexp.MustCompile(`^audit-(\d{8})-\d{4}\.jsonl$`)
+var auditFilePattern = regexp.MustCompile(`^audit-(\d{8})-\d{4,}\.jsonl$`)
 
 // FileScanQuerier scans append-only JSON Lines audit files.
 type FileScanQuerier struct {
@@ -198,6 +199,10 @@ func (fsq *FileScanQuerier) queryForward(ctx context.Context, q Query, start tim
 	page.ElapsedMS = elapsed.Milliseconds()
 
 	fsq.recordCompleted(ctx, mode, q, len(files), int64(len(page.Items)), elapsed)
+	trace.SpanFromContext(ctx).SetAttributes(
+		attribute.Int("query.files_scanned", len(files)),
+		attribute.Int64("query.results", int64(len(page.Items))),
+	)
 
 	return page, nil
 }
@@ -449,6 +454,9 @@ func (fsq *FileScanQuerier) recordRejected(ctx context.Context, mode string, err
 		attribute.String("status", "rejected"),
 		attribute.String("mode", mode),
 	))
+	span := trace.SpanFromContext(ctx)
+	span.RecordError(err)
+	span.SetStatus(codes.Error, err.Error())
 	fsq.logger.Warn("audit.query.rejected", zap.Error(err))
 }
 
@@ -457,6 +465,9 @@ func (fsq *FileScanQuerier) recordError(ctx context.Context, mode string, err er
 		attribute.String("status", "error"),
 		attribute.String("mode", mode),
 	))
+	span := trace.SpanFromContext(ctx)
+	span.RecordError(err)
+	span.SetStatus(codes.Error, err.Error())
 	fsq.logger.Error("audit.query.error", zap.Error(err))
 }
 

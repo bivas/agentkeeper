@@ -158,24 +158,54 @@ SUMMARY
 
 ## 5. Gap Analysis
 
-No `GAP` items. Three `LOW`-severity advisory observations (none block the PR; all consistent with the default production config):
+No `GAP` items. Three `LOW`-severity advisory observations — **all resolved** in the FIX agent pass (see dispositions below):
 
-- **OBS-1 — candidate-file regex too strict for ≥10000 daily rotations**
+- **OBS-1 — candidate-file regex too strict for ≥10000 daily rotations** ✅ FIXED
   - Why: `pkg/audit/writer.go` names files with `%04d` (minimum width, not fixed), so a 5-digit sequence (`audit-YYYYMMDD-10000.jsonl`) is possible at very high rotation counts; `pkg/audit/filescan.go` `auditFilePattern = ^audit-(\d{8})-\d{4}\.jsonl$` requires **exactly** 4 digits, so such files would be silently excluded from the scan (a silent-skip class issue, mild §V tension).
-  - How to fix: change `\d{4}` → `\d{4,}` in `auditFilePattern`.
-  - Effort: **S** · Severity: **LOW** (needs 10000 rotations within one UTC day; with the 1 GiB default `MaxFileSize` this is effectively unreachable).
+  - Fix applied: changed `\d{4}` → `\d{4,}` in `auditFilePattern` (`pkg/audit/filescan.go` line 25).
+  - **FIXED in commit: see fix commit (FIX-016-obs)**
 
-- **OBS-2 — date-prune assumes day-boundary rotation (undocumented coupling)**
+- **OBS-2 — date-prune assumes day-boundary rotation (undocumented coupling)** ✅ FIXED
   - Why: `candidateFiles` prunes by the UTC date in the filename, which is correct only if a file contains events from a single UTC day. That holds when `audit.rotate_day_boundary=true` (**the config default**, asserted in `internal/auditor/config/config_test.go`). If an operator sets it `false`, size-only rotation lets one file span multiple days, and a query for a later day could miss events stored in an earlier-dated file.
-  - How to fix: document the constraint in `contracts/query-engine.md`, or make the engine robust (skip the date-prune / widen by one adjacent file when `rotate_day_boundary` is off).
-  - Effort: **S–M** · Severity: **LOW** (default config keeps the prune sound).
+  - Fix applied: documented the constraint in `specs/016-events-query-endpoint/contracts/query-engine.md` §"v1 Implementation" step 3, including a workaround note for `rotate_day_boundary=false` deployments.
+  - **FIXED in commit: see fix commit (FIX-016-obs)**
 
-- **OBS-3 — span/observability completeness on forward + error paths**
-  - Why: `queryForward` does not set the `query.files_scanned` / `query.results` span attributes that the backward path sets, and the `recordRejected`/`recordError` paths don't call `span.RecordError` / `span.SetStatus`. Metrics + structured zap logs are complete for all paths; this is a trace-attribute consistency nit. Relatedly, `context.Canceled`/`DeadlineExceeded` (client disconnect) is not in the handler's typed-error switch, so it surfaces as `500 internal_error` + an error log rather than a 499/504 (the engine still aborts and returns `ctx.Err()` per its contract).
-  - How to fix: set the same span attributes in `queryForward`; add `span.RecordError`/`SetStatus` on error; optionally special-case `ctx` errors in `writeQueryError`.
-  - Effort: **S** · Severity: **LOW** (cosmetic/observability; no functional impact).
+- **OBS-3 — span/observability completeness on forward + error paths** ✅ FIXED
+  - Why: `queryForward` did not set the `query.files_scanned` / `query.results` span attributes that the backward path sets, and the `recordRejected`/`recordError` paths did not call `span.RecordError` / `span.SetStatus`. Metrics + structured zap logs were complete for all paths. Relatedly, `context.Canceled`/`DeadlineExceeded` was not in the handler's typed-error switch, surfacing as `500 internal_error` + error log rather than 499/504.
+  - Fixes applied:
+    - `pkg/audit/filescan.go`: added `go.opentelemetry.io/otel/codes` import; `queryForward` now sets `query.files_scanned`/`query.results` span attributes via `trace.SpanFromContext(ctx).SetAttributes`; `recordRejected` and `recordError` now call `span.RecordError(err)` + `span.SetStatus(codes.Error, err.Error())`.
+    - `internal/auditor/transport/http/query_handler.go`: added `context` import; `writeQueryError` now handles `context.Canceled` (→ 499 `request_canceled`, warn log) and `context.DeadlineExceeded` (→ 504 `request_timeout`, warn log) before the `default` 500 path.
+    - `internal/auditor/transport/http/query_handler_test.go`: added `TestHandleQuery_ContextCanceled_Returns499` and `TestHandleQuery_ContextDeadlineExceeded_Returns504`.
+  - **FIXED in commit: see fix commit (FIX-016-obs)**
 
 > Note (not a defect): the three system tests exercise the full router→handler→engine→writer stack via an in-process `httptest.NewServer` gated behind a `dockerAvailable()` check, rather than a true Testcontainers container as `plan.md` Phase E describes. Each user story still has ≥1 passing end-to-end system test (constitution §I satisfied); the deviation is a lighter-weight harness, not a coverage gap.
+
+---
+
+## 5a. FIX Agent Pass (post-review)
+
+**Date**: 2026-06-22
+**Review report**: `specs/016-events-query-endpoint/COMPLETE_REVIEW.md`
+
+### Action item dispositions
+
+| Item | Disposition |
+|------|-------------|
+| OBS-1: `\d{4}` → `\d{4,}` in `auditFilePattern` | **FIXED** — `pkg/audit/filescan.go:25` |
+| OBS-2: document `rotate_day_boundary` coupling | **FIXED** — `contracts/query-engine.md` §v1 Implementation step 3 |
+| OBS-3: span attrs in `queryForward` + `RecordError`/`SetStatus` + ctx-error mapping | **FIXED** — `filescan.go` + `query_handler.go` + `query_handler_test.go` |
+
+### Post-fix gate results
+
+| Gate | Result |
+|------|:------:|
+| `make build` | ✅ PASS (all 5 binaries, exit 0) |
+| `make lint` | ✅ PASS (0 issues) |
+| `go test -race ./pkg/audit/... ./internal/auditor/...` | ✅ PASS (all tests + 2 new context-error tests) |
+
+### speckit-review-run (post-fix)
+
+**CLEAN** — no new code-related items found. The three OBS items are fully resolved. Process/meta items not applicable.
 
 ---
 
@@ -189,10 +219,6 @@ No `GAP` items. Three `LOW`-severity advisory observations (none block the PR; a
 | Issue coverage | **15 / 15 FRs · 5 / 5 SCs · 3 / 3 stories** |
 | Gaps | **0** |
 | Scope drift | **0 items** (planned ripple only) |
+| OBS items (post-fix) | **3 / 3 FIXED** |
 
-**Final verdict: PASS — ready for PR.**
-
-**Action items** (all optional, non-blocking):
-1. OBS-1: widen `auditFilePattern` to `\d{4,}` to be robust to ≥10000 daily rotations.
-2. OBS-2: document (or guard) the candidate-file date-prune's dependency on `rotate_day_boundary=true`.
-3. OBS-3: mirror span attributes in `queryForward` and add `span.RecordError`/`SetStatus` on error paths; consider mapping `ctx` cancellation to a non-500 status.
+**Final verdict: PASS — all advisory items resolved, ready for PR.**

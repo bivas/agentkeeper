@@ -2,6 +2,7 @@
 package http
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -140,6 +141,18 @@ func writeQueryError(w http.ResponseWriter, logger *zap.Logger, err error) bool 
 		writeBadRequest(w, logger, "conflicting_cursor", "cursor and after_id are mutually exclusive")
 	case errors.Is(err, audit.ErrInvalidCursor):
 		writeBadRequest(w, logger, "invalid_cursor", "invalid or stale cursor")
+	case errors.Is(err, context.Canceled):
+		logger.Warn("query canceled by client")
+		writeJSON(w, logger, 499, errorResponse{
+			Error:   "request_canceled",
+			Message: "Request was canceled by the client",
+		})
+	case errors.Is(err, context.DeadlineExceeded):
+		logger.Warn("query deadline exceeded", zap.Error(err))
+		writeJSON(w, logger, http.StatusGatewayTimeout, errorResponse{
+			Error:   "request_timeout",
+			Message: "Request exceeded its deadline",
+		})
 	default:
 		return false
 	}

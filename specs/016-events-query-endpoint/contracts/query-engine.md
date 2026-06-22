@@ -131,6 +131,15 @@ func NewFileScanQuerier(dir string, logger *zap.Logger) *FileScanQuerier
 1. `q.Validate()` — return typed error on failure.
 2. Decode `Cursor`/`AfterID` to a boundary position (if present).
 3. List `dir`; keep files whose filename UTC date intersects `[floor(Start), ceil(End)]`.
+   **Date-pruning assumption (`rotate_day_boundary`)**: this prune is exact when
+   `audit.rotate_day_boundary=true` (the config default, asserted in
+   `internal/auditor/config/config_test.go`), because each file name encodes the UTC date of
+   the rotation and size-triggered rotations stay within a single UTC day. When an operator
+   sets `rotate_day_boundary=false`, a size-only rotation may produce a file that spans
+   multiple UTC days; in that case a query for a later-dated sub-range could miss events
+   stored in an earlier-dated file. Deployments with `rotate_day_boundary=false` should
+   widen the query window by at least one day in each direction, or re-enable day-boundary
+   rotation.
 4. Stream each candidate file line-by-line (buffer sized for ~1 MiB events); JSON-decode
    each line to an `Event`; skip events outside `[Start, End]` or failing any filter.
 5. Maintain a bounded heap of size `PageSize`:

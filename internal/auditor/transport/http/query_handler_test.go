@@ -312,3 +312,47 @@ func TestHandleQuery_OverMaxPageSize_Clamped(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, rec.Code)
 }
+
+func TestHandleQuery_ContextCanceled_Returns499(t *testing.T) {
+	mockQ := &mockQuerier{
+		queryFunc: func(_ context.Context, _ audit.Query) (audit.EventPage, error) {
+			return audit.EventPage{}, context.Canceled
+		},
+	}
+	handler := transporthttp.NewHandler(healthyMock(), mockQ, zap.NewNop())
+	params := url.Values{
+		"start": {"2026-06-14T00:00:00Z"},
+		"end":   {"2026-06-21T00:00:00Z"},
+	}
+	req := httptest.NewRequest(http.MethodGet, queryURL(params), nil)
+	rec := httptest.NewRecorder()
+
+	handler.HandleQuery(rec, req)
+
+	assert.Equal(t, 499, rec.Code)
+	var resp map[string]any
+	require.NoError(t, json.NewDecoder(rec.Body).Decode(&resp))
+	assert.Equal(t, "request_canceled", resp["error"])
+}
+
+func TestHandleQuery_ContextDeadlineExceeded_Returns504(t *testing.T) {
+	mockQ := &mockQuerier{
+		queryFunc: func(_ context.Context, _ audit.Query) (audit.EventPage, error) {
+			return audit.EventPage{}, context.DeadlineExceeded
+		},
+	}
+	handler := transporthttp.NewHandler(healthyMock(), mockQ, zap.NewNop())
+	params := url.Values{
+		"start": {"2026-06-14T00:00:00Z"},
+		"end":   {"2026-06-21T00:00:00Z"},
+	}
+	req := httptest.NewRequest(http.MethodGet, queryURL(params), nil)
+	rec := httptest.NewRecorder()
+
+	handler.HandleQuery(rec, req)
+
+	assert.Equal(t, http.StatusGatewayTimeout, rec.Code)
+	var resp map[string]any
+	require.NoError(t, json.NewDecoder(rec.Body).Decode(&resp))
+	assert.Equal(t, "request_timeout", resp["error"])
+}
