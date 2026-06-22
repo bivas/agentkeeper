@@ -95,7 +95,7 @@ optionally `…-Email`) present → returns that name and email; name-only → e
 
 ### Implementation for User Story 1
 
-- [ ] T017 [US1] Implement `internal/dashboard/identity/middleware.go` `Mw(cfg, logger, metrics)`: read + sanitize the two configurable inbound headers using the **identical** rule as `pkg/httpmw` (reuse the exported `pkg/httpmw.DefaultOperator*Header` constants; promote/export a shared `SanitizeOperatorValue` from `pkg/httpmw` so the rule stays single-sourced — see review note S1); usable identity → `operator.WithIdentity` + `next`; add `operator_present`/`operator_name` to the request log. (Present-identity branch only; reject/dev added in US2/US3.) Make T014 pass.
+- [ ] T017 [US1] Implement `internal/dashboard/identity/middleware.go` `Mw(cfg, logger, metrics)`: read + sanitize the two configurable inbound headers by **exporting and reusing the shared sanitizer** — promote `pkg/httpmw.sanitizeOperatorValue` to the exported `pkg/httpmw.SanitizeOperatorValue` and call it directly (also reuse the exported `pkg/httpmw.DefaultOperator*Header` constants), so the rule stays single-sourced with feature 019; do **not** re-implement the rule and do **not** reference the unexported symbol (see review note S1); usable identity → `operator.WithIdentity` + `next`; add `operator_present`/`operator_name` to the request log. (Present-identity branch only; reject/dev added in US2/US3.) Make T014 pass.
 - [ ] T018 [US1] Implement `MeHandler` in `internal/dashboard/transport/http/handler.go`: read `operator.FromContext`, write `{"name","email"}` (email `""` when absent); no audit, no I/O. Make T015 pass.
 - [ ] T019 [US1] Wire the identity middleware (with `cfg.Operator`, logger, metrics) and the `/api/me` route into `NewRouter` and `cmd/dashboard-api/main.go`. Run T016 green.
 
@@ -214,7 +214,7 @@ identical set; stop client-admin → `502`, no fabricated/partial catalog.
 - [ ] T042 Update `Makefile`: add `DASHBOARDAPI_BINARY`/`DASHBOARDAPI_CMD` and `build` / `docker-dashboard-api` / `kind-*` plumbing.
 - [ ] T043 [P] Verify SC-005 (no audit events): confirm `dashboard-api` wires no auditor and that `/api/me` + `/api/roles` emit none, and that client-admin's `GET /v1/roles` read emits none (assert in the US4 system test / inspect the client-admin audit log).
 - [ ] T044 Run the quickstart §A automated gates from the worktree root: `make fmt` → `make lint` → `make test-unit` → `make test-system` → `make vulncheck` → `make build`; all green.
-- [ ] T045 Cross-check FR-001…FR-013 and SC-001…SC-006 against the implementation (use `plan.md` + `quickstart.md` traceability); confirm no `pkg/audit`/backend-service changes and no new external Go dependency.
+- [ ] T045 Cross-check FR-001…FR-013 and SC-001…SC-006 against the implementation (use `plan.md` + `quickstart.md` traceability); confirm no `pkg/audit`/backend-service changes and no new external Go dependency. **Negative requirements** FR-011 (all operators equal — no per-operator authorization) and FR-012 (no password/cookie/session/IAM surface) are satisfied **by absence**: this task verifies no such authorization logic, login surface, or identity store exists (there is no positive behavior to unit/system test, so the cross-check is their verification).
 
 ---
 
@@ -315,12 +315,13 @@ at T038 (router/main wiring) and T035 (the cross-track e2e test).
 - The BFF is stateless: **no database, no auditor, no audit events** in this
   slice (FR-008/SC-005). It reuses `pkg/operator` and the `pkg/httpmw` header
   constants so the wire contract stays single-sourced with feature 019.
-- **Review note S1** (flagged for the team, not blocking): the design says
-  inbound sanitization is "single-sourced" with `pkg/httpmw`, but
-  `pkg/httpmw.sanitizeOperatorValue` is currently **unexported**. T017 must
-  either export it (e.g. `pkg/httpmw.SanitizeOperatorValue`) and reuse it, or
-  re-implement the identical rule byte-for-byte; exporting is preferred to keep
-  one source of truth.
+- **Review note S1** (resolved — decision recorded): the design says inbound
+  sanitization is "single-sourced" with `pkg/httpmw`, but
+  `pkg/httpmw.sanitizeOperatorValue` is currently **unexported**. The chosen
+  approach (T017) is to **export it as `pkg/httpmw.SanitizeOperatorValue`
+  (promoting the unexported `sanitizeOperatorValue`) and reuse it directly**,
+  preserving a single source of truth. Re-implementing the rule byte-for-byte
+  was rejected because it would risk drift from feature 019.
 - US4's admin client invokes the US5 injector (T031) — do not wire `/api/roles`
   before the injector exists.
 - No `pkg/audit` change, no backend-service change, no new external Go

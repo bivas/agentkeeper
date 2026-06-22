@@ -23,6 +23,8 @@ type Identity struct {
 | `Name` | `string` | inbound `operator.name_header` (default `X-Agentkeeper-Operator-Name`), **or** synthetic `operator.dev.name` | trimmed; ≤128 bytes; printable ASCII `0x20..0x7E`; blank/whitespace ⇒ absent |
 | `Email` | `string` | inbound `operator.email_header` (default `X-Agentkeeper-Operator-Email`) | trimmed; ≤128 bytes; printable ASCII; blank ⇒ absent/`""` |
 
+**Sanitization (single-sourced)**: name/email values are sanitized with the **exported** `pkg/httpmw.SanitizeOperatorValue`, promoted from the current unexported `sanitizeOperatorValue` (see `contracts/operator-identity.md` §Sanitization and `tasks.md` T017). The BFF calls that shared function directly rather than re-implementing the rule, so the trim / ≤128-byte / printable-ASCII `0x20..0x7E` logic stays single-sourced with `pkg/httpmw` (feature 019).
+
 **Presence rule**: an identity is *usable* iff `Name != "" || Email != ""` after sanitization (matches `pkg/httpmw`).
 
 **Lifecycle (per request)**:

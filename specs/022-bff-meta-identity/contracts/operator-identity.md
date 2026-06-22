@@ -13,7 +13,7 @@ This is the **produce/enforce** side of the operator-identity contract. It is st
 | `X-Agentkeeper-Operator-Name` | `operator.name_header` | acting operator's display name |
 | `X-Agentkeeper-Operator-Email` | `operator.email_header` | acting operator's email (optional) |
 
-**Sanitization** (identical to `pkg/httpmw.sanitizeOperatorValue`, single-sourced):
+**Sanitization** — single-sourced by **exporting** `pkg/httpmw.SanitizeOperatorValue` (promote the current unexported `sanitizeOperatorValue`; see `tasks.md` T017) and calling it directly, rather than re-implementing the rule:
 1. `strings.TrimSpace` the raw value.
 2. Reject (⇒ `""`) if empty, length > 128 bytes, or any byte is outside printable ASCII `0x20..0x7E`.
 3. A value that is `""` after this is **absent**.

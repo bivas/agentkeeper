@@ -40,7 +40,7 @@ The spec carries **no `[NEEDS CLARIFICATION]` markers** (see `checklists/require
 
 **Decision**: Read two configurable request headers (`operator.name_header` default `X-Agentkeeper-Operator-Name`, `operator.email_header` default `X-Agentkeeper-Operator-Email`). Apply the **identical** sanitization rule as `pkg/httpmw`: trim; reject (treat as absent) values that are empty, exceed 128 bytes, or contain non-printable / non-ASCII bytes (outside `0x20..0x7E`). Identity is "usable" iff at least one of name/email is non-empty after sanitization.
 
-**Rationale**: FR-001/FR-002/FR-004 + the 019 header contract (`contracts/operator-identity-headers.md`). Matching `pkg/httpmw.sanitizeOperatorValue` byte-for-byte guarantees the BFF and the backend services agree on what counts as "present," so an identity the BFF accepts is never silently dropped downstream. The sanitization constant (128 bytes, printable ASCII) is reused so there is one source of truth.
+**Rationale**: FR-001/FR-002/FR-004 + the 019 header contract (`contracts/operator-identity-headers.md`). Reusing the **exported** `pkg/httpmw.SanitizeOperatorValue` (promoted from the current unexported `sanitizeOperatorValue`; see `tasks.md` T017) — rather than re-implementing it — guarantees the BFF and the backend services agree on what counts as "present," so an identity the BFF accepts is never silently dropped downstream. The shared sanitizer (trim, ≤128 bytes, printable ASCII) is the single source of truth.
 
 **Alternatives considered**: Looser validation (e.g. allow UTF-8 names) — rejected for this slice to stay byte-identical to the established contract; can be revisited fleet-wide if real operator names need it.
 
