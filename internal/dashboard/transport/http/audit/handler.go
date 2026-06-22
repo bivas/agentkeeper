@@ -10,6 +10,7 @@ import (
 
 // QueryHandler fans out GET /api/audit/events to client-auditor. It is structurally
 // unwired from any audit emitter (FR-007) and relays the downstream response unchanged.
+// Live-tail after_id passthrough is guarded by TestQueryHandler_LiveTailRegressionGuard.
 type QueryHandler struct {
 	backend dashboardaudit.AuditBackend
 	obs     *Observability

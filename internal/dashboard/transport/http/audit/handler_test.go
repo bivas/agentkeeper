@@ -223,6 +223,86 @@ func TestQueryHandler_NoEmitterInvoked_OnlyQueryPath(t *testing.T) {
 	assert.Empty(t, backend.exportCalls, "query handler must not invoke Export (read-only, no audit-of-audit)")
 }
 
+func TestQueryHandler_LiveTailAfterID_ForwardedVerbatim_IdlePollRelayed200(t *testing.T) {
+	const afterID = "MjAyNi0wNi0yMVQwODowMDowMFp8ZGVmLTQ1Ng"
+	rawQuery := "start=2026-06-01T00:00:00Z&end=2026-06-02T00:00:00Z&after_id=" + afterID
+	payload := `{"items":[],"next_cursor":"` + afterID + `","elapsed_ms":1}`
+
+	backend := &fakeAuditBackend{
+		queryFn: func(_ context.Context, _ string) (int, http.Header, io.ReadCloser, error) {
+			return http.StatusOK, jsonHeader(), jsonBody(t, payload), nil
+		},
+	}
+	_, handler, _ := newQueryHandler(t, backend)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/audit/events?"+rawQuery, nil)
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+	assert.Equal(t, payload, rr.Body.String())
+	require.Len(t, backend.queryCalls, 1)
+	assert.Equal(t, rawQuery, backend.queryCalls[0], "after_id must be forwarded verbatim, not parsed or rewritten")
+
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+	items, ok := body["items"].([]any)
+	require.True(t, ok)
+	assert.Empty(t, items)
+	assert.Equal(t, afterID, body["next_cursor"])
+}
+
+// TestQueryHandler_LiveTailRegressionGuard locks US2 live-tail passthrough (FR-002, FR-009).
+func TestQueryHandler_LiveTailRegressionGuard(t *testing.T) {
+	cases := []struct {
+		name       string
+		rawQuery   string
+		downstream string
+	}{
+		{
+			name:       "simple_after_id",
+			rawQuery:   "start=2026-06-01T00:00:00Z&end=2026-06-02T00:00:00Z&after_id=opaque-token-1",
+			downstream: `{"items":[],"next_cursor":"opaque-token-1","elapsed_ms":0}`,
+		},
+		{
+			name:       "url_encoded_after_id",
+			rawQuery:   "start=2026-06-01T00:00:00Z&end=2026-06-02T00:00:00Z&after_id=abc%3D123",
+			downstream: `{"items":[],"next_cursor":"abc=123","elapsed_ms":0}`,
+		},
+		{
+			name:       "after_id_with_filters",
+			rawQuery:   "start=2026-06-01T00:00:00Z&end=2026-06-02T00:00:00Z&action=secret.read&page_size=50&after_id=marker-with-filters",
+			downstream: `{"items":[],"next_cursor":"marker-with-filters","elapsed_ms":2}`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rawQuery := tc.rawQuery
+			downstream := tc.downstream
+			backend := &fakeAuditBackend{
+				queryFn: func(_ context.Context, captured string) (int, http.Header, io.ReadCloser, error) {
+					assert.Equal(t, rawQuery, captured, "AuditBackend.Query must receive inbound r.URL.RawQuery byte-for-byte unchanged")
+					return http.StatusOK, jsonHeader(), jsonBody(t, downstream), nil
+				},
+			}
+			_, handler, _ := newQueryHandler(t, backend)
+
+			req := httptest.NewRequest(http.MethodGet, "/api/audit/events?"+rawQuery, nil)
+			assert.Equal(t, rawQuery, req.URL.RawQuery, "test setup: inbound raw query must match case input")
+
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+
+			assert.Equal(t, http.StatusOK, rr.Code, "idle-poll downstream 200 must be relayed as 200, not 204 or error")
+			assert.Equal(t, downstream, rr.Body.String(), "idle-poll body must be relayed intact")
+			require.Len(t, backend.queryCalls, 1)
+			assert.Equal(t, rawQuery, backend.queryCalls[0])
+			assert.NotContains(t, backend.queryCalls[0], "cursor=", "after_id must not be renamed to cursor")
+		})
+	}
+}
+
 func TestQueryHandler_RecordsMetricsPerOutcomePath(t *testing.T) {
 	cases := []struct {
 		name    string
