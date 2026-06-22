@@ -16,7 +16,7 @@ retention is a background goroutine.
 retention:
   enabled: true          # master switch; default true (FR-012)
   max_age: 2160h         # 90 days; files older (by date partition) are age-eligible (FR-003)
-  max_total_size: 10737418240   # 10 GiB (10 << 30) ceiling on total audit bytes (FR-004)
+  max_total_size: 10737418240   # 10 GiB byte ceiling (10737418240 = 10 × 1024³ bytes; NOT decimal GB)
   interval: 24h          # sweep cadence (FR-006)
 ```
 
@@ -26,7 +26,7 @@ retention:
 |--------------------------|-----------------------|----------------------------------------|
 | `retention.enabled`      | `true`                | Guardrail on by default (FR-012)       |
 | `retention.max_age`      | `"2160h"` (90 days)   | Parsed as `time.Duration`              |
-| `retention.max_total_size` | `10737418240` (10 GiB = `10 << 30`) | `int64` bytes         |
+| `retention.max_total_size` | `10737418240` (10 GiB = `10 << 30`) | Raw byte count (`int64`); compared directly against on-disk file sizes. Uses **binary GiB** (1024³), not decimal GB (1000³). |
 | `retention.interval`     | `"24h"`               | Parsed as `time.Duration`              |
 
 ### Environment overrides

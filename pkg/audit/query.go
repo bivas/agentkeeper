@@ -63,15 +63,19 @@ func (q Query) Forward() bool {
 	return q.AfterID != ""
 }
 
-// Validate enforces domain rules and clamps PageSize.
-func (q *Query) Validate() error {
+// Validate enforces domain rules and clamps PageSize. maxWindow is the configured
+// query.max_window cap; values <= 0 fall back to MaxQueryWindow.
+func (q *Query) Validate(maxWindow time.Duration) error {
 	if q.Start.IsZero() || q.End.IsZero() {
 		return ErrTimeRangeRequired
 	}
 	if q.Start.After(q.End) {
 		return ErrInvalidTimeRange
 	}
-	if q.End.Sub(q.Start) > MaxQueryWindow {
+	if maxWindow <= 0 {
+		maxWindow = MaxQueryWindow
+	}
+	if q.End.Sub(q.Start) > maxWindow {
 		return ErrWindowTooLarge
 	}
 	if q.Cursor != "" && q.AfterID != "" {

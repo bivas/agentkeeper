@@ -277,7 +277,7 @@ func TestReadLineFromFile_LargeEventLine(t *testing.T) {
 
 func newTestQuerier(t *testing.T, dir string) *FileScanQuerier {
 	t.Helper()
-	q, err := NewFileScanQuerier(dir, zap.NewNop())
+	q, err := NewFileScanQuerier(dir, MaxQueryWindow, zap.NewNop())
 	require.NoError(t, err)
 	return q
 }

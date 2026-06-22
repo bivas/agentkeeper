@@ -67,7 +67,7 @@ func TestHandleQuery_HappyPath_BackwardShape(t *testing.T) {
 		},
 	}
 
-	handler := transporthttp.NewHandler(healthyMock(), mockQ, zap.NewNop())
+	handler := transporthttp.NewHandler(healthyMock(), mockQ, audit.MaxQueryWindow, zap.NewNop())
 	params := url.Values{
 		"start":         {"2026-06-14T00:00:00Z"},
 		"end":           {"2026-06-21T00:00:00Z"},
@@ -90,7 +90,7 @@ func TestHandleQuery_HappyPath_BackwardShape(t *testing.T) {
 }
 
 func TestHandleQuery_MissingRange_Returns400(t *testing.T) {
-	handler := transporthttp.NewHandler(healthyMock(), &mockQuerier{}, zap.NewNop())
+	handler := transporthttp.NewHandler(healthyMock(), &mockQuerier{}, audit.MaxQueryWindow, zap.NewNop())
 	req := httptest.NewRequest(http.MethodGet, "/v1/events?actor_type=agent", nil)
 	rec := httptest.NewRecorder()
 
@@ -102,8 +102,49 @@ func TestHandleQuery_MissingRange_Returns400(t *testing.T) {
 	assert.Equal(t, "time_range_required", resp["error"])
 }
 
+func TestHandleQuery_StartEqualsEnd_Returns200(t *testing.T) {
+	ts := "2026-06-21T10:00:00Z"
+	mockQ := &mockQuerier{
+		queryFunc: func(_ context.Context, q audit.Query) (audit.EventPage, error) {
+			assert.Equal(t, parseRFC3339(t, ts), q.Start)
+			assert.Equal(t, parseRFC3339(t, ts), q.End)
+			return audit.EventPage{Items: []audit.Event{}}, nil
+		},
+	}
+
+	handler := transporthttp.NewHandler(healthyMock(), mockQ, audit.MaxQueryWindow, zap.NewNop())
+	params := url.Values{
+		"start": {ts},
+		"end":   {ts},
+	}
+	req := httptest.NewRequest(http.MethodGet, queryURL(params), nil)
+	rec := httptest.NewRecorder()
+
+	handler.HandleQuery(rec, req)
+	assert.Equal(t, http.StatusOK, rec.Code)
+}
+
+func TestHandleQuery_CustomMaxWindow_Returns400(t *testing.T) {
+	customWindow := 72 * time.Hour
+	handler := transporthttp.NewHandler(healthyMock(), &mockQuerier{}, customWindow, zap.NewNop())
+	params := url.Values{
+		"start": {"2026-06-01T00:00:00Z"},
+		"end":   {"2026-06-05T00:00:00Z"},
+	}
+	req := httptest.NewRequest(http.MethodGet, queryURL(params), nil)
+	rec := httptest.NewRecorder()
+
+	handler.HandleQuery(rec, req)
+
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	var resp map[string]any
+	require.NoError(t, json.NewDecoder(rec.Body).Decode(&resp))
+	assert.Equal(t, "window_too_large", resp["error"])
+	assert.Contains(t, resp["message"], "72h")
+}
+
 func TestHandleQuery_WindowTooLarge_Returns400(t *testing.T) {
-	handler := transporthttp.NewHandler(healthyMock(), &mockQuerier{}, zap.NewNop())
+	handler := transporthttp.NewHandler(healthyMock(), &mockQuerier{}, audit.MaxQueryWindow, zap.NewNop())
 	params := url.Values{
 		"start": {"2026-06-01T00:00:00Z"},
 		"end":   {"2026-06-15T00:00:00Z"},
@@ -120,7 +161,7 @@ func TestHandleQuery_WindowTooLarge_Returns400(t *testing.T) {
 }
 
 func TestHandleQuery_InvalidCursor_Returns400(t *testing.T) {
-	handler := transporthttp.NewHandler(healthyMock(), &mockQuerier{}, zap.NewNop())
+	handler := transporthttp.NewHandler(healthyMock(), &mockQuerier{}, audit.MaxQueryWindow, zap.NewNop())
 	params := url.Values{
 		"start":  {"2026-06-14T00:00:00Z"},
 		"end":    {"2026-06-21T00:00:00Z"},
@@ -138,7 +179,7 @@ func TestHandleQuery_InvalidCursor_Returns400(t *testing.T) {
 }
 
 func TestHandleQuery_InvalidPageSize_Returns400(t *testing.T) {
-	handler := transporthttp.NewHandler(healthyMock(), &mockQuerier{}, zap.NewNop())
+	handler := transporthttp.NewHandler(healthyMock(), &mockQuerier{}, audit.MaxQueryWindow, zap.NewNop())
 	params := url.Values{
 		"start":     {"2026-06-14T00:00:00Z"},
 		"end":       {"2026-06-21T00:00:00Z"},
@@ -185,7 +226,7 @@ func TestHandleQuery_ForwardAfterID_Ascending(t *testing.T) {
 		},
 	}
 
-	handler := transporthttp.NewHandler(healthyMock(), mockQ, zap.NewNop())
+	handler := transporthttp.NewHandler(healthyMock(), mockQ, audit.MaxQueryWindow, zap.NewNop())
 	params := url.Values{
 		"start":    {"2026-06-14T00:00:00Z"},
 		"end":      {"2026-06-21T00:00:00Z"},
@@ -210,7 +251,7 @@ func TestHandleQuery_ForwardAfterID_Ascending(t *testing.T) {
 }
 
 func TestHandleQuery_ConflictingCursorAndAfterID_Returns400(t *testing.T) {
-	handler := transporthttp.NewHandler(healthyMock(), &mockQuerier{}, zap.NewNop())
+	handler := transporthttp.NewHandler(healthyMock(), &mockQuerier{}, audit.MaxQueryWindow, zap.NewNop())
 	params := url.Values{
 		"start":    {"2026-06-14T00:00:00Z"},
 		"end":      {"2026-06-21T00:00:00Z"},
@@ -229,7 +270,7 @@ func TestHandleQuery_ConflictingCursorAndAfterID_Returns400(t *testing.T) {
 }
 
 func TestHandleQuery_InvalidAfterID_Returns400(t *testing.T) {
-	handler := transporthttp.NewHandler(healthyMock(), &mockQuerier{}, zap.NewNop())
+	handler := transporthttp.NewHandler(healthyMock(), &mockQuerier{}, audit.MaxQueryWindow, zap.NewNop())
 	params := url.Values{
 		"start":    {"2026-06-14T00:00:00Z"},
 		"end":      {"2026-06-21T00:00:00Z"},
@@ -269,7 +310,7 @@ func TestHandleQuery_AllFilterParamsMapped(t *testing.T) {
 		},
 	}
 
-	handler := transporthttp.NewHandler(healthyMock(), mockQ, zap.NewNop())
+	handler := transporthttp.NewHandler(healthyMock(), mockQ, audit.MaxQueryWindow, zap.NewNop())
 	params := url.Values{
 		"start":          {"2026-06-14T00:00:00Z"},
 		"end":            {"2026-06-21T00:00:00Z"},
@@ -299,7 +340,7 @@ func TestHandleQuery_OverMaxPageSize_Clamped(t *testing.T) {
 			return audit.EventPage{ElapsedMS: 1}, nil
 		},
 	}
-	handler := transporthttp.NewHandler(healthyMock(), mockQ, zap.NewNop())
+	handler := transporthttp.NewHandler(healthyMock(), mockQ, audit.MaxQueryWindow, zap.NewNop())
 	params := url.Values{
 		"start":     {"2026-06-14T00:00:00Z"},
 		"end":       {"2026-06-21T00:00:00Z"},
@@ -319,7 +360,7 @@ func TestHandleQuery_ContextCanceled_Returns499(t *testing.T) {
 			return audit.EventPage{}, context.Canceled
 		},
 	}
-	handler := transporthttp.NewHandler(healthyMock(), mockQ, zap.NewNop())
+	handler := transporthttp.NewHandler(healthyMock(), mockQ, audit.MaxQueryWindow, zap.NewNop())
 	params := url.Values{
 		"start": {"2026-06-14T00:00:00Z"},
 		"end":   {"2026-06-21T00:00:00Z"},
@@ -341,7 +382,7 @@ func TestHandleQuery_ContextDeadlineExceeded_Returns504(t *testing.T) {
 			return audit.EventPage{}, context.DeadlineExceeded
 		},
 	}
-	handler := transporthttp.NewHandler(healthyMock(), mockQ, zap.NewNop())
+	handler := transporthttp.NewHandler(healthyMock(), mockQ, audit.MaxQueryWindow, zap.NewNop())
 	params := url.Values{
 		"start": {"2026-06-14T00:00:00Z"},
 		"end":   {"2026-06-21T00:00:00Z"},

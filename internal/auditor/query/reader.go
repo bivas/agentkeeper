@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,6 +16,16 @@ import (
 	"github.com/bivas/agentkeeper/pkg/audit"
 	"go.uber.org/zap"
 )
+
+// maxLineBytes is the JSONL scanner token limit. Ingest accepts events up to 1 MiB;
+// 2 MiB leaves headroom above bufio's default 64 KiB cap.
+const maxLineBytes = 2 * 1024 * 1024
+
+func newEventLineScanner(r io.Reader) *bufio.Scanner {
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 0, 64*1024), maxLineBytes)
+	return scanner
+}
 
 // YieldFunc is invoked for each matching event during a read scan.
 type YieldFunc func(ev audit.Event, raw []byte) error
@@ -124,7 +136,7 @@ func (r *FileReader) scanFile(ctx context.Context, path string, f Filter, yield 
 		}
 	}()
 
-	scanner := bufio.NewScanner(file)
+	scanner := newEventLineScanner(file)
 	lineNum := 0
 	for scanner.Scan() {
 		if err := ctx.Err(); err != nil {
@@ -157,6 +169,15 @@ func (r *FileReader) scanFile(ctx context.Context, path string, f Filter, yield 
 	}
 
 	if err := scanner.Err(); err != nil {
+		if errors.Is(err, bufio.ErrTooLong) {
+			r.logger.Error("audit.export.line_too_long",
+				zap.String("file", path),
+				zap.Int("line", lineNum+1),
+				zap.Int("max_line_bytes", maxLineBytes),
+				zap.Error(err),
+			)
+			return fmt.Errorf("reading %s: line exceeds %d byte limit: %w", path, maxLineBytes, err)
+		}
 		if strings.Contains(err.Error(), "unexpected EOF") {
 			r.logger.Warn("audit.export.bad_line_skipped",
 				zap.String("file", path),

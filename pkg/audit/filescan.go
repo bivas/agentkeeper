@@ -27,9 +27,10 @@ var auditFilePattern = regexp.MustCompile(`^audit-(\d{8})-\d{4,}\.jsonl$`)
 
 // FileScanQuerier scans append-only JSON Lines audit files.
 type FileScanQuerier struct {
-	dir    string
-	logger *zap.Logger
-	tracer trace.Tracer
+	dir       string
+	maxWindow time.Duration
+	logger    *zap.Logger
+	tracer    trace.Tracer
 
 	queryTotal        metric.Int64Counter
 	queryDuration     metric.Float64Histogram
@@ -40,15 +41,20 @@ type FileScanQuerier struct {
 var _ Querier = (*FileScanQuerier)(nil)
 
 // NewFileScanQuerier returns a Querier that reads audit files from dir.
-func NewFileScanQuerier(dir string, logger *zap.Logger) (*FileScanQuerier, error) {
+// maxWindow is the configured query.max_window cap; values <= 0 fall back to MaxQueryWindow.
+func NewFileScanQuerier(dir string, maxWindow time.Duration, logger *zap.Logger) (*FileScanQuerier, error) {
 	if logger == nil {
 		logger = zap.NewNop()
 	}
+	if maxWindow <= 0 {
+		maxWindow = MaxQueryWindow
+	}
 
 	q := &FileScanQuerier{
-		dir:    dir,
-		logger: logger,
-		tracer: otel.Tracer(tracerName),
+		dir:       dir,
+		maxWindow: maxWindow,
+		logger:    logger,
+		tracer:    otel.Tracer(tracerName),
 	}
 
 	if err := q.initMetrics(); err != nil {
@@ -107,7 +113,7 @@ func (fsq *FileScanQuerier) Query(ctx context.Context, q Query) (EventPage, erro
 		))
 	defer span.End()
 
-	if err := q.Validate(); err != nil {
+	if err := q.Validate(fsq.maxWindow); err != nil {
 		fsq.recordRejected(ctx, mode, err)
 		return EventPage{}, err
 	}
