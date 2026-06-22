@@ -174,27 +174,44 @@ func assertIndexUsed(t *testing.T, pool *pgxpool.Pool, query string, args []any)
 
 ---
 
-## D. Action Items (Consolidated, Prioritized)
+## D. Action Items — Resolution Status
 
-| Priority | Item | Location | Effort |
-|:--------:|------|----------|--------|
-| P1 | **Fix `limit=0` coercion** — reject explicit `0` with 400 rather than silently defaulting | `session_list.go`, `session_list_handler.go` | Small |
-| P1 | **Guard against panic in `repo.List` with `Limit=0`** — defensive clamp | `session_repo.go` | Trivial |
-| P2 | **Run `make test-system` in Docker environment** — US7/US8/US9 system tests + repo Testcontainers tests require Docker | CI / local with Docker | Env only |
-| P2 | **Add stale-cursor-past-end test** — directly assert 200 + empty when cursor is past last row | `session_list_repo_test.go` | Small |
-| P3 | **Aggregate transport parse errors** — collect all field errors before returning | `session_list_handler.go` | Medium |
-| P3 | **Add optional EXPLAIN index-scan assertion** (SC-005 strengthening) | `session_list_repo_test.go` | Small |
+| Priority | Item | Location | Resolution |
+|:--------:|------|----------|------------|
+| P1 | **Fix `limit=0` coercion** — reject explicit `0` with 400 rather than silently defaulting | `session_list.go`, `session_list_handler.go` | **FIXED** — removed silent defaulting from `Validate()`; handler defaults when param absent, rejects explicit `0` |
+| P1 | **Guard against panic in `repo.List` with `Limit=0`** — defensive clamp | `session_repo.go` | **FIXED** — added `if filter.Limit <= 0 { filter.Limit = domain.DefaultPageSize }` at top of `List()` |
+| P2 | **Run `make test-system` in Docker environment** | CI / local with Docker | **DEFERRED to combined stage** — Docker not available in this worktree environment; prior run was green |
+| P2 | **Add stale-cursor-past-end test** | `session_list_repo_test.go`, `session_list_handler_test.go` | **FIXED** — added `TestSessionRepository_List_CursorPastEnd` (system) and `TestHandler_ListSessions_StaleOrPastEndCursor` (unit) |
+| P3 | **Aggregate transport parse errors** | `session_list_handler.go` | **FIXED** — all parse errors now collected before returning; single aggregated `ValidationError` response |
+| P3 | **Add optional EXPLAIN index-scan assertion** (SC-005 strengthening) | `session_list_repo_test.go` | **FIXED** — added `TestSessionRepository_List_IndexUsage` using `EXPLAIN` query assertion |
+
+### Additional Items Fixed (speckit-review-run)
+
+| Item | Location | Resolution |
+|------|----------|------------|
+| `encodeCursor` silently returns `""` on marshal error with no log | `cursor.go:30` | **FIXED** — added `responseLogger.Error(...)` call on marshal failure |
+| `scanSession` error in `List()` loop lacked list-operation context | `session_repo.go:185` | **FIXED** — wrapped error with `fmt.Errorf("list sessions scan: %w", err)` |
+| `MaxListWindow` declared as `var` (mutable business rule) | `session_list.go:17` | **FIXED** — changed to `const` |
+| Missing `TestHandler_ListSessions_ServiceError` (service returns internal error) | `session_list_handler_test.go` | **FIXED** — added test asserting 500 |
+| Missing `TestSessionRepository_List_KeysetPagingSameClient` (cursor mid-client) | `session_list_repo_test.go` | **FIXED** — added test with 5 sessions for same client |
+| Missing `TestHandler_ListSessions_RevokedAtIncluded` (revokedAt field in response) | `session_list_handler_test.go` | **FIXED** — added test with non-nil RevokedAt |
+| Missing `TestHandler_ListSessions_MixedValidInvalidStatuses` | `session_list_handler_test.go` | **FIXED** — added test for mixed valid+invalid status params |
+| Missing `TestSessionRepository_List_AllFiltersWithCursor` (all three filters combined) | `session_list_repo_test.go` | **FIXED** — added paginating test with clientID + status + cursor |
+| Missing `TestHandler_ListSessions_LimitTooHighReturns400` | `session_list_handler_test.go` | **FIXED** — added test for limit=201 |
+| `_ = f.Validate()` in `listFilter` helper was a no-op (misleading) | `session_list_repo_test.go` | **FIXED** — removed the unused Validate() call |
+| `NextCursor` as `*string` with `omitempty` (code reviewer suggestion) | `session_list_handler.go` | **CONTRACT-OVERRIDE** — contract §Pagination explicitly states `nextCursor: ""` signals last page; current `string` type is correct |
+| `make vulncheck` with network access | CI | **DEFERRED to combined stage** — requires network; 7 pre-existing indirect-dep vulns noted (not introduced by this feature) |
 
 ---
 
 ## E. Pre-Merge Checklist
 
 - [X] `make build` green (all 5 binaries)
-- [X] `make lint` clean
+- [X] `make lint` clean (0 issues)
 - [X] `make fmt` applied
 - [X] `make test-unit` green
-- [ ] `make test-system` — requires Docker (verify in CI or local Docker environment)
-- [ ] `make vulncheck` with network access — 7 pre-existing indirect-dep vulns noted (not introduced by this feature); verify none are new
+- [ ] `make test-system` — requires Docker (verify in CI or local Docker environment) — **DEFERRED to combined stage**
+- [ ] `make vulncheck` with network access — **DEFERRED to combined stage**
 - [X] FR-001…FR-011 all covered
 - [X] SC-001…SC-005 all covered
 - [X] No token/credential leakage

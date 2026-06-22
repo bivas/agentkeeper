@@ -14,7 +14,7 @@ const (
 )
 
 // MaxListWindow is the maximum allowed span between Start and End on a list query.
-var MaxListWindow = 7 * 24 * time.Hour
+const MaxListWindow = 7 * 24 * time.Hour
 
 // SessionFilter holds validated query criteria for listing sessions.
 type SessionFilter struct {
@@ -66,9 +66,6 @@ func (f *SessionFilter) Validate() error {
 		}
 	}
 
-	if f.Limit == 0 {
-		f.Limit = DefaultPageSize
-	}
 	if f.Limit < 1 || f.Limit > MaxPageSize {
 		fields = append(fields, FieldError{Field: "limit", Message: "must be between 1 and 200"})
 	}

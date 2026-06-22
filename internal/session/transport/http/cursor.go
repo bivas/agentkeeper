@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 
 	"github.com/bivas/agentkeeper/internal/session/domain"
 )
@@ -28,6 +29,7 @@ func encodeCursor(c *domain.SessionCursor) string {
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
+		responseLogger.Error("failed to encode next-page cursor", zap.Error(err))
 		return ""
 	}
 	return base64.RawURLEncoding.EncodeToString(raw)

@@ -165,6 +165,9 @@ func (r *SessionRepository) SweepExpired(ctx context.Context) ([]uuid.UUID, erro
 
 // List returns a paginated slice of sessions matching the filter.
 func (r *SessionRepository) List(ctx context.Context, filter domain.SessionFilter) (*domain.SessionPage, error) {
+	if filter.Limit <= 0 {
+		filter.Limit = domain.DefaultPageSize
+	}
 	var page *domain.SessionPage
 	err := r.inst.observe(ctx, "SELECT", "sessions", func(ctx context.Context) error {
 		query, args := buildListQuery(filter)
@@ -179,7 +182,7 @@ func (r *SessionRepository) List(ctx context.Context, filter domain.SessionFilte
 		for rows.Next() {
 			s, err := scanSession(rows)
 			if err != nil {
-				return err
+				return fmt.Errorf("list sessions scan: %w", err)
 			}
 			sessions = append(sessions, s)
 		}

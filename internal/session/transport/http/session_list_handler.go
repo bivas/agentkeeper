@@ -30,75 +30,89 @@ func (h *Handler) ListSessions(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 
 	var filter domain.SessionFilter
+	var parseErrs []domain.FieldError
 
 	if startStr := q.Get("start"); startStr != "" {
 		start, err := time.Parse(time.RFC3339, startStr)
 		if err != nil {
-			writeServiceError(w, domain.NewValidationError(domain.FieldError{
+			parseErrs = append(parseErrs, domain.FieldError{
 				Field: "start", Message: "must be a valid RFC 3339 timestamp",
-			}))
-			return
+			})
+		} else {
+			filter.Start = start.UTC()
 		}
-		filter.Start = start.UTC()
 	}
 
 	if endStr := q.Get("end"); endStr != "" {
 		end, err := time.Parse(time.RFC3339, endStr)
 		if err != nil {
-			writeServiceError(w, domain.NewValidationError(domain.FieldError{
+			parseErrs = append(parseErrs, domain.FieldError{
 				Field: "end", Message: "must be a valid RFC 3339 timestamp",
-			}))
-			return
+			})
+		} else {
+			filter.End = end.UTC()
 		}
-		filter.End = end.UTC()
 	}
 
 	if limitStr := q.Get("limit"); limitStr != "" {
 		limit, err := strconv.Atoi(limitStr)
 		if err != nil {
-			writeServiceError(w, domain.NewValidationError(domain.FieldError{
+			parseErrs = append(parseErrs, domain.FieldError{
 				Field: "limit", Message: "must be an integer",
-			}))
-			return
+			})
+		} else {
+			filter.Limit = limit
 		}
-		filter.Limit = limit
+	} else {
+		filter.Limit = domain.DefaultPageSize
 	}
 
 	if cursorStr := q.Get("cursor"); cursorStr != "" {
 		cursor, err := decodeCursor(cursorStr)
 		if err != nil {
-			writeServiceError(w, domain.NewValidationError(domain.FieldError{
+			parseErrs = append(parseErrs, domain.FieldError{
 				Field: "cursor", Message: "is malformed",
-			}))
-			return
+			})
+		} else {
+			filter.Cursor = cursor
 		}
-		filter.Cursor = cursor
 	}
 
 	if clientIDStr := q.Get("client_id"); clientIDStr != "" {
 		clientID, err := uuid.Parse(clientIDStr)
 		if err != nil {
-			writeServiceError(w, domain.NewValidationError(domain.FieldError{
+			parseErrs = append(parseErrs, domain.FieldError{
 				Field: "client_id", Message: "must be a valid UUID",
-			}))
-			return
+			})
+		} else {
+			filter.ClientID = &clientID
 		}
-		filter.ClientID = &clientID
 	}
 
 	if statusParams := q["status"]; len(statusParams) > 0 {
 		statuses := make([]domain.SessionStatus, 0, len(statusParams))
+		statusErrAdded := false
 		for _, s := range statusParams {
 			status := domain.SessionStatus(s)
 			if !domain.IsValidSessionStatus(status) {
-				writeServiceError(w, domain.NewValidationError(domain.FieldError{
-					Field: "status", Message: "must be one of: active, expired, revoked",
-				}))
-				return
+				if !statusErrAdded {
+					parseErrs = append(parseErrs, domain.FieldError{
+						Field: "status", Message: "must be one of: active, expired, revoked",
+					})
+					statusErrAdded = true
+				}
+			} else {
+				statuses = append(statuses, status)
 			}
-			statuses = append(statuses, status)
 		}
-		filter.Statuses = statuses
+		if !statusErrAdded {
+			filter.Statuses = statuses
+		}
+	}
+
+	if len(parseErrs) > 0 {
+		writeServiceError(w, domain.NewValidationError(parseErrs...))
+		return
 	}
 
 	if err := filter.Validate(); err != nil {

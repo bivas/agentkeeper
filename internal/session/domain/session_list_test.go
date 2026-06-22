@@ -135,12 +135,18 @@ func TestSessionFilter_Validate_ValidStatuses(t *testing.T) {
 	assert.NoError(t, f.Validate())
 }
 
-func TestSessionFilter_Validate_LimitZeroDefaults(t *testing.T) {
+func TestSessionFilter_Validate_LimitZeroRejected(t *testing.T) {
 	f := validSessionFilter()
 	f.Limit = 0
 
-	require.NoError(t, f.Validate())
-	assert.Equal(t, DefaultPageSize, f.Limit)
+	err := f.Validate()
+	require.Error(t, err)
+
+	var ve *ValidationError
+	require.ErrorAs(t, err, &ve)
+	require.Len(t, ve.Fields, 1)
+	assert.Equal(t, "limit", ve.Fields[0].Field)
+	assert.Equal(t, "must be between 1 and 200", ve.Fields[0].Message)
 }
 
 func TestSessionFilter_Validate_LimitTooHigh(t *testing.T) {

@@ -60,14 +60,12 @@ func assertClientGroupedNewestFirst(t *testing.T, sessions []*domain.Session) {
 }
 
 func listFilter(start, end time.Time, limit int, cursor *domain.SessionCursor) domain.SessionFilter {
-	f := domain.SessionFilter{
+	return domain.SessionFilter{
 		Start:  start,
 		End:    end,
 		Limit:  limit,
 		Cursor: cursor,
 	}
-	_ = f.Validate()
-	return f
 }
 
 func TestSessionRepository_List_WindowBound(t *testing.T) {
@@ -346,6 +344,154 @@ func TestSessionRepository_List_CombinedClientStatusWindow(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, page.Sessions, 1)
 	assert.Equal(t, sMatch.ID, page.Sessions[0].ID)
+}
+
+func TestSessionRepository_List_KeysetPagingSameClient(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newSessionRepo(t, pool)
+	ctx := context.Background()
+
+	windowStart := time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC)
+	windowEnd := time.Date(2026, 6, 17, 0, 0, 0, 0, time.UTC)
+	limit := 2
+	clientID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
+
+	for i := 0; i < 5; i++ {
+		insertSessionWithCreatedAt(t, repo, clientID, domain.SessionStatusActive, windowStart.Add(time.Duration(i)*time.Hour))
+	}
+
+	seen := make(map[uuid.UUID]int)
+	var cursor *domain.SessionCursor
+	for pageNum := 0; pageNum < 10; pageNum++ {
+		page, err := repo.List(ctx, listFilter(windowStart, windowEnd, limit, cursor))
+		require.NoError(t, err)
+		require.LessOrEqual(t, len(page.Sessions), limit)
+
+		for _, s := range page.Sessions {
+			seen[s.ID]++
+		}
+		if page.NextCursor == nil {
+			break
+		}
+		cursor = page.NextCursor
+	}
+
+	assert.Len(t, seen, 5, "all 5 sessions should appear across pages")
+	for id, count := range seen {
+		assert.Equal(t, 1, count, "session %s should appear exactly once", id)
+	}
+}
+
+func TestSessionRepository_List_AllFiltersWithCursor(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newSessionRepo(t, pool)
+	ctx := context.Background()
+
+	windowStart := time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC)
+	windowEnd := time.Date(2026, 6, 17, 0, 0, 0, 0, time.UTC)
+	limit := 2
+	clientA := uuid.MustParse("00000000-0000-0000-0000-000000000001")
+	clientB := uuid.MustParse("00000000-0000-0000-0000-000000000002")
+
+	for i := 0; i < 5; i++ {
+		insertSessionWithCreatedAt(t, repo, clientA, domain.SessionStatusActive, windowStart.Add(time.Duration(i)*time.Hour))
+	}
+	for i := 0; i < 3; i++ {
+		insertSessionWithCreatedAt(t, repo, clientB, domain.SessionStatusActive, windowStart.Add(time.Duration(i)*time.Hour))
+	}
+	insertSessionWithCreatedAt(t, repo, clientA, domain.SessionStatusRevoked, windowStart.Add(6*time.Hour))
+
+	seen := make(map[uuid.UUID]int)
+	var cursor *domain.SessionCursor
+	for pageNum := 0; pageNum < 10; pageNum++ {
+		filter := listFilter(windowStart, windowEnd, limit, cursor)
+		filter.ClientID = &clientA
+		filter.Statuses = []domain.SessionStatus{domain.SessionStatusActive}
+
+		page, err := repo.List(ctx, filter)
+		require.NoError(t, err)
+		require.LessOrEqual(t, len(page.Sessions), limit)
+
+		for _, s := range page.Sessions {
+			assert.Equal(t, clientA, s.ClientID)
+			assert.Equal(t, domain.SessionStatusActive, s.Status)
+			seen[s.ID]++
+		}
+		if page.NextCursor == nil {
+			break
+		}
+		cursor = page.NextCursor
+	}
+
+	assert.Len(t, seen, 5, "all 5 active sessions for clientA should appear exactly once")
+	for id, count := range seen {
+		assert.Equal(t, 1, count, "session %s appeared %d times", id, count)
+	}
+}
+
+func TestSessionRepository_List_CursorPastEnd(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newSessionRepo(t, pool)
+	ctx := context.Background()
+
+	windowStart := time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC)
+	windowEnd := time.Date(2026, 6, 17, 0, 0, 0, 0, time.UTC)
+	limit := 10
+	clientID := uuid.New()
+
+	s := insertSessionWithCreatedAt(t, repo, clientID, domain.SessionStatusActive, windowStart.Add(time.Hour))
+
+	firstPage, err := repo.List(ctx, listFilter(windowStart, windowEnd, limit, nil))
+	require.NoError(t, err)
+	require.Len(t, firstPage.Sessions, 1)
+	require.Nil(t, firstPage.NextCursor)
+
+	pastEndCursor := &domain.SessionCursor{
+		ClientID:  s.ClientID,
+		CreatedAt: s.CreatedAt,
+		ID:        s.ID,
+	}
+
+	nextPage, err := repo.List(ctx, listFilter(windowStart, windowEnd, limit, pastEndCursor))
+	require.NoError(t, err)
+	assert.Empty(t, nextPage.Sessions)
+	assert.Nil(t, nextPage.NextCursor)
+}
+
+func TestSessionRepository_List_IndexUsage(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newSessionRepo(t, pool)
+	ctx := context.Background()
+
+	windowStart := time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC)
+	windowEnd := time.Date(2026, 6, 17, 0, 0, 0, 0, time.UTC)
+
+	for i := 0; i < 20; i++ {
+		clientID := uuid.MustParse(fmt.Sprintf("00000000-0000-0000-0000-%012d", i))
+		insertSessionWithCreatedAt(t, repo, clientID, domain.SessionStatusActive, windowStart.Add(time.Duration(i)*time.Hour))
+	}
+
+	filter := listFilter(windowStart, windowEnd, 10, nil)
+	query, args := sessionpg.BuildListQueryForTest(filter)
+
+	rows, err := pool.Query(ctx, "EXPLAIN "+query, args...)
+	require.NoError(t, err)
+	defer rows.Close()
+
+	var plan strings.Builder
+	for rows.Next() {
+		var line string
+		require.NoError(t, rows.Scan(&line))
+		plan.WriteString(line)
+		plan.WriteString("\n")
+	}
+	require.NoError(t, rows.Err())
+
+	planStr := plan.String()
+	assert.Contains(t, planStr, "idx_sessions_client_created",
+		"query plan should use idx_sessions_client_created index; plan:\n%s", planStr)
+	assert.NotContains(t, planStr, "Seq Scan",
+		"query plan should not contain a sequential scan; plan:\n%s", planStr)
 }
 
 func TestSessionRepository_List_BoundedPerPageCost(t *testing.T) {
