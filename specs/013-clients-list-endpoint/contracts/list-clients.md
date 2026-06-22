@@ -101,7 +101,7 @@ type ListClientsQuery struct {
     NameQuery string         // empty ⇒ no name filter
     PageSize  int            // validated 1..200 by transport
     Cursor    *ClientCursor  // non-nil ⇒ keyset mode
-    Offset    int            // used only when Cursor == nil
+    Offset    *int           // used only when Cursor == nil; nil ⇒ offset 0 (no offset)
 }
 
 type ClientCursor struct {

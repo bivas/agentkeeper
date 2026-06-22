@@ -50,7 +50,7 @@ ListClientsQuery {
   NameQuery string          // empty ⇒ no name constraint; substring match otherwise
   PageSize  int             // already validated & capped to 1..200 by the transport layer
   Cursor    *ClientCursor   // non-nil ⇒ keyset mode
-  Offset    int             // used only when Cursor == nil (offset mode); >= 0
+  Offset    *int            // used only when Cursor == nil (offset mode); nil ⇒ 0
 }
 ```
 
