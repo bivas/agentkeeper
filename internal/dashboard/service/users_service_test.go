@@ -87,26 +87,26 @@ func (m *mockClientAdminPort) RevokePathRule(ctx context.Context, clientID, rule
 }
 
 type mockSessionManagerPort struct {
-	listAPIKeysFn           func(ctx context.Context, clientID string) ([]domain.ApiKeySummary, error)
-	createAPIKeyFn          func(ctx context.Context, clientID string, expiresAt *string) (domain.ApiKeyCreated, error)
-	revokeAPIKeyFn          func(ctx context.Context, keyID string) error
-	createCredentialFn      func(ctx context.Context, clientID string) (domain.CredentialCreated, error)
-	countActiveSessionsFn   func(ctx context.Context, clientID string) (int, bool, error)
-	revokeClientSessionsFn  func(ctx context.Context, clientID string) (domain.SessionsRevoked, error)
+	listAPIKeysFn          func(ctx context.Context, clientID string) ([]domain.APIKeySummary, error)
+	createAPIKeyFn         func(ctx context.Context, clientID string, expiresAt *string) (domain.APIKeyCreated, error)
+	revokeAPIKeyFn         func(ctx context.Context, keyID string) error
+	createCredentialFn     func(ctx context.Context, clientID string) (domain.CredentialCreated, error)
+	countActiveSessionsFn  func(ctx context.Context, clientID string) (int, bool, error)
+	revokeClientSessionsFn func(ctx context.Context, clientID string) (domain.SessionsRevoked, error)
 }
 
-func (m *mockSessionManagerPort) ListAPIKeys(ctx context.Context, clientID string) ([]domain.ApiKeySummary, error) {
+func (m *mockSessionManagerPort) ListAPIKeys(ctx context.Context, clientID string) ([]domain.APIKeySummary, error) {
 	if m.listAPIKeysFn != nil {
 		return m.listAPIKeysFn(ctx, clientID)
 	}
 	return nil, nil
 }
 
-func (m *mockSessionManagerPort) CreateAPIKey(ctx context.Context, clientID string, expiresAt *string) (domain.ApiKeyCreated, error) {
+func (m *mockSessionManagerPort) CreateAPIKey(ctx context.Context, clientID string, expiresAt *string) (domain.APIKeyCreated, error) {
 	if m.createAPIKeyFn != nil {
 		return m.createAPIKeyFn(ctx, clientID, expiresAt)
 	}
-	return domain.ApiKeyCreated{}, nil
+	return domain.APIKeyCreated{}, nil
 }
 
 func (m *mockSessionManagerPort) RevokeAPIKey(ctx context.Context, keyID string) error {
@@ -166,7 +166,7 @@ func TestListClients_ProjectsSummaryFields(t *testing.T) {
 	}
 	auditRec := &recordingAuditEmitter{}
 
-	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{})
+	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{}, nil)
 	page, err := svc.ListClients(context.Background(), domain.ListClientsQuery{
 		PageSize: 25,
 		Statuses: []string{"active"},
@@ -189,7 +189,7 @@ func TestListClients_DoesNotEmitAudit(t *testing.T) {
 	}
 	auditRec := &recordingAuditEmitter{}
 
-	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{})
+	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{}, nil)
 	_, err := svc.ListClients(context.Background(), domain.ListClientsQuery{PageSize: 50})
 	require.NoError(t, err)
 	assert.Empty(t, auditRec.events, "read operations must not emit audit events")
@@ -218,9 +218,9 @@ func TestGetClientDetail_AllFivePartsSuccess(t *testing.T) {
 		},
 	}
 	session := &mockSessionManagerPort{
-		listAPIKeysFn: func(_ context.Context, clientID string) ([]domain.ApiKeySummary, error) {
+		listAPIKeysFn: func(_ context.Context, clientID string) ([]domain.APIKeySummary, error) {
 			assert.Equal(t, testDetailClientID, clientID)
-			return []domain.ApiKeySummary{{
+			return []domain.APIKeySummary{{
 				ID: testDetailClientID, ClientID: testDetailClientID, KeyPrefix: "ak_live_abc",
 				Status: "active", CreatedAt: "2026-06-22T10:00:00Z",
 			}}, nil
@@ -232,13 +232,13 @@ func TestGetClientDetail_AllFivePartsSuccess(t *testing.T) {
 	}
 	auditRec := &recordingAuditEmitter{}
 
-	svc := NewUsersService(admin, session, auditRec, UsersServiceConfig{})
+	svc := NewUsersService(admin, session, auditRec, UsersServiceConfig{}, nil)
 	detail, err := svc.GetClientDetail(context.Background(), testDetailClientID)
 	require.NoError(t, err)
 	assert.Equal(t, "acme", detail.Client.DisplayName)
 	require.Len(t, detail.Roles, 1)
 	require.Len(t, detail.PathRules, 1)
-	require.Len(t, detail.ApiKeys, 1)
+	require.Len(t, detail.APIKeys, 1)
 	assert.Equal(t, 3, detail.ActiveSessionCount)
 	assert.False(t, detail.ActiveSessionCountCapped)
 	assert.Empty(t, auditRec.events)
@@ -258,8 +258,8 @@ func TestGetClientDetail_EmptyCollectionsAndZeroSessions(t *testing.T) {
 		},
 	}
 	session := &mockSessionManagerPort{
-		listAPIKeysFn: func(_ context.Context, _ string) ([]domain.ApiKeySummary, error) {
-			return []domain.ApiKeySummary{}, nil
+		listAPIKeysFn: func(_ context.Context, _ string) ([]domain.APIKeySummary, error) {
+			return []domain.APIKeySummary{}, nil
 		},
 		countActiveSessionsFn: func(_ context.Context, _ string) (int, bool, error) {
 			return 0, false, nil
@@ -267,12 +267,12 @@ func TestGetClientDetail_EmptyCollectionsAndZeroSessions(t *testing.T) {
 	}
 	auditRec := &recordingAuditEmitter{}
 
-	svc := NewUsersService(admin, session, auditRec, UsersServiceConfig{})
+	svc := NewUsersService(admin, session, auditRec, UsersServiceConfig{}, nil)
 	detail, err := svc.GetClientDetail(context.Background(), testDetailClientID)
 	require.NoError(t, err)
 	assert.Empty(t, detail.Roles)
 	assert.Empty(t, detail.PathRules)
-	assert.Empty(t, detail.ApiKeys)
+	assert.Empty(t, detail.APIKeys)
 	assert.Equal(t, 0, detail.ActiveSessionCount)
 	assert.False(t, detail.ActiveSessionCountCapped)
 	assert.Empty(t, auditRec.events)
@@ -297,7 +297,7 @@ func TestGetClientDetail_FailClosedOnSubFetchError(t *testing.T) {
 			name:  "api keys error",
 			admin: &mockClientAdminPort{},
 			session: &mockSessionManagerPort{
-				listAPIKeysFn: func(_ context.Context, _ string) ([]domain.ApiKeySummary, error) {
+				listAPIKeysFn: func(_ context.Context, _ string) ([]domain.APIKeySummary, error) {
 					return nil, upstream.ErrUpstreamUnavailable
 				},
 			},
@@ -315,7 +315,7 @@ func TestGetClientDetail_FailClosedOnSubFetchError(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			svc := NewUsersService(tc.admin, tc.session, &recordingAuditEmitter{}, UsersServiceConfig{})
+			svc := NewUsersService(tc.admin, tc.session, &recordingAuditEmitter{}, UsersServiceConfig{}, nil)
 			_, err := svc.GetClientDetail(context.Background(), testDetailClientID)
 			require.Error(t, err)
 		})
@@ -330,7 +330,7 @@ func TestGetClientDetail_PropagatesActiveSessionCountCapped(t *testing.T) {
 		},
 	}
 
-	svc := NewUsersService(admin, session, &recordingAuditEmitter{}, UsersServiceConfig{})
+	svc := NewUsersService(admin, session, &recordingAuditEmitter{}, UsersServiceConfig{}, nil)
 	detail, err := svc.GetClientDetail(context.Background(), testDetailClientID)
 	require.NoError(t, err)
 	assert.Equal(t, 42, detail.ActiveSessionCount)
@@ -339,7 +339,7 @@ func TestGetClientDetail_PropagatesActiveSessionCountCapped(t *testing.T) {
 
 func TestGetClientDetail_DoesNotEmitAudit(t *testing.T) {
 	auditRec := &recordingAuditEmitter{}
-	svc := NewUsersService(&mockClientAdminPort{}, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{})
+	svc := NewUsersService(&mockClientAdminPort{}, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{}, nil)
 	_, err := svc.GetClientDetail(context.Background(), testDetailClientID)
 	require.NoError(t, err)
 	assert.Empty(t, auditRec.events)
@@ -378,7 +378,7 @@ func TestCreateClient_EmitsPairedAuditOnSuccess(t *testing.T) {
 	defer span.End()
 	traceID := span.SpanContext().TraceID().String()
 
-	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{})
+	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{}, nil)
 	created, err := svc.CreateClient(ctx, displayName, map[string]string{"team": "payments"})
 	require.NoError(t, err)
 	assert.Equal(t, clientID, created.ID)
@@ -405,7 +405,7 @@ func TestCreateClient_FailureStillAuditsError(t *testing.T) {
 	auditRec := &recordingAuditEmitter{}
 	ctx := operator.WithIdentity(context.Background(), operator.Identity{Name: "Alice Operator"})
 
-	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{})
+	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{}, nil)
 	_, err := svc.CreateClient(ctx, "acme", nil)
 	require.Error(t, err)
 	require.Len(t, auditRec.events, 1)
@@ -434,7 +434,7 @@ func TestDeleteClient_EmitsPairedAuditOnSuccess(t *testing.T) {
 	defer span.End()
 	traceID := span.SpanContext().TraceID().String()
 
-	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{})
+	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{}, nil)
 	require.NoError(t, svc.DeleteClient(ctx, clientID))
 	require.Len(t, auditRec.events, 1)
 	evt := auditRec.events[0]
@@ -454,7 +454,7 @@ func TestDeleteClient_DeniedStillAudits(t *testing.T) {
 	}
 	auditRec := &recordingAuditEmitter{}
 
-	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{})
+	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{}, nil)
 	err := svc.DeleteClient(context.Background(), testDetailClientID)
 	require.Error(t, err)
 	require.Len(t, auditRec.events, 1)
@@ -469,7 +469,7 @@ func TestDeleteClient_NotFoundStillAuditsError(t *testing.T) {
 	}
 	auditRec := &recordingAuditEmitter{}
 
-	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{})
+	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{}, nil)
 	err := svc.DeleteClient(context.Background(), testDetailClientID)
 	require.Error(t, err)
 	require.Len(t, auditRec.events, 1)
@@ -504,7 +504,7 @@ func TestAssignRole_EmitsPairedAuditOnSuccess(t *testing.T) {
 	defer span.End()
 	traceID := span.SpanContext().TraceID().String()
 
-	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{})
+	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{}, nil)
 	assignment, err := svc.AssignRole(ctx, clientID, roleID)
 	require.NoError(t, err)
 	assert.Equal(t, roleID, assignment.RoleID)
@@ -532,7 +532,7 @@ func TestRevokeRole_EmitsPairedAuditOnSuccess(t *testing.T) {
 	}
 	auditRec := &recordingAuditEmitter{}
 
-	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{})
+	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{}, nil)
 	require.NoError(t, svc.RevokeRole(context.Background(), clientID, roleID))
 	require.Len(t, auditRec.events, 1)
 	evt := auditRec.events[0]
@@ -562,7 +562,7 @@ func TestGrantPathRule_EmitsPairedAuditOnSuccess(t *testing.T) {
 	auditRec := &recordingAuditEmitter{}
 	ctx := operator.WithIdentity(context.Background(), operator.Identity{Name: "Bob Operator"})
 
-	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{})
+	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{}, nil)
 	created, err := svc.GrantPathRule(ctx, clientID, pattern)
 	require.NoError(t, err)
 	assert.Equal(t, ruleID, created.ID)
@@ -589,7 +589,7 @@ func TestRevokePathRule_EmitsPairedAuditOnSuccess(t *testing.T) {
 	}
 	auditRec := &recordingAuditEmitter{}
 
-	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{})
+	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{}, nil)
 	require.NoError(t, svc.RevokePathRule(context.Background(), clientID, ruleID))
 	require.Len(t, auditRec.events, 1)
 	evt := auditRec.events[0]
@@ -607,7 +607,7 @@ func TestAssignRole_FailureStillAuditsError(t *testing.T) {
 	}
 	auditRec := &recordingAuditEmitter{}
 
-	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{})
+	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{}, nil)
 	_, err := svc.AssignRole(context.Background(), testDetailClientID, "22222222-2222-2222-2222-222222222222")
 	require.Error(t, err)
 	require.Len(t, auditRec.events, 1)
@@ -632,9 +632,9 @@ func assertEventNeverContainsSecret(t *testing.T, evt audit.Event, secret string
 
 func TestCreateAPIKey_EmitsRedactedAuditOnSuccess(t *testing.T) {
 	session := &mockSessionManagerPort{
-		createAPIKeyFn: func(_ context.Context, clientID string, _ *string) (domain.ApiKeyCreated, error) {
+		createAPIKeyFn: func(_ context.Context, clientID string, _ *string) (domain.APIKeyCreated, error) {
 			assert.Equal(t, testDetailClientID, clientID)
-			return domain.ApiKeyCreated{
+			return domain.APIKeyCreated{
 				ID: testSecretKeyID, ClientID: clientID, Key: testSecretRawKey,
 				KeyPrefix: testSecretKeyPrefix, Status: "active", CreatedAt: "2026-06-22T10:00:00Z",
 			}, nil
@@ -642,7 +642,7 @@ func TestCreateAPIKey_EmitsRedactedAuditOnSuccess(t *testing.T) {
 	}
 	auditRec := &recordingAuditEmitter{}
 
-	svc := NewUsersService(&mockClientAdminPort{}, session, auditRec, UsersServiceConfig{})
+	svc := NewUsersService(&mockClientAdminPort{}, session, auditRec, UsersServiceConfig{}, nil)
 	created, err := svc.CreateAPIKey(context.Background(), testDetailClientID, nil)
 	require.NoError(t, err)
 	assert.Equal(t, testSecretRawKey, created.Key)
@@ -669,7 +669,7 @@ func TestRevokeAPIKey_EmitsPairedAuditOnSuccess(t *testing.T) {
 	}
 	auditRec := &recordingAuditEmitter{}
 
-	svc := NewUsersService(&mockClientAdminPort{}, session, auditRec, UsersServiceConfig{})
+	svc := NewUsersService(&mockClientAdminPort{}, session, auditRec, UsersServiceConfig{}, nil)
 	require.NoError(t, svc.RevokeAPIKey(context.Background(), testSecretKeyID))
 	require.Len(t, auditRec.events, 1)
 
@@ -693,7 +693,7 @@ func TestCreateCredential_EmitsRedactedAuditOnSuccess(t *testing.T) {
 	}
 	auditRec := &recordingAuditEmitter{}
 
-	svc := NewUsersService(&mockClientAdminPort{}, session, auditRec, UsersServiceConfig{})
+	svc := NewUsersService(&mockClientAdminPort{}, session, auditRec, UsersServiceConfig{}, nil)
 	created, err := svc.CreateCredential(context.Background(), testDetailClientID)
 	require.NoError(t, err)
 	assert.Equal(t, testSecretRawCred, created.Secret)
@@ -712,13 +712,13 @@ func TestCreateCredential_EmitsRedactedAuditOnSuccess(t *testing.T) {
 
 func TestCreateAPIKey_FailureStillAuditsWithoutSecret(t *testing.T) {
 	session := &mockSessionManagerPort{
-		createAPIKeyFn: func(_ context.Context, _ string, _ *string) (domain.ApiKeyCreated, error) {
-			return domain.ApiKeyCreated{}, upstream.ErrUpstreamUnavailable
+		createAPIKeyFn: func(_ context.Context, _ string, _ *string) (domain.APIKeyCreated, error) {
+			return domain.APIKeyCreated{}, upstream.ErrUpstreamUnavailable
 		},
 	}
 	auditRec := &recordingAuditEmitter{}
 
-	svc := NewUsersService(&mockClientAdminPort{}, session, auditRec, UsersServiceConfig{})
+	svc := NewUsersService(&mockClientAdminPort{}, session, auditRec, UsersServiceConfig{}, nil)
 	_, err := svc.CreateAPIKey(context.Background(), testDetailClientID, nil)
 	require.Error(t, err)
 	require.Len(t, auditRec.events, 1)
@@ -737,7 +737,7 @@ func TestRevokeAllSessions_EmitsPairedAuditOnSuccess(t *testing.T) {
 	}
 	auditRec := &recordingAuditEmitter{}
 
-	svc := NewUsersService(&mockClientAdminPort{}, session, auditRec, UsersServiceConfig{})
+	svc := NewUsersService(&mockClientAdminPort{}, session, auditRec, UsersServiceConfig{}, nil)
 	result, err := svc.RevokeAllSessions(context.Background(), testDetailClientID)
 	require.NoError(t, err)
 	assert.Equal(t, revokedCount, result.RevokedCount)
@@ -759,7 +759,7 @@ func TestRevokeAllSessions_ZeroCountStillAudits(t *testing.T) {
 	}
 	auditRec := &recordingAuditEmitter{}
 
-	svc := NewUsersService(&mockClientAdminPort{}, session, auditRec, UsersServiceConfig{})
+	svc := NewUsersService(&mockClientAdminPort{}, session, auditRec, UsersServiceConfig{}, nil)
 	result, err := svc.RevokeAllSessions(context.Background(), testDetailClientID)
 	require.NoError(t, err)
 	assert.Equal(t, 0, result.RevokedCount)
@@ -779,7 +779,7 @@ func TestRevokeAllSessions_FailureStillAudits(t *testing.T) {
 	}
 	auditRec := &recordingAuditEmitter{}
 
-	svc := NewUsersService(&mockClientAdminPort{}, session, auditRec, UsersServiceConfig{})
+	svc := NewUsersService(&mockClientAdminPort{}, session, auditRec, UsersServiceConfig{}, nil)
 	_, err := svc.RevokeAllSessions(context.Background(), testDetailClientID)
 	require.Error(t, err)
 	require.Len(t, auditRec.events, 1)

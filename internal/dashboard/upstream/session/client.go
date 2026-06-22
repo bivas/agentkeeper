@@ -131,7 +131,7 @@ type createCredentialWireResponse struct {
 }
 
 // ListAPIKeys fetches non-secret API key summaries for a client.
-func (c *Client) ListAPIKeys(ctx context.Context, clientID string) ([]domain.ApiKeySummary, error) {
+func (c *Client) ListAPIKeys(ctx context.Context, clientID string) ([]domain.APIKeySummary, error) {
 	start := time.Now()
 	defer func() {
 		if c.callDuration != nil {
@@ -181,9 +181,9 @@ func (c *Client) ListAPIKeys(ctx context.Context, clientID string) ([]domain.Api
 		return nil, fmt.Errorf("%w: decode response: %w", upstream.ErrUpstreamRejected, err)
 	}
 
-	keys := make([]domain.ApiKeySummary, len(wire.Keys))
+	keys := make([]domain.APIKeySummary, len(wire.Keys))
 	for i, k := range wire.Keys {
-		keys[i] = domain.ApiKeySummary{
+		keys[i] = domain.APIKeySummary{
 			ID:              k.ID,
 			ClientID:        k.ClientID,
 			KeyPrefix:       k.KeyPrefix,
@@ -334,7 +334,7 @@ func (c *Client) listActiveSessionsPage(
 
 // CreateAPIKey mints an API key via session-manager POST /v1/api-keys.
 // The raw key is returned to the caller and must never be logged or traced.
-func (c *Client) CreateAPIKey(ctx context.Context, clientID string, expiresAt *string) (domain.ApiKeyCreated, error) {
+func (c *Client) CreateAPIKey(ctx context.Context, clientID string, expiresAt *string) (domain.APIKeyCreated, error) {
 	start := time.Now()
 	defer func() {
 		if c.callDuration != nil {
@@ -353,7 +353,7 @@ func (c *Client) CreateAPIKey(ctx context.Context, clientID string, expiresAt *s
 	if err != nil {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, "marshal request failed")
-		return domain.ApiKeyCreated{}, fmt.Errorf("%w: %w", upstream.ErrUpstreamRejected, err)
+		return domain.APIKeyCreated{}, fmt.Errorf("%w: %w", upstream.ErrUpstreamRejected, err)
 	}
 
 	reqURL := fmt.Sprintf("%s/v1/api-keys", c.baseURL)
@@ -361,7 +361,7 @@ func (c *Client) CreateAPIKey(ctx context.Context, clientID string, expiresAt *s
 	if err != nil {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, "build request failed")
-		return domain.ApiKeyCreated{}, fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
+		return domain.APIKeyCreated{}, fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 
@@ -373,7 +373,7 @@ func (c *Client) CreateAPIKey(ctx context.Context, clientID string, expiresAt *s
 		span.RecordError(err)
 		span.SetStatus(codes.Error, "session-manager call failed")
 		c.logger.Error("dashboard.session_manager.create_api_key.unavailable", zap.Error(err))
-		return domain.ApiKeyCreated{}, fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
+		return domain.APIKeyCreated{}, fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -382,7 +382,7 @@ func (c *Client) CreateAPIKey(ctx context.Context, clientID string, expiresAt *s
 		c.logger.Error("dashboard.session_manager.create_api_key.failed",
 			zap.Int("status_code", resp.StatusCode),
 		)
-		return domain.ApiKeyCreated{}, classifyHTTPStatus(resp.StatusCode)
+		return domain.APIKeyCreated{}, classifyHTTPStatus(resp.StatusCode)
 	}
 
 	const maxResponseBytes = 1 << 20
@@ -390,10 +390,10 @@ func (c *Client) CreateAPIKey(ctx context.Context, clientID string, expiresAt *s
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&wire); err != nil {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, "decode response failed")
-		return domain.ApiKeyCreated{}, fmt.Errorf("%w: decode response: %w", upstream.ErrUpstreamRejected, err)
+		return domain.APIKeyCreated{}, fmt.Errorf("%w: decode response: %w", upstream.ErrUpstreamRejected, err)
 	}
 
-	return domain.ApiKeyCreated{
+	return domain.APIKeyCreated{
 		ID:        wire.ID,
 		ClientID:  wire.ClientID,
 		Key:       wire.Key,

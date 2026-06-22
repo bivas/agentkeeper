@@ -34,7 +34,7 @@ type UsersService interface {
 	RevokeRole(ctx context.Context, clientID, roleID string) error
 	GrantPathRule(ctx context.Context, clientID, pattern string) (domain.PathRuleCreated, error)
 	RevokePathRule(ctx context.Context, clientID, ruleID string) error
-	CreateAPIKey(ctx context.Context, clientID string, expiresAt *string) (domain.ApiKeyCreated, error)
+	CreateAPIKey(ctx context.Context, clientID string, expiresAt *string) (domain.APIKeyCreated, error)
 	RevokeAPIKey(ctx context.Context, keyID string) error
 	CreateCredential(ctx context.Context, clientID string) (domain.CredentialCreated, error)
 	RevokeAllSessions(ctx context.Context, clientID string) (domain.SessionsRevoked, error)
@@ -154,8 +154,8 @@ func (h *UsersHandler) GetClientDetail(w http.ResponseWriter, r *http.Request) {
 	if detail.PathRules == nil {
 		detail.PathRules = []domain.PathRule{}
 	}
-	if detail.ApiKeys == nil {
-		detail.ApiKeys = []domain.ApiKeySummary{}
+	if detail.APIKeys == nil {
+		detail.APIKeys = []domain.APIKeySummary{}
 	}
 
 	writeJSON(w, http.StatusOK, detail)

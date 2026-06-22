@@ -28,6 +28,14 @@ data:
       client_admin:
         base_url: http://client-admin:8081
         timeout: 5s
+      session_manager:
+        base_url: http://session-manager:8083
+        timeout: 5s
+
+    bff:
+      active_session_count_lookback: 720h
+      active_session_count_window: 168h
+      active_session_count_max_pages: 20
 
     log:
       level: info

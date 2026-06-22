@@ -28,11 +28,11 @@ import (
 // bffUsersTestEnv holds a full Users-slice system-test stack:
 // Postgres-backed client-admin + session-manager (with API keys) + dashboard-api.
 type bffUsersTestEnv struct {
-	adminURL   string
-	sessionURL string
-	bffURL     string
-	auditDir   string
-	adminPool  *pgxpool.Pool
+	adminURL    string
+	sessionURL  string
+	bffURL      string
+	auditDir    string
+	adminPool   *pgxpool.Pool
 	sessionPool *pgxpool.Pool
 }
 
@@ -119,6 +119,7 @@ func setupBFFUsersRouter(t *testing.T, adminBaseURL, sessionURL, auditDir string
 			ActiveSessionCountWindow:   168 * time.Hour,
 			ActiveSessionCountMaxPages: 20,
 		},
+		metricNoop.Meter{},
 	)
 
 	return dashboardhttp.NewRouter(dashboardhttp.RouterDeps{

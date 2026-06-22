@@ -20,8 +20,8 @@ type ClientAdminPort interface {
 
 // SessionManagerPort fans out to session-manager for Users slice operations.
 type SessionManagerPort interface {
-	ListAPIKeys(ctx context.Context, clientID string) ([]ApiKeySummary, error)
-	CreateAPIKey(ctx context.Context, clientID string, expiresAt *string) (ApiKeyCreated, error)
+	ListAPIKeys(ctx context.Context, clientID string) ([]APIKeySummary, error)
+	CreateAPIKey(ctx context.Context, clientID string, expiresAt *string) (APIKeyCreated, error)
 	RevokeAPIKey(ctx context.Context, keyID string) error
 	CreateCredential(ctx context.Context, clientID string) (CredentialCreated, error)
 	CountActiveSessions(ctx context.Context, clientID string) (count int, capped bool, err error)

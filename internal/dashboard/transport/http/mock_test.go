@@ -16,7 +16,7 @@ type mockUsersService struct {
 	revokeRoleFn        func(ctx context.Context, clientID, roleID string) error
 	grantPathRuleFn     func(ctx context.Context, clientID, pattern string) (domain.PathRuleCreated, error)
 	revokePathRuleFn    func(ctx context.Context, clientID, ruleID string) error
-	createAPIKeyFn      func(ctx context.Context, clientID string, expiresAt *string) (domain.ApiKeyCreated, error)
+	createAPIKeyFn      func(ctx context.Context, clientID string, expiresAt *string) (domain.APIKeyCreated, error)
 	revokeAPIKeyFn      func(ctx context.Context, keyID string) error
 	createCredentialFn  func(ctx context.Context, clientID string) (domain.CredentialCreated, error)
 	revokeAllSessionsFn func(ctx context.Context, clientID string) (domain.SessionsRevoked, error)
@@ -78,11 +78,11 @@ func (m *mockUsersService) RevokePathRule(ctx context.Context, clientID, ruleID 
 	return nil
 }
 
-func (m *mockUsersService) CreateAPIKey(ctx context.Context, clientID string, expiresAt *string) (domain.ApiKeyCreated, error) {
+func (m *mockUsersService) CreateAPIKey(ctx context.Context, clientID string, expiresAt *string) (domain.APIKeyCreated, error) {
 	if m.createAPIKeyFn != nil {
 		return m.createAPIKeyFn(ctx, clientID, expiresAt)
 	}
-	return domain.ApiKeyCreated{}, nil
+	return domain.APIKeyCreated{}, nil
 }
 
 func (m *mockUsersService) RevokeAPIKey(ctx context.Context, keyID string) error {

@@ -134,6 +134,7 @@ func runServer(configPath string) error {
 			ActiveSessionCountWindow:   cfg.BFF.ActiveSessionCountWindow,
 			ActiveSessionCountMaxPages: cfg.BFF.ActiveSessionCountMaxPages,
 		},
+		otelResult.Meter,
 	)
 
 	router := dashboardhttp.NewRouter(dashboardhttp.RouterDeps{

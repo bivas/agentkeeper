@@ -142,7 +142,7 @@ func TestUsersHandler_GetClientDetail_Success(t *testing.T) {
 				},
 				Roles:                    []domain.RoleRef{{ID: "role-1", Name: "admin", CreatedAt: "2026-06-01T10:00:00Z"}},
 				PathRules:                []domain.PathRule{},
-				ApiKeys:                  []domain.ApiKeySummary{},
+				APIKeys:                  []domain.APIKeySummary{},
 				ActiveSessionCount:       2,
 				ActiveSessionCountCapped: false,
 			}, nil
@@ -529,18 +529,18 @@ func TestUsersHandler_RevokePathRule_Success(t *testing.T) {
 }
 
 const (
-	handlerTestClientID = "11111111-1111-1111-1111-111111111111"
-	handlerTestKeyID    = "22222222-2222-2222-2222-222222222222"
-	handlerTestRawKey   = "agk_feedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedface"
+	handlerTestClientID  = "11111111-1111-1111-1111-111111111111"
+	handlerTestKeyID     = "22222222-2222-2222-2222-222222222222"
+	handlerTestRawKey    = "agk_feedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedface"
 	handlerTestRawSecret = "bff-credential-secret-once-xyz"
 )
 
 func TestUsersHandler_CreateAPIKey_Success(t *testing.T) {
 	svc := &mockUsersService{
-		createAPIKeyFn: func(_ context.Context, clientID string, expiresAt *string) (domain.ApiKeyCreated, error) {
+		createAPIKeyFn: func(_ context.Context, clientID string, expiresAt *string) (domain.APIKeyCreated, error) {
 			assert.Equal(t, handlerTestClientID, clientID)
 			require.NotNil(t, expiresAt)
-			return domain.ApiKeyCreated{
+			return domain.APIKeyCreated{
 				ID: handlerTestKeyID, ClientID: clientID, Key: handlerTestRawKey,
 				KeyPrefix: "feedface", Status: "active", CreatedAt: "2026-06-22T10:00:00Z",
 				ExpiresAt: expiresAt,
@@ -557,7 +557,7 @@ func TestUsersHandler_CreateAPIKey_Success(t *testing.T) {
 	handler.CreateAPIKey(rr, req)
 
 	assert.Equal(t, http.StatusCreated, rr.Code)
-	var resp domain.ApiKeyCreated
+	var resp domain.APIKeyCreated
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
 	assert.Equal(t, handlerTestRawKey, resp.Key)
 	assert.Equal(t, handlerTestKeyID, resp.ID)
@@ -612,8 +612,8 @@ func TestUsersHandler_SecretRoutes_SuppressBodyLogging(t *testing.T) {
 	logger := zap.New(core)
 
 	usersHandler := NewUsersHandler(&mockUsersService{
-		createAPIKeyFn: func(_ context.Context, _ string, _ *string) (domain.ApiKeyCreated, error) {
-			return domain.ApiKeyCreated{
+		createAPIKeyFn: func(_ context.Context, _ string, _ *string) (domain.APIKeyCreated, error) {
+			return domain.APIKeyCreated{
 				ID: handlerTestKeyID, ClientID: handlerTestClientID, Key: handlerTestRawKey,
 				KeyPrefix: "feedface", Status: "active", CreatedAt: "2026-06-22T10:00:00Z",
 			}, nil
@@ -650,11 +650,11 @@ func TestUsersHandler_SecretRoutes_SuppressBodyLogging(t *testing.T) {
 		},
 		{
 			name: "create credential",
-			req: httptest.NewRequest(http.MethodPost, "/api/users/"+handlerTestClientID+"/credentials", nil),
+			req:  httptest.NewRequest(http.MethodPost, "/api/users/"+handlerTestClientID+"/credentials", nil),
 		},
 		{
 			name: "revoke api key",
-			req: httptest.NewRequest(http.MethodDelete, "/api/users/"+handlerTestClientID+"/api-keys/"+handlerTestKeyID, nil),
+			req:  httptest.NewRequest(http.MethodDelete, "/api/users/"+handlerTestClientID+"/api-keys/"+handlerTestKeyID, nil),
 		},
 	}
 

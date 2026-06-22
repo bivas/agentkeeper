@@ -256,7 +256,7 @@ func TestCountActiveSessions_EmptyWindows(t *testing.T) {
 func TestListAPIKeys_ResponseHasNoKeyField(t *testing.T) {
 	body := testListAPIKeysJSON
 	assert.NotContains(t, body, `"key"`)
-	var keys []domain.ApiKeySummary
+	var keys []domain.APIKeySummary
 	require.NoError(t, json.Unmarshal([]byte(`[{"id":"x","clientId":"y","keyPrefix":"p","status":"active","createdAt":"2026-01-01T00:00:00Z"}]`), &keys))
 }
 

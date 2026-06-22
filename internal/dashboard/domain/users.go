@@ -38,8 +38,8 @@ type PathRule struct {
 	CreatedAt   string `json:"createdAt"`
 }
 
-// ApiKeySummary is a non-secret API key list item.
-type ApiKeySummary struct {
+// APIKeySummary is a non-secret API key list item.
+type APIKeySummary struct {
 	ID              string  `json:"id"`
 	ClientID        string  `json:"clientId"`
 	KeyPrefix       string  `json:"keyPrefix"`
@@ -54,13 +54,13 @@ type ClientDetail struct {
 	Client                   ClientCore      `json:"client"`
 	Roles                    []RoleRef       `json:"roles"`
 	PathRules                []PathRule      `json:"pathRules"`
-	ApiKeys                  []ApiKeySummary `json:"apiKeys"`
+	APIKeys                  []APIKeySummary `json:"apiKeys"`
 	ActiveSessionCount       int             `json:"activeSessionCount"`
 	ActiveSessionCountCapped bool            `json:"activeSessionCountCapped"`
 }
 
-// ApiKeyCreated is returned once by POST .../api-keys (US5).
-type ApiKeyCreated struct {
+// APIKeyCreated is returned once by POST .../api-keys (US5).
+type APIKeyCreated struct {
 	ID        string  `json:"id"`
 	ClientID  string  `json:"clientId"`
 	Key       string  `json:"key"`
@@ -134,25 +134,25 @@ type ClientListPage struct {
 
 // Operator-intent action verbs (audit-events.md §2.1).
 const (
-	ActionClientCreate      = "client.create"
-	ActionClientDelete      = "client.delete"
-	ActionRoleAssign        = "role.assign"
-	ActionRoleRevoke        = "role.revoke"
-	ActionPathRuleGrant     = "path_rule.grant"
-	ActionPathRuleRevoke    = "path_rule.revoke"
-	ActionAPIKeyCreate      = "api_key.create"
-	ActionAPIKeyRevoke      = "api_key.revoke"
-	ActionCredentialCreate  = "credential.create"
-	ActionSessionRevokeAll  = "session.revoke_all"
+	ActionClientCreate     = "client.create"
+	ActionClientDelete     = "client.delete"
+	ActionRoleAssign       = "role.assign"
+	ActionRoleRevoke       = "role.revoke"
+	ActionPathRuleGrant    = "path_rule.grant"
+	ActionPathRuleRevoke   = "path_rule.revoke"
+	ActionAPIKeyCreate     = "api_key.create"
+	ActionAPIKeyRevoke     = "api_key.revoke"
+	ActionCredentialCreate = "credential.create"
+	ActionSessionRevokeAll = "session.revoke_all"
 )
 
 // Non-secret operator-intent metadata keys (audit-events.md §2.1, research R9).
 const (
-	MetaKeyPrefix        = "prefix"
-	MetaKeyCredentialID  = "credential_id"
-	MetaKeyRoleID        = "role_id"
-	MetaKeyPathRuleID    = "path_rule_id"
-	MetaKeyRevokedCount  = "revoked_count"
-	MetaKeyDisplayName   = "displayName"
-	MetaKeyPattern       = "pattern"
+	MetaKeyPrefix       = "prefix"
+	MetaKeyCredentialID = "credential_id"
+	MetaKeyRoleID       = "role_id"
+	MetaKeyPathRuleID   = "path_rule_id"
+	MetaKeyRevokedCount = "revoked_count"
+	MetaKeyDisplayName  = "displayName"
+	MetaKeyPattern      = "pattern"
 )

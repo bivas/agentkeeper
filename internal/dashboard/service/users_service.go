@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/bivas/agentkeeper/internal/dashboard/domain"
@@ -25,10 +27,11 @@ type UsersServiceConfig struct {
 
 // UsersService orchestrates Users slice fan-out, aggregation, and operator-intent audit.
 type UsersService struct {
-	admin   domain.ClientAdminPort
-	session domain.SessionManagerPort
-	audit   domain.AuditEmitter
-	cfg     UsersServiceConfig
+	admin          domain.ClientAdminPort
+	session        domain.SessionManagerPort
+	audit          domain.AuditEmitter
+	cfg            UsersServiceConfig
+	auditEmitTotal metric.Int64Counter
 }
 
 // NewUsersService constructs a UsersService with the given downstream ports and config.
@@ -37,13 +40,23 @@ func NewUsersService(
 	sessionPort domain.SessionManagerPort,
 	auditEmitter domain.AuditEmitter,
 	cfg UsersServiceConfig,
+	meter metric.Meter,
 ) *UsersService {
-	return &UsersService{
+	s := &UsersService{
 		admin:   adminPort,
 		session: sessionPort,
 		audit:   auditEmitter,
 		cfg:     cfg,
 	}
+	if meter != nil {
+		counter, err := meter.Int64Counter("dashboard_audit_emit_total",
+			metric.WithDescription("Total dashboard-api operator-intent audit emit attempts"),
+		)
+		if err == nil {
+			s.auditEmitTotal = counter
+		}
+	}
+	return s
 }
 
 // ListClients returns a paginated, filtered client summary list with no audit emission.
@@ -78,7 +91,7 @@ func projectClientSummary(c domain.ClientSummary) domain.ClientSummary {
 func (s *UsersService) GetClientDetail(ctx context.Context, clientID string) (domain.ClientDetail, error) {
 	var (
 		profile      domain.ClientProfile
-		apiKeys      []domain.ApiKeySummary
+		apiKeys      []domain.APIKeySummary
 		sessionCount int
 		capped       bool
 	)
@@ -112,14 +125,14 @@ func (s *UsersService) GetClientDetail(ctx context.Context, clientID string) (do
 		profile.PathRules = []domain.PathRule{}
 	}
 	if apiKeys == nil {
-		apiKeys = []domain.ApiKeySummary{}
+		apiKeys = []domain.APIKeySummary{}
 	}
 
 	return domain.ClientDetail{
 		Client:                   profile.Client,
 		Roles:                    profile.Roles,
 		PathRules:                profile.PathRules,
-		ApiKeys:                  apiKeys,
+		APIKeys:                  apiKeys,
 		ActiveSessionCount:       sessionCount,
 		ActiveSessionCountCapped: capped,
 	}, nil
@@ -186,6 +199,13 @@ func (s *UsersService) emitOperatorIntent(
 		CorrelationID: identity.ResolveCorrelationID(ctx),
 		Metadata:      meta,
 	})
+
+	if s.auditEmitTotal != nil {
+		s.auditEmitTotal.Add(ctx, 1, metric.WithAttributes(
+			attribute.String("status", status),
+			attribute.String("action", action),
+		))
+	}
 }
 
 func operatorActor(ctx context.Context) (actorType, actorID, actorName string) {
@@ -205,6 +225,7 @@ func resultFromUpstreamErr(err error) (status, reason string) {
 	return audit.ResultStatusError, err.Error()
 }
 
+// AssignRole assigns a role downstream and emits one operator-intent audit event.
 func (s *UsersService) AssignRole(ctx context.Context, clientID, roleID string) (domain.RoleAssignment, error) {
 	assignedBy := identity.ResolveDownstreamActor(ctx)
 	assignment, err := s.admin.AssignRole(ctx, clientID, roleID, assignedBy)
@@ -215,6 +236,7 @@ func (s *UsersService) AssignRole(ctx context.Context, clientID, roleID string) 
 	return assignment, err
 }
 
+// RevokeRole removes a role assignment downstream and emits one operator-intent audit event.
 func (s *UsersService) RevokeRole(ctx context.Context, clientID, roleID string) error {
 	err := s.admin.RevokeRole(ctx, clientID, roleID)
 	s.emitOperatorIntent(ctx, domain.ActionRoleRevoke, audit.Target{
@@ -224,6 +246,7 @@ func (s *UsersService) RevokeRole(ctx context.Context, clientID, roleID string) 
 	return err
 }
 
+// GrantPathRule grants a path rule downstream and emits one operator-intent audit event.
 func (s *UsersService) GrantPathRule(ctx context.Context, clientID, pattern string) (domain.PathRuleCreated, error) {
 	createdBy := identity.ResolveDownstreamActor(ctx)
 	created, err := s.admin.GrantPathRule(ctx, clientID, pattern, createdBy)
@@ -238,6 +261,7 @@ func (s *UsersService) GrantPathRule(ctx context.Context, clientID, pattern stri
 	return created, err
 }
 
+// RevokePathRule removes a path rule downstream and emits one operator-intent audit event.
 func (s *UsersService) RevokePathRule(ctx context.Context, clientID, ruleID string) error {
 	err := s.admin.RevokePathRule(ctx, clientID, ruleID)
 	s.emitOperatorIntent(ctx, domain.ActionPathRuleRevoke, audit.Target{
@@ -247,7 +271,8 @@ func (s *UsersService) RevokePathRule(ctx context.Context, clientID, ruleID stri
 	return err
 }
 
-func (s *UsersService) CreateAPIKey(ctx context.Context, clientID string, expiresAt *string) (domain.ApiKeyCreated, error) {
+// CreateAPIKey mints an API key downstream and emits one redacted operator-intent audit event.
+func (s *UsersService) CreateAPIKey(ctx context.Context, clientID string, expiresAt *string) (domain.APIKeyCreated, error) {
 	created, err := s.session.CreateAPIKey(ctx, clientID, expiresAt)
 
 	targetID := ""
@@ -264,6 +289,7 @@ func (s *UsersService) CreateAPIKey(ctx context.Context, clientID string, expire
 	return created, err
 }
 
+// RevokeAPIKey revokes an API key downstream and emits one operator-intent audit event.
 func (s *UsersService) RevokeAPIKey(ctx context.Context, keyID string) error {
 	err := s.session.RevokeAPIKey(ctx, keyID)
 	s.emitOperatorIntent(ctx, domain.ActionAPIKeyRevoke, audit.Target{
@@ -273,6 +299,7 @@ func (s *UsersService) RevokeAPIKey(ctx context.Context, keyID string) error {
 	return err
 }
 
+// CreateCredential mints a credential downstream and emits one redacted operator-intent audit event.
 func (s *UsersService) CreateCredential(ctx context.Context, clientID string) (domain.CredentialCreated, error) {
 	created, err := s.session.CreateCredential(ctx, clientID)
 
@@ -288,6 +315,7 @@ func (s *UsersService) CreateCredential(ctx context.Context, clientID string) (d
 	return created, err
 }
 
+// RevokeAllSessions revokes all client sessions downstream and emits one operator-intent audit event.
 func (s *UsersService) RevokeAllSessions(ctx context.Context, clientID string) (domain.SessionsRevoked, error) {
 	revoked, err := s.session.RevokeClientSessions(ctx, clientID)
 
@@ -301,12 +329,4 @@ func (s *UsersService) RevokeAllSessions(ctx context.Context, clientID string) (
 	}, meta, err)
 
 	return revoked, err
-}
-
-type notImplementedError string
-
-func (e notImplementedError) Error() string { return string(e) }
-
-func errNotImplemented(op string) error {
-	return notImplementedError(op + " not implemented")
 }

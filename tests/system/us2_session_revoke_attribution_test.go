@@ -69,4 +69,3 @@ func TestUS2_RevokeByID_SystemAttributionWithoutHeader(t *testing.T) {
 	assert.Equal(t, audit.TargetTypeSession, evt.Target.Type)
 	assert.Equal(t, created.SessionID, evt.Target.ID)
 }
-

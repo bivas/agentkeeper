@@ -42,8 +42,43 @@ docker run -d --name agentkeeper-pg -p 5432:5432 \
 ./bin/client-auditor --config deploy/config.yaml
 ./bin/client-admin --config deploy/client-admin-config.yaml
 ./bin/session-manager --config deploy/session-manager-config.yaml
+./bin/dashboard-api --config deploy/dashboard-api-config.yaml
 ./bin/secret-broker --config deploy/config.yaml
 ```
+
+## Dashboard BFF (`dashboard-api`)
+
+The operator dashboard BFF listens on `:8084` and fans out to `client-admin`
+(`:8081`) and `session-manager` (`:8083`). Operator identity is extracted from
+inbound headers and forwarded to downstream services for audit attribution.
+
+```bash
+# Start dashboard-api (requires client-admin + session-manager)
+./bin/dashboard-api --config deploy/dashboard-api-config.yaml
+
+# List clients (read — no audit event)
+curl http://localhost:8084/api/users \
+  -H 'X-Agentkeeper-Operator-Name: Dana Operator' \
+  -H 'X-Agentkeeper-Operator-Email: dana@example.com'
+
+# Composite client detail (read — no audit event)
+curl http://localhost:8084/api/users/<client-uuid> \
+  -H 'X-Agentkeeper-Operator-Name: Dana Operator' \
+  -H 'X-Agentkeeper-Operator-Email: dana@example.com'
+
+# Create a client (mutating — emits operator-intent audit)
+curl -X POST http://localhost:8084/api/users \
+  -H 'Content-Type: application/json' \
+  -H 'X-Agentkeeper-Operator-Name: Dana Operator' \
+  -H 'X-Agentkeeper-Operator-Email: dana@example.com' \
+  -d '{"displayName": "my-agent"}'
+```
+
+Users endpoints under `/api/users/*` cover the full client lifecycle: list/search,
+create/delete, role and path-rule management, API key and credential minting, and
+bulk session revocation. See [`specs/023-bff-users/quickstart.md`](../specs/023-bff-users/quickstart.md)
+for the validation guide and [`specs/023-bff-users/contracts/users-api.md`](../specs/023-bff-users/contracts/users-api.md)
+for the HTTP contract.
 
 ## Kubernetes Deployment
 
