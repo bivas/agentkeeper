@@ -21,6 +21,7 @@ import (
 	dashboardservice "github.com/bivas/agentkeeper/internal/dashboard/service"
 	dashboardhttp "github.com/bivas/agentkeeper/internal/dashboard/transport/http"
 	dashboardadmin "github.com/bivas/agentkeeper/internal/dashboard/upstream/admin"
+	dashboardsession "github.com/bivas/agentkeeper/internal/dashboard/upstream/session"
 	"github.com/bivas/agentkeeper/pkg/audit"
 )
 
@@ -32,6 +33,7 @@ type bffUsersTestEnv struct {
 	bffURL     string
 	auditDir   string
 	adminPool  *pgxpool.Pool
+	sessionPool *pgxpool.Pool
 }
 
 // setupBFFUsersTestEnv boots Postgres, client-admin, session-manager, and dashboard-api
@@ -46,15 +48,16 @@ func setupBFFUsersTestEnv(t *testing.T) *bffUsersTestEnv {
 	t.Cleanup(srv.Close)
 
 	return &bffUsersTestEnv{
-		adminURL:   akEnv.adminURL,
-		sessionURL: akEnv.sessionURL,
-		bffURL:     srv.URL,
-		auditDir:   akEnv.auditDir,
-		adminPool:  akEnv.adminPool,
+		adminURL:    akEnv.adminURL,
+		sessionURL:  akEnv.sessionURL,
+		bffURL:      srv.URL,
+		auditDir:    akEnv.auditDir,
+		adminPool:   akEnv.adminPool,
+		sessionPool: akEnv.sessionPool,
 	}
 }
 
-func setupBFFUsersRouter(t *testing.T, adminBaseURL, _ string, devCfg identity.DevConfig) http.Handler {
+func setupBFFUsersRouter(t *testing.T, adminBaseURL, sessionURL string, devCfg identity.DevConfig) http.Handler {
 	t.Helper()
 
 	logger := zap.NewNop()
@@ -82,9 +85,26 @@ func setupBFFUsersRouter(t *testing.T, adminBaseURL, _ string, devCfg identity.D
 		metricNoop.Meter{},
 	)
 
+	sessionClient := dashboardsession.NewClient(
+		sessionURL,
+		5*time.Second,
+		dashboardsession.CountConfig{
+			Lookback: 720 * time.Hour,
+			Window:   168 * time.Hour,
+			MaxPages: 20,
+		},
+		identity.DownstreamHeaders{
+			NameHeader:  defaultOperatorNameHeader,
+			EmailHeader: defaultOperatorEmailHeader,
+		},
+		logger,
+		traceNoop.Tracer{},
+		metricNoop.Meter{},
+	)
+
 	usersSvc := dashboardservice.NewUsersService(
 		adminClient,
-		nil,
+		sessionClient,
 		noopUsersAuditEmitter{},
 		dashboardservice.UsersServiceConfig{
 			ActiveSessionCountLookback: 720 * time.Hour,

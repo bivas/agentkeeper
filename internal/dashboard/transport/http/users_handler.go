@@ -5,6 +5,9 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
 	"github.com/bivas/agentkeeper/internal/dashboard/domain"
 )
 
@@ -128,3 +131,30 @@ type validationError string
 func (e validationError) Error() string { return string(e) }
 
 func errValidation(msg string) error { return validationError(msg) }
+
+// GetClientDetail handles GET /api/users/{clientId}.
+func (h *UsersHandler) GetClientDetail(w http.ResponseWriter, r *http.Request) {
+	clientID := chi.URLParam(r, "clientId")
+	if _, err := uuid.Parse(clientID); err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "invalid clientId")
+		return
+	}
+
+	detail, err := h.svc.GetClientDetail(r.Context(), clientID)
+	if err != nil {
+		writeUpstreamError(w, err)
+		return
+	}
+
+	if detail.Roles == nil {
+		detail.Roles = []domain.RoleRef{}
+	}
+	if detail.PathRules == nil {
+		detail.PathRules = []domain.PathRule{}
+	}
+	if detail.ApiKeys == nil {
+		detail.ApiKeys = []domain.ApiKeySummary{}
+	}
+
+	writeJSON(w, http.StatusOK, detail)
+}

@@ -5,6 +5,8 @@ import (
 	"context"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/bivas/agentkeeper/internal/dashboard/domain"
 )
 
@@ -66,8 +68,55 @@ func projectClientSummary(c domain.ClientSummary) domain.ClientSummary {
 	}
 }
 
-func (s *UsersService) GetClientDetail(_ context.Context, _ string) (domain.ClientDetail, error) {
-	return domain.ClientDetail{}, errNotImplemented("get client detail")
+// GetClientDetail aggregates profile, API keys, and active-session count concurrently (R6 fail-closed).
+func (s *UsersService) GetClientDetail(ctx context.Context, clientID string) (domain.ClientDetail, error) {
+	var (
+		profile      domain.ClientProfile
+		apiKeys      []domain.ApiKeySummary
+		sessionCount int
+		capped       bool
+	)
+
+	g, gctx := errgroup.WithContext(ctx)
+
+	g.Go(func() error {
+		var err error
+		profile, err = s.admin.GetClientProfile(gctx, clientID)
+		return err
+	})
+	g.Go(func() error {
+		var err error
+		apiKeys, err = s.session.ListAPIKeys(gctx, clientID)
+		return err
+	})
+	g.Go(func() error {
+		var err error
+		sessionCount, capped, err = s.session.CountActiveSessions(gctx, clientID)
+		return err
+	})
+
+	if err := g.Wait(); err != nil {
+		return domain.ClientDetail{}, err
+	}
+
+	if profile.Roles == nil {
+		profile.Roles = []domain.RoleRef{}
+	}
+	if profile.PathRules == nil {
+		profile.PathRules = []domain.PathRule{}
+	}
+	if apiKeys == nil {
+		apiKeys = []domain.ApiKeySummary{}
+	}
+
+	return domain.ClientDetail{
+		Client:                   profile.Client,
+		Roles:                    profile.Roles,
+		PathRules:                profile.PathRules,
+		ApiKeys:                  apiKeys,
+		ActiveSessionCount:       sessionCount,
+		ActiveSessionCountCapped: capped,
+	}, nil
 }
 
 func (s *UsersService) CreateClient(_ context.Context, _ string, _ map[string]string) (domain.ClientCreated, error) {

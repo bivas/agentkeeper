@@ -369,3 +369,68 @@ func TestClient_Check_ReturnsHealthCheckError(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "client-admin unreachable")
 }
+
+const testGetClientProfileJSON = `{
+  "id": "11111111-1111-1111-1111-111111111111",
+  "displayName": "acme",
+  "status": "active",
+  "metadata": {"team": "payments"},
+  "roles": [{"id": "role-1", "name": "admin", "createdAt": "2026-06-01T10:00:00Z"}],
+  "pathRules": [{
+    "id": "rule-1",
+    "clientId": "11111111-1111-1111-1111-111111111111",
+    "pattern": "secret/acme/*",
+    "patternType": "glob",
+    "effect": "allow",
+    "createdAt": "2026-06-02T10:00:00Z"
+  }],
+  "createdAt": "2026-06-22T10:00:00Z",
+  "updatedAt": "2026-06-22T11:00:00Z"
+}`
+
+func TestGetClientProfile_Success_DecodesRolesAndPathRules(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodGet, r.Method)
+		assert.Equal(t, "/v1/clients/11111111-1111-1111-1111-111111111111", r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, testGetClientProfileJSON)
+	}))
+	defer srv.Close()
+
+	profile, err := newTestClient(t, srv.URL, nil).GetClientProfile(
+		context.Background(),
+		"11111111-1111-1111-1111-111111111111",
+	)
+	require.NoError(t, err)
+	assert.Equal(t, "11111111-1111-1111-1111-111111111111", profile.Client.ID)
+	assert.Equal(t, "acme", profile.Client.DisplayName)
+	assert.Equal(t, "active", profile.Client.Status)
+	assert.Equal(t, map[string]string{"team": "payments"}, profile.Client.Metadata)
+	assert.Equal(t, "2026-06-22T10:00:00Z", profile.Client.CreatedAt)
+	assert.Equal(t, "2026-06-22T11:00:00Z", profile.Client.UpdatedAt)
+
+	require.Len(t, profile.Roles, 1)
+	assert.Equal(t, "role-1", profile.Roles[0].ID)
+	assert.Equal(t, "admin", profile.Roles[0].Name)
+	assert.Equal(t, "2026-06-01T10:00:00Z", profile.Roles[0].CreatedAt)
+
+	require.Len(t, profile.PathRules, 1)
+	assert.Equal(t, "rule-1", profile.PathRules[0].ID)
+	assert.Equal(t, "secret/acme/*", profile.PathRules[0].Pattern)
+	assert.Equal(t, "glob", profile.PathRules[0].PatternType)
+	assert.Equal(t, "allow", profile.PathRules[0].Effect)
+}
+
+func TestGetClientProfile_NotFound_ReturnsErrUpstreamNotFound(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	_, err := newTestClient(t, srv.URL, nil).GetClientProfile(
+		context.Background(),
+		"11111111-1111-1111-1111-111111111111",
+	)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, upstream.ErrUpstreamNotFound)
+}

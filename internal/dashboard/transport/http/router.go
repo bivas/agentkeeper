@@ -49,6 +49,7 @@ func NewRouter(deps RouterDeps) chi.Router {
 		r.Get("/api/roles", deps.RolesHandler.ServeHTTP)
 		if deps.UsersHandler != nil {
 			r.Get("/api/users", deps.UsersHandler.ListClients)
+			r.Get("/api/users/{clientId}", deps.UsersHandler.GetClientDetail)
 		}
 	})
 

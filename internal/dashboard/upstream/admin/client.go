@@ -57,6 +57,33 @@ type clientProfileWire struct {
 	UpdatedAt   string `json:"updatedAt"`
 }
 
+type clientProfileDetailWire struct {
+	ID          string            `json:"id"`
+	DisplayName string            `json:"displayName"`
+	Status      string            `json:"status"`
+	Metadata    map[string]string `json:"metadata,omitempty"`
+	Roles       []roleRefWire     `json:"roles"`
+	PathRules   []pathRuleWire    `json:"pathRules"`
+	CreatedAt   time.Time         `json:"createdAt"`
+	UpdatedAt   time.Time         `json:"updatedAt"`
+	DeletedAt   *time.Time        `json:"deletedAt,omitempty"`
+}
+
+type roleRefWire struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+type pathRuleWire struct {
+	ID          string    `json:"id"`
+	ClientID    string    `json:"clientId"`
+	Pattern     string    `json:"pattern"`
+	PatternType string    `json:"patternType"`
+	Effect      string    `json:"effect"`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
 // Client implements RoleCatalog via HTTP calls to client-admin.
 type Client struct {
 	baseURL           string
@@ -166,9 +193,99 @@ func (c *Client) ListClients(ctx context.Context, q domain.ListClientsQuery) (do
 	}, nil
 }
 
-// GetClientProfile is not yet implemented (US2).
-func (c *Client) GetClientProfile(_ context.Context, _ string) (domain.ClientProfile, error) {
-	return domain.ClientProfile{}, fmt.Errorf("%w: get client profile not implemented", upstream.ErrUpstreamRejected)
+// GetClientProfile fetches the anchor client profile from client-admin GET /v1/clients/{id}.
+func (c *Client) GetClientProfile(ctx context.Context, clientID string) (domain.ClientProfile, error) {
+	start := time.Now()
+	defer func() {
+		if c.callDuration != nil {
+			c.callDuration.Record(ctx, time.Since(start).Seconds(),
+				metric.WithAttributes(attribute.String("operation", "get_client_profile")))
+		}
+	}()
+
+	ctx, span := c.tracer.Start(ctx, "dashboard.client_admin.get_client_profile")
+	defer span.End()
+
+	reqURL := fmt.Sprintf("%s/v1/clients/%s", c.baseURL, clientID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "build request failed")
+		return domain.ClientProfile{}, fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
+	}
+
+	identity.InjectDownstream(ctx, req, c.downstreamHeaders)
+	c.propagator.Inject(ctx, propagation.HeaderCarrier(req.Header))
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "client-admin call failed")
+		c.logger.Error("dashboard.client_admin.get_client_profile.unavailable", zap.Error(err))
+		return domain.ClientProfile{}, fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		span.SetStatus(codes.Error, "client-admin returned non-200")
+		c.logger.Error("dashboard.client_admin.get_client_profile.failed",
+			zap.Int("status_code", resp.StatusCode),
+		)
+		return domain.ClientProfile{}, classifyHTTPStatus(resp.StatusCode)
+	}
+
+	const maxResponseBytes = 1 << 20
+	var wire clientProfileDetailWire
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&wire); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "decode response failed")
+		return domain.ClientProfile{}, fmt.Errorf("%w: decode response: %w", upstream.ErrUpstreamRejected, err)
+	}
+
+	return wireToClientProfile(wire), nil
+}
+
+func wireToClientProfile(wire clientProfileDetailWire) domain.ClientProfile {
+	roles := make([]domain.RoleRef, len(wire.Roles))
+	for i, r := range wire.Roles {
+		roles[i] = domain.RoleRef{
+			ID:        r.ID,
+			Name:      r.Name,
+			CreatedAt: r.CreatedAt.UTC().Format(time.RFC3339),
+		}
+	}
+
+	pathRules := make([]domain.PathRule, len(wire.PathRules))
+	for i, pr := range wire.PathRules {
+		pathRules[i] = domain.PathRule{
+			ID:          pr.ID,
+			ClientID:    pr.ClientID,
+			Pattern:     pr.Pattern,
+			PatternType: pr.PatternType,
+			Effect:      pr.Effect,
+			CreatedAt:   pr.CreatedAt.UTC().Format(time.RFC3339),
+		}
+	}
+
+	var deletedAt *string
+	if wire.DeletedAt != nil {
+		formatted := wire.DeletedAt.UTC().Format(time.RFC3339)
+		deletedAt = &formatted
+	}
+
+	return domain.ClientProfile{
+		Client: domain.ClientCore{
+			ID:          wire.ID,
+			DisplayName: wire.DisplayName,
+			Status:      wire.Status,
+			Metadata:    wire.Metadata,
+			CreatedAt:   wire.CreatedAt.UTC().Format(time.RFC3339),
+			UpdatedAt:   wire.UpdatedAt.UTC().Format(time.RFC3339),
+			DeletedAt:   deletedAt,
+		},
+		Roles:     roles,
+		PathRules: pathRules,
+	}
 }
 
 // CreateClient is not yet implemented (US3).

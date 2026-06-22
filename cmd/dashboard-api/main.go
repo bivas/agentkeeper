@@ -18,6 +18,7 @@ import (
 	dashboardservice "github.com/bivas/agentkeeper/internal/dashboard/service"
 	dashboardhttp "github.com/bivas/agentkeeper/internal/dashboard/transport/http"
 	dashboardadmin "github.com/bivas/agentkeeper/internal/dashboard/upstream/admin"
+	dashboardsession "github.com/bivas/agentkeeper/internal/dashboard/upstream/session"
 	"github.com/bivas/agentkeeper/pkg/audit"
 )
 
@@ -68,6 +69,7 @@ func runServer(configPath string) error {
 	logger.Info("starting dashboard-api",
 		zap.String("address", cfg.Server.Address),
 		zap.String("upstream_client_admin", cfg.Upstream.ClientAdmin.BaseURL),
+		zap.String("upstream_session_manager", cfg.Upstream.SessionManager.BaseURL),
 	)
 
 	ctx := context.Background()
@@ -106,9 +108,26 @@ func runServer(configPath string) error {
 		otelResult.Meter,
 	)
 
+	sessionClient := dashboardsession.NewClient(
+		cfg.Upstream.SessionManager.BaseURL,
+		cfg.Upstream.SessionManager.Timeout,
+		dashboardsession.CountConfig{
+			Lookback: cfg.BFF.ActiveSessionCountLookback,
+			Window:   cfg.BFF.ActiveSessionCountWindow,
+			MaxPages: cfg.BFF.ActiveSessionCountMaxPages,
+		},
+		dashboardidentity.DownstreamHeaders{
+			NameHeader:  cfg.Operator.Downstream.NameHeader,
+			EmailHeader: cfg.Operator.Downstream.EmailHeader,
+		},
+		logger,
+		otelResult.Tracer,
+		otelResult.Meter,
+	)
+
 	usersSvc := dashboardservice.NewUsersService(
 		adminClient,
-		nil,
+		sessionClient,
 		noopAuditEmitter{},
 		dashboardservice.UsersServiceConfig{
 			ActiveSessionCountLookback: cfg.BFF.ActiveSessionCountLookback,

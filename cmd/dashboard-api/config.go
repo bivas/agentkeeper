@@ -48,9 +48,16 @@ type ClientAdminConfig struct {
 	Timeout time.Duration `mapstructure:"timeout"`
 }
 
+// SessionManagerConfig holds the session-manager upstream HTTP client settings.
+type SessionManagerConfig struct {
+	BaseURL string        `mapstructure:"base_url"`
+	Timeout time.Duration `mapstructure:"timeout"`
+}
+
 // UpstreamConfig holds upstream dependency settings.
 type UpstreamConfig struct {
-	ClientAdmin ClientAdminConfig `mapstructure:"client_admin"`
+	ClientAdmin    ClientAdminConfig    `mapstructure:"client_admin"`
+	SessionManager SessionManagerConfig `mapstructure:"session_manager"`
 }
 
 // LogConfig holds structured logging settings.
@@ -107,6 +114,19 @@ func (c *AppConfig) Validate() error {
 		return fmt.Errorf("upstream.client_admin.timeout out of range")
 	}
 
+	sessionBaseURL := strings.TrimSpace(c.Upstream.SessionManager.BaseURL)
+	if sessionBaseURL == "" {
+		return fmt.Errorf("upstream.session_manager.base_url is required")
+	}
+	if _, err := url.ParseRequestURI(sessionBaseURL); err != nil {
+		return fmt.Errorf("upstream.session_manager.base_url is required")
+	}
+
+	sessionTimeout := c.Upstream.SessionManager.Timeout
+	if sessionTimeout < time.Second || sessionTimeout > 30*time.Second {
+		return fmt.Errorf("upstream.session_manager.timeout out of range")
+	}
+
 	return nil
 }
 
@@ -161,6 +181,9 @@ func setDefaults(v *viper.Viper) {
 
 	v.SetDefault("upstream.client_admin.base_url", "http://client-admin:8081")
 	v.SetDefault("upstream.client_admin.timeout", "5s")
+
+	v.SetDefault("upstream.session_manager.base_url", "http://session-manager:8083")
+	v.SetDefault("upstream.session_manager.timeout", "5s")
 
 	v.SetDefault("bff.active_session_count_lookback", "720h")
 	v.SetDefault("bff.active_session_count_window", "168h")
