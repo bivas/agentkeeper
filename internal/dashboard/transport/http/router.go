@@ -16,6 +16,7 @@ type RouterDeps struct {
 	MeHandler          http.Handler
 	RolesHandler       http.Handler
 	Readiness          ReadinessChecker
+	AuditQueryHandler  http.Handler
 }
 
 // NewRouter builds a chi.Router with the BFF middleware chain and route table.
@@ -46,6 +47,9 @@ func NewRouter(deps RouterDeps) chi.Router {
 		r.Use(PanicRecovery(deps.Logger))
 		r.Get("/api/me", deps.MeHandler.ServeHTTP)
 		r.Get("/api/roles", deps.RolesHandler.ServeHTTP)
+		if deps.AuditQueryHandler != nil {
+			r.Get("/api/audit/events", deps.AuditQueryHandler.ServeHTTP)
+		}
 	})
 
 	return r

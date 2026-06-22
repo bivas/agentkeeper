@@ -15,7 +15,9 @@ import (
 	"go.uber.org/zap/zapcore"
 
 	dashboardidentity "github.com/bivas/agentkeeper/internal/dashboard/identity"
+	dashboardaudit "github.com/bivas/agentkeeper/internal/dashboard/audit"
 	dashboardhttp "github.com/bivas/agentkeeper/internal/dashboard/transport/http"
+	httpaudit "github.com/bivas/agentkeeper/internal/dashboard/transport/http/audit"
 	dashboardadmin "github.com/bivas/agentkeeper/internal/dashboard/upstream/admin"
 )
 
@@ -104,12 +106,28 @@ func runServer(configPath string) error {
 		otelResult.Meter,
 	)
 
+	auditObs, err := httpaudit.NewObservability(otelResult.Meter, logger)
+	if err != nil {
+		return fmt.Errorf("audit observability: %w", err)
+	}
+
+	auditBackend := dashboardaudit.NewHTTPAuditBackend(
+		cfg.Downstreams.Auditor.BaseURL,
+		cfg.Downstreams.Auditor.Timeout,
+		dashboardidentity.DownstreamHeaders{
+			NameHeader:  cfg.Operator.Downstream.NameHeader,
+			EmailHeader: cfg.Operator.Downstream.EmailHeader,
+		},
+	)
+	auditQueryHandler := httpaudit.NewQueryHandler(auditBackend, auditObs)
+
 	router := dashboardhttp.NewRouter(dashboardhttp.RouterDeps{
 		Logger:             logger,
 		IdentityMiddleware: dashboardidentity.Mw(identityCfg, logger, identityMetrics),
 		MeHandler:          dashboardhttp.MeHandler(),
 		RolesHandler:       dashboardhttp.RolesHandler(adminClient),
 		Readiness:          adminClient,
+		AuditQueryHandler:  auditQueryHandler,
 	})
 
 	srv := &http.Server{
