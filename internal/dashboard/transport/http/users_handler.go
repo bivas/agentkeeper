@@ -203,6 +203,110 @@ func (h *UsersHandler) DeleteClient(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+type assignRoleHTTPRequest struct {
+	RoleID string `json:"roleId"`
+}
+
+// AssignRole handles POST /api/users/{clientId}/roles.
+func (h *UsersHandler) AssignRole(w http.ResponseWriter, r *http.Request) {
+	clientID := chi.URLParam(r, "clientId")
+	if _, err := uuid.Parse(clientID); err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "invalid clientId")
+		return
+	}
+
+	var req assignRoleHTTPRequest
+	if err := decodeJSONBody(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "invalid request body")
+		return
+	}
+	if _, err := uuid.Parse(req.RoleID); err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "invalid roleId")
+		return
+	}
+
+	assignment, err := h.svc.AssignRole(r.Context(), clientID, req.RoleID)
+	if err != nil {
+		writeUpstreamError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, assignment)
+}
+
+// RevokeRole handles DELETE /api/users/{clientId}/roles/{roleId}.
+func (h *UsersHandler) RevokeRole(w http.ResponseWriter, r *http.Request) {
+	clientID := chi.URLParam(r, "clientId")
+	if _, err := uuid.Parse(clientID); err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "invalid clientId")
+		return
+	}
+	roleID := chi.URLParam(r, "roleId")
+	if _, err := uuid.Parse(roleID); err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "invalid roleId")
+		return
+	}
+
+	if err := h.svc.RevokeRole(r.Context(), clientID, roleID); err != nil {
+		writeUpstreamError(w, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+type grantPathRuleHTTPRequest struct {
+	Pattern string `json:"pattern"`
+}
+
+// GrantPathRule handles POST /api/users/{clientId}/path-rules.
+func (h *UsersHandler) GrantPathRule(w http.ResponseWriter, r *http.Request) {
+	clientID := chi.URLParam(r, "clientId")
+	if _, err := uuid.Parse(clientID); err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "invalid clientId")
+		return
+	}
+
+	var req grantPathRuleHTTPRequest
+	if err := decodeJSONBody(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "invalid request body")
+		return
+	}
+	if req.Pattern == "" {
+		writeError(w, http.StatusBadRequest, "validation_failed", "pattern is required")
+		return
+	}
+
+	created, err := h.svc.GrantPathRule(r.Context(), clientID, req.Pattern)
+	if err != nil {
+		writeUpstreamError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, created)
+}
+
+// RevokePathRule handles DELETE /api/users/{clientId}/path-rules/{ruleId}.
+func (h *UsersHandler) RevokePathRule(w http.ResponseWriter, r *http.Request) {
+	clientID := chi.URLParam(r, "clientId")
+	if _, err := uuid.Parse(clientID); err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "invalid clientId")
+		return
+	}
+	ruleID := chi.URLParam(r, "ruleId")
+	if _, err := uuid.Parse(ruleID); err != nil {
+		writeError(w, http.StatusBadRequest, "validation_failed", "invalid ruleId")
+		return
+	}
+
+	if err := h.svc.RevokePathRule(r.Context(), clientID, ruleID); err != nil {
+		writeUpstreamError(w, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func decodeJSONBody(r *http.Request, v any) error {
 	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
 	return dec.Decode(v)

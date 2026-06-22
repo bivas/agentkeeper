@@ -417,24 +417,260 @@ func (c *Client) DeleteClient(ctx context.Context, clientID string) error {
 	return nil
 }
 
-// AssignRole is not yet implemented (US4).
-func (c *Client) AssignRole(_ context.Context, _, _, _ string) (domain.RoleAssignment, error) {
-	return domain.RoleAssignment{}, fmt.Errorf("%w: assign role not implemented", upstream.ErrUpstreamRejected)
+type assignRoleWireRequest struct {
+	RoleID     string `json:"roleId"`
+	AssignedBy string `json:"assignedBy"`
 }
 
-// RevokeRole is not yet implemented (US4).
-func (c *Client) RevokeRole(_ context.Context, _, _ string) error {
-	return fmt.Errorf("%w: revoke role not implemented", upstream.ErrUpstreamRejected)
+type assignRoleWireResponse struct {
+	ClientID string `json:"clientId"`
+	RoleID   string `json:"roleId"`
 }
 
-// GrantPathRule is not yet implemented (US4).
-func (c *Client) GrantPathRule(_ context.Context, _, _, _ string) (domain.PathRuleCreated, error) {
-	return domain.PathRuleCreated{}, fmt.Errorf("%w: grant path rule not implemented", upstream.ErrUpstreamRejected)
+type grantPathRuleWireRequest struct {
+	Pattern   string `json:"pattern"`
+	CreatedBy string `json:"createdBy"`
 }
 
-// RevokePathRule is not yet implemented (US4).
-func (c *Client) RevokePathRule(_ context.Context, _, _ string) error {
-	return fmt.Errorf("%w: revoke path rule not implemented", upstream.ErrUpstreamRejected)
+type grantPathRuleWireResponse struct {
+	ID          string    `json:"id"`
+	ClientID    string    `json:"clientId"`
+	Pattern     string    `json:"pattern"`
+	PatternType string    `json:"patternType"`
+	Effect      string    `json:"effect"`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
+// AssignRole assigns a role via client-admin POST /v1/clients/{clientId}/roles.
+func (c *Client) AssignRole(ctx context.Context, clientID, roleID, assignedBy string) (domain.RoleAssignment, error) {
+	start := time.Now()
+	defer func() {
+		if c.callDuration != nil {
+			c.callDuration.Record(ctx, time.Since(start).Seconds(),
+				metric.WithAttributes(attribute.String("operation", "assign_role")))
+		}
+	}()
+
+	ctx, span := c.tracer.Start(ctx, "dashboard.client_admin.assign_role")
+	defer span.End()
+
+	if assignedBy == "" {
+		assignedBy = identity.ResolveDownstreamActor(ctx)
+	}
+
+	body, err := json.Marshal(assignRoleWireRequest{
+		RoleID:     roleID,
+		AssignedBy: assignedBy,
+	})
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "marshal request failed")
+		return domain.RoleAssignment{}, fmt.Errorf("%w: %w", upstream.ErrUpstreamRejected, err)
+	}
+
+	reqURL := fmt.Sprintf("%s/v1/clients/%s/roles", c.baseURL, clientID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, bytes.NewReader(body))
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "build request failed")
+		return domain.RoleAssignment{}, fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	identity.InjectDownstream(ctx, req, c.downstreamHeaders)
+	c.propagator.Inject(ctx, propagation.HeaderCarrier(req.Header))
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "client-admin call failed")
+		c.logger.Error("dashboard.client_admin.assign_role.unavailable", zap.Error(err))
+		return domain.RoleAssignment{}, fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		span.SetStatus(codes.Error, "client-admin returned non-200")
+		c.logger.Error("dashboard.client_admin.assign_role.failed",
+			zap.Int("status_code", resp.StatusCode),
+		)
+		return domain.RoleAssignment{}, classifyHTTPStatus(resp.StatusCode)
+	}
+
+	const maxResponseBytes = 1 << 20
+	var wire assignRoleWireResponse
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&wire); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "decode response failed")
+		return domain.RoleAssignment{}, fmt.Errorf("%w: decode response: %w", upstream.ErrUpstreamRejected, err)
+	}
+
+	return domain.RoleAssignment{
+		ClientID: wire.ClientID,
+		RoleID:   wire.RoleID,
+	}, nil
+}
+
+// RevokeRole removes a role assignment via client-admin DELETE /v1/clients/{clientId}/roles/{roleId}.
+func (c *Client) RevokeRole(ctx context.Context, clientID, roleID string) error {
+	start := time.Now()
+	defer func() {
+		if c.callDuration != nil {
+			c.callDuration.Record(ctx, time.Since(start).Seconds(),
+				metric.WithAttributes(attribute.String("operation", "revoke_role")))
+		}
+	}()
+
+	ctx, span := c.tracer.Start(ctx, "dashboard.client_admin.revoke_role")
+	defer span.End()
+
+	reqURL := fmt.Sprintf("%s/v1/clients/%s/roles/%s", c.baseURL, clientID, roleID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, reqURL, nil)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "build request failed")
+		return fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
+	}
+
+	identity.InjectDownstream(ctx, req, c.downstreamHeaders)
+	c.propagator.Inject(ctx, propagation.HeaderCarrier(req.Header))
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "client-admin call failed")
+		c.logger.Error("dashboard.client_admin.revoke_role.unavailable", zap.Error(err))
+		return fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusNoContent {
+		span.SetStatus(codes.Error, "client-admin returned non-204")
+		c.logger.Error("dashboard.client_admin.revoke_role.failed",
+			zap.Int("status_code", resp.StatusCode),
+		)
+		return classifyHTTPStatus(resp.StatusCode)
+	}
+
+	return nil
+}
+
+// GrantPathRule grants a path rule via client-admin POST /v1/clients/{clientId}/path-rules.
+func (c *Client) GrantPathRule(ctx context.Context, clientID, pattern, createdBy string) (domain.PathRuleCreated, error) {
+	start := time.Now()
+	defer func() {
+		if c.callDuration != nil {
+			c.callDuration.Record(ctx, time.Since(start).Seconds(),
+				metric.WithAttributes(attribute.String("operation", "grant_path_rule")))
+		}
+	}()
+
+	ctx, span := c.tracer.Start(ctx, "dashboard.client_admin.grant_path_rule")
+	defer span.End()
+
+	if createdBy == "" {
+		createdBy = identity.ResolveDownstreamActor(ctx)
+	}
+
+	body, err := json.Marshal(grantPathRuleWireRequest{
+		Pattern:   pattern,
+		CreatedBy: createdBy,
+	})
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "marshal request failed")
+		return domain.PathRuleCreated{}, fmt.Errorf("%w: %w", upstream.ErrUpstreamRejected, err)
+	}
+
+	reqURL := fmt.Sprintf("%s/v1/clients/%s/path-rules", c.baseURL, clientID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, bytes.NewReader(body))
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "build request failed")
+		return domain.PathRuleCreated{}, fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	identity.InjectDownstream(ctx, req, c.downstreamHeaders)
+	c.propagator.Inject(ctx, propagation.HeaderCarrier(req.Header))
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "client-admin call failed")
+		c.logger.Error("dashboard.client_admin.grant_path_rule.unavailable", zap.Error(err))
+		return domain.PathRuleCreated{}, fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusCreated {
+		span.SetStatus(codes.Error, "client-admin returned non-201")
+		c.logger.Error("dashboard.client_admin.grant_path_rule.failed",
+			zap.Int("status_code", resp.StatusCode),
+		)
+		return domain.PathRuleCreated{}, classifyHTTPStatus(resp.StatusCode)
+	}
+
+	const maxResponseBytes = 1 << 20
+	var wire grantPathRuleWireResponse
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&wire); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "decode response failed")
+		return domain.PathRuleCreated{}, fmt.Errorf("%w: decode response: %w", upstream.ErrUpstreamRejected, err)
+	}
+
+	return domain.PathRuleCreated{
+		ID:          wire.ID,
+		ClientID:    wire.ClientID,
+		Pattern:     wire.Pattern,
+		PatternType: wire.PatternType,
+		Effect:      wire.Effect,
+		CreatedAt:   wire.CreatedAt.UTC().Format(time.RFC3339),
+	}, nil
+}
+
+// RevokePathRule removes a path rule via client-admin DELETE /v1/clients/{clientId}/path-rules/{ruleId}.
+func (c *Client) RevokePathRule(ctx context.Context, clientID, ruleID string) error {
+	start := time.Now()
+	defer func() {
+		if c.callDuration != nil {
+			c.callDuration.Record(ctx, time.Since(start).Seconds(),
+				metric.WithAttributes(attribute.String("operation", "revoke_path_rule")))
+		}
+	}()
+
+	ctx, span := c.tracer.Start(ctx, "dashboard.client_admin.revoke_path_rule")
+	defer span.End()
+
+	reqURL := fmt.Sprintf("%s/v1/clients/%s/path-rules/%s", c.baseURL, clientID, ruleID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, reqURL, nil)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "build request failed")
+		return fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
+	}
+
+	identity.InjectDownstream(ctx, req, c.downstreamHeaders)
+	c.propagator.Inject(ctx, propagation.HeaderCarrier(req.Header))
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "client-admin call failed")
+		c.logger.Error("dashboard.client_admin.revoke_path_rule.unavailable", zap.Error(err))
+		return fmt.Errorf("%w: %w", upstream.ErrUpstreamUnavailable, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusNoContent {
+		span.SetStatus(codes.Error, "client-admin returned non-204")
+		c.logger.Error("dashboard.client_admin.revoke_path_rule.failed",
+			zap.Int("status_code", resp.StatusCode),
+		)
+		return classifyHTTPStatus(resp.StatusCode)
+	}
+
+	return nil
 }
 
 var _ domain.ClientAdminPort = (*Client)(nil)

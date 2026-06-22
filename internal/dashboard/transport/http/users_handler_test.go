@@ -225,6 +225,11 @@ func TestUsersHandler_GetClientDetail_UpstreamErrors(t *testing.T) {
 
 func withChiURLParam(r *http.Request, key, value string) *http.Request {
 	rctx := chi.NewRouteContext()
+	if existing, ok := r.Context().Value(chi.RouteCtxKey).(*chi.Context); ok {
+		for i, k := range existing.URLParams.Keys {
+			rctx.URLParams.Add(k, existing.URLParams.Values[i])
+		}
+	}
 	rctx.URLParams.Add(key, value)
 	return r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, rctx))
 }
@@ -348,4 +353,174 @@ func TestUsersHandler_DeleteClient_NonExistentUUID(t *testing.T) {
 	handler.DeleteClient(rr, req)
 
 	assert.Equal(t, http.StatusNotFound, rr.Code)
+}
+
+func TestUsersHandler_AssignRole_Success(t *testing.T) {
+	clientID := "11111111-1111-1111-1111-111111111111"
+	roleID := "22222222-2222-2222-2222-222222222222"
+	svc := &mockUsersService{
+		assignRoleFn: func(_ context.Context, cid, rid string) (domain.RoleAssignment, error) {
+			assert.Equal(t, clientID, cid)
+			assert.Equal(t, roleID, rid)
+			return domain.RoleAssignment{ClientID: cid, RoleID: rid}, nil
+		},
+	}
+	handler := NewUsersHandler(svc)
+
+	body := bytes.NewBufferString(`{"roleId":"` + roleID + `"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/users/"+clientID+"/roles", body)
+	req = withChiURLParam(req, "clientId", clientID)
+	req.Header.Set("Content-Type", "application/json")
+	rr := httptest.NewRecorder()
+	handler.AssignRole(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+	var resp domain.RoleAssignment
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, clientID, resp.ClientID)
+	assert.Equal(t, roleID, resp.RoleID)
+}
+
+func TestUsersHandler_AssignRole_ValidationErrors(t *testing.T) {
+	clientID := "11111111-1111-1111-1111-111111111111"
+	handler := NewUsersHandler(&mockUsersService{})
+
+	tests := []struct {
+		name      string
+		clientID  string
+		body      string
+		urlParams map[string]string
+	}{
+		{"invalid clientId", "not-a-uuid", `{"roleId":"22222222-2222-2222-2222-222222222222"}`, map[string]string{"clientId": "not-a-uuid"}},
+		{"invalid roleId", clientID, `{"roleId":"not-a-uuid"}`, map[string]string{"clientId": clientID}},
+		{"invalid json", clientID, `{bad`, map[string]string{"clientId": clientID}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/api/users/"+tc.clientID+"/roles", bytes.NewBufferString(tc.body))
+			for k, v := range tc.urlParams {
+				req = withChiURLParam(req, k, v)
+			}
+			req.Header.Set("Content-Type", "application/json")
+			rr := httptest.NewRecorder()
+			handler.AssignRole(rr, req)
+
+			assert.Equal(t, http.StatusBadRequest, rr.Code)
+		})
+	}
+}
+
+func TestUsersHandler_RevokeRole_Success(t *testing.T) {
+	clientID := "11111111-1111-1111-1111-111111111111"
+	roleID := "22222222-2222-2222-2222-222222222222"
+	svc := &mockUsersService{
+		revokeRoleFn: func(_ context.Context, cid, rid string) error {
+			assert.Equal(t, clientID, cid)
+			assert.Equal(t, roleID, rid)
+			return nil
+		},
+	}
+	handler := NewUsersHandler(svc)
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/users/"+clientID+"/roles/"+roleID, nil)
+	req = withChiURLParam(req, "clientId", clientID)
+	req = withChiURLParam(req, "roleId", roleID)
+	rr := httptest.NewRecorder()
+	handler.RevokeRole(rr, req)
+
+	assert.Equal(t, http.StatusNoContent, rr.Code)
+	assert.Empty(t, rr.Body.String())
+}
+
+func TestUsersHandler_RevokeRole_InvalidUUIDs(t *testing.T) {
+	handler := NewUsersHandler(&mockUsersService{})
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/users/not-a-uuid/roles/22222222-2222-2222-2222-222222222222", nil)
+	req = withChiURLParam(req, "clientId", "not-a-uuid")
+	req = withChiURLParam(req, "roleId", "22222222-2222-2222-2222-222222222222")
+	rr := httptest.NewRecorder()
+	handler.RevokeRole(rr, req)
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+
+	req = httptest.NewRequest(http.MethodDelete, "/api/users/11111111-1111-1111-1111-111111111111/roles/not-a-uuid", nil)
+	req = withChiURLParam(req, "clientId", "11111111-1111-1111-1111-111111111111")
+	req = withChiURLParam(req, "roleId", "not-a-uuid")
+	rr = httptest.NewRecorder()
+	handler.RevokeRole(rr, req)
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+}
+
+func TestUsersHandler_GrantPathRule_Success(t *testing.T) {
+	clientID := "11111111-1111-1111-1111-111111111111"
+	pattern := "secret/bff/*"
+	svc := &mockUsersService{
+		grantPathRuleFn: func(_ context.Context, cid, pat string) (domain.PathRuleCreated, error) {
+			assert.Equal(t, clientID, cid)
+			assert.Equal(t, pattern, pat)
+			return domain.PathRuleCreated{
+				ID: "33333333-3333-3333-3333-333333333333", ClientID: cid, Pattern: pat,
+				PatternType: "glob", Effect: "allow", CreatedAt: "2026-06-22T10:00:00Z",
+			}, nil
+		},
+	}
+	handler := NewUsersHandler(svc)
+
+	body := bytes.NewBufferString(`{"pattern":"secret/bff/*"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/users/"+clientID+"/path-rules", body)
+	req = withChiURLParam(req, "clientId", clientID)
+	req.Header.Set("Content-Type", "application/json")
+	rr := httptest.NewRecorder()
+	handler.GrantPathRule(rr, req)
+
+	assert.Equal(t, http.StatusCreated, rr.Code)
+	var resp domain.PathRuleCreated
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, pattern, resp.Pattern)
+}
+
+func TestUsersHandler_GrantPathRule_ValidationErrors(t *testing.T) {
+	clientID := "11111111-1111-1111-1111-111111111111"
+	handler := NewUsersHandler(&mockUsersService{})
+
+	tests := []struct {
+		name string
+		body string
+	}{
+		{"missing pattern", `{}`},
+		{"empty pattern", `{"pattern":""}`},
+		{"invalid json", `{bad`},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/api/users/"+clientID+"/path-rules", bytes.NewBufferString(tc.body))
+			req = withChiURLParam(req, "clientId", clientID)
+			req.Header.Set("Content-Type", "application/json")
+			rr := httptest.NewRecorder()
+			handler.GrantPathRule(rr, req)
+			assert.Equal(t, http.StatusBadRequest, rr.Code)
+		})
+	}
+}
+
+func TestUsersHandler_RevokePathRule_Success(t *testing.T) {
+	clientID := "11111111-1111-1111-1111-111111111111"
+	ruleID := "33333333-3333-3333-3333-333333333333"
+	svc := &mockUsersService{
+		revokePathRuleFn: func(_ context.Context, cid, rid string) error {
+			assert.Equal(t, clientID, cid)
+			assert.Equal(t, ruleID, rid)
+			return nil
+		},
+	}
+	handler := NewUsersHandler(svc)
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/users/"+clientID+"/path-rules/"+ruleID, nil)
+	req = withChiURLParam(req, "clientId", clientID)
+	req = withChiURLParam(req, "ruleId", ruleID)
+	rr := httptest.NewRecorder()
+	handler.RevokePathRule(rr, req)
+
+	assert.Equal(t, http.StatusNoContent, rr.Code)
 }

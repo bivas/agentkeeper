@@ -564,3 +564,190 @@ func TestDeleteClient_NotFound_ReturnsErrUpstreamNotFound(t *testing.T) {
 	require.Error(t, err)
 	assert.ErrorIs(t, err, upstream.ErrUpstreamNotFound)
 }
+
+const (
+	testAssignRoleJSON = `{"clientId":"11111111-1111-1111-1111-111111111111","roleId":"22222222-2222-2222-2222-222222222222"}`
+	testGrantPathRuleJSON = `{
+  "id": "33333333-3333-3333-3333-333333333333",
+  "clientId": "11111111-1111-1111-1111-111111111111",
+  "pattern": "secret/bff/*",
+  "patternType": "glob",
+  "effect": "allow",
+  "createdAt": "2026-06-22T10:00:00Z"
+}`
+)
+
+func TestAssignRole_Success_AssignedByFromOperatorName(t *testing.T) {
+	clientID := "11111111-1111-1111-1111-111111111111"
+	roleID := "22222222-2222-2222-2222-222222222222"
+
+	var captured assignRoleWireRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/v1/clients/"+clientID+"/roles", r.URL.Path)
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&captured))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, testAssignRoleJSON)
+	}))
+	defer srv.Close()
+
+	ctx := operator.WithIdentity(context.Background(), operator.Identity{
+		Name:  "Alice Operator",
+		Email: "alice@example.com",
+	})
+
+	assignment, err := newTestClient(t, srv.URL, nil).AssignRole(ctx, clientID, roleID, "")
+	require.NoError(t, err)
+	assert.Equal(t, "Alice Operator", captured.AssignedBy)
+	assert.Equal(t, roleID, captured.RoleID)
+	assert.Equal(t, clientID, assignment.ClientID)
+	assert.Equal(t, roleID, assignment.RoleID)
+}
+
+func TestAssignRole_Success_AssignedByFromOperatorEmail(t *testing.T) {
+	clientID := "11111111-1111-1111-1111-111111111111"
+	roleID := "22222222-2222-2222-2222-222222222222"
+
+	var captured assignRoleWireRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&captured))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, testAssignRoleJSON)
+	}))
+	defer srv.Close()
+
+	ctx := operator.WithIdentity(context.Background(), operator.Identity{
+		Email: "bob@example.com",
+	})
+
+	_, err := newTestClient(t, srv.URL, nil).AssignRole(ctx, clientID, roleID, "")
+	require.NoError(t, err)
+	assert.Equal(t, "bob@example.com", captured.AssignedBy)
+}
+
+func TestAssignRole_NoIdentity_UsesOperatorFallback(t *testing.T) {
+	clientID := "11111111-1111-1111-1111-111111111111"
+	roleID := "22222222-2222-2222-2222-222222222222"
+
+	var captured assignRoleWireRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&captured))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, testAssignRoleJSON)
+	}))
+	defer srv.Close()
+
+	_, err := newTestClient(t, srv.URL, nil).AssignRole(context.Background(), clientID, roleID, "")
+	require.NoError(t, err)
+	assert.Equal(t, "operator", captured.AssignedBy)
+}
+
+func TestRevokeRole_Success(t *testing.T) {
+	clientID := "11111111-1111-1111-1111-111111111111"
+	roleID := "22222222-2222-2222-2222-222222222222"
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodDelete, r.Method)
+		assert.Equal(t, "/v1/clients/"+clientID+"/roles/"+roleID, r.URL.Path)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	err := newTestClient(t, srv.URL, nil).RevokeRole(context.Background(), clientID, roleID)
+	require.NoError(t, err)
+}
+
+func TestRevokeRole_NotFound_ReturnsErrUpstreamNotFound(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	err := newTestClient(t, srv.URL, nil).RevokeRole(
+		context.Background(),
+		"11111111-1111-1111-1111-111111111111",
+		"22222222-2222-2222-2222-222222222222",
+	)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, upstream.ErrUpstreamNotFound)
+}
+
+func TestGrantPathRule_Success_CreatedByFromOperator(t *testing.T) {
+	clientID := "11111111-1111-1111-1111-111111111111"
+	pattern := "secret/bff/*"
+
+	var captured grantPathRuleWireRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/v1/clients/"+clientID+"/path-rules", r.URL.Path)
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&captured))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, testGrantPathRuleJSON)
+	}))
+	defer srv.Close()
+
+	ctx := operator.WithIdentity(context.Background(), operator.Identity{
+		Name:  "Carol Operator",
+		Email: "carol@example.com",
+	})
+
+	created, err := newTestClient(t, srv.URL, nil).GrantPathRule(ctx, clientID, pattern, "")
+	require.NoError(t, err)
+	assert.Equal(t, "Carol Operator", captured.CreatedBy)
+	assert.Equal(t, pattern, captured.Pattern)
+	assert.Equal(t, "33333333-3333-3333-3333-333333333333", created.ID)
+	assert.Equal(t, pattern, created.Pattern)
+	assert.Equal(t, "glob", created.PatternType)
+	assert.Equal(t, "allow", created.Effect)
+}
+
+func TestGrantPathRule_NoIdentity_UsesOperatorFallback(t *testing.T) {
+	clientID := "11111111-1111-1111-1111-111111111111"
+
+	var captured grantPathRuleWireRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&captured))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, testGrantPathRuleJSON)
+	}))
+	defer srv.Close()
+
+	_, err := newTestClient(t, srv.URL, nil).GrantPathRule(context.Background(), clientID, "secret/x/*", "")
+	require.NoError(t, err)
+	assert.Equal(t, "operator", captured.CreatedBy)
+}
+
+func TestRevokePathRule_Success(t *testing.T) {
+	clientID := "11111111-1111-1111-1111-111111111111"
+	ruleID := "33333333-3333-3333-3333-333333333333"
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodDelete, r.Method)
+		assert.Equal(t, "/v1/clients/"+clientID+"/path-rules/"+ruleID, r.URL.Path)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	err := newTestClient(t, srv.URL, nil).RevokePathRule(context.Background(), clientID, ruleID)
+	require.NoError(t, err)
+}
+
+func TestRevokePathRule_NotFound_ReturnsErrUpstreamNotFound(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	err := newTestClient(t, srv.URL, nil).RevokePathRule(
+		context.Background(),
+		"11111111-1111-1111-1111-111111111111",
+		"33333333-3333-3333-3333-333333333333",
+	)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, upstream.ErrUpstreamNotFound)
+}

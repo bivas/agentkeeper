@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace"
@@ -28,6 +29,24 @@ func ResolveCorrelationID(ctx context.Context) string {
 		return sc.TraceID().String()
 	}
 	return uuid.New().String()
+}
+
+// ResolveDownstreamActor returns the operator string for client-admin assignedBy/createdBy
+// fields (research R7): name, else email, else "operator".
+func ResolveDownstreamActor(ctx context.Context) string {
+	id, ok := operator.FromContext(ctx)
+	if !ok {
+		return "operator"
+	}
+	name := strings.TrimSpace(id.Name)
+	email := strings.TrimSpace(id.Email)
+	if name != "" {
+		return name
+	}
+	if email != "" {
+		return email
+	}
+	return "operator"
 }
 
 // InjectDownstream sets operator identity and correlation headers on req from ctx.

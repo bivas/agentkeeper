@@ -52,6 +52,10 @@ func NewRouter(deps RouterDeps) chi.Router {
 			r.Post("/api/users", deps.UsersHandler.CreateClient)
 			r.Get("/api/users/{clientId}", deps.UsersHandler.GetClientDetail)
 			r.Delete("/api/users/{clientId}", deps.UsersHandler.DeleteClient)
+			r.Post("/api/users/{clientId}/roles", deps.UsersHandler.AssignRole)
+			r.Delete("/api/users/{clientId}/roles/{roleId}", deps.UsersHandler.RevokeRole)
+			r.Post("/api/users/{clientId}/path-rules", deps.UsersHandler.GrantPathRule)
+			r.Delete("/api/users/{clientId}/path-rules/{ruleId}", deps.UsersHandler.RevokePathRule)
 		}
 	})
 

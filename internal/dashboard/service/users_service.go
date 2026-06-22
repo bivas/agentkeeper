@@ -204,20 +204,46 @@ func resultFromUpstreamErr(err error) (status, reason string) {
 	return audit.ResultStatusError, err.Error()
 }
 
-func (s *UsersService) AssignRole(_ context.Context, _, _ string) (domain.RoleAssignment, error) {
-	return domain.RoleAssignment{}, errNotImplemented("assign role")
+func (s *UsersService) AssignRole(ctx context.Context, clientID, roleID string) (domain.RoleAssignment, error) {
+	assignedBy := identity.ResolveDownstreamActor(ctx)
+	assignment, err := s.admin.AssignRole(ctx, clientID, roleID, assignedBy)
+	s.emitOperatorIntent(ctx, domain.ActionRoleAssign, audit.Target{
+		Type: audit.TargetTypeClient,
+		ID:   clientID,
+	}, map[string]string{domain.MetaKeyRoleID: roleID}, err)
+	return assignment, err
 }
 
-func (s *UsersService) RevokeRole(_ context.Context, _, _ string) error {
-	return errNotImplemented("revoke role")
+func (s *UsersService) RevokeRole(ctx context.Context, clientID, roleID string) error {
+	err := s.admin.RevokeRole(ctx, clientID, roleID)
+	s.emitOperatorIntent(ctx, domain.ActionRoleRevoke, audit.Target{
+		Type: audit.TargetTypeClient,
+		ID:   clientID,
+	}, map[string]string{domain.MetaKeyRoleID: roleID}, err)
+	return err
 }
 
-func (s *UsersService) GrantPathRule(_ context.Context, _, _ string) (domain.PathRuleCreated, error) {
-	return domain.PathRuleCreated{}, errNotImplemented("grant path rule")
+func (s *UsersService) GrantPathRule(ctx context.Context, clientID, pattern string) (domain.PathRuleCreated, error) {
+	createdBy := identity.ResolveDownstreamActor(ctx)
+	created, err := s.admin.GrantPathRule(ctx, clientID, pattern, createdBy)
+	meta := map[string]string{domain.MetaKeyPattern: pattern}
+	if err == nil {
+		meta[domain.MetaKeyPathRuleID] = created.ID
+	}
+	s.emitOperatorIntent(ctx, domain.ActionPathRuleGrant, audit.Target{
+		Type: audit.TargetTypeClient,
+		ID:   clientID,
+	}, meta, err)
+	return created, err
 }
 
-func (s *UsersService) RevokePathRule(_ context.Context, _, _ string) error {
-	return errNotImplemented("revoke path rule")
+func (s *UsersService) RevokePathRule(ctx context.Context, clientID, ruleID string) error {
+	err := s.admin.RevokePathRule(ctx, clientID, ruleID)
+	s.emitOperatorIntent(ctx, domain.ActionPathRuleRevoke, audit.Target{
+		Type: audit.TargetTypeClient,
+		ID:   clientID,
+	}, map[string]string{domain.MetaKeyPathRuleID: ruleID}, err)
+	return err
 }
 
 func (s *UsersService) CreateAPIKey(_ context.Context, _ string, _ *string) (domain.ApiKeyCreated, error) {

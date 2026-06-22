@@ -22,6 +22,10 @@ type mockClientAdminPort struct {
 	getClientProfileFn func(ctx context.Context, clientID string) (domain.ClientProfile, error)
 	createClientFn     func(ctx context.Context, displayName string, metadata map[string]string) (domain.ClientCreated, error)
 	deleteClientFn     func(ctx context.Context, clientID string) error
+	assignRoleFn       func(ctx context.Context, clientID, roleID, assignedBy string) (domain.RoleAssignment, error)
+	revokeRoleFn       func(ctx context.Context, clientID, roleID string) error
+	grantPathRuleFn    func(ctx context.Context, clientID, pattern, createdBy string) (domain.PathRuleCreated, error)
+	revokePathRuleFn   func(ctx context.Context, clientID, ruleID string) error
 }
 
 func (m *mockClientAdminPort) ListClients(ctx context.Context, q domain.ListClientsQuery) (domain.ClientListPage, error) {
@@ -52,19 +56,31 @@ func (m *mockClientAdminPort) DeleteClient(ctx context.Context, clientID string)
 	return nil
 }
 
-func (m *mockClientAdminPort) AssignRole(_ context.Context, _, _, _ string) (domain.RoleAssignment, error) {
+func (m *mockClientAdminPort) AssignRole(ctx context.Context, clientID, roleID, assignedBy string) (domain.RoleAssignment, error) {
+	if m.assignRoleFn != nil {
+		return m.assignRoleFn(ctx, clientID, roleID, assignedBy)
+	}
 	return domain.RoleAssignment{}, nil
 }
 
-func (m *mockClientAdminPort) RevokeRole(_ context.Context, _, _ string) error {
+func (m *mockClientAdminPort) RevokeRole(ctx context.Context, clientID, roleID string) error {
+	if m.revokeRoleFn != nil {
+		return m.revokeRoleFn(ctx, clientID, roleID)
+	}
 	return nil
 }
 
-func (m *mockClientAdminPort) GrantPathRule(_ context.Context, _, _, _ string) (domain.PathRuleCreated, error) {
+func (m *mockClientAdminPort) GrantPathRule(ctx context.Context, clientID, pattern, createdBy string) (domain.PathRuleCreated, error) {
+	if m.grantPathRuleFn != nil {
+		return m.grantPathRuleFn(ctx, clientID, pattern, createdBy)
+	}
 	return domain.PathRuleCreated{}, nil
 }
 
-func (m *mockClientAdminPort) RevokePathRule(_ context.Context, _, _ string) error {
+func (m *mockClientAdminPort) RevokePathRule(ctx context.Context, clientID, ruleID string) error {
+	if m.revokePathRuleFn != nil {
+		return m.revokePathRuleFn(ctx, clientID, ruleID)
+	}
 	return nil
 }
 
@@ -439,5 +455,144 @@ func TestDeleteClient_NotFoundStillAuditsError(t *testing.T) {
 	err := svc.DeleteClient(context.Background(), testDetailClientID)
 	require.Error(t, err)
 	require.Len(t, auditRec.events, 1)
+	assert.Equal(t, audit.ResultStatusError, auditRec.events[0].Result.Status)
+}
+
+func TestAssignRole_EmitsPairedAuditOnSuccess(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	otel.SetTracerProvider(tp)
+	t.Cleanup(func() { otel.SetTracerProvider(traceNoop.NewTracerProvider()) })
+
+	const (
+		clientID = testDetailClientID
+		roleID   = "22222222-2222-2222-2222-222222222222"
+	)
+	admin := &mockClientAdminPort{
+		assignRoleFn: func(_ context.Context, id, rid, assignedBy string) (domain.RoleAssignment, error) {
+			assert.Equal(t, clientID, id)
+			assert.Equal(t, roleID, rid)
+			assert.Equal(t, "Alice Operator", assignedBy)
+			return domain.RoleAssignment{ClientID: id, RoleID: rid}, nil
+		},
+	}
+	auditRec := &recordingAuditEmitter{}
+
+	ctx := operator.WithIdentity(context.Background(), operator.Identity{
+		Name:  "Alice Operator",
+		Email: "alice@example.com",
+	})
+	ctx, span := tp.Tracer("test").Start(ctx, "assign-role")
+	defer span.End()
+	traceID := span.SpanContext().TraceID().String()
+
+	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{})
+	assignment, err := svc.AssignRole(ctx, clientID, roleID)
+	require.NoError(t, err)
+	assert.Equal(t, roleID, assignment.RoleID)
+	require.Len(t, auditRec.events, 1)
+	evt := auditRec.events[0]
+	assert.Equal(t, domain.ActionRoleAssign, evt.Action)
+	assert.Equal(t, traceID, evt.CorrelationID)
+	assert.Equal(t, audit.TargetTypeClient, evt.Target.Type)
+	assert.Equal(t, clientID, evt.Target.ID)
+	assert.Equal(t, roleID, evt.Metadata[domain.MetaKeyRoleID])
+	assert.Equal(t, audit.ResultStatusSuccess, evt.Result.Status)
+}
+
+func TestRevokeRole_EmitsPairedAuditOnSuccess(t *testing.T) {
+	const (
+		clientID = testDetailClientID
+		roleID   = "22222222-2222-2222-2222-222222222222"
+	)
+	admin := &mockClientAdminPort{
+		revokeRoleFn: func(_ context.Context, id, rid string) error {
+			assert.Equal(t, clientID, id)
+			assert.Equal(t, roleID, rid)
+			return nil
+		},
+	}
+	auditRec := &recordingAuditEmitter{}
+
+	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{})
+	require.NoError(t, svc.RevokeRole(context.Background(), clientID, roleID))
+	require.Len(t, auditRec.events, 1)
+	evt := auditRec.events[0]
+	assert.Equal(t, domain.ActionRoleRevoke, evt.Action)
+	assert.Equal(t, clientID, evt.Target.ID)
+	assert.Equal(t, roleID, evt.Metadata[domain.MetaKeyRoleID])
+	assert.Equal(t, audit.ResultStatusSuccess, evt.Result.Status)
+}
+
+func TestGrantPathRule_EmitsPairedAuditOnSuccess(t *testing.T) {
+	const (
+		clientID = testDetailClientID
+		pattern  = "secret/bff/*"
+		ruleID   = "33333333-3333-3333-3333-333333333333"
+	)
+	admin := &mockClientAdminPort{
+		grantPathRuleFn: func(_ context.Context, id, pat, createdBy string) (domain.PathRuleCreated, error) {
+			assert.Equal(t, clientID, id)
+			assert.Equal(t, pattern, pat)
+			assert.Equal(t, "Bob Operator", createdBy)
+			return domain.PathRuleCreated{
+				ID: ruleID, ClientID: id, Pattern: pat,
+				PatternType: "glob", Effect: "allow", CreatedAt: "2026-06-22T10:00:00Z",
+			}, nil
+		},
+	}
+	auditRec := &recordingAuditEmitter{}
+	ctx := operator.WithIdentity(context.Background(), operator.Identity{Name: "Bob Operator"})
+
+	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{})
+	created, err := svc.GrantPathRule(ctx, clientID, pattern)
+	require.NoError(t, err)
+	assert.Equal(t, ruleID, created.ID)
+	require.Len(t, auditRec.events, 1)
+	evt := auditRec.events[0]
+	assert.Equal(t, domain.ActionPathRuleGrant, evt.Action)
+	assert.Equal(t, clientID, evt.Target.ID)
+	assert.Equal(t, pattern, evt.Metadata[domain.MetaKeyPattern])
+	assert.Equal(t, ruleID, evt.Metadata[domain.MetaKeyPathRuleID])
+	assert.Equal(t, audit.ResultStatusSuccess, evt.Result.Status)
+}
+
+func TestRevokePathRule_EmitsPairedAuditOnSuccess(t *testing.T) {
+	const (
+		clientID = testDetailClientID
+		ruleID   = "33333333-3333-3333-3333-333333333333"
+	)
+	admin := &mockClientAdminPort{
+		revokePathRuleFn: func(_ context.Context, id, rid string) error {
+			assert.Equal(t, clientID, id)
+			assert.Equal(t, ruleID, rid)
+			return nil
+		},
+	}
+	auditRec := &recordingAuditEmitter{}
+
+	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{})
+	require.NoError(t, svc.RevokePathRule(context.Background(), clientID, ruleID))
+	require.Len(t, auditRec.events, 1)
+	evt := auditRec.events[0]
+	assert.Equal(t, domain.ActionPathRuleRevoke, evt.Action)
+	assert.Equal(t, clientID, evt.Target.ID)
+	assert.Equal(t, ruleID, evt.Metadata[domain.MetaKeyPathRuleID])
+	assert.Equal(t, audit.ResultStatusSuccess, evt.Result.Status)
+}
+
+func TestAssignRole_FailureStillAuditsError(t *testing.T) {
+	admin := &mockClientAdminPort{
+		assignRoleFn: func(_ context.Context, _, _, _ string) (domain.RoleAssignment, error) {
+			return domain.RoleAssignment{}, upstream.ErrUpstreamNotFound
+		},
+	}
+	auditRec := &recordingAuditEmitter{}
+
+	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{})
+	_, err := svc.AssignRole(context.Background(), testDetailClientID, "22222222-2222-2222-2222-222222222222")
+	require.Error(t, err)
+	require.Len(t, auditRec.events, 1)
+	assert.Equal(t, domain.ActionRoleAssign, auditRec.events[0].Action)
 	assert.Equal(t, audit.ResultStatusError, auditRec.events[0].Result.Status)
 }
