@@ -433,3 +433,91 @@ func (c *clientNamerClient) Names(ctx context.Context, ids []uuid.UUID) (map[uui
 
 	return found, nil
 }
+
+type sessionRevokerClient struct {
+	*downstreamClient
+}
+
+type revokeSessionResponse struct {
+	SessionID  string `json:"sessionId"`
+	Status     string `json:"status"`
+	Idempotent bool   `json:"idempotent"`
+}
+
+// NewSessionRevokerClient creates a SessionRevoker backed by session-manager HTTP.
+func NewSessionRevokerClient(cfg downstreamClientConfig) SessionRevoker {
+	return &sessionRevokerClient{downstreamClient: newDownstreamClient(cfg)}
+}
+
+func (c *sessionRevokerClient) Revoke(ctx context.Context, sessionID uuid.UUID, id operator.Identity, correlationID string) (RevokeOutcome, error) {
+	call := c.beginCall(ctx, "dashboard.sessions.revoke_session", "revoke_session",
+		attribute.String("session_id", sessionID.String()),
+	)
+	var err error
+	defer func() { c.endCall(call, err) }()
+
+	ctx = operator.WithIdentity(ctx, id)
+
+	u := c.baseURL + "/v1/sessions/" + sessionID.String()
+	req, err := c.newRequest(ctx, http.MethodDelete, u, true)
+	if err != nil {
+		return RevokeOutcome{}, err
+	}
+	if correlationID != "" {
+		req.Header.Set("X-Request-Id", correlationID)
+	}
+
+	resp, err := c.do(req)
+	if err != nil {
+		return RevokeOutcome{}, err
+	}
+
+	switch resp.StatusCode {
+	case http.StatusOK:
+		defer func() { _ = resp.Body.Close() }()
+		var body revokeSessionResponse
+		if decodeErr := json.NewDecoder(io.LimitReader(resp.Body, maxDownstreamResponseBytes)).Decode(&body); decodeErr != nil {
+			err = fmt.Errorf("%w: decode response: %w", ErrDownstreamTransport, decodeErr)
+			return RevokeOutcome{}, err
+		}
+		status := body.Status
+		if status == "" {
+			status = "revoked"
+		}
+		return RevokeOutcome{
+			SessionID:        sessionID.String(),
+			Status:           status,
+			DownstreamStatus: http.StatusOK,
+			Outcome:          RevokeResultSuccess,
+			Idempotent:       body.Idempotent,
+		}, nil
+	case http.StatusNotFound:
+		_, err = c.closeNonSuccess(resp)
+		return RevokeOutcome{
+			SessionID:        sessionID.String(),
+			DownstreamStatus: http.StatusNotFound,
+			Outcome:          RevokeResultNotFound,
+		}, nil
+	default:
+		if resp.StatusCode >= 500 {
+			de, closeErr := c.closeNonSuccess(resp)
+			if closeErr != nil {
+				err = closeErr
+				return RevokeOutcome{}, fmt.Errorf("%w: %w", ErrDownstreamTransport, closeErr)
+			}
+			err = fmt.Errorf("%w: %w", ErrDownstreamTransport, de)
+			return RevokeOutcome{
+				SessionID:        sessionID.String(),
+				DownstreamStatus: resp.StatusCode,
+				Outcome:          RevokeResultUpstreamError,
+			}, nil
+		}
+		de, closeErr := c.closeNonSuccess(resp)
+		if closeErr != nil {
+			err = closeErr
+			return RevokeOutcome{}, closeErr
+		}
+		err = de
+		return RevokeOutcome{}, de
+	}
+}

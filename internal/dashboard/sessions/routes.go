@@ -10,5 +10,7 @@ func RegisterRoutes(r chi.Router, svc *Service) {
 		return
 	}
 	h := &groupedSessionsHandler{svc: svc}
+	revoke := &revokeSessionHandler{svc: svc}
 	r.Get("/api/sessions", h.serveHTTP)
+	r.Delete("/api/sessions/{sessionId}", revoke.serveHTTP)
 }

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bivas/agentkeeper/pkg/audit"
+	"github.com/bivas/agentkeeper/pkg/operator"
 	"github.com/google/uuid"
 )
 
@@ -28,18 +30,22 @@ type ServiceConfig struct {
 
 // ServiceDeps wires the sessions slice application service.
 type ServiceDeps struct {
-	Lister SessionLister
-	Namer  ClientNamer
-	Config ServiceConfig
-	Now    func() time.Time
+	Lister  SessionLister
+	Revoker SessionRevoker
+	Namer   ClientNamer
+	Auditor audit.Auditor
+	Config  ServiceConfig
+	Now     func() time.Time
 }
 
 // Service is the sessions slice application service.
 type Service struct {
-	lister SessionLister
-	namer  ClientNamer
-	cfg    ServiceConfig
-	now    func() time.Time
+	lister  SessionLister
+	revoker SessionRevoker
+	namer   ClientNamer
+	audit   *RevokeAuditor
+	cfg     ServiceConfig
+	now     func() time.Time
 }
 
 // NewService constructs a Service from deps.
@@ -49,10 +55,12 @@ func NewService(deps ServiceDeps) *Service {
 		now = time.Now
 	}
 	return &Service{
-		lister: deps.Lister,
-		namer:  deps.Namer,
-		cfg:    deps.Config,
-		now:    now,
+		lister:  deps.Lister,
+		revoker: deps.Revoker,
+		namer:   deps.Namer,
+		audit:   NewRevokeAuditor(deps.Auditor),
+		cfg:     deps.Config,
+		now:     now,
 	}
 }
 
@@ -313,4 +321,149 @@ func mapListerError(err error) error {
 	}
 
 	return &UpstreamError{Code: "upstream_error", StatusCode: http.StatusBadGateway, Message: "Downstream session list failed"}
+}
+
+// RevokeInput is the resolved revoke request.
+type RevokeInput struct {
+	SessionID string
+	RequestID string
+}
+
+// Revoke fans out to session-manager, emits operator-intent audit per R7, and maps the outcome.
+func (s *Service) Revoke(ctx context.Context, in RevokeInput) (RevokeResponse, error) {
+	sessionID, err := uuid.Parse(strings.TrimSpace(in.SessionID))
+	if err != nil {
+		return RevokeResponse{}, NewValidationError(FieldError{
+			Field:   "sessionId",
+			Message: "must be a valid UUID",
+		})
+	}
+
+	if s.revoker == nil {
+		return RevokeResponse{}, &UpstreamError{
+			Code:       "upstream_error",
+			StatusCode: http.StatusBadGateway,
+			Message:    "Downstream revoke failed",
+		}
+	}
+
+	correlationID := resolveCorrelationID(in.RequestID)
+
+	id, _ := operatorFromContext(ctx)
+	outcome, callErr := s.revoker.Revoke(ctx, sessionID, id, correlationID)
+	if callErr != nil {
+		upstreamErr := mapRevokerError(callErr)
+		emitOutcome := RevokeOutcome{
+			SessionID:        sessionID.String(),
+			DownstreamStatus: 0,
+			Outcome:          RevokeResultUpstreamError,
+		}
+		var ue *UpstreamError
+		if errors.As(upstreamErr, &ue) {
+			emitOutcome.DownstreamStatus = ue.StatusCode
+		}
+		_ = s.audit.EmitIfRequired(ctx, sessionID.String(), correlationID, emitOutcome)
+		return RevokeResponse{}, upstreamErr
+	}
+
+	if err := s.audit.EmitIfRequired(ctx, sessionID.String(), correlationID, outcome); err != nil {
+		return RevokeResponse{}, &UpstreamError{
+			Code:       "upstream_error",
+			StatusCode: http.StatusBadGateway,
+			Message:    "Downstream revoke failed",
+		}
+	}
+
+	switch outcome.Outcome {
+	case RevokeResultSuccess:
+		return RevokeResponse{
+			SessionID: outcome.SessionID,
+			Status:    outcome.Status,
+		}, nil
+	case RevokeResultNotFound:
+		return RevokeResponse{}, &NotFoundError{
+			Code:    "not_found",
+			Message: "Resource not found",
+		}
+	case RevokeResultUpstreamError:
+		return RevokeResponse{}, mapRevokeOutcomeError(outcome)
+	default:
+		return RevokeResponse{}, &UpstreamError{
+			Code:       "upstream_error",
+			StatusCode: http.StatusBadGateway,
+			Message:    "Downstream revoke failed",
+		}
+	}
+}
+
+func resolveCorrelationID(requestID string) string {
+	if requestID != "" {
+		return requestID
+	}
+	return uuid.New().String()
+}
+
+func operatorFromContext(ctx context.Context) (operator.Identity, bool) {
+	return operator.FromContext(ctx)
+}
+
+func mapRevokeOutcomeError(outcome RevokeOutcome) error {
+	status := http.StatusBadGateway
+	if outcome.DownstreamStatus == http.StatusGatewayTimeout {
+		status = http.StatusGatewayTimeout
+	}
+	message := "Downstream revoke failed"
+	if status == http.StatusGatewayTimeout {
+		message = "Downstream call exceeded the deadline"
+	}
+	return &UpstreamError{
+		Code:       upstreamErrorCode(status),
+		StatusCode: status,
+		Message:    message,
+	}
+}
+
+func mapRevokerError(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return &UpstreamError{
+			Code:       "gateway_timeout",
+			StatusCode: http.StatusGatewayTimeout,
+			Message:    "Downstream call exceeded the deadline",
+		}
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return &UpstreamError{
+			Code:       "gateway_timeout",
+			StatusCode: http.StatusGatewayTimeout,
+			Message:    "Downstream call exceeded the deadline",
+		}
+	}
+	if errors.Is(err, ErrDownstreamTransport) {
+		return &UpstreamError{
+			Code:       "upstream_error",
+			StatusCode: http.StatusBadGateway,
+			Message:    "Downstream revoke failed",
+		}
+	}
+	var de *DownstreamError
+	if errors.As(err, &de) {
+		return &UpstreamError{
+			Code:       de.Code,
+			StatusCode: http.StatusBadGateway,
+			Message:    "Downstream revoke failed",
+		}
+	}
+	return &UpstreamError{
+		Code:       "upstream_error",
+		StatusCode: http.StatusBadGateway,
+		Message:    "Downstream revoke failed",
+	}
+}
+
+func upstreamErrorCode(status int) string {
+	if status == http.StatusGatewayTimeout {
+		return "gateway_timeout"
+	}
+	return "upstream_error"
 }

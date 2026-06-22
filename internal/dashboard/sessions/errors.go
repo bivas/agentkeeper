@@ -44,3 +44,22 @@ func IsUpstreamError(err error) bool {
 	var ue *UpstreamError
 	return errors.As(err, &ue)
 }
+
+// NotFoundError indicates the requested session does not exist.
+type NotFoundError struct {
+	Code    string
+	Message string
+}
+
+func (e *NotFoundError) Error() string {
+	if e == nil {
+		return "not found"
+	}
+	return e.Message
+}
+
+// IsNotFoundError reports whether err is a *NotFoundError.
+func IsNotFoundError(err error) bool {
+	var nfe *NotFoundError
+	return errors.As(err, &nfe)
+}

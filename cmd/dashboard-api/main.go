@@ -120,6 +120,14 @@ func runServer(configPath string) error {
 			otelResult.Meter,
 			downstreamHeaders,
 		)),
+		Revoker: dashboardsessions.NewSessionRevokerClient(dashboardsessions.DownstreamClientConfig(
+			cfg.Upstream.SessionManager.BaseURL,
+			cfg.Upstream.SessionManager.Timeout,
+			logger,
+			otelResult.Tracer,
+			otelResult.Meter,
+			downstreamHeaders,
+		)),
 		Namer: dashboardsessions.NewClientNamerClient(dashboardsessions.DownstreamClientConfig(
 			cfg.Upstream.ClientAdmin.BaseURL,
 			cfg.Dashboard.Sessions.NameResolutionTimeout,

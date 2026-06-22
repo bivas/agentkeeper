@@ -44,4 +44,11 @@ type RevokeOutcome struct {
 	Status           string
 	DownstreamStatus int
 	Outcome          RevokeResult
+	Idempotent       bool
+}
+
+// RevokeResponse is the successful BFF revoke payload.
+type RevokeResponse struct {
+	SessionID string `json:"sessionId"`
+	Status    string `json:"status"`
 }

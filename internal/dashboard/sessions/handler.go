@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+
+	"github.com/go-chi/chi/v5"
 )
 
 const headerRequestID = "X-Request-Id"
@@ -59,6 +61,25 @@ func (h *groupedSessionsHandler) serveHTTP(w http.ResponseWriter, r *http.Reques
 	writeHandlerJSON(w, http.StatusOK, page)
 }
 
+type revokeSessionHandler struct {
+	svc *Service
+}
+
+func (h *revokeSessionHandler) serveHTTP(w http.ResponseWriter, r *http.Request) {
+	sessionID := chi.URLParam(r, "sessionId")
+
+	resp, err := h.svc.Revoke(r.Context(), RevokeInput{
+		SessionID: sessionID,
+		RequestID: r.Header.Get(headerRequestID),
+	})
+	if err != nil {
+		writeHandlerError(w, err)
+		return
+	}
+
+	writeHandlerJSON(w, http.StatusOK, resp)
+}
+
 func writeHandlerJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
@@ -69,6 +90,12 @@ func writeHandlerError(w http.ResponseWriter, err error) {
 	var ve *ValidationError
 	if errors.As(err, &ve) {
 		writeHandlerValidation(w, ve.Fields)
+		return
+	}
+
+	var nfe *NotFoundError
+	if errors.As(err, &nfe) {
+		writeHandlerJSON(w, http.StatusNotFound, errorResponse{Error: nfe.Code, Message: nfe.Message})
 		return
 	}
 
