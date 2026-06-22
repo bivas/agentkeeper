@@ -14,8 +14,8 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/bivas/agentkeeper/internal/dashboard/identity"
-	dashboardadmin "github.com/bivas/agentkeeper/internal/dashboard/upstream/admin"
 	dashboardhttp "github.com/bivas/agentkeeper/internal/dashboard/transport/http"
+	dashboardadmin "github.com/bivas/agentkeeper/internal/dashboard/upstream/admin"
 )
 
 // bffTestEnv holds an httptest-backed dashboard-api router wired against a

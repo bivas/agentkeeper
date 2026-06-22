@@ -15,8 +15,8 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/bivas/agentkeeper/internal/dashboard/identity"
-	dashboardadmin "github.com/bivas/agentkeeper/internal/dashboard/upstream/admin"
 	dashboardhttp "github.com/bivas/agentkeeper/internal/dashboard/transport/http"
+	dashboardadmin "github.com/bivas/agentkeeper/internal/dashboard/upstream/admin"
 	"github.com/stretchr/testify/require"
 )
 
