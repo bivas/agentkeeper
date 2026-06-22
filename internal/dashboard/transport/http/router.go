@@ -16,6 +16,8 @@ type RouterDeps struct {
 	MeHandler          http.Handler
 	RolesHandler       http.Handler
 	Readiness          ReadinessChecker
+	// APIRouteRegistrar mounts additional /api routes under the identity middleware stack.
+	APIRouteRegistrar func(chi.Router)
 }
 
 // NewRouter builds a chi.Router with the BFF middleware chain and route table.
@@ -46,6 +48,9 @@ func NewRouter(deps RouterDeps) chi.Router {
 		r.Use(PanicRecovery(deps.Logger))
 		r.Get("/api/me", deps.MeHandler.ServeHTTP)
 		r.Get("/api/roles", deps.RolesHandler.ServeHTTP)
+		if deps.APIRouteRegistrar != nil {
+			deps.APIRouteRegistrar(r)
+		}
 	})
 
 	return r

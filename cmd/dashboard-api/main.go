@@ -10,11 +10,13 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/spf13/cobra"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 
 	dashboardidentity "github.com/bivas/agentkeeper/internal/dashboard/identity"
+	dashboardsessions "github.com/bivas/agentkeeper/internal/dashboard/sessions"
 	dashboardhttp "github.com/bivas/agentkeeper/internal/dashboard/transport/http"
 	dashboardadmin "github.com/bivas/agentkeeper/internal/dashboard/upstream/admin"
 )
@@ -66,6 +68,7 @@ func runServer(configPath string) error {
 	logger.Info("starting dashboard-api",
 		zap.String("address", cfg.Server.Address),
 		zap.String("upstream_client_admin", cfg.Upstream.ClientAdmin.BaseURL),
+		zap.String("upstream_session_manager", cfg.Upstream.SessionManager.BaseURL),
 	)
 
 	ctx := context.Background()
@@ -104,12 +107,17 @@ func runServer(configPath string) error {
 		otelResult.Meter,
 	)
 
+	sessionsSvc := &dashboardsessions.Service{}
+
 	router := dashboardhttp.NewRouter(dashboardhttp.RouterDeps{
 		Logger:             logger,
 		IdentityMiddleware: dashboardidentity.Mw(identityCfg, logger, identityMetrics),
 		MeHandler:          dashboardhttp.MeHandler(),
 		RolesHandler:       dashboardhttp.RolesHandler(adminClient),
 		Readiness:          adminClient,
+		APIRouteRegistrar: func(r chi.Router) {
+			dashboardsessions.RegisterRoutes(r, sessionsSvc)
+		},
 	})
 
 	srv := &http.Server{

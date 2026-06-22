@@ -48,9 +48,29 @@ type ClientAdminConfig struct {
 	Timeout time.Duration `mapstructure:"timeout"`
 }
 
+// SessionManagerConfig holds the session-manager upstream HTTP client settings.
+type SessionManagerConfig struct {
+	BaseURL string        `mapstructure:"base_url"`
+	Timeout time.Duration `mapstructure:"timeout"`
+}
+
 // UpstreamConfig holds upstream dependency settings.
 type UpstreamConfig struct {
-	ClientAdmin ClientAdminConfig `mapstructure:"client_admin"`
+	ClientAdmin    ClientAdminConfig    `mapstructure:"client_admin"`
+	SessionManager SessionManagerConfig `mapstructure:"session_manager"`
+}
+
+// SessionsConfig holds grouped-read defaults and best-effort name-resolution bounds.
+type SessionsConfig struct {
+	DefaultWindow         time.Duration `mapstructure:"default_window"`
+	DefaultGroupLimit     int           `mapstructure:"default_group_limit"`
+	MaxGroupLimit         int           `mapstructure:"max_group_limit"`
+	NameResolutionTimeout time.Duration `mapstructure:"name_resolution_timeout"`
+}
+
+// DashboardConfig holds dashboard slice settings.
+type DashboardConfig struct {
+	Sessions SessionsConfig `mapstructure:"sessions"`
 }
 
 // LogConfig holds structured logging settings.
@@ -69,11 +89,12 @@ type OTelConfig struct {
 
 // AppConfig is the top-level configuration loaded from YAML + env overrides.
 type AppConfig struct {
-	Server   ServerConfig   `mapstructure:"server"`
-	Operator OperatorConfig `mapstructure:"operator"`
-	Upstream UpstreamConfig `mapstructure:"upstream"`
-	Log      LogConfig      `mapstructure:"log"`
-	OTel     OTelConfig     `mapstructure:"otel"`
+	Server    ServerConfig    `mapstructure:"server"`
+	Operator  OperatorConfig  `mapstructure:"operator"`
+	Upstream  UpstreamConfig  `mapstructure:"upstream"`
+	Dashboard DashboardConfig `mapstructure:"dashboard"`
+	Log       LogConfig       `mapstructure:"log"`
+	OTel      OTelConfig      `mapstructure:"otel"`
 }
 
 // Validate checks fail-fast startup constraints from contracts/config.md.
@@ -97,6 +118,37 @@ func (c *AppConfig) Validate() error {
 	timeout := c.Upstream.ClientAdmin.Timeout
 	if timeout < time.Second || timeout > 30*time.Second {
 		return fmt.Errorf("upstream.client_admin.timeout out of range")
+	}
+
+	smBaseURL := strings.TrimSpace(c.Upstream.SessionManager.BaseURL)
+	if smBaseURL == "" {
+		return fmt.Errorf("upstream.session_manager.base_url is required")
+	}
+	if _, err := url.ParseRequestURI(smBaseURL); err != nil {
+		return fmt.Errorf("upstream.session_manager.base_url is required")
+	}
+
+	smTimeout := c.Upstream.SessionManager.Timeout
+	if smTimeout < time.Second || smTimeout > 30*time.Second {
+		return fmt.Errorf("upstream.session_manager.timeout out of range")
+	}
+
+	const maxSessionListWindow = 7 * 24 * time.Hour
+	if c.Dashboard.Sessions.DefaultWindow != maxSessionListWindow {
+		return fmt.Errorf("dashboard.sessions.default_window must be 168h (7d)")
+	}
+
+	if c.Dashboard.Sessions.DefaultGroupLimit < 1 || c.Dashboard.Sessions.DefaultGroupLimit > c.Dashboard.Sessions.MaxGroupLimit {
+		return fmt.Errorf("dashboard.sessions.default_group_limit out of range")
+	}
+
+	if c.Dashboard.Sessions.MaxGroupLimit < 1 || c.Dashboard.Sessions.MaxGroupLimit > 200 {
+		return fmt.Errorf("dashboard.sessions.max_group_limit out of range")
+	}
+
+	nameTimeout := c.Dashboard.Sessions.NameResolutionTimeout
+	if nameTimeout < time.Second || nameTimeout > 30*time.Second {
+		return fmt.Errorf("dashboard.sessions.name_resolution_timeout out of range")
 	}
 
 	return nil
@@ -153,6 +205,14 @@ func setDefaults(v *viper.Viper) {
 
 	v.SetDefault("upstream.client_admin.base_url", "http://client-admin:8081")
 	v.SetDefault("upstream.client_admin.timeout", "5s")
+
+	v.SetDefault("upstream.session_manager.base_url", "http://session-manager:8083")
+	v.SetDefault("upstream.session_manager.timeout", "5s")
+
+	v.SetDefault("dashboard.sessions.default_window", "168h")
+	v.SetDefault("dashboard.sessions.default_group_limit", 50)
+	v.SetDefault("dashboard.sessions.max_group_limit", 200)
+	v.SetDefault("dashboard.sessions.name_resolution_timeout", "2s")
 
 	v.SetDefault("log.level", "info")
 	v.SetDefault("log.encoding", "json")
