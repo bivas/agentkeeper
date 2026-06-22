@@ -20,8 +20,6 @@ type RouterDeps struct {
 
 // NewRouter builds a chi.Router with the BFF middleware chain and route table.
 func NewRouter(deps RouterDeps) chi.Router {
-	SetResponseLogger(deps.Logger)
-
 	r := chi.NewRouter()
 
 	r.Use(func(next http.Handler) http.Handler {
@@ -29,9 +27,6 @@ func NewRouter(deps RouterDeps) chi.Router {
 	})
 	r.Use(middleware.RealIP)
 	r.Use(RequestID)
-	r.Use(deps.IdentityMiddleware)
-	r.Use(RequestLogging(deps.Logger))
-	r.Use(PanicRecovery(deps.Logger))
 
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 		writeNotFound(w)
@@ -40,11 +35,18 @@ func NewRouter(deps RouterDeps) chi.Router {
 		writeMethodNotAllowed(w)
 	})
 
+	// Health routes — no identity enforcement, callable by kubelet.
 	r.Get("/healthz", HealthzHandler)
 	r.Get("/readyz", ReadyzHandler(deps.Readiness).ServeHTTP)
 
-	r.Get("/api/me", deps.MeHandler.ServeHTTP)
-	r.Get("/api/roles", deps.RolesHandler.ServeHTTP)
+	// API routes — identity enforced.
+	r.Group(func(r chi.Router) {
+		r.Use(deps.IdentityMiddleware)
+		r.Use(RequestLogging(deps.Logger))
+		r.Use(PanicRecovery(deps.Logger))
+		r.Get("/api/me", deps.MeHandler.ServeHTTP)
+		r.Get("/api/roles", deps.RolesHandler.ServeHTTP)
+	})
 
 	return r
 }

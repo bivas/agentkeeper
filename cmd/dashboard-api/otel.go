@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"go.opentelemetry.io/otel"
@@ -52,10 +53,7 @@ func setupOTel(ctx context.Context, cfg OTelConfig) (*OTelResult, error) {
 	shutdown := func(ctx context.Context) error {
 		tpErr := tp.Shutdown(ctx)
 		mpErr := mp.Shutdown(ctx)
-		if tpErr != nil {
-			return tpErr
-		}
-		return mpErr
+		return errors.Join(tpErr, mpErr)
 	}
 
 	return &OTelResult{

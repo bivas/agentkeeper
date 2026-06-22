@@ -15,8 +15,8 @@ import (
 	"go.uber.org/zap/zapcore"
 
 	dashboardidentity "github.com/bivas/agentkeeper/internal/dashboard/identity"
-	dashboardadmin "github.com/bivas/agentkeeper/internal/dashboard/upstream/admin"
 	dashboardhttp "github.com/bivas/agentkeeper/internal/dashboard/transport/http"
+	dashboardadmin "github.com/bivas/agentkeeper/internal/dashboard/upstream/admin"
 )
 
 var cfgFile string
@@ -80,9 +80,6 @@ func runServer(configPath string) error {
 		zap.String("metric_exporter", cfg.OTel.MetricExporter),
 		zap.String("trace_exporter", cfg.OTel.TraceExporter),
 	)
-
-	_ = otelResult.Meter
-	_ = otelResult.Tracer
 
 	identityMetrics, err := dashboardidentity.NewMetrics(otelResult.Meter)
 	if err != nil {

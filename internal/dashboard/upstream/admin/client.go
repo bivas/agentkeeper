@@ -75,6 +75,8 @@ func NewClient(
 		)
 		if err == nil {
 			c.callDuration = hist
+		} else {
+			c.logger.Warn("failed to create call duration histogram", zap.Error(err))
 		}
 	}
 	return c
@@ -142,7 +144,7 @@ func (c *Client) HealthCheck(ctx context.Context) error {
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("client-admin unreachable: %v", err)
+		return fmt.Errorf("client-admin unreachable: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 

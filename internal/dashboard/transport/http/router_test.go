@@ -7,7 +7,11 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/metric/noop"
 	"go.uber.org/zap"
+
+	"github.com/bivas/agentkeeper/internal/dashboard/identity"
+	"github.com/bivas/agentkeeper/pkg/httpmw"
 )
 
 func TestNewRouter_MiddlewareChainAndRoutes(t *testing.T) {
@@ -65,20 +69,24 @@ func TestNewRouter_MiddlewareChainAndRoutes(t *testing.T) {
 	})
 
 	t.Run("healthz", func(t *testing.T) {
+		identityCalled = false
 		req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 		rr := httptest.NewRecorder()
 		router.ServeHTTP(rr, req)
 
 		assert.Equal(t, http.StatusOK, rr.Code)
+		assert.False(t, identityCalled, "health probes must bypass identity middleware")
 		assert.Contains(t, rr.Body.String(), `"status":"healthy"`)
 	})
 
 	t.Run("readyz", func(t *testing.T) {
+		identityCalled = false
 		req := httptest.NewRequest(http.MethodGet, "/readyz", nil)
 		rr := httptest.NewRecorder()
 		router.ServeHTTP(rr, req)
 
 		assert.Equal(t, http.StatusOK, rr.Code)
+		assert.False(t, identityCalled, "readiness probes must bypass identity middleware")
 		assert.Contains(t, rr.Body.String(), `"status":"ready"`)
 	})
 }
@@ -105,6 +113,52 @@ func TestNewRouter_WrongMethod405(t *testing.T) {
 	assert.Equal(t, http.StatusMethodNotAllowed, rr.Code)
 	assert.Equal(t, "application/json; charset=utf-8", rr.Header().Get("Content-Type"))
 	assert.Contains(t, rr.Body.String(), `"error":"method_not_allowed"`)
+}
+
+func TestNewRouter_HealthProbesBypassProductionIdentity(t *testing.T) {
+	metrics, err := identity.NewMetrics(noop.Meter{})
+	require.NoError(t, err)
+
+	prodCfg := identity.Config{
+		NameHeader:  httpmw.DefaultOperatorNameHeader,
+		EmailHeader: httpmw.DefaultOperatorEmailHeader,
+		Dev:         identity.DevConfig{Enabled: false},
+	}
+
+	router := NewRouter(RouterDeps{
+		Logger:             zap.NewNop(),
+		IdentityMiddleware: identity.Mw(prodCfg, zap.NewNop(), metrics),
+		MeHandler:          http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, map[string]string{}) }),
+		RolesHandler:       http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, map[string]string{}) }),
+		Readiness:          &fakeReadinessChecker{err: nil},
+	})
+
+	t.Run("healthz without headers returns 200", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+		rr := httptest.NewRecorder()
+		router.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusOK, rr.Code)
+		assert.Contains(t, rr.Body.String(), `"status":"healthy"`)
+	})
+
+	t.Run("readyz without headers returns 200", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/readyz", nil)
+		rr := httptest.NewRecorder()
+		router.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusOK, rr.Code)
+		assert.Contains(t, rr.Body.String(), `"status":"ready"`)
+	})
+
+	t.Run("api without headers returns 401", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+		rr := httptest.NewRecorder()
+		router.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusUnauthorized, rr.Code)
+		assert.Contains(t, rr.Body.String(), `"error":"unauthorized"`)
+	})
 }
 
 func newTestRouter() http.Handler {
