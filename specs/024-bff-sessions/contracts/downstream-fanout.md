@@ -77,10 +77,11 @@ Each item exposes `id` + `displayName` (plus roles/path-rules the BFF ignores).
 
 **Behaviour**:
 - The BFF builds an `id → displayName` map for the page's clients and joins it.
-- **Best-effort**: client-admin being unavailable, slow (beyond a short budget),
-  or omitting a client → the affected group's `clientName` falls back to its
-  `clientId`. The grouped read still returns `200` (FR-008; edge case: read must
-  not error on enrichment failure).
+- **Best-effort**: client-admin being unavailable, slow (exceeding the bounded
+  name-resolution timeout — config `dashboard.sessions.name_resolution_timeout`,
+  default `2s`), or omitting a client → the affected group's `clientName` falls
+  back to its `clientId`. The grouped read still returns `200` (FR-008; edge case:
+  read must not error on enrichment failure).
 - No identity headers are required (read); `X-Request-Id` propagated.
 
 ---

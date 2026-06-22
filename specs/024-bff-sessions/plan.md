@@ -51,8 +51,12 @@ microservice repository.
 
 **Performance Goals**: Bounded per-page work — group paging consumes downstream
 session pages without loading the full dataset (research R3); name resolution is a
-single batched client-admin call per page. No specific latency SLO is set by the
-spec; reuse the platform's existing request-handling envelope.
+single batched client-admin call per page. The best-effort name-resolution call is
+bounded by a tight default timeout of **2s** (config key
+`dashboard.sessions.name_resolution_timeout`, overridable); on timeout the group's
+`clientName` degrades to its `clientId` and the read still returns `200` (R5).
+No specific latency SLO is set by the spec; reuse the platform's existing
+request-handling envelope.
 
 **Constraints**: Downstream `GET /v1/sessions` **requires** `start`+`end` and
 rejects windows `> 7 days` — the BFF always supplies a valid (default trailing
@@ -68,6 +72,11 @@ client interfaces, one opaque cursor codec, one operator-intent audit emitter.
   `021`). It must be merged/rebased into the working branch before this slice can
   build, run, or pass its system suite. The plan is written against the
   foundation's seams (server, operator extraction, downstream threading).
+  In particular, the repo `make build` does **not** build `cmd/dashboard-api`
+  today; `#30` owns adding a `dashboard-api` build target (e.g. `build-dashboard`)
+  to the root `Makefile`. This slice's `make build` gate (quickstart §"Build &
+  gates", tasks `T029`) depends on that target landing — it is a documented
+  cross-branch dependency, not a defect fixed in this slice.
 - **A1 (non-blocking)** — `latestRotationAt` is sourced from `max(lastActivityAt)`
   because the session-list item exposes no dedicated rotation timestamp (R4);
   switch to a downstream `rotatedAt` if/when it exists.
