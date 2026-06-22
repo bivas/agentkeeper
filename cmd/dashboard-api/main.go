@@ -14,6 +14,7 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 
+	dashboardidentity "github.com/bivas/agentkeeper/internal/dashboard/identity"
 	dashboardhttp "github.com/bivas/agentkeeper/internal/dashboard/transport/http"
 )
 
@@ -74,11 +75,26 @@ func runServer(configPath string) error {
 	_ = otelResult.Meter
 	_ = otelResult.Tracer
 
+	identityMetrics, err := dashboardidentity.NewMetrics(otelResult.Meter)
+	if err != nil {
+		return fmt.Errorf("identity metrics: %w", err)
+	}
+
+	identityCfg := dashboardidentity.Config{
+		NameHeader:  cfg.Operator.NameHeader,
+		EmailHeader: cfg.Operator.EmailHeader,
+		Dev: dashboardidentity.DevConfig{
+			Enabled: cfg.Operator.Dev.Enabled,
+			Name:    cfg.Operator.Dev.Name,
+			Email:   cfg.Operator.Dev.Email,
+		},
+	}
+
 	readiness := &alwaysReadyChecker{}
 	router := dashboardhttp.NewRouter(dashboardhttp.RouterDeps{
 		Logger:             logger,
-		IdentityMiddleware: noopIdentityMiddleware,
-		MeHandler:          stubNotImplementedHandler("me"),
+		IdentityMiddleware: dashboardidentity.Mw(identityCfg, logger, identityMetrics),
+		MeHandler:          dashboardhttp.MeHandler(),
 		RolesHandler:       stubNotImplementedHandler("roles"),
 		Readiness:          readiness,
 	})
@@ -139,10 +155,6 @@ type alwaysReadyChecker struct{}
 
 func (alwaysReadyChecker) Check(_ context.Context) error {
 	return nil
-}
-
-func noopIdentityMiddleware(next http.Handler) http.Handler {
-	return next
 }
 
 func stubNotImplementedHandler(route string) http.Handler {

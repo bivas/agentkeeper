@@ -89,15 +89,15 @@ optionally `…-Email`) present → returns that name and email; name-only → e
 
 ### Tests for User Story 1 (write first, MUST fail) ⚠️
 
-- [ ] T014 [P] [US1] Write `internal/dashboard/identity/middleware_test.go` (present-identity cases): usable proxy identity (name+email; name-only) → `operator.FromContext` populated + `next` called; sanitization parity with `pkg/httpmw` (trim; value >128 bytes or non-printable/non-ASCII → that field absent; name-only still usable). (Fail first.)
-- [ ] T015 [P] [US1] Write `internal/dashboard/transport/http/handler_test.go` (`MeHandler`): identity in ctx → `200 {"name","email"}`; name-only identity → `"email":""`. (Fail first.)
-- [ ] T016 [US1] Write `tests/system/us1_bff_me_identity_test.go` plus the shared harness `tests/system/bff_helpers_test.go` (boots the `dashboard-api` router via `httptest`; provides a real client-admin on a PostgreSQL Testcontainer for later stories): `/api/me` with proxy name+email → both returned; name-only → email `""`. (`//go:build system`; fail first.) → SC-003.
+- [X] T014 [P] [US1] Write `internal/dashboard/identity/middleware_test.go` (present-identity cases): usable proxy identity (name+email; name-only) → `operator.FromContext` populated + `next` called; sanitization parity with `pkg/httpmw` (trim; value >128 bytes or non-printable/non-ASCII → that field absent; name-only still usable). (Fail first.)
+- [X] T015 [P] [US1] Write `internal/dashboard/transport/http/handler_test.go` (`MeHandler`): identity in ctx → `200 {"name","email"}`; name-only identity → `"email":""`. (Fail first.)
+- [X] T016 [US1] Write `tests/system/us1_bff_me_identity_test.go` plus the shared harness `tests/system/bff_helpers_test.go` (boots the `dashboard-api` router via `httptest`; provides a real client-admin on a PostgreSQL Testcontainer for later stories): `/api/me` with proxy name+email → both returned; name-only → email `""`. (`//go:build system`; fail first.) → SC-003.
 
 ### Implementation for User Story 1
 
-- [ ] T017 [US1] Implement `internal/dashboard/identity/middleware.go` `Mw(cfg, logger, metrics)`: read + sanitize the two configurable inbound headers by **exporting and reusing the shared sanitizer** — promote `pkg/httpmw.sanitizeOperatorValue` to the exported `pkg/httpmw.SanitizeOperatorValue` and call it directly (also reuse the exported `pkg/httpmw.DefaultOperator*Header` constants), so the rule stays single-sourced with feature 019; do **not** re-implement the rule and do **not** reference the unexported symbol (see review note S1); usable identity → `operator.WithIdentity` + `next`; add `operator_present`/`operator_name` to the request log. (Present-identity branch only; reject/dev added in US2/US3.) Make T014 pass.
-- [ ] T018 [US1] Implement `MeHandler` in `internal/dashboard/transport/http/handler.go`: read `operator.FromContext`, write `{"name","email"}` (email `""` when absent); no audit, no I/O. Make T015 pass.
-- [ ] T019 [US1] Wire the identity middleware (with `cfg.Operator`, logger, metrics) and the `/api/me` route into `NewRouter` and `cmd/dashboard-api/main.go`. Run T016 green.
+- [X] T017 [US1] Implement `internal/dashboard/identity/middleware.go` `Mw(cfg, logger, metrics)`: read + sanitize the two configurable inbound headers by **exporting and reusing the shared sanitizer** — promote `pkg/httpmw.sanitizeOperatorValue` to the exported `pkg/httpmw.SanitizeOperatorValue` and call it directly (also reuse the exported `pkg/httpmw.DefaultOperator*Header` constants), so the rule stays single-sourced with feature 019; do **not** re-implement the rule and do **not** reference the unexported symbol (see review note S1); usable identity → `operator.WithIdentity` + `next`; add `operator_present`/`operator_name` to the request log. (Present-identity branch only; reject/dev added in US2/US3.) Make T014 pass.
+- [X] T018 [US1] Implement `MeHandler` in `internal/dashboard/transport/http/handler.go`: read `operator.FromContext`, write `{"name","email"}` (email `""` when absent); no audit, no I/O. Make T015 pass.
+- [X] T019 [US1] Wire the identity middleware (with `cfg.Operator`, logger, metrics) and the `/api/me` route into `NewRouter` and `cmd/dashboard-api/main.go`. Run T016 green.
 
 **Checkpoint**: `/api/me` returns the proxy-supplied operator (demonstrable MVP).
 
