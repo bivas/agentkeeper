@@ -77,7 +77,7 @@ paired-audited even on downstream failure (FR-010/012/015). Reads emit no audit
 
 **Scale/Scope**: Operator-dashboard control plane (thousands of clients, modest
 operator concurrency). 12 endpoints across 6 user stories; ~14 downstream method
-calls; one new package tree (`internal/bff/...` extensions) + `cmd/dashboard-api`
+calls; one new package tree (`internal/dashboard/...` extensions) + `cmd/dashboard-api`
 route wiring; no migrations.
 
 ## Constitution Check
@@ -140,23 +140,26 @@ Legend: **[#30]** = provided by the BFF foundation (`022-bff-meta-identity`);
 
 ```text
 cmd/dashboard-api/
-├── main.go                 # [#30] service entry; [#27] register /api/users routes
-├── config.go               # [#30] config loader (downstream URLs, operator, auditor)
+├── main.go                 # [#30] service entry; [#27] register /api/users routes + audit wiring
+├── config.go               # [#30] config loader (downstream URLs, operator, audit, auditor)
+├── auditor.go              # [#27] file + optional HTTP MultiAuditor construction
+├── audit_emitter.go        # [#27] domain.AuditEmitter adapter over pkg/audit.Auditor
 └── otel.go                 # [#30] OTel bootstrap
 
-internal/bff/
+internal/dashboard/
+├── identity/               # [#30] inbound operator middleware + downstream header helpers
 ├── domain/
 │   ├── ports.go            # [#30] ClientAdminPort, SessionManagerPort, AuditEmitter; [#27] +Users methods
-│   └── users.go            # [#27] Users DTOs: ClientSummary, ClientDetail, ApiKeyCreated, CredentialCreated, SessionsRevoked, OperatorIntent verbs
+│   └── users.go            # [#27] Users DTOs + operator-intent verb/metadata constants
 ├── service/
-│   └── users_service.go    # [#27] fan-out orchestration, concurrent composite aggregation, paired-audit, one-time-secret handling
-├── client/
-│   ├── errors.go           # [#30] typed upstream-error sentinels + classifier (reused; [#27] extends only if a value is missing — see T006)
-│   ├── admin/client.go     # [#30] base client + health; [#27] +List/GetProfile/Create/Delete/AssignRole/RevokeRole/GrantPathRule/RevokePathRule
-│   └── session/client.go   # [#30] base client + health; [#27] +ListAPIKeys/CreateAPIKey/RevokeAPIKey/CreateCredential/CountActiveSessions (≤7-day created_at windows, R8)/RevokeClientSessions
+│   └── users_service.go    # [#27] fan-out orchestration, concurrent composite aggregation, paired-audit
+├── upstream/
+│   ├── errors.go           # [#30] typed upstream-error sentinels + classifier
+│   ├── admin/client.go     # [#30] base client + health; [#27] +Users admin methods
+│   └── session/client.go   # [#30] base client + health; [#27] +Users session methods
 └── transport/http/
-    ├── routes.go           # [#30] router/middleware; [#27] register /api/users/* (reads before {clientId})
-    ├── users_handler.go    # [#27] handlers: list/detail/create/delete/roles/path-rules/api-keys/credentials/revoke-all
+    ├── router.go           # [#30] router/middleware; [#27] register /api/users/*
+    ├── users_handler.go    # [#27] Users handlers
     ├── response.go         # [#30] JSON + error envelope + upstream-error mapping
     └── mock_test.go        # [#27] mock Users service for handler unit tests
 
@@ -174,11 +177,11 @@ Makefile / Dockerfile                   # [#30] dashboard-api build target + cmd
 ```
 
 **Structure Decision**: Single Go module with the established layered service
-layout (`domain` → `service` → `transport/http` + `client/{admin,session}`),
+layout (`domain` → `service` → `transport/http` + `upstream/{admin,session}`),
 mirrored from `secret-broker` (the existing dual-downstream service). The slice is
 purely additive: it extends foundation-owned seams and registers new routes; it
 adds **no** datastore, migration, or new external dependency. The `dashboard-api`
-binary and `internal/bff` package root are created by foundation #30; this slice
+binary and `internal/dashboard` package root are created by foundation #30; this slice
 lands on top of it (see research R1 sequencing).
 
 ## Complexity Tracking

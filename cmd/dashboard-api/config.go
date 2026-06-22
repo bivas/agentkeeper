@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/viper"
 
 	dashboardidentity "github.com/bivas/agentkeeper/internal/dashboard/identity"
+	"github.com/bivas/agentkeeper/pkg/audit"
 )
 
 // ServerConfig holds HTTP server settings.
@@ -81,12 +82,23 @@ type BFFConfig struct {
 	ActiveSessionCountMaxPages int           `mapstructure:"active_session_count_max_pages"`
 }
 
+// AuditorConfig holds optional central-auditor HTTP-sink settings. When
+// BaseURL is empty the service keeps the file-only audit path (FR-061
+// preserved). Per audit-http-sink.md §5 (010-kind-up-dev).
+type AuditorConfig struct {
+	BaseURL     string        `mapstructure:"base_url"`
+	Timeout     time.Duration `mapstructure:"timeout"`      // default 5s
+	MaxAttempts int           `mapstructure:"max_attempts"` // default 4
+}
+
 // AppConfig is the top-level configuration loaded from YAML + env overrides.
 type AppConfig struct {
 	Server   ServerConfig   `mapstructure:"server"`
 	Operator OperatorConfig `mapstructure:"operator"`
 	Upstream UpstreamConfig `mapstructure:"upstream"`
 	BFF      BFFConfig      `mapstructure:"bff"`
+	Audit    audit.Config   `mapstructure:"audit"`
+	Auditor  AuditorConfig  `mapstructure:"auditor"`
 	Log      LogConfig      `mapstructure:"log"`
 	OTel     OTelConfig     `mapstructure:"otel"`
 }
@@ -188,6 +200,17 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("bff.active_session_count_lookback", "720h")
 	v.SetDefault("bff.active_session_count_window", "168h")
 	v.SetDefault("bff.active_session_count_max_pages", 20)
+
+	v.SetDefault("audit.output_dir", "/var/lib/agentkeeper/audit")
+	v.SetDefault("audit.max_file_size", 1<<30)
+	v.SetDefault("audit.rotate_day_boundary", true)
+	v.SetDefault("audit.fsync_per_event", true)
+	v.SetDefault("audit.batch_fsync_interval", "0s")
+	v.SetDefault("audit.drain_timeout", "30s")
+
+	v.SetDefault("auditor.base_url", "")
+	v.SetDefault("auditor.timeout", "5s")
+	v.SetDefault("auditor.max_attempts", 4)
 
 	v.SetDefault("log.level", "info")
 	v.SetDefault("log.encoding", "json")

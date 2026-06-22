@@ -19,7 +19,6 @@ import (
 	dashboardhttp "github.com/bivas/agentkeeper/internal/dashboard/transport/http"
 	dashboardadmin "github.com/bivas/agentkeeper/internal/dashboard/upstream/admin"
 	dashboardsession "github.com/bivas/agentkeeper/internal/dashboard/upstream/session"
-	"github.com/bivas/agentkeeper/pkg/audit"
 )
 
 var cfgFile string
@@ -125,10 +124,16 @@ func runServer(configPath string) error {
 		otelResult.Meter,
 	)
 
+	auditor, err := newAuditor(cfg, logger)
+	if err != nil {
+		return fmt.Errorf("creating auditor: %w", err)
+	}
+	auditEmitter := newAuditorEmitter(auditor, logger)
+
 	usersSvc := dashboardservice.NewUsersService(
 		adminClient,
 		sessionClient,
-		noopAuditEmitter{},
+		auditEmitter,
 		dashboardservice.UsersServiceConfig{
 			ActiveSessionCountLookback: cfg.BFF.ActiveSessionCountLookback,
 			ActiveSessionCountWindow:   cfg.BFF.ActiveSessionCountWindow,
@@ -186,6 +191,14 @@ func runServer(configPath string) error {
 		shutdownErr = err
 	}
 
+	drainCtx, drainCancel := context.WithTimeout(context.Background(), cfg.Audit.DrainTimeout)
+	defer drainCancel()
+
+	if err := auditor.Close(drainCtx); err != nil {
+		logger.Error("auditor close error", zap.Error(err))
+		shutdownErr = err
+	}
+
 	otelShutdownCtx, otelShutdownCancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
 	defer otelShutdownCancel()
 
@@ -219,7 +232,3 @@ func buildLogger(cfg LogConfig) (*zap.Logger, error) {
 
 	return zapCfg.Build()
 }
-
-type noopAuditEmitter struct{}
-
-func (noopAuditEmitter) Emit(context.Context, audit.Event) {}
