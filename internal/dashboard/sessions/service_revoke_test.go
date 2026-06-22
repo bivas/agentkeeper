@@ -133,11 +133,11 @@ func TestRevoke_OutcomeStatusMapping(t *testing.T) {
 			},
 		},
 		{
-			name:       "downstream_timeout",
-			input:      sessionID.String(),
-			revokerErr: wrapTimeout(errors.New("deadline exceeded")),
-			wantStatus: http.StatusGatewayTimeout,
-			wantRevoker: 1,
+			name:           "downstream_timeout",
+			input:          sessionID.String(),
+			revokerErr:     wrapTimeout(errors.New("deadline exceeded")),
+			wantStatus:     http.StatusGatewayTimeout,
+			wantRevoker:    1,
 			wantAuditCount: 1,
 			wantErr: func(t *testing.T, err error) {
 				require.True(t, IsUpstreamError(err))
@@ -206,10 +206,10 @@ type timeoutError struct {
 	err error
 }
 
-func (e *timeoutError) Error() string { return e.err.Error() }
-func (e *timeoutError) Timeout() bool { return true }
+func (e *timeoutError) Error() string   { return e.err.Error() }
+func (e *timeoutError) Timeout() bool   { return true }
 func (e *timeoutError) Temporary() bool { return true }
-func (e *timeoutError) Unwrap() error { return e.err }
+func (e *timeoutError) Unwrap() error   { return e.err }
 
 func revokeHTTPStatusFromError(err error) int {
 	if err == nil {

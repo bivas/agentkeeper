@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strconv"
 
+	"go.uber.org/zap"
+
 	"github.com/bivas/agentkeeper/pkg/audit"
 	"github.com/bivas/agentkeeper/pkg/operator"
 )
@@ -18,11 +20,12 @@ const (
 // RevokeAuditor emits operator-intent audit events for revoke actions (R7).
 type RevokeAuditor struct {
 	auditor audit.Auditor
+	logger  *zap.Logger
 }
 
 // NewRevokeAuditor constructs a RevokeAuditor. Nil auditor is a no-op.
-func NewRevokeAuditor(auditor audit.Auditor) *RevokeAuditor {
-	return &RevokeAuditor{auditor: auditor}
+func NewRevokeAuditor(auditor audit.Auditor, logger *zap.Logger) *RevokeAuditor {
+	return &RevokeAuditor{auditor: auditor, logger: logger}
 }
 
 func shouldEmitRevokeAudit(outcome RevokeResult) bool {
@@ -37,6 +40,14 @@ func (a *RevokeAuditor) EmitIfRequired(ctx context.Context, sessionID, correlati
 
 	event := buildRevokeAuditEvent(ctx, sessionID, correlationID, outcome)
 	if _, err := a.auditor.Write(ctx, event); err != nil {
+		if a.logger != nil {
+			a.logger.Error("sessions.audit.emit_failed",
+				zap.String("action", revokeAuditAction),
+				zap.String("session_id", sessionID),
+				zap.String("correlation_id", correlationID),
+				zap.Error(err),
+			)
+		}
 		return fmt.Errorf("write revoke audit event: %w", err)
 	}
 	return nil

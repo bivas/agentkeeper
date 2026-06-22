@@ -28,6 +28,28 @@ data:
       client_admin:
         base_url: http://client-admin:8081
         timeout: 5s
+      session_manager:
+        base_url: http://session-manager:8083
+        timeout: 5s
+
+    dashboard:
+      sessions:
+        default_window: 168h
+        default_group_limit: 50
+        max_group_limit: 200
+        name_resolution_timeout: 2s
+
+    audit:
+      output_dir: /var/lib/agentkeeper/audit
+      max_file_size: 1073741824
+      rotate_day_boundary: true
+      fsync_per_event: true
+      drain_timeout: 30s
+
+    auditor:
+      base_url: ""
+      timeout: 5s
+      max_attempts: 4
 
     log:
       level: info

@@ -32,11 +32,11 @@ import (
 	dashboardsessions "github.com/bivas/agentkeeper/internal/dashboard/sessions"
 	dashboardhttp "github.com/bivas/agentkeeper/internal/dashboard/transport/http"
 	dashboardadmin "github.com/bivas/agentkeeper/internal/dashboard/upstream/admin"
+	"github.com/bivas/agentkeeper/internal/session/domain"
 	sessionpg "github.com/bivas/agentkeeper/internal/session/postgres"
 	"github.com/bivas/agentkeeper/internal/session/registry"
 	sessionsvc "github.com/bivas/agentkeeper/internal/session/service"
 	sessiontransport "github.com/bivas/agentkeeper/internal/session/transport/http"
-	"github.com/bivas/agentkeeper/internal/session/domain"
 	"github.com/bivas/agentkeeper/internal/testutil/auditorcontainer"
 	"github.com/bivas/agentkeeper/pkg/audit"
 )
@@ -152,10 +152,10 @@ func setupBFFGroupedSessionsEnv(t *testing.T) *bffGroupedSessionsEnv {
 		EmailHeader: defaultOperatorEmailHeader,
 	}
 	sessionsSvc := dashboardsessions.NewService(dashboardsessions.ServiceDeps{
-		Lister: dashboardsessions.NewSessionListerClient(dashboardsessions.DownstreamClientConfig(
+		Lister: dashboardsessions.NewSessionListerClient(dashboardsessions.NewDownstreamClientConfig(
 			sessionSrv.URL, 5*time.Second, logger, tracer, meter, downstreamHeaders,
 		)),
-		Namer: dashboardsessions.NewClientNamerClient(dashboardsessions.DownstreamClientConfig(
+		Namer: dashboardsessions.NewClientNamerClient(dashboardsessions.NewDownstreamClientConfig(
 			adminSrv.URL, 2*time.Second, logger, tracer, meter, downstreamHeaders,
 		)),
 		Config: dashboardsessions.ServiceConfig{

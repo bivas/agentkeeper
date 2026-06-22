@@ -1,6 +1,6 @@
 // Package sessions implements the Operator Dashboard BFF sessions slice.
 //
-// Architecture
+// # Architecture
 //
 // The slice is a stateless fan-out layered per specs/024-bff-sessions/plan.md
 // Project Structure:

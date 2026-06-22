@@ -114,7 +114,7 @@ func writeHandlerError(w http.ResponseWriter, err error) {
 func writeHandlerValidation(w http.ResponseWriter, fields []FieldError) {
 	details := make([]fieldDetail, len(fields))
 	for i, f := range fields {
-		details[i] = fieldDetail{Field: f.Field, Message: f.Message}
+		details[i] = fieldDetail(f)
 	}
 	writeHandlerJSON(w, http.StatusBadRequest, errorResponse{
 		Error:   "validation_failed",

@@ -44,6 +44,15 @@ func TestLoadConfig_Defaults(t *testing.T) {
 	assert.Equal(t, 200, cfg.Dashboard.Sessions.MaxGroupLimit)
 	assert.Equal(t, 2*time.Second, cfg.Dashboard.Sessions.NameResolutionTimeout)
 
+	assert.Equal(t, "/var/lib/agentkeeper/audit", cfg.Audit.OutputDir)
+	assert.Equal(t, int64(1<<30), cfg.Audit.MaxFileSize)
+	assert.True(t, cfg.Audit.RotateDayBoundary)
+	assert.True(t, cfg.Audit.FsyncPerEvent)
+	assert.Equal(t, 30*time.Second, cfg.Audit.DrainTimeout)
+	assert.Equal(t, "", cfg.Auditor.BaseURL)
+	assert.Equal(t, 5*time.Second, cfg.Auditor.Timeout)
+	assert.Equal(t, 4, cfg.Auditor.MaxAttempts)
+
 	assert.Equal(t, "info", cfg.Log.Level)
 	assert.Equal(t, "json", cfg.Log.Encoding)
 

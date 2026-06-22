@@ -52,12 +52,12 @@ func (p *groupProcessor) finalize() (ClientSessionGroup, bool) {
 }
 
 type groupAccumulator struct {
-	clientID         string
-	count            int
-	earliestCreated  time.Time
-	latestExpires    time.Time
-	latestActivity   time.Time
-	initialized      bool
+	clientID        string
+	count           int
+	earliestCreated time.Time
+	latestExpires   time.Time
+	latestActivity  time.Time
+	initialized     bool
 }
 
 func newGroupAccumulator(first DownstreamSession) *groupAccumulator {

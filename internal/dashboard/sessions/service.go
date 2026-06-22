@@ -12,6 +12,7 @@ import (
 	"github.com/bivas/agentkeeper/pkg/audit"
 	"github.com/bivas/agentkeeper/pkg/operator"
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 )
 
 var validStatuses = map[string]struct{}{
@@ -34,6 +35,7 @@ type ServiceDeps struct {
 	Revoker SessionRevoker
 	Namer   ClientNamer
 	Auditor audit.Auditor
+	Logger  *zap.Logger
 	Config  ServiceConfig
 	Now     func() time.Time
 }
@@ -58,7 +60,7 @@ func NewService(deps ServiceDeps) *Service {
 		lister:  deps.Lister,
 		revoker: deps.Revoker,
 		namer:   deps.Namer,
-		audit:   NewRevokeAuditor(deps.Auditor),
+		audit:   NewRevokeAuditor(deps.Auditor, deps.Logger),
 		cfg:     deps.Config,
 		now:     now,
 	}
@@ -288,9 +290,9 @@ func resolveGroupLimit(limit *int, defaultLimit, maxLimit int) (int, error) {
 	return *limit, nil
 }
 
-func validateGroupLimit(limit, max int) error {
-	if limit < 1 || limit > max {
-		return NewValidationError(FieldError{Field: "limit", Message: fmt.Sprintf("must be between 1 and %d", max)})
+func validateGroupLimit(limit, maxAllowed int) error {
+	if limit < 1 || limit > maxAllowed {
+		return NewValidationError(FieldError{Field: "limit", Message: fmt.Sprintf("must be between 1 and %d", maxAllowed)})
 	}
 	return nil
 }
@@ -387,6 +389,11 @@ func (s *Service) Revoke(ctx context.Context, in RevokeInput) (RevokeResponse, e
 		}
 	case RevokeResultUpstreamError:
 		return RevokeResponse{}, mapRevokeOutcomeError(outcome)
+	case RevokeResultInvalid:
+		return RevokeResponse{}, NewValidationError(FieldError{
+			Field:   "sessionId",
+			Message: "must be a valid UUID",
+		})
 	default:
 		return RevokeResponse{}, &UpstreamError{
 			Code:       "upstream_error",

@@ -92,7 +92,7 @@ func TestEmitRevokeAudit_DecisionTable(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := &recordingAuditor{}
-			emitter := NewRevokeAuditor(rec)
+			emitter := NewRevokeAuditor(rec, nil)
 
 			err := emitter.EmitIfRequired(tt.ctx, sessionID, correlationID, tt.outcome)
 			require.NoError(t, err)
@@ -123,7 +123,7 @@ func TestEmitRevokeAudit_DecisionTable(t *testing.T) {
 func TestEmitRevokeAudit_ActorFromOperatorAttribution(t *testing.T) {
 	sessionID := uuid.New().String()
 	rec := &recordingAuditor{}
-	emitter := NewRevokeAuditor(rec)
+	emitter := NewRevokeAuditor(rec, nil)
 
 	err := emitter.EmitIfRequired(
 		operatorCtx("Bob Operator", "bob@example.com"),
@@ -157,7 +157,7 @@ func TestEmitRevokeAudit_ActorFromOperatorAttribution(t *testing.T) {
 
 func TestEmitRevokeAudit_BFF400NoEmit(t *testing.T) {
 	rec := &recordingAuditor{}
-	emitter := NewRevokeAuditor(rec)
+	emitter := NewRevokeAuditor(rec, nil)
 
 	err := emitter.EmitIfRequired(context.Background(), uuid.New().String(), "corr-3", RevokeOutcome{
 		Outcome: RevokeResultInvalid,

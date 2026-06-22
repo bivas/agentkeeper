@@ -101,7 +101,8 @@ type downstreamClient struct {
 	propagator        propagation.TextMapPropagator
 }
 
-type downstreamClientConfig struct {
+// DownstreamClientConfig holds shared HTTP client wiring for fan-out clients.
+type DownstreamClientConfig struct {
 	BaseURL           string
 	Timeout           time.Duration
 	Logger            *zap.Logger
@@ -110,16 +111,16 @@ type downstreamClientConfig struct {
 	DownstreamHeaders identity.DownstreamHeaders
 }
 
-// DownstreamClientConfig builds a downstreamClientConfig from common wiring parameters.
-func DownstreamClientConfig(
+// NewDownstreamClientConfig builds a DownstreamClientConfig from common wiring parameters.
+func NewDownstreamClientConfig(
 	baseURL string,
 	timeout time.Duration,
 	logger *zap.Logger,
 	tracer trace.Tracer,
 	meter metric.Meter,
 	headers identity.DownstreamHeaders,
-) downstreamClientConfig {
-	return downstreamClientConfig{
+) DownstreamClientConfig {
+	return DownstreamClientConfig{
 		BaseURL:           baseURL,
 		Timeout:           timeout,
 		Logger:            logger,
@@ -129,7 +130,7 @@ func DownstreamClientConfig(
 	}
 }
 
-func newDownstreamClient(cfg downstreamClientConfig) *downstreamClient {
+func newDownstreamClient(cfg DownstreamClientConfig) *downstreamClient {
 	c := &downstreamClient{
 		baseURL:           cfg.BaseURL,
 		httpClient:        &http.Client{Timeout: cfg.Timeout},
@@ -288,7 +289,7 @@ type listSessionsResponse struct {
 }
 
 // NewSessionListerClient creates a SessionLister backed by session-manager HTTP.
-func NewSessionListerClient(cfg downstreamClientConfig) SessionLister {
+func NewSessionListerClient(cfg DownstreamClientConfig) SessionLister {
 	return &sessionListerClient{downstreamClient: newDownstreamClient(cfg)}
 }
 
@@ -329,7 +330,7 @@ func (c *sessionListerClient) List(ctx context.Context, params ListParams) (Down
 		req.Header.Set("X-Request-Id", params.RequestID)
 	}
 
-	resp, err := c.do(req)
+	resp, err := c.do(req) //nolint:bodyclose // readSuccessJSON closes the response body
 	if err != nil {
 		return DownstreamPage{}, err
 	}
@@ -343,10 +344,7 @@ func (c *sessionListerClient) List(ctx context.Context, params ListParams) (Down
 		return DownstreamPage{}, readErr
 	}
 
-	return DownstreamPage{
-		Sessions:   body.Sessions,
-		NextCursor: body.NextCursor,
-	}, nil
+	return DownstreamPage(body), nil
 }
 
 type clientNamerClient struct {
@@ -364,8 +362,23 @@ type listClientsResponse struct {
 }
 
 // NewClientNamerClient creates a ClientNamer backed by client-admin HTTP.
-func NewClientNamerClient(cfg downstreamClientConfig) ClientNamer {
+func NewClientNamerClient(cfg DownstreamClientConfig) ClientNamer {
 	return &clientNamerClient{downstreamClient: newDownstreamClient(cfg)}
+}
+
+func (c *clientNamerClient) logNameResolutionDegraded(reason string, requested, resolved int, err error) {
+	if c.logger == nil {
+		return
+	}
+	fields := []zap.Field{
+		zap.String("reason", reason),
+		zap.Int("requested_client_count", requested),
+		zap.Int("resolved_client_count", resolved),
+	}
+	if err != nil {
+		fields = append(fields, zap.Error(err))
+	}
+	c.logger.Warn("sessions.name_resolution.degraded", fields...)
 }
 
 func (c *clientNamerClient) Names(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]string, error) {
@@ -403,15 +416,17 @@ func (c *clientNamerClient) Names(ctx context.Context, ids []uuid.UUID) (map[uui
 			return nil, err
 		}
 
-		resp, doErr := c.do(req)
+		resp, doErr := c.do(req) //nolint:bodyclose // readSuccessJSON closes the response body
 		if doErr != nil {
 			err = doErr
+			c.logNameResolutionDegraded("upstream_unavailable", len(want), len(found), err)
 			return nil, err
 		}
 
 		var body listClientsResponse
 		if readErr := c.readSuccessJSON(resp, &body); readErr != nil {
 			err = readErr
+			c.logNameResolutionDegraded("upstream_unavailable", len(want), len(found), err)
 			return nil, readErr
 		}
 
@@ -431,6 +446,10 @@ func (c *clientNamerClient) Names(ctx context.Context, ids []uuid.UUID) (map[uui
 		cursor = body.NextCursor
 	}
 
+	if len(found) < len(want) {
+		c.logNameResolutionDegraded("partial_resolution", len(want), len(found), nil)
+	}
+
 	return found, nil
 }
 
@@ -445,7 +464,7 @@ type revokeSessionResponse struct {
 }
 
 // NewSessionRevokerClient creates a SessionRevoker backed by session-manager HTTP.
-func NewSessionRevokerClient(cfg downstreamClientConfig) SessionRevoker {
+func NewSessionRevokerClient(cfg DownstreamClientConfig) SessionRevoker {
 	return &sessionRevokerClient{downstreamClient: newDownstreamClient(cfg)}
 }
 

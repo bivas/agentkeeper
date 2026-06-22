@@ -32,9 +32,13 @@ type GroupedSessionsPage struct {
 type RevokeResult string
 
 const (
-	RevokeResultSuccess       RevokeResult = "success"
-	RevokeResultNotFound      RevokeResult = "not_found"
-	RevokeResultInvalid       RevokeResult = "invalid"
+	// RevokeResultSuccess indicates a fresh or idempotent downstream revoke.
+	RevokeResultSuccess RevokeResult = "success"
+	// RevokeResultNotFound indicates the session id was unknown downstream.
+	RevokeResultNotFound RevokeResult = "not_found"
+	// RevokeResultInvalid indicates the BFF rejected the request before fan-out.
+	RevokeResultInvalid RevokeResult = "invalid"
+	// RevokeResultUpstreamError indicates downstream transport or 5xx failure.
 	RevokeResultUpstreamError RevokeResult = "upstream_error"
 )
 
