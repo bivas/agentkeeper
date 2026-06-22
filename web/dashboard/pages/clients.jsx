@@ -1,7 +1,7 @@
 /* global React, Badge, Table, Th, Td, Drawer, TypedConfirm */
 const { useState, useMemo, useEffect } = React;
 
-function statusVariant(status) {
+function clientStatusVariant(status) {
   const map = { active: "ok", suspended: "warn", deleted: "danger", revoked: "danger", expired: "warn" };
   return map[status] || "info";
 }
@@ -89,7 +89,7 @@ function ClientsPage({ goto, route }) {
                     <span className="mono">{c.displayName}</span>
                   </Td>
                   <Td>
-                    <Badge variant={statusVariant(c.status)} dot>
+                    <Badge variant={clientStatusVariant(c.status)} dot>
                       {c.status}
                     </Badge>
                   </Td>
@@ -158,7 +158,7 @@ function ClientDetail({
           </button>
           <h1 style={{ marginTop: 8 }}>{client.displayName}</h1>
           <div className="sub">
-            <Badge variant={statusVariant(client.status)} dot>
+            <Badge variant={clientStatusVariant(client.status)} dot>
               {client.status}
             </Badge>
             {revoked ? (
@@ -240,7 +240,7 @@ function ClientDetail({
                         <code>{k.prefix}</code>
                       </Td>
                       <Td>
-                        <Badge variant={statusVariant(k.status)} dot>
+                        <Badge variant={clientStatusVariant(k.status)} dot>
                           {k.status}
                         </Badge>
                       </Td>

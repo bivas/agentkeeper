@@ -150,6 +150,10 @@ function Modal({ open, onClose, title, subtitle, children, footer }) {
         aria-modal="true"
         aria-labelledby="modal-title"
         tabIndex={-1}
+        // NOTE: static id "modal-title" is safe for this prototype because
+        // only one Modal is ever open at a time (no stacked/nested modal
+        // use-case). If nested modals are added, switch to a unique id
+        // per instance (e.g. via useId() or a prop).
       >
         <div className="modal-head">
           <div>
@@ -285,6 +289,9 @@ function Drawer({ open, onClose, title, children, footer }) {
         aria-modal="true"
         aria-labelledby="drawer-title"
         tabIndex={-1}
+        // NOTE: static id "drawer-title" is safe because only one Drawer is
+        // open at a time in this prototype. Use unique ids if stacked drawers
+        // are ever introduced.
       >
         <div className="drawer-head">
           <h2 id="drawer-title">{title}</h2>

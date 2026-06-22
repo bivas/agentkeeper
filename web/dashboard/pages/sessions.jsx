@@ -9,7 +9,7 @@ const POLL_OPTIONS = [
   { label: "10s", ms: 10000 },
 ];
 
-function statusVariant(status) {
+function sessionStatusVariant(status) {
   const map = { active: "ok", expired: "warn", revoked: "danger" };
   return map[status] || "info";
 }
@@ -186,7 +186,7 @@ function SessionsPage({ goto, route }) {
                           <span className="sess-id mono uuid">
                             <b>{session.id.slice(0, 8)}</b>…
                           </span>
-                          <Badge variant={statusVariant(session.status)} dot className="sess-status">
+                          <Badge variant={sessionStatusVariant(session.status)} dot className="sess-status">
                             {session.status}
                           </Badge>
                           <span className="sess-time">{session.createdAt}</span>
@@ -262,7 +262,7 @@ function SessionsPage({ goto, route }) {
             <dd>{drawerSession.source}</dd>
             <dt>Status</dt>
             <dd>
-              <Badge variant={statusVariant(drawerSession.status)} dot>
+              <Badge variant={sessionStatusVariant(drawerSession.status)} dot>
                 {drawerSession.status}
               </Badge>
             </dd>

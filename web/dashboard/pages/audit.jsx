@@ -71,7 +71,7 @@ function exportJSONL(rows) {
 
 function AuditPage({ goto, route }) {
   const D = window.AK_DATA;
-  const [baseRows, setBaseRows] = useState(() =>
+  const [baseRows] = useState(() =>
     D.AUDIT.map((e, i) => ({ ...e, id: e.id || `audit-${i}` }))
   );
   const [syntheticRows, setSyntheticRows] = useState([]);

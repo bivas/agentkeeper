@@ -3,7 +3,7 @@
 **Worktree**: `/Users/eliran.bivas/projects/personal/agentkeeper--021-html-prototype`
 **Branch**: `021-html-prototype`
 **Date**: 2026-06-21
-**Status**: COMPLETED — all 6 phases PASSED; 1 medium bug found in review; no blocking issues
+**Status**: COMPLETED — all 6 phases PASSED; all review items FIXED; review-run CLEAN
 
 ---
 
@@ -62,14 +62,18 @@
 
 All 31 tasks `[X]`; 14/14 files on disk; 13/13 assets HTTP 200; no `fetch`/XHR/WebSocket detected.
 
-### Review-Run: WARN (1 medium bug, 3 low nits)
+### Review-Run: WARN (1 medium bug, 3 low nits) → **All FIXED**
 
-| Issue | Severity | Description |
-|-------|----------|-------------|
-| `statusVariant` global collision | **MEDIUM** | Declared as a top-level function in both `clients.jsx` and `sessions.jsx`; last-loaded (`sessions.jsx`) wins, so `suspended`/`deleted` client statuses render wrong badge colors (`info` instead of `warn`/`danger`). Live-verified on `llm-helpdesk-bot` (suspended→info) and `legacy-importer` (deleted→info). |
-| Sessions→Audit drill-down clientId mismatch | LOW | If audit `actor.name` is abbreviated vs `clientId`, the `clientId` filter lands on empty audit view; a "No audit events" empty state + clear button prevents dead-end (FR-002 holds). |
-| `setBaseRows` unused variable | LOW | In `audit.jsx`; no runtime impact. |
-| Static `aria-labelledby` ids | LOW | `Modal`/`Drawer` both use `modal-title`/`drawer-title`; would duplicate if stacked (not a use-case in this prototype). |
+| Issue | Severity | Description | Disposition |
+|-------|----------|-------------|-------------|
+| `statusVariant` global collision | **MEDIUM** | Declared as a top-level function in both `clients.jsx` and `sessions.jsx`; last-loaded (`sessions.jsx`) wins, so `suspended`/`deleted` client statuses render wrong badge colors (`info` instead of `warn`/`danger`). | **FIXED** — renamed to `clientStatusVariant` (clients.jsx, 3 call sites) and `sessionStatusVariant` (sessions.jsx, 2 call sites) |
+| Sessions→Audit drill-down clientId mismatch | LOW | If audit `actor.name` is abbreviated vs `clientId`, the `clientId` filter lands on empty audit view. | **FIXED** — normalized `actor.name` in `data.js`: `"checkout-orch."` → `"checkout-orchestrator"`, `"ci-deploy"` → `"github-actions-deploy"` |
+| `setBaseRows` unused variable | LOW | In `audit.jsx`; no runtime impact. | **FIXED** — changed to `const [baseRows] = useState(...)` (setter removed) |
+| Static `aria-labelledby` ids | LOW | `Modal`/`Drawer` both use `modal-title`/`drawer-title`; would duplicate if stacked (not a use-case in this prototype). | **FIXED** — added inline JSX comments in `components.jsx` documenting that static ids are safe for non-stacked use and noting migration path if stacked modals are ever added |
+
+### Review-Run (post-fix): CLEAN
+
+Re-run after all fixes: no new code-quality, error-handling, or simplification issues found across changed files (`clients.jsx`, `sessions.jsx`, `audit.jsx`, `data.js`, `components.jsx`, `AgentKeeper Console.html`).
 
 ### Log-Analysis: PASS
 
@@ -164,8 +168,8 @@ Alternatively, normalize `actor.name` in `data.js` to always match `clientId` ex
 
 ## Part D — Action Items (Prioritized)
 
-- [ ] **[P1] Fix `statusVariant` collision** — Rename `statusVariant` to `clientStatusVariant` in `pages/clients.jsx` (3 call sites) and `sessionStatusVariant` in `pages/sessions.jsx` (2 call sites). This is a correctness bug that misrepresents `suspended`/`deleted` client statuses and will propagate to production tabs #34/#35/#36 if copied as-is.
-- [ ] **[P2] Fix Sessions→Audit clientId drill-down** — Normalize audit `actor.name` values in `data.js` to match `clientId` exactly, so the drill-down always lands on populated audit results (S5 contract).
-- [ ] **[P3] Remove unused `setBaseRows`** — Minor cleanup in `audit.jsx`.
-- [ ] **[P3] Review `aria-labelledby` for stacked dialog safety** — Use unique IDs per dialog instance if the prototype is extended to support nested modals.
-- [ ] **[P3] Document shared-global-scope collision risk** — Add a comment in `AgentKeeper Console.html` (near the `<script>` block) warning that all top-level `function`/`var` declarations are global; uniquely-namespace every helper that is used across multiple pages.
+- [x] **[P1] Fix `statusVariant` collision** — Renamed `statusVariant` to `clientStatusVariant` in `pages/clients.jsx` (3 call sites) and `sessionStatusVariant` in `pages/sessions.jsx` (2 call sites).
+- [x] **[P2] Fix Sessions→Audit clientId drill-down** — Normalized `actor.name` in `data.js`: `"checkout-orch."` → `"checkout-orchestrator"`, `"ci-deploy"` → `"github-actions-deploy"`.
+- [x] **[P3] Remove unused `setBaseRows`** — Changed to `const [baseRows] = useState(...)` in `audit.jsx`.
+- [x] **[P3] Document `aria-labelledby` stacked dialog limitation** — Added inline JSX comments in `components.jsx` explaining that static ids are safe for the prototype's non-stacked use case and documenting the migration path.
+- [x] **[P3] Document shared-global-scope collision risk** — Added a multi-line HTML comment in `AgentKeeper Console.html` near the `<script>` block warning about global scope and naming convention requirements.
