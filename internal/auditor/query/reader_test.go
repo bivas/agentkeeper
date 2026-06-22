@@ -77,6 +77,32 @@ func TestFileReader_YieldReceivesDecodedEventAndRawLine(t *testing.T) {
 	assert.Equal(t, []byte(rawLine), gotRaw)
 }
 
+func TestFileReader_ReadLargeEventLine(t *testing.T) {
+	dir := t.TempDir()
+	padding := strings.Repeat("x", 200*1024)
+	rawLine := fmt.Sprintf(
+		`{"id":"large","timestamp":"2026-06-21T10:00:00Z","schemaVersion":"1.0","action":"a","actor":{"id":"1","type":"agent"},"target":{"id":"t","type":"secret"},"result":{"status":"success"},"source":{"service":"s"},"metadata":{"pad":"%s"}}`,
+		padding,
+	)
+	writeAuditFile(t, dir, "audit-20260621-0001.jsonl", rawLine+"\n")
+
+	reader := NewFileReader(dir, zap.NewNop())
+	filter := Filter{
+		Start: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		End:   time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC),
+	}
+
+	var gotRaw []byte
+	err := reader.Read(context.Background(), filter, func(ev audit.Event, raw []byte) error {
+		assert.Equal(t, "large", ev.ID)
+		gotRaw = raw
+		return nil
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []byte(rawLine), gotRaw)
+	assert.GreaterOrEqual(t, len(gotRaw), 200*1024)
+}
+
 func TestFileReader_SkipsUndecodableLines(t *testing.T) {
 	dir := t.TempDir()
 	valid := `{"id":"good","timestamp":"2026-06-21T10:00:00Z","schemaVersion":"1.0","action":"a","actor":{"id":"1","type":"agent"},"target":{"id":"t","type":"secret"},"result":{"status":"success"},"source":{"service":"s"}}`
