@@ -27,7 +27,7 @@ type mockSessionRepo struct {
 	updateLastActivityFn func(ctx context.Context, id uuid.UUID, at time.Time) error
 	refreshExpiryFn      func(ctx context.Context, id uuid.UUID, newExpiresAt time.Time) error
 	revokeByClientFn     func(ctx context.Context, clientID uuid.UUID) ([]uuid.UUID, error)
-	revokeByIDFn         func(ctx context.Context, id uuid.UUID) (*domain.Session, error)
+	revokeByIDFn         func(ctx context.Context, id uuid.UUID) (*domain.Session, bool, error)
 	sweepExpiredFn       func(ctx context.Context) ([]uuid.UUID, error)
 	listFn               func(ctx context.Context, filter domain.SessionFilter) (*domain.SessionPage, error)
 }
@@ -74,11 +74,11 @@ func (m *mockSessionRepo) RevokeByClient(ctx context.Context, clientID uuid.UUID
 	return nil, nil
 }
 
-func (m *mockSessionRepo) RevokeByID(ctx context.Context, id uuid.UUID) (*domain.Session, error) {
+func (m *mockSessionRepo) RevokeByID(ctx context.Context, id uuid.UUID) (*domain.Session, bool, error) {
 	if m.revokeByIDFn != nil {
 		return m.revokeByIDFn(ctx, id)
 	}
-	return nil, domain.ErrNotFound
+	return nil, false, domain.ErrNotFound
 }
 
 func (m *mockSessionRepo) SweepExpired(ctx context.Context) ([]uuid.UUID, error) {
@@ -1133,18 +1133,7 @@ func TestSessionService_Revoke_Success(t *testing.T) {
 	now := time.Now().UTC()
 
 	sessionRepo := &mockSessionRepo{
-		getByIDFn: func(_ context.Context, id uuid.UUID) (*domain.Session, error) {
-			assert.Equal(t, sessionID, id)
-			return &domain.Session{
-				ID:             sessionID,
-				ClientID:       clientID,
-				Status:         domain.SessionStatusActive,
-				CreatedAt:      now,
-				ExpiresAt:      now.Add(time.Hour),
-				LastActivityAt: now,
-			}, nil
-		},
-		revokeByIDFn: func(_ context.Context, id uuid.UUID) (*domain.Session, error) {
+		revokeByIDFn: func(_ context.Context, id uuid.UUID) (*domain.Session, bool, error) {
 			assert.Equal(t, sessionID, id)
 			revokedAt := now
 			return &domain.Session{
@@ -1155,7 +1144,7 @@ func TestSessionService_Revoke_Success(t *testing.T) {
 				ExpiresAt:      now.Add(time.Hour),
 				LastActivityAt: now,
 				RevokedAt:      &revokedAt,
-			}, nil
+			}, false, nil
 		},
 	}
 
@@ -1203,7 +1192,7 @@ func TestSessionService_Revoke_Idempotent(t *testing.T) {
 	revokedAt := now.Add(-15 * time.Minute)
 
 	sessionRepo := &mockSessionRepo{
-		getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
+		revokeByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, bool, error) {
 			return &domain.Session{
 				ID:             sessionID,
 				ClientID:       clientID,
@@ -1212,18 +1201,7 @@ func TestSessionService_Revoke_Idempotent(t *testing.T) {
 				ExpiresAt:      now.Add(time.Hour),
 				LastActivityAt: now.Add(-30 * time.Minute),
 				RevokedAt:      &revokedAt,
-			}, nil
-		},
-		revokeByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
-			return &domain.Session{
-				ID:             sessionID,
-				ClientID:       clientID,
-				Status:         domain.SessionStatusRevoked,
-				CreatedAt:      now.Add(-time.Hour),
-				ExpiresAt:      now.Add(time.Hour),
-				LastActivityAt: now.Add(-30 * time.Minute),
-				RevokedAt:      &revokedAt,
-			}, nil
+			}, true, nil
 		},
 	}
 
@@ -1243,12 +1221,8 @@ func TestSessionService_Revoke_NotFound(t *testing.T) {
 	sessionID := uuid.New()
 
 	sessionRepo := &mockSessionRepo{
-		getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
-			return nil, domain.ErrNotFound
-		},
-		revokeByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
-			t.Fatal("RevokeByID should not be called when session does not exist")
-			return nil, domain.ErrNotFound
+		revokeByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, bool, error) {
+			return nil, false, domain.ErrNotFound
 		},
 	}
 
@@ -1272,45 +1246,8 @@ func TestSessionService_Revoke_NotFound(t *testing.T) {
 
 func TestSessionService_Revoke_RepoError(t *testing.T) {
 	sessionRepo := &mockSessionRepo{
-		getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
-			return &domain.Session{
-				ID:       uuid.New(),
-				ClientID: uuid.New(),
-				Status:   domain.SessionStatusActive,
-			}, nil
-		},
-		revokeByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
-			return nil, domain.ErrInfrastructure
-		},
-	}
-
-	emitter := &mockEmitter{}
-	reader := sdkmetric.NewManualReader()
-	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
-	meter := mp.Meter("test")
-
-	svc, err := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, zap.NewNop(), meter, traceNoop.Tracer{}, time.Hour)
-	require.NoError(t, err)
-
-	_, err = svc.Revoke(context.Background(), uuid.New())
-	require.Error(t, err)
-	assert.ErrorIs(t, err, domain.ErrInfrastructure)
-	assert.Empty(t, emitter.events)
-
-	var rm metricdata.ResourceMetrics
-	require.NoError(t, reader.Collect(context.Background(), &rm))
-	assert.Equal(t, int64(1), findRevokeCounterValue(t, rm, "session", "error"))
-}
-
-func TestSessionService_Revoke_GetByIDInfraError(t *testing.T) {
-	infraErr := fmt.Errorf("%w: db connection lost", domain.ErrInfrastructure)
-	sessionRepo := &mockSessionRepo{
-		getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
-			return nil, infraErr
-		},
-		revokeByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
-			t.Fatal("RevokeByID should not be called when GetByID fails with infra error")
-			return nil, nil
+		revokeByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, bool, error) {
+			return nil, false, domain.ErrInfrastructure
 		},
 	}
 
@@ -1339,17 +1276,7 @@ func TestSessionService_Revoke_OperatorAttribution(t *testing.T) {
 	operatorID := "alice@example.com"
 
 	sessionRepo := &mockSessionRepo{
-		getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
-			return &domain.Session{
-				ID:             sessionID,
-				ClientID:       clientID,
-				Status:         domain.SessionStatusActive,
-				CreatedAt:      now,
-				ExpiresAt:      now.Add(time.Hour),
-				LastActivityAt: now,
-			}, nil
-		},
-		revokeByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
+		revokeByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, bool, error) {
 			revokedAt := now
 			return &domain.Session{
 				ID:             sessionID,
@@ -1359,7 +1286,7 @@ func TestSessionService_Revoke_OperatorAttribution(t *testing.T) {
 				ExpiresAt:      now.Add(time.Hour),
 				LastActivityAt: now,
 				RevokedAt:      &revokedAt,
-			}, nil
+			}, false, nil
 		},
 	}
 
@@ -1383,11 +1310,8 @@ func TestSessionService_Revoke_CacheInvalidated(t *testing.T) {
 	clientID := uuid.New()
 
 	sessionRepo := &mockSessionRepo{
-		getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
-			return &domain.Session{ID: sessionID, ClientID: clientID, Status: domain.SessionStatusActive}, nil
-		},
-		revokeByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
-			return &domain.Session{ID: sessionID, ClientID: clientID, Status: domain.SessionStatusRevoked}, nil
+		revokeByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, bool, error) {
+			return &domain.Session{ID: sessionID, ClientID: clientID, Status: domain.SessionStatusRevoked}, false, nil
 		},
 	}
 
