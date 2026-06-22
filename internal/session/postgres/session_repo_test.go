@@ -171,8 +171,9 @@ func TestSessionRepository_RevokeByID_FreshActiveSession(t *testing.T) {
 	s := makeSession(uuid.New())
 	require.NoError(t, repo.Create(ctx, s))
 
-	got, err := repo.RevokeByID(ctx, s.ID)
+	got, alreadyRevoked, err := repo.RevokeByID(ctx, s.ID)
 	require.NoError(t, err)
+	assert.False(t, alreadyRevoked)
 	require.NotNil(t, got)
 	assert.Equal(t, s.ID, got.ID)
 	assert.Equal(t, domain.SessionStatusRevoked, got.Status)
@@ -193,15 +194,17 @@ func TestSessionRepository_RevokeByID_AlreadyRevoked_PreservesRevokedAt(t *testi
 	s := makeSession(uuid.New())
 	require.NoError(t, repo.Create(ctx, s))
 
-	first, err := repo.RevokeByID(ctx, s.ID)
+	first, firstAlreadyRevoked, err := repo.RevokeByID(ctx, s.ID)
 	require.NoError(t, err)
+	assert.False(t, firstAlreadyRevoked)
 	require.NotNil(t, first.RevokedAt)
 	originalRevokedAt := *first.RevokedAt
 
 	time.Sleep(10 * time.Millisecond)
 
-	second, err := repo.RevokeByID(ctx, s.ID)
+	second, secondAlreadyRevoked, err := repo.RevokeByID(ctx, s.ID)
 	require.NoError(t, err)
+	assert.True(t, secondAlreadyRevoked)
 	assert.Equal(t, domain.SessionStatusRevoked, second.Status)
 	require.NotNil(t, second.RevokedAt)
 	assert.Equal(t, originalRevokedAt, *second.RevokedAt, "idempotent revoke must not re-stamp revoked_at")
@@ -212,7 +215,7 @@ func TestSessionRepository_RevokeByID_UnknownID(t *testing.T) {
 	repo := newSessionRepo(t, pool)
 	ctx := context.Background()
 
-	_, err := repo.RevokeByID(ctx, uuid.New())
+	_, _, err := repo.RevokeByID(ctx, uuid.New())
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 }
 
@@ -231,7 +234,7 @@ func TestSessionRepository_RevokeByID_SiblingRemainsActive(t *testing.T) {
 	sibling.TokenHash = strings.Repeat("bb", 32)
 	require.NoError(t, repo.Create(ctx, sibling))
 
-	_, err := repo.RevokeByID(ctx, target.ID)
+	_, _, err := repo.RevokeByID(ctx, target.ID)
 	require.NoError(t, err)
 
 	siblingGot, err := repo.GetByID(ctx, sibling.ID)

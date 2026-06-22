@@ -136,33 +136,49 @@ func (r *SessionRepository) RevokeByClient(ctx context.Context, clientID uuid.UU
 	return ids, err
 }
 
-// RevokeByID revokes a single session by primary key.
-func (r *SessionRepository) RevokeByID(ctx context.Context, id uuid.UUID) (*domain.Session, error) {
+// RevokeByID revokes a single session by primary key. The returned bool is true
+// when the session was already revoked before this call.
+func (r *SessionRepository) RevokeByID(ctx context.Context, id uuid.UUID) (*domain.Session, bool, error) {
 	var s *domain.Session
+	var alreadyRevoked bool
 	err := r.inst.observe(ctx, "UPDATE", "sessions", func(ctx context.Context) error {
-		row := r.pool.QueryRow(ctx,
+		tx, err := r.pool.Begin(ctx)
+		if err != nil {
+			return fmt.Errorf("begin tx: %w", err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+
+		row := tx.QueryRow(ctx,
+			`SELECT id, client_id, token_hash, status, created_at, expires_at, last_activity_at, revoked_at
+			 FROM sessions WHERE id = $1 FOR UPDATE`,
+			id,
+		)
+		existing, scanErr := scanSession(row)
+		if scanErr != nil {
+			return scanErr
+		}
+
+		if existing.Status == domain.SessionStatusRevoked {
+			s = existing
+			alreadyRevoked = true
+			return tx.Commit(ctx)
+		}
+
+		row = tx.QueryRow(ctx,
 			`UPDATE sessions SET status = 'revoked', revoked_at = now()
-			 WHERE id = $1 AND status <> 'revoked'
+			 WHERE id = $1
 			 RETURNING id, client_id, token_hash, status, created_at, expires_at, last_activity_at, revoked_at`,
 			id,
 		)
 		session, scanErr := scanSession(row)
-		if scanErr == nil {
-			s = session
-			return nil
-		}
-		if !errors.Is(scanErr, domain.ErrNotFound) {
+		if scanErr != nil {
 			return fmt.Errorf("revoke session by id: %w", scanErr)
 		}
-
-		existing, getErr := r.GetByID(ctx, id)
-		if getErr != nil {
-			return getErr
-		}
-		s = existing
-		return nil
+		s = session
+		alreadyRevoked = false
+		return tx.Commit(ctx)
 	})
-	return s, err
+	return s, alreadyRevoked, err
 }
 
 // SweepExpired marks active sessions past their expiry as expired, returning
