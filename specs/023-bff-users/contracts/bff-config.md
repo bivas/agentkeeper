@@ -49,10 +49,15 @@ otel:
   metric_exporter: "stdout"
   trace_exporter: "stdout"
 
-# Active-session count paging cap (research R8). Slice-specific; default chosen
-# so a default page size of 50 × 20 pages bounds counting at 1000.
+# Active-session count windowing + paging cap (research R8). Slice-specific.
+# The session-manager list endpoint REQUIRES start/end and rejects spans > 7 days,
+# filtering on created_at — so the count iterates consecutive ≤7-day created_at
+# windows back to `lookback`, paging each window up to `max_pages`. Defaults bound
+# worst-case work at ceil(720h/168h)=5 windows × 20 pages × 50 = 5000 sessions.
 bff:
-  active_session_count_max_pages: 20       # AGENTKEEPER_BFF_ACTIVE_SESSION_COUNT_MAX_PAGES
+  active_session_count_lookback: "720h"    # AGENTKEEPER_BFF_ACTIVE_SESSION_COUNT_LOOKBACK (created_at horizon, 30d)
+  active_session_count_window: "168h"      # AGENTKEEPER_BFF_ACTIVE_SESSION_COUNT_WINDOW (per-call span; MUST be ≤ 7d)
+  active_session_count_max_pages: 20       # AGENTKEEPER_BFF_ACTIVE_SESSION_COUNT_MAX_PAGES (per-window page cap)
 ```
 
 ## Notes

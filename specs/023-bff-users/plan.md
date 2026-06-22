@@ -62,10 +62,12 @@ sidecar (`020-frontend-scaffold`).
 `github.com/bivas/agentkeeper`.
 
 **Performance Goals**: Reads are O(downstream). The composite detail (US2) issues
-its 3 sub-fetches **concurrently** (~1 RTT, not 3). The active-session count pages
-the session list with a hard page cap (research R8) so per-request work is
-bounded. Mutations are a single downstream call + one best-effort async audit
-emit; audit emission never blocks the operator response.
+its 3 sub-fetches **concurrently** (~1 RTT, not 3). The active-session count
+iterates bounded ≤7-day `created_at` windows over the session list (mandated by
+the endpoint's start/end + 7-day cap), back to a lookback horizon and paged with
+a per-window cap (research R8), so per-request work is bounded. Mutations are a
+single downstream call + one best-effort async audit emit; audit emission never
+blocks the operator response.
 
 **Constraints**: Thin fan-out, no datastore, no downstream service changes
 (spec Assumptions). Raw secrets returned exactly once and never logged/traced/
@@ -149,8 +151,9 @@ internal/bff/
 ├── service/
 │   └── users_service.go    # [#27] fan-out orchestration, concurrent composite aggregation, paired-audit, one-time-secret handling
 ├── client/
+│   ├── errors.go           # [#30] typed upstream-error sentinels + classifier (reused; [#27] extends only if a value is missing — see T006)
 │   ├── admin/client.go     # [#30] base client + health; [#27] +List/GetProfile/Create/Delete/AssignRole/RevokeRole/GrantPathRule/RevokePathRule
-│   └── session/client.go   # [#30] base client + health; [#27] +ListAPIKeys/CreateAPIKey/RevokeAPIKey/CreateCredential/CountActiveSessions/RevokeClientSessions
+│   └── session/client.go   # [#30] base client + health; [#27] +ListAPIKeys/CreateAPIKey/RevokeAPIKey/CreateCredential/CountActiveSessions (≤7-day created_at windows, R8)/RevokeClientSessions
 └── transport/http/
     ├── routes.go           # [#30] router/middleware; [#27] register /api/users/* (reads before {clientId})
     ├── users_handler.go    # [#27] handlers: list/detail/create/delete/roles/path-rules/api-keys/credentials/revoke-all
@@ -186,7 +189,7 @@ lands on top of it (see research R1 sequencing).
 | Complexity | Why Needed | Simpler Alternative Rejected Because |
 |------------|------------|--------------------------------------|
 | Concurrent composite detail fetch (`errgroup` over 3 downstream reads) in `users_service` | FR-003 requires one consolidated response; SC-005 requires all five parts. Concurrency bounds latency to ~1 RTT. | Sequential sub-fetches triple detail latency for no benefit; a new downstream aggregate endpoint would push composition into a backend service, contradicting the BFF's purpose and the "thin fan-out / no downstream change" constraint. |
-| Active-session count by paging the session list with a hard page cap | The composite detail needs an active-session count (FR-003) but `session-manager` exposes no count endpoint; the list endpoint already filters `client_id`+`status=active` with cursor paging. The cap bounds worst-case work (Constitution §II). | A single-page count undercounts multi-page clients (inaccurate); adding `GET /v1/sessions/count` to `session-manager` is out of scope (downstream change) — recorded as a possible future optimization (research R8). |
+| Active-session count by iterating ≤7-day `created_at` windows over the session list, paging each window with a per-window cap | The composite detail needs an active-session count (FR-003) but `session-manager` exposes no count endpoint, and its list endpoint **mandates** `start`/`end` with a **7-day** `created_at` cap (verified in `session_list.go`) — so an open-ended `client_id`+`status=active` query 400s. Windowing back to a lookback horizon, paging each ≤7-day window, is the only way to sum the count without a downstream change; the lookback + per-window cap bound worst-case work and a `capped` marker keeps an over-horizon count honest (Constitution §II/§V). | A single-window/single-page count 400s or undercounts (the C1 defect); adding `GET /v1/sessions/count` to `session-manager` is out of scope (downstream change) — recorded as a possible future optimization (research R8). |
 | Audit metadata-key carve-out (`prefix`/`credential_id`, key id in `Target.ID`) | `pkg/audit.Sanitize` redacts any metadata key containing `key` (and `secret`/`token`/`password`). Naively using `key_prefix` would redact a legitimate non-secret identifier, making the high-risk key/credential audit trail useless. | Relying on `Sanitize` alone or using intuitive `key_prefix`/`api_key_id` names silently `[REDACTED]`s the identifiers we must retain (research R9). This is a deliberate, tested naming constraint, not new infrastructure. |
 
 ## Phase tracking

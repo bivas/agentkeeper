@@ -117,7 +117,7 @@ An operator can revoke every active session for a client in one action and is to
 
 - What happens when a mutation's downstream service fails? The operator-intent audit event is still recorded, with a result status reflecting the real outcome.
 - What happens to the raw secret after the one-time response? It is never persisted to logs, traces, or audit; only non-secret identifiers (key id/prefix, credential id) are retained.
-- What happens when a composite detail sub-fetch (roles, path-rules, keys, session count) fails while others succeed? The detail response surfaces the failure rather than silently returning a partial profile. *(Exact partial-failure behavior to be finalized in planning.)*
+- What happens when a composite detail sub-fetch (roles, path-rules, keys, session count) fails while others succeed? The detail response **fails closed**: it surfaces the failure (`502 upstream_error` / `503 upstream_unavailable`, naming the failing upstream) rather than silently returning a partial profile. *(Resolved in planning — fail-closed per research R6.)*
 - What happens when listing with a search term that matches nothing? An empty page is returned (not an error).
 - What happens when a read endpoint is called? No audit event is emitted for reads.
 
@@ -155,7 +155,7 @@ An operator can revoke every active session for a client in one action and is to
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of mutating actions record both an operator-intent event and a linked underlying service event sharing one correlation.
+- **SC-001**: 100% of mutating actions record both an operator-intent event and a linked underlying service event sharing one correlation — the request's **W3C trace ID** (the durable shared value, since downstream emitters do not yet stamp a `CorrelationID` field; see research R3). The operator-intent event's `CorrelationID` is set to that trace ID, and the same trace context is propagated to the downstream call so both events live under one trace.
 - **SC-002**: 100% of mutating actions that fail downstream still record an operator-intent event with a result status reflecting the failure.
 - **SC-003**: 0 raw API-key or credential values appear in logs, traces, or audit records across all key/credential operations.
 - **SC-004**: Raw secret values are returned in exactly one response (at creation) and never again.
@@ -171,3 +171,5 @@ An operator can revoke every active session for a client in one action and is to
 - The two-event audit pattern (operator-intent linked by correlation to the service event) is the agreed approach for operator-attributable mutations across the dashboard.
 - Showing key/credential secrets exactly once at creation, with redaction everywhere else, is the required handling for secret material.
 - Backend services already attribute audit events from forwarded operator identity; this slice forwards that identity and adds the operator-intent events.
+- **Active-session count derivation (no downstream count endpoint)**: the session management service's list endpoint requires a bounded time range (start/end, capped at 7 days, applied to session creation time) and exposes no count endpoint. The composite detail's `activeSessionCount` is therefore derived by summing a client's active sessions across consecutive ≤7-day creation-time windows back to a configurable lookback horizon. This preserves the "active session count" meaning of SC-005; when the bound is reached (a per-window page cap or sessions older than the horizon) the count is returned as a documented lower bound with a `capped` indicator rather than a silent undercount (see research R8). No change to the metric's intent.
+- **Glossary — `/api/users/*` vs "client"**: the operator-facing route namespace is `users` (the dashboard's "Users" tab), while the domain entity managed by the client administration service is the **client**. "User" (the route/tab label) and "Client" (the entity) refer to the same managed thing throughout this spec; the namespace difference is presentational only and intentionally **not** renamed.

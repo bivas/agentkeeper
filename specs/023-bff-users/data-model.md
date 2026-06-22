@@ -46,8 +46,8 @@ The aggregated hub view (FR-003, SC-005). Assembled in `internal/bff/service`.
 | `roles` | `RoleRef[]` (id, name, createdAt) | client-admin profile `roles` |
 | `pathRules` | `PathRule[]` (id, clientId, pattern, patternType, effect, createdAt) | client-admin profile `pathRules` |
 | `apiKeys` | `ApiKeySummary[]` (id, clientId, keyPrefix, status, createdAt, expiresAt?, lastValidatedAt?) | session-manager `GET /v1/api-keys?client_id=` |
-| `activeSessionCount` | int (≥0) | derived by paging session-manager active sessions (research R8) |
-| `activeSessionCountCapped` | bool | `true` when the page cap was hit (research R8) |
+| `activeSessionCount` | int (≥0) | derived by summing active sessions across consecutive **≤7-day `created_at` windows** (mandatory `start`/`end`, 7-day cap) back to the lookback horizon, paging each window (research R8) |
+| `activeSessionCountCapped` | bool | `true` when a per-window page cap was hit **or** the oldest (horizon) window still returned active rows — i.e. the count is a lower bound (research R8) |
 
 **Invariants**:
 - All five parts present on success (SC-005); on any sub-fetch failure the whole

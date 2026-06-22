@@ -77,7 +77,7 @@ GET /api/users/{clientId}
 Downstream (concurrent — research R5):
 - `GET {client-admin}/v1/clients/{clientId}` → client + roles + pathRules
 - `GET {session-manager}/v1/api-keys?client_id={clientId}` → apiKeys
-- `GET {session-manager}/v1/sessions?client_id={clientId}&status=active` (paged) → count
+- `GET {session-manager}/v1/sessions?client_id={clientId}&status=active&start={windowStart}&end={windowEnd}` → count (bounded ≤7-day `created_at` windows, mandatory `start`/`end`, paged per window — research R8; `activeSessionCountCapped` flags a lower bound)
 
 ---
 

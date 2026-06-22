@@ -200,7 +200,7 @@ downstream reads, fetched **concurrently** via `errgroup` after the path
 |---|---|---|
 | client record + roles + path-rules | `GET {client-admin}/v1/clients/{clientId}` | `clientProfileResponse` (already includes `roles` + `pathRules`) |
 | API keys | `GET {session-manager}/v1/api-keys?client_id={clientId}` | `listAPIKeysResponse` |
-| active-session count | `GET {session-manager}/v1/sessions?client_id={clientId}&status=active` (paged, see R8) | derived count |
+| active-session count | `GET {session-manager}/v1/sessions?client_id={clientId}&status=active&start=&end=` (bounded ≤7-day `created_at` windows, paged, see R8) | derived count |
 
 The client profile fetch is the **anchor**: a `404` from it maps to `404` on the
 detail (the client does not exist), and the other sub-fetches are not surfaced.
@@ -282,28 +282,77 @@ string in the body.
 
 ## R8 — Active-session count without a dedicated count endpoint (US2, FR-003)
 
-**Decision**: Derive the active-session count by paging
-`GET {session-manager}/v1/sessions?client_id={clientId}&status=active` using the
-returned `nextCursor`, summing page lengths until the cursor is empty, with a
-**hard page cap** (e.g., 20 pages of the default 50 ⇒ counts up to 1000 active
-sessions; beyond the cap the count is reported as the cap with a `capped=true`
-marker on the span/log). The session list endpoint already supports
-`client_id` + `status=active` filtering and cursor pagination (verified in
-`internal/session/transport/http/session_list_handler.go`).
+**Hard downstream constraint (verified in `internal/session/domain/session_list.go`
++ `internal/session/transport/http/session_list_handler.go`)**: the
+`session-manager` list endpoint is **not** an open-ended filter. Its
+`SessionFilter.Validate()` makes `start` **and** `end` (RFC3339) **mandatory**,
+rejects any window whose span exceeds **7 days** (`MaxListWindow = 7 * 24h`,
+error `"time range must not exceed 7 days"`), and the window applies to the row's
+**`created_at`** column. The keyset cursor is ordered
+`(client_id ASC, created_at DESC, id ASC)`. Therefore a call of the naive form
+`GET /v1/sessions?client_id=&status=active&cursor=` (no `start`/`end`) returns
+**`400 validation_failed`** — which, because the composite detail fails closed
+(R6), would turn **every** `GET /api/users/{clientId}` into a `502`, breaking
+FR-003 and SC-005. The count derivation MUST supply a bounded, ≤7-day
+`created_at` window on every page.
+
+**Decision**: Derive the active-session count by iterating **consecutive,
+non-overlapping ≤7-day `created_at` windows**, walking backward from "now" to a
+configurable **lookback horizon**, and within each window paging
+`GET {session-manager}/v1/sessions?client_id={clientId}&status=active&start={windowStart}&end={windowEnd}&cursor={nextCursor}`
+via the returned `nextCursor`, summing page lengths across all windows. Concretely:
+
+1. `end₀ = now (UTC)`, `start₀ = end₀ - window` where `window ≤ 7d`
+   (`bff.active_session_count_window`, default `168h`); successive windows step
+   back by `window` until reaching `now - lookback`
+   (`bff.active_session_count_lookback`, default `720h` / 30d).
+2. Each list page sets `limit = DefaultPageSize` (50) and walks `nextCursor`
+   until empty, bounded by a per-window page cap
+   (`bff.active_session_count_max_pages`, default `20`).
+3. Sum the active sessions returned across every window/page ⇒
+   `activeSessionCount`.
+4. Set **`capped = true`** (surfaced as `activeSessionCountCapped` + a span/log
+   marker) when either a per-window page cap is hit **or** the oldest window
+   (`start = now - lookback`) still returns active rows — i.e. there may be
+   active sessions whose `created_at` predates the horizon, so the sum is a
+   lower bound.
+
+This **preserves the "active session count" semantics** (a true count of the
+client's active sessions) for the overwhelmingly common case while keeping the
+work bounded: worst case `ceil(lookback / window) × max_pages × DefaultPageSize`
+(default `ceil(30/7)=5 × 20 × 50 = 5000` sessions) before `capped` is reported.
+
+**Why the lookback horizon is sound (and where it is honest about its limit)**:
+an active session's `expires_at` is bounded by the session TTL, but
+`RefreshExpiry` extends `expires_at` while leaving `created_at` fixed — so a
+continually-refreshed long-lived session *could* have a `created_at` older than
+the default 30-day horizon. That rare case is exactly what the `capped` marker
+makes explicit (the count is a documented lower bound, never a silent
+undercount), satisfying Constitution §V (no silent masking). Operators can widen
+`bff.active_session_count_lookback` if their session TTL/refresh policy warrants.
 
 **Rationale**: The spec Assumptions state the downstream endpoints "exist" and
 this slice is a thin fan-out, so we compose from the existing list endpoint
-rather than adding a count endpoint to `session-manager`. The page cap bounds
-worst-case work (Constitution §II) — operators realistically have far fewer than
-1000 concurrent active sessions per client, and the cap prevents an unbounded
-fan-out if that assumption is ever violated.
+rather than adding a count endpoint to `session-manager`. The windowing is forced
+by the endpoint's mandatory `start`/`end` + 7-day `created_at` cap (above), not a
+stylistic choice; the lookback horizon + per-window page cap bound worst-case
+work (Constitution §II) and the `capped` marker keeps an over-horizon count
+honest.
 
 **Alternatives considered**:
+- *Naive `client_id`+`status=active` with `cursor` and no window* — rejected:
+  returns `400` (mandatory `start`/`end`), which cascades to a `502` on the whole
+  detail. This is the C1 defect being corrected.
+- *Redefine the metric as "active sessions created within window W"* — rejected
+  as the primary model: it would silently change the meaning of
+  `activeSessionCount` and mislead operators; the windowed-sum + `capped` marker
+  keeps the true-count semantics with an explicit lower-bound signal instead.
 - *Add `GET /v1/sessions/count?client_id=…` to session-manager* — rejected:
   out of scope (downstream change); revisit as a follow-up optimization if
   detail latency becomes a problem.
-- *Single-page count (no paging)* — rejected: undercounts clients with more than
-  one page of active sessions, violating "active-session count" accuracy.
+- *Single-page / single-window count* — rejected: undercounts clients with more
+  than one page or whose active sessions span more than one ≤7-day `created_at`
+  window, violating "active-session count" accuracy.
 
 ---
 
@@ -384,8 +433,10 @@ unit tests beside code + `tests/system` story tests) and Constitution §I
 
 **Decision**: Go 1.26+ (per `go.mod`). **No new external dependencies** — reuse
 `chi`, `viper`, `zap`, OTel SDK, `google/uuid`, `golang.org/x/sync/errgroup`
-(already an indirect dep via OTel/grpc; promote to direct if needed), `testify`,
-Testcontainers-go. Build/test/lint via the existing `make` targets; add a
+(promoting it to a **direct** `require` adds **no new module** — `golang.org/x/sync`
+is already a transitive dependency in `go.sum`; this is a `go.mod` require-line
+move, not a new download), `testify`, Testcontainers-go. Build/test/lint via the
+existing `make` targets; add a
 `dashboard-api` Docker target + `cmd` entry to the Makefile/Dockerfile and a
 `deploy/kustomize/dashboard-api/base` manifest set (foundation #30 likely creates
 the base; this slice keeps it in sync if route/health changes require it).

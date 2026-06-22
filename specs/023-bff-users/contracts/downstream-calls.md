@@ -55,15 +55,28 @@ Every downstream call MUST:
 | `CreateAPIKey(ctx, clientId, expiresAt?)` | `POST /v1/api-keys` | `{client_id, expires_at?}` | `201 {id, client_id, key, key_prefix, status, created_at, expires_at?}` | US5 |
 | `RevokeAPIKey(ctx, keyId)` | `DELETE /v1/api-keys/{keyId}` | — | `204` | US5 |
 | `CreateCredential(ctx, clientId)` | `POST /v1/credentials` | `{clientId}` | `201 {credentialId, clientId, secret, createdAt}` | US5 |
-| `CountActiveSessions(ctx, clientId)` | `GET /v1/sessions?client_id={clientId}&status=active&cursor=` (paged) | — | `200 {sessions[], nextCursor}` ×N | US2 |
+| `CountActiveSessions(ctx, clientId)` | `GET /v1/sessions?client_id={clientId}&status=active&start={windowStart}&end={windowEnd}&limit=50&cursor={nextCursor}` (paged, repeated per ≤7-day `created_at` window) | — | `200 {sessions[], nextCursor}` ×N | US2 |
 | `RevokeClientSessions(ctx, clientId)` | `DELETE /v1/sessions/by-client/{clientId}` | — | `200 {clientId, revokedCount}` | US6 |
 
 Notes:
 - `CreateAPIKey` / `CreateCredential` responses carry the **raw secret**
   (`key` / `secret`). The client method returns it to the service which passes it
   straight to the HTTP response; it is never logged/traced/stored (research R9).
-- `CountActiveSessions` pages via `nextCursor` and sums page lengths, with the
-  hard page cap (research R8); reports `capped` when the cap is hit.
+- **`CountActiveSessions` window contract (research R8 — the C1 constraint)**: the
+  `session-manager` list endpoint **requires** `start` **and** `end` (RFC3339
+  UTC), **rejects** any span > **7 days** (`MaxListWindow`, `400
+  "time range must not exceed 7 days"`), and filters/orders on **`created_at`**
+  (keyset cursor `(client_id, created_at DESC, id)`). A call **without**
+  `start`/`end` returns **`400 validation_failed`**. Therefore `CountActiveSessions`
+  MUST iterate consecutive **non-overlapping ≤7-day `created_at` windows** from
+  `now` back to the lookback horizon
+  (`bff.active_session_count_lookback`, default `720h`), with each window span =
+  `bff.active_session_count_window` (default `168h`, must be ≤ 7d); within each
+  window it pages via `nextCursor` (`limit=50`) up to
+  `bff.active_session_count_max_pages` (default `20`) and sums active sessions
+  across all windows. It reports `capped=true` when a per-window page cap is hit
+  **or** the oldest window still returns active rows (count is then a documented
+  lower bound).
 - The session-manager api-key routes are only registered when the service has
   api-keys enabled (`handler.apiKeys != nil`); BFF treats a `404`/`405` on
   api-key routes as an upstream error surfaced to the operator.
