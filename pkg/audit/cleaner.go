@@ -199,6 +199,10 @@ func (c *Cleaner) Sweep(ctx context.Context) error {
 func (c *Cleaner) runLoop(ctx context.Context) {
 	defer close(c.done)
 
+	if !c.loopShouldExit(ctx) {
+		c.runSweep(ctx)
+	}
+
 	ticker := time.NewTicker(c.cfg.Interval)
 	defer ticker.Stop()
 
@@ -211,6 +215,17 @@ func (c *Cleaner) runLoop(ctx context.Context) {
 		case <-ticker.C:
 			c.runSweep(ctx)
 		}
+	}
+}
+
+func (c *Cleaner) loopShouldExit(ctx context.Context) bool {
+	select {
+	case <-ctx.Done():
+		return true
+	case <-c.stop:
+		return true
+	default:
+		return false
 	}
 }
 

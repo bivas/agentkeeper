@@ -534,6 +534,44 @@ func waitForSweepLogs(t *testing.T, logs *observer.ObservedLogs, minCompleted in
 		"expected at least %d sweep_completed logs within %s", minCompleted, timeout)
 }
 
+func TestScheduling_StartupSweepRunsBeforeFirstTick(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 6, 21, 12, 0, 0, 0, time.UTC)
+	oldName := auditFileName(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), 1)
+	writeAuditFileOfSize(t, dir, oldName, 64)
+
+	core, logs := observer.New(zapcore.InfoLevel)
+	cfg := RetentionConfig{
+		Enabled:      true,
+		MaxAge:       30 * 24 * time.Hour,
+		MaxTotalSize: 10 << 30,
+		Interval:     time.Hour,
+	}
+	c, err := NewCleaner(dir, cfg, fakeCurrentFile{}, zap.New(core))
+	require.NoError(t, err)
+	c.NowFunc = now.UTC
+
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	c.Start(ctx)
+
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		if logs.FilterMessage("audit.retention.sweep_completed").Len() >= 1 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	_, statErr := os.Stat(filepath.Join(dir, oldName))
+	assert.True(t, os.IsNotExist(statErr), "startup sweep should delete over-retention file before first tick")
+	assert.Equal(t, 1, logs.FilterMessage("audit.retention.sweep_completed").Len(),
+		"startup sweep should run exactly once before ticker fires")
+
+	cancel()
+	c.Stop()
+}
+
 // T017: scheduling and resilience for Start/Stop ticker loop.
 func TestScheduling_StartRunsAtLeastOneSweep(t *testing.T) {
 	dir := t.TempDir()
