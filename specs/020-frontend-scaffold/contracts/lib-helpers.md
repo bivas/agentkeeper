@@ -7,15 +7,19 @@
 Mirrors a view's filter state into the page URL query string for shareable/bookmarkable links (FR-008). Built on React Router `useSearchParams` (research R8).
 
 ```text
-serializeFilters<T extends Record<string, unknown>>(filters: T): URLSearchParams
-parseFilters<T>(params: URLSearchParams, schema: ZodType<T>): T
-useFilterState<T>(schema: ZodType<T>, defaults: T): [T, (next: Partial<T>) => void]
+serializeFilters<T extends Record<string, unknown>>(filters: T, defaults: T): URLSearchParams
+parseFilters<T extends Record<string, unknown>>(params: URLSearchParams, schema: ZodType<T>, defaults: T): T
+useFilterState<T extends Record<string, unknown>>(schema: ZodType<T>, defaults: T): [T, (next: Partial<T>) => void]
 ```
 
+The `defaults` parameter is required by both `serializeFilters` and `parseFilters` — it defines the set of keys to consider and the baseline values used to detect and omit unchanged fields.
+
+Downstream tab authors should define a typed defaults object and pass it to all three helpers consistently.
+
 Rules:
-- `serializeFilters` **omits** keys whose value equals the default/empty value (clean links).
-- Array values serialize as repeated params (or comma-joined — documented in the module); `parseFilters` reverses it.
-- `parseFilters` returns the schema default for any absent/invalid param (never throws on a malformed URL).
+- `serializeFilters` **omits** keys whose value equals the corresponding `defaults` value (clean links). Only keys present in `defaults` are serialized.
+- Array values serialize as repeated params; `parseFilters` reverses it.
+- `parseFilters` merges parsed URL params onto `defaults` — absent or invalid params fall back to their default values (never throws on a malformed URL).
 - `useFilterState` reads from / writes to the URL; the URL is the single source of truth (no duplicate component state).
 
 ### Acceptance

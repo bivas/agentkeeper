@@ -11,6 +11,10 @@ export default defineConfig({
     passWithNoTests: true,
     coverage: {
       provider: 'v8',
+      thresholds: {
+        statements: 70,
+        branches: 50,
+      },
     },
   },
 });

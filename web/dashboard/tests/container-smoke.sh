@@ -111,8 +111,8 @@ for key, value in expected.items():
     actual = headers.get(key)
     if actual != value:
         raise SystemExit(f'header passthrough mismatch for {key}: expected {value!r}, got {actual!r}')
-if not data['path'].startswith('/health'):
-    raise SystemExit(f'unexpected proxied path: {data[\"path\"]!r}')
+if not data['path'].startswith('/api/health'):
+    raise SystemExit(f'unexpected proxied path: {data[\"path\"]!r} (expected /api/health — prefix must be preserved)')
 print('header passthrough OK')
 "
 }

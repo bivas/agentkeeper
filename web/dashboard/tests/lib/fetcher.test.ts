@@ -1,7 +1,6 @@
 import { MantineProvider } from '@mantine/core';
 import '@mantine/core/styles.css';
 import { Notifications, notifications } from '@mantine/notifications';
-import '@mantine/notifications/styles.css';
 import { renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { SWRConfig } from 'swr';
