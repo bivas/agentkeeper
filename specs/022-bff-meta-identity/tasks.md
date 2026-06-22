@@ -166,11 +166,11 @@ identically; empty fields omitted; no identity → no-op). (`contracts/downstrea
 
 ### Tests for User Story 5 (write first, MUST fail) ⚠️
 
-- [ ] T030 [P] [US5] Write `internal/dashboard/identity/downstream_test.go`: identity in ctx → sets the configured outbound name/email headers; no identity → no-op; empty email omitted; outbound header names configurable independently of inbound; synthetic (dev) identity threaded identically to proxy-supplied. (Fail first.)
+- [X] T030 [P] [US5] Write `internal/dashboard/identity/downstream_test.go`: identity in ctx → sets the configured outbound name/email headers; no identity → no-op; empty email omitted; outbound header names configurable independently of inbound; synthetic (dev) identity threaded identically to proxy-supplied. (Fail first.)
 
 ### Implementation for User Story 5
 
-- [ ] T031 [US5] Implement `internal/dashboard/identity/downstream.go` `InjectDownstream(ctx, req *http.Request, names DownstreamHeaders)`: read `operator.FromContext`; when present set `names.NameHeader`/`names.EmailHeader` (omit empties); no-op when absent. Make T030 pass.
+- [X] T031 [US5] Implement `internal/dashboard/identity/downstream.go` `InjectDownstream(ctx, req *http.Request, names DownstreamHeaders)`: read `operator.FromContext`; when present set `names.NameHeader`/`names.EmailHeader` (omit empties); no-op when absent. Make T030 pass.
 
 **Checkpoint**: the reusable downstream injector exists and is unit-tested (FR-009/FR-010 primitive); its end-to-end proof is T035 in Phase 7.
 
