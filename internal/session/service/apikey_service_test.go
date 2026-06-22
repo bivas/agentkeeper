@@ -567,6 +567,28 @@ func TestAPIKeyService_Revoke_OperatorAttribution(t *testing.T) {
 	assert.Equal(t, "alice", emitter.events[0].ActorID)
 }
 
+func TestAPIKeyService_Create_OperatorAttribution_EmailOnly(t *testing.T) {
+	clientID := uuid.New()
+	repo := &mockAPIKeyRepo{
+		countActiveByClientFn: func(_ context.Context, _ uuid.UUID) (int, error) { return 0, nil },
+	}
+	registry := &mockRegistryClient{
+		getClientFn: func(_ context.Context, id uuid.UUID) (*domain.RegistryClient, error) {
+			return &domain.RegistryClient{ID: id, Status: "active"}, nil
+		},
+	}
+	emitter := &mockEmitter{}
+	svc := newTestAPIKeyService(t, repo, registry, emitter, 5)
+
+	ctx := operator.WithIdentity(context.Background(), operator.Identity{Email: "ops@example.com"})
+	_, _, err := svc.Create(ctx, clientID, nil)
+	require.NoError(t, err)
+	require.Len(t, emitter.events, 1)
+	assert.Equal(t, "operator", emitter.events[0].ActorType)
+	assert.Equal(t, "ops@example.com", emitter.events[0].ActorID, "email used as actor ID when name absent")
+	assert.Empty(t, emitter.events[0].ActorName, "ActorName empty for email-only operator")
+}
+
 // --- T031 (US2): system attribution when no operator identity in ctx ---
 
 func TestAPIKeyService_Create_SystemAttribution(t *testing.T) {

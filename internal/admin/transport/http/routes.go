@@ -7,6 +7,8 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.uber.org/zap"
+
+	"github.com/bivas/agentkeeper/pkg/httpmw"
 )
 
 // NewRouter builds a chi.Router with all client-admin routes and middleware.
@@ -20,7 +22,7 @@ func NewRouter(handler *Handler, logger *zap.Logger, operatorNameHeader, operato
 	})
 	r.Use(middleware.RealIP)
 	r.Use(RequestID)
-	r.Use(OperatorIdentity(operatorNameHeader, operatorEmailHeader))
+	r.Use(httpmw.OperatorIdentity(operatorNameHeader, operatorEmailHeader))
 	r.Use(PanicRecovery(logger))
 	r.Use(RequestLogging(logger))
 

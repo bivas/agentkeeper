@@ -13,7 +13,7 @@ import (
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 
-	"github.com/bivas/agentkeeper/pkg/operator"
+	"github.com/bivas/agentkeeper/pkg/httpmw"
 )
 
 func TestRequestIDMiddleware_GeneratesID(t *testing.T) {
@@ -244,171 +244,6 @@ func TestRequestLogging_IncludesRequestID(t *testing.T) {
 	assert.Contains(t, fieldMap, "request_id")
 }
 
-func TestOperatorIdentity_StoresIdentityWhenPresent(t *testing.T) {
-	nameHeader := "X-Agentkeeper-Operator-Name"
-	emailHeader := "X-Agentkeeper-Operator-Email"
-
-	var got operator.Identity
-	var ok bool
-	handler := OperatorIdentity(nameHeader, emailHeader)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got, ok = operator.FromContext(r.Context())
-		w.WriteHeader(http.StatusOK)
-	}))
-
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.Header.Set(nameHeader, "alice")
-	req.Header.Set(emailHeader, "alice@example.com")
-	rr := httptest.NewRecorder()
-	handler.ServeHTTP(rr, req)
-
-	require.True(t, ok)
-	assert.Equal(t, "alice", got.Name)
-	assert.Equal(t, "alice@example.com", got.Email)
-}
-
-func TestOperatorIdentity_TreatsBlankAsAbsent(t *testing.T) {
-	nameHeader := "X-Agentkeeper-Operator-Name"
-	emailHeader := "X-Agentkeeper-Operator-Email"
-
-	handler := OperatorIdentity(nameHeader, emailHeader)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, ok := operator.FromContext(r.Context())
-		assert.False(t, ok)
-		w.WriteHeader(http.StatusOK)
-	}))
-
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.Header.Set(nameHeader, "")
-	req.Header.Set(emailHeader, "")
-	rr := httptest.NewRecorder()
-	handler.ServeHTTP(rr, req)
-
-	assert.Equal(t, http.StatusOK, rr.Code)
-}
-
-func TestOperatorIdentity_TreatsWhitespaceAsAbsent(t *testing.T) {
-	nameHeader := "X-Agentkeeper-Operator-Name"
-	emailHeader := "X-Agentkeeper-Operator-Email"
-
-	handler := OperatorIdentity(nameHeader, emailHeader)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, ok := operator.FromContext(r.Context())
-		assert.False(t, ok)
-		w.WriteHeader(http.StatusOK)
-	}))
-
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.Header.Set(nameHeader, "  ")
-	req.Header.Set(emailHeader, "\t")
-	rr := httptest.NewRecorder()
-	handler.ServeHTTP(rr, req)
-
-	assert.Equal(t, http.StatusOK, rr.Code)
-}
-
-// --- T032 (US2): blank/whitespace headers yield system attribution downstream ---
-
-func TestOperatorIdentity_BlankHeaders_YieldsSystemAttribution(t *testing.T) {
-	nameHeader := "X-Agentkeeper-Operator-Name"
-	emailHeader := "X-Agentkeeper-Operator-Email"
-
-	handler := OperatorIdentity(nameHeader, emailHeader)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		identity, ok := operator.FromContext(r.Context())
-		assert.False(t, ok, "blank headers must not store identity")
-		actorType, actorID, actorName := identity.Attribution()
-		assert.Equal(t, "system", actorType)
-		assert.Equal(t, "system", actorID)
-		assert.Empty(t, actorName)
-		w.WriteHeader(http.StatusOK)
-	}))
-
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.Header.Set(nameHeader, "")
-	req.Header.Set(emailHeader, "")
-	rr := httptest.NewRecorder()
-	handler.ServeHTTP(rr, req)
-
-	assert.Equal(t, http.StatusOK, rr.Code)
-}
-
-func TestOperatorIdentity_WhitespaceHeaders_YieldsSystemAttribution(t *testing.T) {
-	nameHeader := "X-Agentkeeper-Operator-Name"
-	emailHeader := "X-Agentkeeper-Operator-Email"
-
-	handler := OperatorIdentity(nameHeader, emailHeader)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		identity, ok := operator.FromContext(r.Context())
-		assert.False(t, ok, "whitespace headers must not store identity")
-		actorType, actorID, actorName := identity.Attribution()
-		assert.Equal(t, "system", actorType)
-		assert.Equal(t, "system", actorID)
-		assert.Empty(t, actorName)
-		w.WriteHeader(http.StatusOK)
-	}))
-
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.Header.Set(nameHeader, "   ")
-	req.Header.Set(emailHeader, "\t\n")
-	rr := httptest.NewRecorder()
-	handler.ServeHTTP(rr, req)
-
-	assert.Equal(t, http.StatusOK, rr.Code)
-}
-
-func TestOperatorIdentity_TreatsNonPrintableAsAbsent(t *testing.T) {
-	nameHeader := "X-Agentkeeper-Operator-Name"
-	emailHeader := "X-Agentkeeper-Operator-Email"
-
-	handler := OperatorIdentity(nameHeader, emailHeader)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, ok := operator.FromContext(r.Context())
-		assert.False(t, ok)
-		w.WriteHeader(http.StatusOK)
-	}))
-
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.Header.Set(nameHeader, "alice\x01bob")
-	req.Header.Set(emailHeader, "bad\x00value")
-	rr := httptest.NewRecorder()
-	handler.ServeHTTP(rr, req)
-
-	assert.Equal(t, http.StatusOK, rr.Code)
-}
-
-func TestOperatorIdentity_TreatsOverlongAsAbsent(t *testing.T) {
-	nameHeader := "X-Agentkeeper-Operator-Name"
-	emailHeader := "X-Agentkeeper-Operator-Email"
-
-	handler := OperatorIdentity(nameHeader, emailHeader)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, ok := operator.FromContext(r.Context())
-		assert.False(t, ok)
-		w.WriteHeader(http.StatusOK)
-	}))
-
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.Header.Set(nameHeader, strings.Repeat("a", 129))
-	rr := httptest.NewRecorder()
-	handler.ServeHTTP(rr, req)
-
-	assert.Equal(t, http.StatusOK, rr.Code)
-}
-
-func TestOperatorIdentity_CaseInsensitiveHeaderName(t *testing.T) {
-	nameHeader := "X-Agentkeeper-Operator-Name"
-	emailHeader := "X-Agentkeeper-Operator-Email"
-
-	var got operator.Identity
-	var ok bool
-	handler := OperatorIdentity(nameHeader, emailHeader)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got, ok = operator.FromContext(r.Context())
-		w.WriteHeader(http.StatusOK)
-	}))
-
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.Header.Set("x-agentkeeper-operator-name", "alice")
-	rr := httptest.NewRecorder()
-	handler.ServeHTTP(rr, req)
-
-	require.True(t, ok)
-	assert.Equal(t, "alice", got.Name)
-}
-
 func TestRequestLogging_IncludesOperatorFields(t *testing.T) {
 	core, logs := observer.New(zap.InfoLevel)
 	logger := zap.New(core)
@@ -416,7 +251,7 @@ func TestRequestLogging_IncludesOperatorFields(t *testing.T) {
 	inner := RequestLogging(logger)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
-	handler := OperatorIdentity("X-Agentkeeper-Operator-Name", "X-Agentkeeper-Operator-Email")(inner)
+	handler := httpmw.OperatorIdentity("X-Agentkeeper-Operator-Name", "X-Agentkeeper-Operator-Email")(inner)
 
 	req := httptest.NewRequest(http.MethodGet, "/v1/clients", nil)
 	req.Header.Set("X-Agentkeeper-Operator-Name", "alice")

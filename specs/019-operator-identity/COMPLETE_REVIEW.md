@@ -9,6 +9,7 @@
 **Date**: 2026-06-21
 **Branch**: `019-operator-identity`
 **Verdict**: **PASS** (ready for PR)
+**Fix pass**: 2026-06-22 — all LOW/advisory items resolved; see §6 dispositions below.
 
 ---
 
@@ -19,7 +20,7 @@
 | Build | `make build` | ✅ PASS — all 5 binaries compile (`client-auditor`, `client-admin`, `session-manager`, `secret-broker`, `secret-seeder`) |
 | Format | `make fmt` | ✅ PASS |
 | Lint | `make lint` | ✅ PASS |
-| Unit tests | `make test-unit` | ✅ PASS — all packages green (incl. new `TestLoadConfig_Operator*`, attribution, middleware, emitter tests) |
+| Unit tests | `make test-unit` | ✅ PASS — all packages green (incl. new `TestLoadConfig_Operator*`, attribution, middleware, emitter tests); re-verified after fix pass: +`pkg/httpmw` (10 tests) +email-only operator tests |
 | System tests | `go test -tags=system -run 'TestUS1_OperatorAttribution\|TestUS2_SystemDefaultAttribution\|TestUS3_OperatorNameThreaded' ./tests/system/...` | ✅ PASS — Docker available (29.5.3); all US1/US2/US3 sub-tests green across both services (incl. mixed-traffic + cross-service name parity) |
 | Vulncheck | `make vulncheck` | ⚠️ PASS-with-caveat (not re-run this pass) — `tasks.md` T043 records 7 pre-existing indirect-dep advisories (`golang.org/x/net`, `golang.org/x/crypto`, `go-jose`) unrelated to this feature. No new deps introduced (verified — `go.mod` not modified by feature commits). |
 
@@ -108,12 +109,25 @@ No `TODO`/`FIXME`/`HACK`/`XXX` markers in feature code. No hardcoded secrets/IPs
 
 ## 6. Gaps & Action Items
 
-No `GAP` or `PARTIAL` requirements. Optional, non-blocking improvements:
+No `GAP` or `PARTIAL` requirements. All optional improvements resolved in the fix pass:
 
-1. **(LOW / advisory)** De-duplicate the `OperatorIdentity` + bounded-value helpers shared verbatim by the two `transport/http/middleware.go` files into a small shared transport helper to eliminate copy drift (and align the cosmetic `for` divergence). Effort: S.
-2. **(LOW / advisory)** Add a deployment/runbook note for the BFF/ingress trust boundary (strip client-supplied operator headers; set them only at the trusted edge). Effort: S.
-3. **(INFO)** Optionally add an email-only operator case at the service or system level for completeness. Effort: S.
-4. **(INFO)** `make vulncheck` reports 7 pre-existing indirect-dep advisories unrelated to this feature; track under the dependency-audit workstream (009), not this PR.
+1. **(LOW / advisory — FIXED)** De-duplicate the `OperatorIdentity` + bounded-value helpers shared verbatim by the two `transport/http/middleware.go` files.
+   - Created `pkg/httpmw/operator.go` with `OperatorIdentity`, `sanitizeOperatorValue`, `isValidBoundedValue`, and exported default-header constants.
+   - Both `transport/http/middleware.go` files have the operator-specific functions removed; both `routes.go` files updated to `httpmw.OperatorIdentity(...)`.
+   - Both `transport/http/middleware_test.go` files updated: `TestOperatorIdentity_*` tests moved to `pkg/httpmw/operator_test.go`; `TestRequestLogging_IncludesOperatorFields` updated to use `httpmw.OperatorIdentity`.
+   - Cosmetic `for i := 0; i < len(id)` vs `for i := range len(id)` divergence in `isValidRequestID` also aligned (both files now use `for i := range len(id)`).
+   - Post-fix: `diff middleware.go` between admin and session is empty — byte-for-byte identical.
+
+2. **(LOW / advisory — FIXED)** Add a deployment/runbook note for the BFF/ingress trust boundary.
+   - Added "Operator Identity Trust Boundary" section to `docs/development.md` documenting the header-stripping requirement, trusted BFF responsibility, and the defence-in-depth nature of the in-service value validation.
+
+3. **(INFO — FIXED)** Add an email-only operator case at the service level.
+   - `TestClientService_OperatorAttribution_EmailOnly` added to `internal/admin/service/client_service_test.go`.
+   - `TestAPIKeyService_Create_OperatorAttribution_EmailOnly` added to `internal/session/service/apikey_service_test.go`.
+   - `TestOperatorIdentity_EmailOnlyStoresIdentity` added to `pkg/httpmw/operator_test.go`.
+   - All three confirm: `actor.type=operator`, `actor.id=<email>`, `actor.name=""` for email-only identity.
+
+4. **(INFO — DEFERRED to combined stage)** `make vulncheck` reports 7 pre-existing indirect-dep advisories (`golang.org/x/net`, `golang.org/x/crypto`, `go-jose`) unrelated to this feature; tracked under the dependency-audit workstream (spec 009). No new deps introduced by this feature.
 
 ---
 

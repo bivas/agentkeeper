@@ -984,6 +984,20 @@ func TestClientService_OperatorAttribution_RevokePathRule(t *testing.T) {
 	assertOperatorAuditEvent(t, audit.events[0], "alice")
 }
 
+func TestClientService_OperatorAttribution_EmailOnly(t *testing.T) {
+	audit := &mockAuditEmitter{}
+	svc := newTestClientService(func(d *clientServiceDeps) { d.auditEmitter = audit })
+
+	ctx := operator.WithIdentity(context.Background(), operator.Identity{Email: "ops@example.com"})
+	_, err := svc.Create(ctx, domain.CreateClientRequest{DisplayName: "email-op-client"})
+	require.NoError(t, err)
+	require.Len(t, audit.events, 1)
+	assert.Equal(t, "client.create", audit.events[0].Action)
+	assert.Equal(t, "operator", audit.events[0].ActorType)
+	assert.Equal(t, "ops@example.com", audit.events[0].ActorID, "email used as actor ID when name absent")
+	assert.Empty(t, audit.events[0].ActorName, "ActorName empty for email-only operator")
+}
+
 // --- T030 (US2): system attribution when no operator identity in ctx ---
 
 func assertSystemAuditEvent(t *testing.T, evt domain.AuditEvent) {
