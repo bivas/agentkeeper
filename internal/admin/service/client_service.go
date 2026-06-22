@@ -110,6 +110,14 @@ func (s *clientService) Get(ctx context.Context, id uuid.UUID) (*domain.ClientPr
 	return profile, nil
 }
 
+func (s *clientService) List(ctx context.Context, q domain.ListClientsQuery) (*domain.ClientPage, error) {
+	page, err := s.clientRepo.List(ctx, q)
+	if err != nil {
+		return nil, fmt.Errorf("list clients: %w", err)
+	}
+	return page, nil
+}
+
 func (s *clientService) Delete(ctx context.Context, id uuid.UUID) error {
 	client, err := s.clientRepo.GetByID(ctx, id)
 	if err != nil {

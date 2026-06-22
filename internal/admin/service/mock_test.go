@@ -12,6 +12,7 @@ type mockClientRepository struct {
 	createFn              func(ctx context.Context, client *domain.Client) error
 	getByIDFn             func(ctx context.Context, id uuid.UUID) (*domain.Client, error)
 	getProfileFn          func(ctx context.Context, id uuid.UUID) (*domain.ClientProfile, error)
+	listFn                func(ctx context.Context, q domain.ListClientsQuery) (*domain.ClientPage, error)
 	deleteFn              func(ctx context.Context, id uuid.UUID) error
 	isDisplayNameUniqueFn func(ctx context.Context, displayName string) (bool, error)
 }
@@ -35,6 +36,13 @@ func (m *mockClientRepository) GetProfile(ctx context.Context, id uuid.UUID) (*d
 		return m.getProfileFn(ctx, id)
 	}
 	return nil, domain.ErrNotFound
+}
+
+func (m *mockClientRepository) List(ctx context.Context, q domain.ListClientsQuery) (*domain.ClientPage, error) {
+	if m.listFn != nil {
+		return m.listFn(ctx, q)
+	}
+	return &domain.ClientPage{Clients: []domain.ClientProfile{}}, nil
 }
 
 func (m *mockClientRepository) Delete(ctx context.Context, id uuid.UUID) error {

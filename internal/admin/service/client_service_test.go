@@ -753,6 +753,19 @@ func TestClientService_GrantPathRule_CacheInvalidation(t *testing.T) {
 	assert.False(t, ok, "cache entry should be invalidated after grant")
 }
 
+// --- FR-009: List emits no audit events ---
+
+func TestClientService_List_NoAudit(t *testing.T) {
+	audit := &mockAuditEmitter{}
+	svc := newTestClientService(func(d *clientServiceDeps) {
+		d.auditEmitter = audit
+	})
+
+	_, err := svc.List(context.Background(), domain.ListClientsQuery{PageSize: 10})
+	require.NoError(t, err)
+	require.Empty(t, audit.events, "List must not emit any audit events (FR-009)")
+}
+
 // --- T077: OTel Counter Tests ---
 
 func TestClientService_OTel_CreatedCounter(t *testing.T) {
