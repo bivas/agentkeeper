@@ -90,11 +90,19 @@ func RequestLogging(logger *zap.Logger) func(http.Handler) http.Handler {
 
 			sr := &bodyCaptureRecorder{
 				statusRecorder: statusRecorder{ResponseWriter: w, statusCode: http.StatusOK},
+				policy:         policy,
 			}
 
 			next.ServeHTTP(sr, r)
 
 			suppressed = policy.suppressed
+			if suppressed {
+				// Erase any request body captured before route-level suppression was applied.
+				for i := range reqBody {
+					reqBody[i] = 0
+				}
+				reqBody = nil
+			}
 
 			fields := []zap.Field{
 				zap.String("method", r.Method),
@@ -156,11 +164,14 @@ func (sr *statusRecorder) WriteHeader(code int) {
 
 type bodyCaptureRecorder struct {
 	statusRecorder
-	body []byte
+	body   []byte
+	policy *bodyLoggingPolicy
 }
 
 func (bc *bodyCaptureRecorder) Write(p []byte) (int, error) {
-	if len(bc.body) < maxLoggedBodyBytes {
+	// Skip capture entirely when suppressed — checked at write time so route-level
+	// middleware (WithSuppressBodyLogging) that runs after recorder creation is honoured.
+	if !bc.policy.suppressed && len(bc.body) < maxLoggedBodyBytes {
 		remaining := maxLoggedBodyBytes - len(bc.body)
 		if len(p) > remaining {
 			bc.body = append(bc.body, p[:remaining]...)
