@@ -90,6 +90,17 @@ type DashboardConfig struct {
 	Sessions SessionsConfig `mapstructure:"sessions"`
 }
 
+// AuditorConfig holds the client-auditor downstream HTTP client settings.
+type AuditorConfig struct {
+	BaseURL string        `mapstructure:"base_url"`
+	Timeout time.Duration `mapstructure:"timeout"`
+}
+
+// DownstreamsConfig holds downstream dependency settings.
+type DownstreamsConfig struct {
+	Auditor AuditorConfig `mapstructure:"auditor"`
+}
+
 // LogConfig holds structured logging settings.
 type LogConfig struct {
 	Level    string `mapstructure:"level"`
@@ -120,17 +131,23 @@ type AuditorConfig struct {
 	MaxAttempts int           `mapstructure:"max_attempts"` // default 4
 }
 
+// DownstreamsConfig holds downstream service dependency settings.
+type DownstreamsConfig struct {
+	Auditor AuditorConfig `mapstructure:"auditor"`
+}
+
 // AppConfig is the top-level configuration loaded from YAML + env overrides.
 type AppConfig struct {
-	Server    ServerConfig    `mapstructure:"server"`
-	Operator  OperatorConfig  `mapstructure:"operator"`
-	Upstream  UpstreamConfig  `mapstructure:"upstream"`
-	BFF       BFFConfig       `mapstructure:"bff"`
-	Dashboard DashboardConfig `mapstructure:"dashboard"`
-	Audit     audit.Config    `mapstructure:"audit"`
-	Auditor   AuditorConfig   `mapstructure:"auditor"`
-	Log       LogConfig       `mapstructure:"log"`
-	OTel      OTelConfig      `mapstructure:"otel"`
+	Server      ServerConfig      `mapstructure:"server"`
+	Operator    OperatorConfig    `mapstructure:"operator"`
+	Upstream    UpstreamConfig    `mapstructure:"upstream"`
+	BFF         BFFConfig         `mapstructure:"bff"`
+	Dashboard   DashboardConfig   `mapstructure:"dashboard"`
+	Downstreams DownstreamsConfig `mapstructure:"downstreams"`
+	Audit       audit.Config      `mapstructure:"audit"`
+	Auditor     AuditorConfig     `mapstructure:"auditor"`
+	Log         LogConfig         `mapstructure:"log"`
+	OTel        OTelConfig        `mapstructure:"otel"`
 }
 
 // Validate checks fail-fast startup constraints from contracts/config.md.
@@ -253,6 +270,9 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("dashboard.sessions.default_group_limit", 50)
 	v.SetDefault("dashboard.sessions.max_group_limit", 200)
 	v.SetDefault("dashboard.sessions.name_resolution_timeout", "2s")
+
+	v.SetDefault("downstreams.auditor.base_url", "http://client-auditor:8088")
+	v.SetDefault("downstreams.auditor.timeout", "10s")
 
 	v.SetDefault("audit.output_dir", "/var/lib/agentkeeper/audit")
 	v.SetDefault("audit.max_file_size", 1<<30)

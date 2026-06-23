@@ -15,10 +15,12 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 
+	dashboardaudit "github.com/bivas/agentkeeper/internal/dashboard/audit"
 	dashboardidentity "github.com/bivas/agentkeeper/internal/dashboard/identity"
 	dashboardservice "github.com/bivas/agentkeeper/internal/dashboard/service"
 	dashboardsessions "github.com/bivas/agentkeeper/internal/dashboard/sessions"
 	dashboardhttp "github.com/bivas/agentkeeper/internal/dashboard/transport/http"
+	httpaudit "github.com/bivas/agentkeeper/internal/dashboard/transport/http/audit"
 	dashboardadmin "github.com/bivas/agentkeeper/internal/dashboard/upstream/admin"
 	dashboardsession "github.com/bivas/agentkeeper/internal/dashboard/upstream/session"
 )
@@ -178,16 +180,34 @@ func runServer(configPath string) error {
 		},
 	})
 
+	auditObs, err := httpaudit.NewObservability(otelResult.Meter, logger)
+	if err != nil {
+		return fmt.Errorf("audit observability: %w", err)
+	}
+
+	auditBackend := dashboardaudit.NewHTTPAuditBackend(
+		cfg.Downstreams.Auditor.BaseURL,
+		cfg.Downstreams.Auditor.Timeout,
+		dashboardidentity.DownstreamHeaders{
+			NameHeader:  cfg.Operator.Downstream.NameHeader,
+			EmailHeader: cfg.Operator.Downstream.EmailHeader,
+		},
+	)
+	auditQueryHandler := httpaudit.NewQueryHandler(auditBackend, auditObs)
+	auditExportHandler := httpaudit.NewExportHandler(auditBackend, auditObs)
+
 	router := dashboardhttp.NewRouter(dashboardhttp.RouterDeps{
 		Logger:             logger,
 		IdentityMiddleware: dashboardidentity.Mw(identityCfg, logger, identityMetrics),
 		MeHandler:          dashboardhttp.MeHandler(),
 		RolesHandler:       dashboardhttp.RolesHandler(adminClient),
 		UsersHandler:       dashboardhttp.NewUsersHandler(usersSvc),
-		Readiness:          adminClient,
+		Readiness: adminClient,
 		APIRouteRegistrar: func(r chi.Router) {
 			dashboardsessions.RegisterRoutes(r, sessionsSvc)
 		},
+		AuditQueryHandler:  auditQueryHandler,
+		AuditExportHandler: auditExportHandler,
 	})
 
 	srv := &http.Server{
