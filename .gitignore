@@ -9,6 +9,7 @@
 /session-manager
 /secret-broker
 /secret-seeder
+/dashboard-api
 /json
 
 # Test binary, built with `go test -c`

@@ -15,8 +15,10 @@ import (
 	"go.uber.org/zap/zapcore"
 
 	dashboardidentity "github.com/bivas/agentkeeper/internal/dashboard/identity"
+	dashboardservice "github.com/bivas/agentkeeper/internal/dashboard/service"
 	dashboardhttp "github.com/bivas/agentkeeper/internal/dashboard/transport/http"
 	dashboardadmin "github.com/bivas/agentkeeper/internal/dashboard/upstream/admin"
+	dashboardsession "github.com/bivas/agentkeeper/internal/dashboard/upstream/session"
 )
 
 var cfgFile string
@@ -66,6 +68,7 @@ func runServer(configPath string) error {
 	logger.Info("starting dashboard-api",
 		zap.String("address", cfg.Server.Address),
 		zap.String("upstream_client_admin", cfg.Upstream.ClientAdmin.BaseURL),
+		zap.String("upstream_session_manager", cfg.Upstream.SessionManager.BaseURL),
 	)
 
 	ctx := context.Background()
@@ -104,11 +107,47 @@ func runServer(configPath string) error {
 		otelResult.Meter,
 	)
 
+	sessionClient := dashboardsession.NewClient(
+		cfg.Upstream.SessionManager.BaseURL,
+		cfg.Upstream.SessionManager.Timeout,
+		dashboardsession.CountConfig{
+			Lookback: cfg.BFF.ActiveSessionCountLookback,
+			Window:   cfg.BFF.ActiveSessionCountWindow,
+			MaxPages: cfg.BFF.ActiveSessionCountMaxPages,
+		},
+		dashboardidentity.DownstreamHeaders{
+			NameHeader:  cfg.Operator.Downstream.NameHeader,
+			EmailHeader: cfg.Operator.Downstream.EmailHeader,
+		},
+		logger,
+		otelResult.Tracer,
+		otelResult.Meter,
+	)
+
+	auditor, err := newAuditor(cfg, logger)
+	if err != nil {
+		return fmt.Errorf("creating auditor: %w", err)
+	}
+	auditEmitter := newAuditorEmitter(auditor, logger)
+
+	usersSvc := dashboardservice.NewUsersService(
+		adminClient,
+		sessionClient,
+		auditEmitter,
+		dashboardservice.UsersServiceConfig{
+			ActiveSessionCountLookback: cfg.BFF.ActiveSessionCountLookback,
+			ActiveSessionCountWindow:   cfg.BFF.ActiveSessionCountWindow,
+			ActiveSessionCountMaxPages: cfg.BFF.ActiveSessionCountMaxPages,
+		},
+		otelResult.Meter,
+	)
+
 	router := dashboardhttp.NewRouter(dashboardhttp.RouterDeps{
 		Logger:             logger,
 		IdentityMiddleware: dashboardidentity.Mw(identityCfg, logger, identityMetrics),
 		MeHandler:          dashboardhttp.MeHandler(),
 		RolesHandler:       dashboardhttp.RolesHandler(adminClient),
+		UsersHandler:       dashboardhttp.NewUsersHandler(usersSvc),
 		Readiness:          adminClient,
 	})
 
@@ -149,6 +188,14 @@ func runServer(configPath string) error {
 
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		logger.Error("HTTP server shutdown error", zap.Error(err))
+		shutdownErr = err
+	}
+
+	drainCtx, drainCancel := context.WithTimeout(context.Background(), cfg.Audit.DrainTimeout)
+	defer drainCancel()
+
+	if err := auditor.Close(drainCtx); err != nil {
+		logger.Error("auditor close error", zap.Error(err))
 		shutdownErr = err
 	}
 

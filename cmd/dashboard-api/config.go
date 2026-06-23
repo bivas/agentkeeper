@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/viper"
 
 	dashboardidentity "github.com/bivas/agentkeeper/internal/dashboard/identity"
+	"github.com/bivas/agentkeeper/pkg/audit"
 )
 
 // ServerConfig holds HTTP server settings.
@@ -48,9 +49,16 @@ type ClientAdminConfig struct {
 	Timeout time.Duration `mapstructure:"timeout"`
 }
 
+// SessionManagerConfig holds the session-manager upstream HTTP client settings.
+type SessionManagerConfig struct {
+	BaseURL string        `mapstructure:"base_url"`
+	Timeout time.Duration `mapstructure:"timeout"`
+}
+
 // UpstreamConfig holds upstream dependency settings.
 type UpstreamConfig struct {
-	ClientAdmin ClientAdminConfig `mapstructure:"client_admin"`
+	ClientAdmin    ClientAdminConfig    `mapstructure:"client_admin"`
+	SessionManager SessionManagerConfig `mapstructure:"session_manager"`
 }
 
 // LogConfig holds structured logging settings.
@@ -67,11 +75,30 @@ type OTelConfig struct {
 	TraceExporter  string `mapstructure:"trace_exporter"`
 }
 
+// BFFConfig holds slice-specific BFF settings (active-session count windowing).
+type BFFConfig struct {
+	ActiveSessionCountLookback time.Duration `mapstructure:"active_session_count_lookback"`
+	ActiveSessionCountWindow   time.Duration `mapstructure:"active_session_count_window"`
+	ActiveSessionCountMaxPages int           `mapstructure:"active_session_count_max_pages"`
+}
+
+// AuditorConfig holds optional central-auditor HTTP-sink settings. When
+// BaseURL is empty the service keeps the file-only audit path (FR-061
+// preserved). Per audit-http-sink.md §5 (010-kind-up-dev).
+type AuditorConfig struct {
+	BaseURL     string        `mapstructure:"base_url"`
+	Timeout     time.Duration `mapstructure:"timeout"`      // default 5s
+	MaxAttempts int           `mapstructure:"max_attempts"` // default 4
+}
+
 // AppConfig is the top-level configuration loaded from YAML + env overrides.
 type AppConfig struct {
 	Server   ServerConfig   `mapstructure:"server"`
 	Operator OperatorConfig `mapstructure:"operator"`
 	Upstream UpstreamConfig `mapstructure:"upstream"`
+	BFF      BFFConfig      `mapstructure:"bff"`
+	Audit    audit.Config   `mapstructure:"audit"`
+	Auditor  AuditorConfig  `mapstructure:"auditor"`
 	Log      LogConfig      `mapstructure:"log"`
 	OTel     OTelConfig     `mapstructure:"otel"`
 }
@@ -97,6 +124,19 @@ func (c *AppConfig) Validate() error {
 	timeout := c.Upstream.ClientAdmin.Timeout
 	if timeout < time.Second || timeout > 30*time.Second {
 		return fmt.Errorf("upstream.client_admin.timeout out of range")
+	}
+
+	sessionBaseURL := strings.TrimSpace(c.Upstream.SessionManager.BaseURL)
+	if sessionBaseURL == "" {
+		return fmt.Errorf("upstream.session_manager.base_url is required")
+	}
+	if _, err := url.ParseRequestURI(sessionBaseURL); err != nil {
+		return fmt.Errorf("upstream.session_manager.base_url is required")
+	}
+
+	sessionTimeout := c.Upstream.SessionManager.Timeout
+	if sessionTimeout < time.Second || sessionTimeout > 30*time.Second {
+		return fmt.Errorf("upstream.session_manager.timeout out of range")
 	}
 
 	return nil
@@ -153,6 +193,24 @@ func setDefaults(v *viper.Viper) {
 
 	v.SetDefault("upstream.client_admin.base_url", "http://client-admin:8081")
 	v.SetDefault("upstream.client_admin.timeout", "5s")
+
+	v.SetDefault("upstream.session_manager.base_url", "http://session-manager:8083")
+	v.SetDefault("upstream.session_manager.timeout", "5s")
+
+	v.SetDefault("bff.active_session_count_lookback", "720h")
+	v.SetDefault("bff.active_session_count_window", "168h")
+	v.SetDefault("bff.active_session_count_max_pages", 20)
+
+	v.SetDefault("audit.output_dir", "/var/lib/agentkeeper/audit")
+	v.SetDefault("audit.max_file_size", 1<<30)
+	v.SetDefault("audit.rotate_day_boundary", true)
+	v.SetDefault("audit.fsync_per_event", true)
+	v.SetDefault("audit.batch_fsync_interval", "0s")
+	v.SetDefault("audit.drain_timeout", "30s")
+
+	v.SetDefault("auditor.base_url", "")
+	v.SetDefault("auditor.timeout", "5s")
+	v.SetDefault("auditor.max_attempts", 4)
 
 	v.SetDefault("log.level", "info")
 	v.SetDefault("log.encoding", "json")

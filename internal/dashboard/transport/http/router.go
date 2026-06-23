@@ -15,6 +15,7 @@ type RouterDeps struct {
 	IdentityMiddleware func(http.Handler) http.Handler
 	MeHandler          http.Handler
 	RolesHandler       http.Handler
+	UsersHandler       *UsersHandler
 	Readiness          ReadinessChecker
 }
 
@@ -46,6 +47,20 @@ func NewRouter(deps RouterDeps) chi.Router {
 		r.Use(PanicRecovery(deps.Logger))
 		r.Get("/api/me", deps.MeHandler.ServeHTTP)
 		r.Get("/api/roles", deps.RolesHandler.ServeHTTP)
+		if deps.UsersHandler != nil {
+			r.Get("/api/users", deps.UsersHandler.ListClients)
+			r.Post("/api/users", deps.UsersHandler.CreateClient)
+			r.Get("/api/users/{clientId}", deps.UsersHandler.GetClientDetail)
+			r.Delete("/api/users/{clientId}", deps.UsersHandler.DeleteClient)
+			r.Post("/api/users/{clientId}/roles", deps.UsersHandler.AssignRole)
+			r.Delete("/api/users/{clientId}/roles/{roleId}", deps.UsersHandler.RevokeRole)
+			r.Post("/api/users/{clientId}/path-rules", deps.UsersHandler.GrantPathRule)
+			r.Delete("/api/users/{clientId}/path-rules/{ruleId}", deps.UsersHandler.RevokePathRule)
+			r.With(WithSuppressBodyLogging).Post("/api/users/{clientId}/api-keys", deps.UsersHandler.CreateAPIKey)
+			r.With(WithSuppressBodyLogging).Delete("/api/users/{clientId}/api-keys/{keyId}", deps.UsersHandler.RevokeAPIKey)
+			r.With(WithSuppressBodyLogging).Post("/api/users/{clientId}/credentials", deps.UsersHandler.CreateCredential)
+			r.Post("/api/users/{clientId}/sessions/revoke-all", deps.UsersHandler.RevokeAllSessions)
+		}
 	})
 
 	return r

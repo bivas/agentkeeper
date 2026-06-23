@@ -793,6 +793,7 @@ type sessionAPIKeyTestEnv struct {
 	sessionURL  string
 	adminURL    string
 	auditDir    string
+	adminPool   *pgxpool.Pool
 	sessionPool *pgxpool.Pool
 
 	sessionSrv *httptest.Server
@@ -900,6 +901,7 @@ func setupSessionAPIKeyTestEnv(t *testing.T) *sessionAPIKeyTestEnv {
 		sessionURL:  sessionSrv.URL,
 		adminURL:    adminSrv.URL,
 		auditDir:    auditDir,
+		adminPool:   adminPool,
 		sessionPool: sessionPool,
 		sessionSrv:  sessionSrv,
 		adminSrv:    adminSrv,

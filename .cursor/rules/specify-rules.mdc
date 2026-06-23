@@ -13,8 +13,6 @@ This project is bootstrapped with Spec Kit v0.6.1. Use the installed `speckit-*`
 - Local filesystem — append-only JSON Lines files on PVC-backed volumes (001-client-auditor)
 - Go 1.26+ (per go.mod; latest stable per constitution) + chi (HTTP router), viper (config), zap (logging), OpenTelemetry SDK (metrics/traces), testify (assertions), Testcontainers-go (system tests), google/uuid (IDs), pgx/v5 + pgxpool (PostgreSQL), golang-migrate/v4 (migrations), pkg/audit (audit emission), golang.org/x/crypto/bcrypt (credential hashing) (003-session-manager)
 - PostgreSQL 16+ with 2 tables (sessions, client_credentials) (003-session-manager)
-- Go 1.26.2 (per `go.mod`; latest stable per constitution §Technical Standards). + existing repo deps only — `chi/v5` (HTTP router), `cobra` (CLI), `viper` (config), `zap` (logging), OpenTelemetry SDK + `otelhttp` (metrics/traces), `testify` (assertions), `Testcontainers-go` + `modules/postgres` (system tests). Reuses in-tree `pkg/operator` (request-scoped identity), `pkg/httpmw` (canonical header constants + permissive inbound middleware). **No new external Go dependencies.** (022-bff-meta-identity)
-- None. The BFF is stateless and owns no database; the role catalog is read-through to client-admin on each request (no caching in this slice — YAGNI). (022-bff-meta-identity)
 
 ## Recent Changes
 - 001-client-auditor: Added Go 1.24+ (latest stable per constitution) + chi (HTTP router), viper (config), zap (logging), OpenTelemetry SDK (metrics/traces), testify (assertions), Testcontainers-go (system tests), google/uuid (event IDs)
@@ -22,5 +20,5 @@ This project is bootstrapped with Spec Kit v0.6.1. Use the installed `speckit-*`
 <!-- SPECKIT START -->
 For additional context about technologies to be used, project structure,
 shell commands, and other important information, read the current plan:
-`specs/022-bff-meta-identity/plan.md`.
+`specs/023-bff-users/plan.md`.
 <!-- SPECKIT END -->

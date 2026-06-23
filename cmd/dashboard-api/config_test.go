@@ -35,6 +35,12 @@ func TestLoadConfig_Defaults(t *testing.T) {
 
 	assert.Equal(t, "http://client-admin:8081", cfg.Upstream.ClientAdmin.BaseURL)
 	assert.Equal(t, 5*time.Second, cfg.Upstream.ClientAdmin.Timeout)
+	assert.Equal(t, "http://session-manager:8083", cfg.Upstream.SessionManager.BaseURL)
+	assert.Equal(t, 5*time.Second, cfg.Upstream.SessionManager.Timeout)
+
+	assert.Equal(t, 720*time.Hour, cfg.BFF.ActiveSessionCountLookback)
+	assert.Equal(t, 168*time.Hour, cfg.BFF.ActiveSessionCountWindow)
+	assert.Equal(t, 20, cfg.BFF.ActiveSessionCountMaxPages)
 
 	assert.Equal(t, "info", cfg.Log.Level)
 	assert.Equal(t, "json", cfg.Log.Encoding)
@@ -60,6 +66,9 @@ func TestLoadConfig_EnvOverrides(t *testing.T) {
 	t.Setenv("AGENTKEEPER_OPERATOR_DEV_EMAIL", "dev@example.com")
 	t.Setenv("AGENTKEEPER_UPSTREAM_CLIENT_ADMIN_BASE_URL", "http://admin.test:8081")
 	t.Setenv("AGENTKEEPER_UPSTREAM_CLIENT_ADMIN_TIMEOUT", "12s")
+	t.Setenv("AGENTKEEPER_BFF_ACTIVE_SESSION_COUNT_LOOKBACK", "360h")
+	t.Setenv("AGENTKEEPER_BFF_ACTIVE_SESSION_COUNT_WINDOW", "72h")
+	t.Setenv("AGENTKEEPER_BFF_ACTIVE_SESSION_COUNT_MAX_PAGES", "10")
 	t.Setenv("AGENTKEEPER_LOG_LEVEL", "debug")
 	t.Setenv("AGENTKEEPER_LOG_ENCODING", "console")
 	t.Setenv("AGENTKEEPER_OTEL_ENABLED", "false")
@@ -81,6 +90,9 @@ func TestLoadConfig_EnvOverrides(t *testing.T) {
 	assert.Equal(t, "dev@example.com", cfg.Operator.Dev.Email)
 	assert.Equal(t, "http://admin.test:8081", cfg.Upstream.ClientAdmin.BaseURL)
 	assert.Equal(t, 12*time.Second, cfg.Upstream.ClientAdmin.Timeout)
+	assert.Equal(t, 360*time.Hour, cfg.BFF.ActiveSessionCountLookback)
+	assert.Equal(t, 72*time.Hour, cfg.BFF.ActiveSessionCountWindow)
+	assert.Equal(t, 10, cfg.BFF.ActiveSessionCountMaxPages)
 	assert.Equal(t, "debug", cfg.Log.Level)
 	assert.Equal(t, "console", cfg.Log.Encoding)
 	assert.False(t, cfg.OTel.Enabled)
@@ -97,6 +109,10 @@ func TestValidate_DevEnabledBlankName(t *testing.T) {
 		Upstream: UpstreamConfig{
 			ClientAdmin: ClientAdminConfig{
 				BaseURL: "http://client-admin:8081",
+				Timeout: 5 * time.Second,
+			},
+			SessionManager: SessionManagerConfig{
+				BaseURL: "http://session-manager:8083",
 				Timeout: 5 * time.Second,
 			},
 		},
@@ -167,6 +183,10 @@ func TestValidate_TimeoutBounds(t *testing.T) {
 			Upstream: UpstreamConfig{
 				ClientAdmin: ClientAdminConfig{
 					BaseURL: "http://client-admin:8081",
+					Timeout: timeout,
+				},
+				SessionManager: SessionManagerConfig{
+					BaseURL: "http://session-manager:8083",
 					Timeout: timeout,
 				},
 			},
