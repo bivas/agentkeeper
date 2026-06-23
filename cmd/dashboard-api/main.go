@@ -10,12 +10,14 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/spf13/cobra"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 
 	dashboardidentity "github.com/bivas/agentkeeper/internal/dashboard/identity"
 	dashboardservice "github.com/bivas/agentkeeper/internal/dashboard/service"
+	dashboardsessions "github.com/bivas/agentkeeper/internal/dashboard/sessions"
 	dashboardhttp "github.com/bivas/agentkeeper/internal/dashboard/transport/http"
 	dashboardadmin "github.com/bivas/agentkeeper/internal/dashboard/upstream/admin"
 	dashboardsession "github.com/bivas/agentkeeper/internal/dashboard/upstream/session"
@@ -95,13 +97,15 @@ func runServer(configPath string) error {
 		Dev:         devCfg,
 	}
 
+	downstreamHeaders := dashboardidentity.DownstreamHeaders{
+		NameHeader:  cfg.Operator.Downstream.NameHeader,
+		EmailHeader: cfg.Operator.Downstream.EmailHeader,
+	}
+
 	adminClient := dashboardadmin.NewClient(
 		cfg.Upstream.ClientAdmin.BaseURL,
 		cfg.Upstream.ClientAdmin.Timeout,
-		dashboardidentity.DownstreamHeaders{
-			NameHeader:  cfg.Operator.Downstream.NameHeader,
-			EmailHeader: cfg.Operator.Downstream.EmailHeader,
-		},
+		downstreamHeaders,
 		logger,
 		otelResult.Tracer,
 		otelResult.Meter,
@@ -115,10 +119,7 @@ func runServer(configPath string) error {
 			Window:   cfg.BFF.ActiveSessionCountWindow,
 			MaxPages: cfg.BFF.ActiveSessionCountMaxPages,
 		},
-		dashboardidentity.DownstreamHeaders{
-			NameHeader:  cfg.Operator.Downstream.NameHeader,
-			EmailHeader: cfg.Operator.Downstream.EmailHeader,
-		},
+		downstreamHeaders,
 		logger,
 		otelResult.Tracer,
 		otelResult.Meter,
@@ -142,6 +143,41 @@ func runServer(configPath string) error {
 		otelResult.Meter,
 	)
 
+	sessionsSvc := dashboardsessions.NewService(dashboardsessions.ServiceDeps{
+		Lister: dashboardsessions.NewSessionListerClient(dashboardsessions.NewDownstreamClientConfig(
+			cfg.Upstream.SessionManager.BaseURL,
+			cfg.Upstream.SessionManager.Timeout,
+			logger,
+			otelResult.Tracer,
+			otelResult.Meter,
+			downstreamHeaders,
+		)),
+		Revoker: dashboardsessions.NewSessionRevokerClient(dashboardsessions.NewDownstreamClientConfig(
+			cfg.Upstream.SessionManager.BaseURL,
+			cfg.Upstream.SessionManager.Timeout,
+			logger,
+			otelResult.Tracer,
+			otelResult.Meter,
+			downstreamHeaders,
+		)),
+		Namer: dashboardsessions.NewClientNamerClient(dashboardsessions.NewDownstreamClientConfig(
+			cfg.Upstream.ClientAdmin.BaseURL,
+			cfg.Dashboard.Sessions.NameResolutionTimeout,
+			logger,
+			otelResult.Tracer,
+			otelResult.Meter,
+			downstreamHeaders,
+		)),
+		Auditor: auditor,
+		Logger:  logger,
+		Config: dashboardsessions.ServiceConfig{
+			DefaultWindow:       cfg.Dashboard.Sessions.DefaultWindow,
+			DefaultGroupLimit:   cfg.Dashboard.Sessions.DefaultGroupLimit,
+			MaxGroupLimit:       cfg.Dashboard.Sessions.MaxGroupLimit,
+			DownstreamPageLimit: cfg.Dashboard.Sessions.MaxGroupLimit,
+		},
+	})
+
 	router := dashboardhttp.NewRouter(dashboardhttp.RouterDeps{
 		Logger:             logger,
 		IdentityMiddleware: dashboardidentity.Mw(identityCfg, logger, identityMetrics),
@@ -149,6 +185,9 @@ func runServer(configPath string) error {
 		RolesHandler:       dashboardhttp.RolesHandler(adminClient),
 		UsersHandler:       dashboardhttp.NewUsersHandler(usersSvc),
 		Readiness:          adminClient,
+		APIRouteRegistrar: func(r chi.Router) {
+			dashboardsessions.RegisterRoutes(r, sessionsSvc)
+		},
 	})
 
 	srv := &http.Server{

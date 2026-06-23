@@ -42,6 +42,23 @@ func TestLoadConfig_Defaults(t *testing.T) {
 	assert.Equal(t, 168*time.Hour, cfg.BFF.ActiveSessionCountWindow)
 	assert.Equal(t, 20, cfg.BFF.ActiveSessionCountMaxPages)
 
+	assert.Equal(t, "http://session-manager:8083", cfg.Upstream.SessionManager.BaseURL)
+	assert.Equal(t, 5*time.Second, cfg.Upstream.SessionManager.Timeout)
+
+	assert.Equal(t, 7*24*time.Hour, cfg.Dashboard.Sessions.DefaultWindow)
+	assert.Equal(t, 50, cfg.Dashboard.Sessions.DefaultGroupLimit)
+	assert.Equal(t, 200, cfg.Dashboard.Sessions.MaxGroupLimit)
+	assert.Equal(t, 2*time.Second, cfg.Dashboard.Sessions.NameResolutionTimeout)
+
+	assert.Equal(t, "/var/lib/agentkeeper/audit", cfg.Audit.OutputDir)
+	assert.Equal(t, int64(1<<30), cfg.Audit.MaxFileSize)
+	assert.True(t, cfg.Audit.RotateDayBoundary)
+	assert.True(t, cfg.Audit.FsyncPerEvent)
+	assert.Equal(t, 30*time.Second, cfg.Audit.DrainTimeout)
+	assert.Equal(t, "", cfg.Auditor.BaseURL)
+	assert.Equal(t, 5*time.Second, cfg.Auditor.Timeout)
+	assert.Equal(t, 4, cfg.Auditor.MaxAttempts)
+
 	assert.Equal(t, "info", cfg.Log.Level)
 	assert.Equal(t, "json", cfg.Log.Encoding)
 
@@ -101,11 +118,8 @@ func TestLoadConfig_EnvOverrides(t *testing.T) {
 	assert.Equal(t, "none", cfg.OTel.TraceExporter)
 }
 
-func TestValidate_DevEnabledBlankName(t *testing.T) {
-	cfg := &AppConfig{
-		Operator: OperatorConfig{
-			Dev: DevOperatorConfig{Enabled: true, Name: "   "},
-		},
+func validAppConfig() *AppConfig {
+	return &AppConfig{
 		Upstream: UpstreamConfig{
 			ClientAdmin: ClientAdminConfig{
 				BaseURL: "http://client-admin:8081",
@@ -116,6 +130,21 @@ func TestValidate_DevEnabledBlankName(t *testing.T) {
 				Timeout: 5 * time.Second,
 			},
 		},
+		Dashboard: DashboardConfig{
+			Sessions: SessionsConfig{
+				DefaultWindow:         7 * 24 * time.Hour,
+				DefaultGroupLimit:     50,
+				MaxGroupLimit:         200,
+				NameResolutionTimeout: 2 * time.Second,
+			},
+		},
+	}
+}
+
+func TestValidate_DevEnabledBlankName(t *testing.T) {
+	cfg := validAppConfig()
+	cfg.Operator = OperatorConfig{
+		Dev: DevOperatorConfig{Enabled: true, Name: "   "},
 	}
 
 	err := cfg.Validate()
@@ -161,14 +190,8 @@ func TestValidate_TimeoutOutOfRange(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := &AppConfig{
-				Upstream: UpstreamConfig{
-					ClientAdmin: ClientAdminConfig{
-						BaseURL: "http://client-admin:8081",
-						Timeout: tc.timeout,
-					},
-				},
-			}
+			cfg := validAppConfig()
+			cfg.Upstream.ClientAdmin.Timeout = tc.timeout
 
 			err := cfg.Validate()
 			require.Error(t, err)
@@ -179,18 +202,9 @@ func TestValidate_TimeoutOutOfRange(t *testing.T) {
 
 func TestValidate_TimeoutBounds(t *testing.T) {
 	for _, timeout := range []time.Duration{time.Second, 30 * time.Second} {
-		cfg := &AppConfig{
-			Upstream: UpstreamConfig{
-				ClientAdmin: ClientAdminConfig{
-					BaseURL: "http://client-admin:8081",
-					Timeout: timeout,
-				},
-				SessionManager: SessionManagerConfig{
-					BaseURL: "http://session-manager:8083",
-					Timeout: timeout,
-				},
-			},
-		}
+		cfg := validAppConfig()
+		cfg.Upstream.ClientAdmin.Timeout = timeout
+		cfg.Upstream.SessionManager.Timeout = timeout
 		require.NoError(t, cfg.Validate())
 	}
 }

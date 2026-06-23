@@ -1,4 +1,20 @@
 // Package main is the entrypoint for the dashboard-api BFF service.
+//
+// Sessions slice (024-bff-sessions) routes (mounted under the foundation middleware stack):
+//   - GET    /api/sessions              — grouped active sessions by client (no audit)
+//   - DELETE /api/sessions/{sessionId}  — revoke one session + operator-intent audit
+//
+// Sessions slice config keys (viper / AGENTKEEPER_* env overrides):
+//   - dashboard.sessions.default_window            — trailing list window (default 168h / 7d)
+//   - dashboard.sessions.default_group_limit       — default page size for client groups (default 50)
+//   - dashboard.sessions.max_group_limit           — max page size for client groups (default 200)
+//   - dashboard.sessions.name_resolution_timeout   — best-effort client-admin name lookup (default 2s)
+//   - upstream.session_manager.base_url            — session-manager base URL
+//   - upstream.session_manager.timeout             — session-manager HTTP timeout (default 5s)
+//   - upstream.client_admin.base_url               — client-admin base URL
+//   - upstream.client_admin.timeout                — client-admin HTTP timeout (default 5s)
+//   - audit.*                                      — durable file sink (pkg/audit.Config)
+//   - auditor.base_url                             — optional central client-auditor HTTP sink
 package main
 
 import (
@@ -61,6 +77,19 @@ type UpstreamConfig struct {
 	SessionManager SessionManagerConfig `mapstructure:"session_manager"`
 }
 
+// SessionsConfig holds grouped-read defaults and best-effort name-resolution bounds.
+type SessionsConfig struct {
+	DefaultWindow         time.Duration `mapstructure:"default_window"`
+	DefaultGroupLimit     int           `mapstructure:"default_group_limit"`
+	MaxGroupLimit         int           `mapstructure:"max_group_limit"`
+	NameResolutionTimeout time.Duration `mapstructure:"name_resolution_timeout"`
+}
+
+// DashboardConfig holds dashboard slice settings.
+type DashboardConfig struct {
+	Sessions SessionsConfig `mapstructure:"sessions"`
+}
+
 // LogConfig holds structured logging settings.
 type LogConfig struct {
 	Level    string `mapstructure:"level"`
@@ -93,14 +122,15 @@ type AuditorConfig struct {
 
 // AppConfig is the top-level configuration loaded from YAML + env overrides.
 type AppConfig struct {
-	Server   ServerConfig   `mapstructure:"server"`
-	Operator OperatorConfig `mapstructure:"operator"`
-	Upstream UpstreamConfig `mapstructure:"upstream"`
-	BFF      BFFConfig      `mapstructure:"bff"`
-	Audit    audit.Config   `mapstructure:"audit"`
-	Auditor  AuditorConfig  `mapstructure:"auditor"`
-	Log      LogConfig      `mapstructure:"log"`
-	OTel     OTelConfig     `mapstructure:"otel"`
+	Server    ServerConfig    `mapstructure:"server"`
+	Operator  OperatorConfig  `mapstructure:"operator"`
+	Upstream  UpstreamConfig  `mapstructure:"upstream"`
+	BFF       BFFConfig       `mapstructure:"bff"`
+	Dashboard DashboardConfig `mapstructure:"dashboard"`
+	Audit     audit.Config    `mapstructure:"audit"`
+	Auditor   AuditorConfig   `mapstructure:"auditor"`
+	Log       LogConfig       `mapstructure:"log"`
+	OTel      OTelConfig      `mapstructure:"otel"`
 }
 
 // Validate checks fail-fast startup constraints from contracts/config.md.
@@ -126,17 +156,35 @@ func (c *AppConfig) Validate() error {
 		return fmt.Errorf("upstream.client_admin.timeout out of range")
 	}
 
-	sessionBaseURL := strings.TrimSpace(c.Upstream.SessionManager.BaseURL)
-	if sessionBaseURL == "" {
+	smBaseURL := strings.TrimSpace(c.Upstream.SessionManager.BaseURL)
+	if smBaseURL == "" {
 		return fmt.Errorf("upstream.session_manager.base_url is required")
 	}
-	if _, err := url.ParseRequestURI(sessionBaseURL); err != nil {
+	if _, err := url.ParseRequestURI(smBaseURL); err != nil {
 		return fmt.Errorf("upstream.session_manager.base_url is required")
 	}
 
-	sessionTimeout := c.Upstream.SessionManager.Timeout
-	if sessionTimeout < time.Second || sessionTimeout > 30*time.Second {
+	smTimeout := c.Upstream.SessionManager.Timeout
+	if smTimeout < time.Second || smTimeout > 30*time.Second {
 		return fmt.Errorf("upstream.session_manager.timeout out of range")
+	}
+
+	const maxSessionListWindow = 7 * 24 * time.Hour
+	if c.Dashboard.Sessions.DefaultWindow != maxSessionListWindow {
+		return fmt.Errorf("dashboard.sessions.default_window must be 168h (7d)")
+	}
+
+	if c.Dashboard.Sessions.DefaultGroupLimit < 1 || c.Dashboard.Sessions.DefaultGroupLimit > c.Dashboard.Sessions.MaxGroupLimit {
+		return fmt.Errorf("dashboard.sessions.default_group_limit out of range")
+	}
+
+	if c.Dashboard.Sessions.MaxGroupLimit < 1 || c.Dashboard.Sessions.MaxGroupLimit > 200 {
+		return fmt.Errorf("dashboard.sessions.max_group_limit out of range")
+	}
+
+	nameTimeout := c.Dashboard.Sessions.NameResolutionTimeout
+	if nameTimeout < time.Second || nameTimeout > 30*time.Second {
+		return fmt.Errorf("dashboard.sessions.name_resolution_timeout out of range")
 	}
 
 	return nil
@@ -201,6 +249,11 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("bff.active_session_count_window", "168h")
 	v.SetDefault("bff.active_session_count_max_pages", 20)
 
+	v.SetDefault("dashboard.sessions.default_window", "168h")
+	v.SetDefault("dashboard.sessions.default_group_limit", 50)
+	v.SetDefault("dashboard.sessions.max_group_limit", 200)
+	v.SetDefault("dashboard.sessions.name_resolution_timeout", "2s")
+
 	v.SetDefault("audit.output_dir", "/var/lib/agentkeeper/audit")
 	v.SetDefault("audit.max_file_size", 1<<30)
 	v.SetDefault("audit.rotate_day_boundary", true)
@@ -208,6 +261,9 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("audit.batch_fsync_interval", "0s")
 	v.SetDefault("audit.drain_timeout", "30s")
 
+	// auditor.* — central client-auditor HTTP sink (010-kind-up-dev /
+	// audit-http-sink.md §5). Empty BaseURL preserves file-only behaviour;
+	// non-empty wires MultiAuditor[file, http] in main.go's newAuditor.
 	v.SetDefault("auditor.base_url", "")
 	v.SetDefault("auditor.timeout", "5s")
 	v.SetDefault("auditor.max_attempts", 4)

@@ -17,6 +17,8 @@ type RouterDeps struct {
 	RolesHandler       http.Handler
 	UsersHandler       *UsersHandler
 	Readiness          ReadinessChecker
+	// APIRouteRegistrar mounts additional /api routes under the identity middleware stack.
+	APIRouteRegistrar func(chi.Router)
 }
 
 // NewRouter builds a chi.Router with the BFF middleware chain and route table.
@@ -60,6 +62,9 @@ func NewRouter(deps RouterDeps) chi.Router {
 			r.With(WithSuppressBodyLogging).Delete("/api/users/{clientId}/api-keys/{keyId}", deps.UsersHandler.RevokeAPIKey)
 			r.With(WithSuppressBodyLogging).Post("/api/users/{clientId}/credentials", deps.UsersHandler.CreateCredential)
 			r.Post("/api/users/{clientId}/sessions/revoke-all", deps.UsersHandler.RevokeAllSessions)
+		}
+		if deps.APIRouteRegistrar != nil {
+			deps.APIRouteRegistrar(r)
 		}
 	})
 

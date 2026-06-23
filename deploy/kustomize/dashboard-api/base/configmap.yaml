@@ -37,6 +37,13 @@ data:
       active_session_count_window: 168h
       active_session_count_max_pages: 20
 
+    dashboard:
+      sessions:
+        default_window: 168h
+        default_group_limit: 50
+        max_group_limit: 200
+        name_resolution_timeout: 2s
+
     audit:
       output_dir: /var/lib/agentkeeper/audit
       max_file_size: 1073741824
