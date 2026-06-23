@@ -11,11 +11,11 @@
 
 ## Pillar Summary
 
-| Pillar | Pre-fix verdict | Post-fix verdict |
-|--------|:--------------:|:---------------:|
-| Speckit Verify | WARN | **PASS** |
-| Speckit Review | WARN (1 BLOCKER) | **PASS** |
-| Log Analysis | SKIPPED (no LOG_DIR) | SKIPPED |
+| Pillar | Pre-fix verdict | Post-fix verdict | Post-remediation verdict |
+|--------|:--------------:|:---------------:|:------------------------:|
+| Speckit Verify | WARN | **PASS** | **PASS** |
+| Speckit Review | WARN (1 BLOCKER) | **PASS** | **PASS** |
+| Log Analysis | SKIPPED (no LOG_DIR) | SKIPPED | SKIPPED |
 
 ---
 
@@ -35,6 +35,7 @@ All 9 phases were implemented, committed, and verified:
 | Phase 8 | US6 — Revoke all sessions (`POST .../sessions/revoke-all`) | `2e93703` |
 | Phase 9 | Polish: OTel metrics, kustomize sync, docs, APIKey rename, lint fixes | `066fbbe` |
 | Review fixes | C1 audit wiring, I1 gitignore, I2 spec reconciliation | `5fb6c7f` |
+|| Remediation | S1 body-capture defense-in-depth + middleware tests, S4 lint verified | `02afe41` |
 
 ---
 
@@ -75,15 +76,30 @@ The spec documents referenced the old planned path tree (`internal/bff/`, `clien
 
 ---
 
-### SUGGESTIONS (4) — Open (non-blocking)
+### SUGGESTIONS (4) — All Resolved
 
 **S1** — Secret-bearing response bodies are buffered in memory even when body-logging is suppressed (`bodyCaptureRecorder`). Suppression prevents any log/trace leak (verified by US5 tests), but defense-in-depth would skip capture entirely on `POST .../api-keys` and `POST .../credentials` routes.
 
+**Fix (commit `02afe41`)**:
+- `bodyCaptureRecorder.Write` now checks `policy.suppressed` at write time; since `WithSuppressBodyLogging` fires before the handler writes the response, capture is skipped entirely for secret routes.
+- `RequestLogging` erases any request body captured before late route-level suppression was applied.
+- Added `internal/dashboard/transport/http/middleware_test.go` with 6 tests covering: capture on normal routes, skip on suppressed routes, late-suppression honoured, `WithSuppressBodyLogging` sets policy, full `RequestLogging` pipeline suppression, full pipeline logging.
+
+**Status**: RESOLVED ✅
+
 **S2** — Verb-name divergence from issue #27: the issue text names verbs `operator.client.create`; the implementation uses `client.create` with `Actor.Type=operator`. This is correct per `contracts/audit-events.md` — document this in the PR description for traceability.
+
+**Status**: SKIPPED (pure process — PR description item, no code/spec change required) ⏭️
 
 **S3** — Route/shape divergence from issue #27 table: issue lists `DELETE /api/users/{id}/sessions`, implementation exposes `POST /api/users/{clientId}/sessions/revoke-all`. Spec/plan is authoritative; note for PR description.
 
-**S4** — `golangci-lint` was not installed in the review environment, so the lint gate (`T067`) could not be fully verified. Run `make lint` in CI/tooled environment before merge.
+**Status**: SKIPPED (pure process — PR description item, no code/spec change required) ⏭️
+
+**S4** — `golangci-lint` was not installed in the review environment, so the lint gate (`T067`) could not be fully verified.
+
+**Fix**: Ran `make lint` in the tooled environment; output: `0 issues.`
+
+**Status**: RESOLVED ✅
 
 ---
 
@@ -157,14 +173,15 @@ All 12 routes registered. All 6 user stories implemented. All system tests pass.
 
 ## Gap Analysis
 
-| Category | Pre-fix | Post-fix |
-|----------|:-------:|:--------:|
-| Critical (BLOCKER) issues | 1 (C1) | 0 |
-| Important issues | 2 (I1, I2) | 0 |
-| Suggestions (non-blocking) | 4 (S1–S4) | 4 (open, no action required before merge) |
-| FR gaps | 3 (FR-010/011/012 PARTIAL) | 0 |
-| SC gaps | 2 (SC-001/002 PARTIAL) | 0 |
-| US gaps | 0 | 0 |
+| Category | Pre-fix | Post-fix | Post-remediation |
+|----------|:-------:|:--------:|:----------------:|
+| Critical (BLOCKER) issues | 1 (C1) | 0 | 0 |
+| Important issues | 2 (I1, I2) | 0 | 0 |
+| Suggestions — code/spec (S1, S4) | 2 | 2 (open) | **0** (resolved) |
+| Suggestions — process-only (S2, S3) | 2 | 2 (open) | 2 (skipped — PR-description only) |
+| FR gaps | 3 (FR-010/011/012 PARTIAL) | 0 | 0 |
+| SC gaps | 2 (SC-001/002 PARTIAL) | 0 | 0 |
+| US gaps | 0 | 0 | 0 |
 
 ---
 
@@ -184,12 +201,21 @@ All 12 routes registered. All 6 user stories implemented. All system tests pass.
 
 ## Concrete Action Items (remaining)
 
-All critical and important items are resolved. The following suggestions are open for future consideration:
+All critical, important, and code-related suggestion items are resolved. The following are pure-process items that belong in the PR description only:
 
-1. **S1** (Low): Skip response body capture entirely on secret-bearing routes for defense-in-depth.
-2. **S2** (Info): Document verb-name difference between issue #27 text and `audit-events.md` in PR description.
-3. **S3** (Info): Document route/shape difference between issue #27 table and spec in PR description.
-4. **S4** (Low): Run `make lint` in CI environment before merge to confirm linter cleanliness.
+1. **S2** (Info / skipped): Document verb-name difference between issue #27 text and `audit-events.md` in PR description.
+2. **S3** (Info / skipped): Document route/shape difference between issue #27 table and spec in PR description.
+
+---
+
+## Remediation Summary (post-review pass)
+
+| Item | Action | Commit |
+|------|--------|--------|
+| S1 — body capture on suppressed routes | Fixed: `bodyCaptureRecorder.Write` checks policy at write time; request body erased after late suppression; added `middleware_test.go` (6 tests) | `02afe41` |
+| S4 — `make lint` not verified in review env | Fixed: ran `make lint` in tooled env → `0 issues` | n/a (verified, not a code change) |
+| S2 — verb-name divergence | Skipped (pure process — PR description) | — |
+| S3 — route/shape divergence | Skipped (pure process — PR description) | — |
 
 ---
 
@@ -197,4 +223,4 @@ All critical and important items are resolved. The following suggestions are ope
 
 **PASS** ✅
 
-The implementation is functionally complete (all 12 routes, 6 user stories, 15 FRs, 7 SCs), well-tested (unit + system tests across all stories), and architecturally sound (layered fan-out, fail-closed composite, secret-safe audit, W3C trace correlation). The one production-critical defect (no-op audit emitter) and two housekeeping items have been resolved. The codebase is ready for PR merge, subject to running `make lint` in a tooled CI environment.
+The implementation is functionally complete (all 12 routes, 6 user stories, 15 FRs, 7 SCs), well-tested (unit + system tests across all stories, plus new `middleware_test.go`), and architecturally sound (layered fan-out, fail-closed composite, secret-safe audit with true defense-in-depth body-capture skip, W3C trace correlation). All code-related review findings — including the S1 defense-in-depth suggestion — are resolved. `make lint` passes with 0 issues. No remaining code-related items.
