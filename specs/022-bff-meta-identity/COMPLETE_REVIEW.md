@@ -3,8 +3,8 @@
 
 **Branch**: `022-bff-meta-identity`  
 **GitHub Issue**: [#30 — dashboard-api BFF Meta endpoints + operator identity](https://github.com/bivas/agentkeeper/issues/30)  
-**Review Date**: 2026-06-22  
-**Final Verdict**: **PASS** (critical issue found and fixed; all gates green post-fix)
+**Review Date**: 2026-06-22; **Remediation Date**: 2026-06-23  
+**Final Verdict**: **PASS** (all gaps and suggestions resolved; all gates green)
 
 ---
 
@@ -22,8 +22,10 @@
 | **Phase 8** | Polish — deploy assets, Dockerfile/Makefile, SC-005 audit assertion, all gates | T039–T045 | `95c0034` | ✅ SUCCESS |
 | **Review Fix** | Critical: health probes behind identity middleware; 3 important issues | — | `1aa83e2` | ✅ FIXED |
 | **Chore** | Import reordering in system tests (goimports) | — | `d80dd2d` | ✅ DONE |
+| **Remediation** | Address all COMPLETE_REVIEW suggestions SUG-1..SUG-4 | — | `75bad1c` | ✅ DONE |
 
 **All 45/45 tasks marked `[X]` in `tasks.md`.**  
+**All 4 suggestions (SUG-1..4) resolved.**  
 **Gates passed**: `make fmt` ✅ · `make lint` ✅ · `make test-unit` ✅ · `make test-system` ✅ · `make vulncheck` ✅ · `make build` ✅
 
 ---
@@ -110,27 +112,32 @@
 **Fix applied in `1aa83e2`**: Removed global variable and `SetResponseLogger`; `writeJSON` is now stateless.  
 **Status**: RESOLVED ✅
 
-### Suggestions — Open (Non-Blocking)
+### Suggestions — Resolved
 
-These were identified by the review sub-agent and are recommended for future work but do not block merge:
+All suggestions identified during review have been addressed in the remediation commit (`75bad1c`):
 
-| ID | Suggestion | Files | Priority |
-|----|-----------|-------|----------|
-| SUG-1 | Add test for non-default configured inbound header names (FR-002 coverage gap) | `middleware_test.go` | Medium |
-| SUG-2 | Use real `RolesHandler` in US2 system test instead of manual proxy handler | `us2_bff_reject_unauthenticated_test.go` | Low |
-| SUG-3 | Add comment on `id, _` in `MeHandler` explaining identity is always present | `handler.go:20` | Low |
-| SUG-4 | Add validation to `DownstreamHeaders` to prevent zero-value silent header corruption | `downstream.go` | Low |
+| ID | Suggestion | Files Touched | Status |
+|----|-----------|---------------|--------|
+| SUG-1 | Add test for non-default configured inbound header names (FR-002 coverage gap) | `middleware_test.go` | **RESOLVED** ✅ |
+| SUG-2 | Use real `RolesHandler` in US2 system test instead of manual proxy handler | `us2_bff_reject_unauthenticated_test.go` | **RESOLVED** ✅ |
+| SUG-3 | Add comment on `id, _` in `MeHandler` explaining identity is always present | `handler.go` | **RESOLVED** ✅ |
+| SUG-4 | Add validation to `DownstreamHeaders` to prevent zero-value silent header corruption | `downstream.go`, `downstream_test.go`, `client.go`, `client_test.go` | **RESOLVED** ✅ |
+
+**Details:**
+- **SUG-1**: Added `TestMw_CustomInboundHeaders_ReadsFromConfigured` and `TestMw_CustomInboundHeaders_DefaultHeaderIgnored` to `middleware_test.go`, guarding FR-002 (configurable inbound header names read from configured header, default headers ignored when custom headers configured).
+- **SUG-2**: Replaced the hand-written proxy `rolesHandler` with a proper `dashboardadmin.NewClient` + `dashboardhttp.RolesHandler(adminClient)` wiring in `setupBFFRejectTestEnv`. The `adminCalls` counter still works via the httptest stand-in.
+- **SUG-3**: Added `// Identity is guaranteed by the upstream identity middleware; the blank discard is intentional.` comment on the `id, _ :=` line in `MeHandler`.
+- **SUG-4**: Added `Validate() error` method to `DownstreamHeaders` (returns errors for empty `NameHeader` / `EmailHeader`). `NewClient` now calls `downstream.Validate()` and logs a `Warn("downstream headers misconfigured")` if it fails. Added four `TestDownstreamHeaders_Validate_*` tests in `downstream_test.go` and `TestNewClient_MisconfiguredDownstreamHeaders_LogsWarning` in `client_test.go`.
 
 ---
 
 ## Part D: Consolidated Action Items
 
 ### Immediate (before PR merge)
-None — all critical and important issues have been fixed and committed.
+None — all critical, important issues, and suggestions have been fixed and committed.
 
 ### Recommended (before or after merge)
-1. **SUG-1 (medium)**: Add a unit test in `middleware_test.go` that configures `Config.NameHeader = "X-Custom-Name"` and verifies the middleware reads from that header. This guards FR-002 (configurable inbound header names).
-2. **SUG-4 (low)**: Consider adding a constructor or validation to `DownstreamHeaders` to prevent zero-value (`""`) header name from silently producing malformed downstream requests.
+All prior recommendations have been implemented (see Suggestions — Resolved above).
 
 ### Technical Debt Notes
 - `otel.go` shutdown now uses `errors.Join` (fixed in `1aa83e2`)
