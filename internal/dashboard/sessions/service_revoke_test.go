@@ -230,6 +230,35 @@ func revokeHTTPStatusFromError(err error) int {
 	return http.StatusInternalServerError
 }
 
+// TestRevoke_AuditDownstreamStatus verifies that the audit event's downstream_status
+// is 0 for pure transport failures (no HTTP response) and reflects the actual HTTP
+// status code when a DownstreamError is returned (S4 fix).
+func TestRevoke_AuditDownstreamStatus(t *testing.T) {
+	sessionID := uuid.New()
+
+	t.Run("transport_failure_records_zero_status", func(t *testing.T) {
+		rec := &recordingAuditor{}
+		svc := testRevokeService(&fakeSessionRevoker{err: wrapTimeout(errors.New("timeout"))}, rec)
+
+		_, err := svc.Revoke(operatorCtx("Op", "op@example.com"), RevokeInput{SessionID: sessionID.String()})
+		require.Error(t, err)
+		require.Len(t, rec.events, 1)
+		assert.Equal(t, "0", rec.events[0].Metadata["downstream_status"],
+			"transport failure must not fabricate a downstream HTTP status")
+	})
+
+	t.Run("downstream_error_records_actual_status", func(t *testing.T) {
+		rec := &recordingAuditor{}
+		svc := testRevokeService(&fakeSessionRevoker{err: &DownstreamError{StatusCode: 422, Code: "unprocessable"}}, rec)
+
+		_, err := svc.Revoke(operatorCtx("Op", "op@example.com"), RevokeInput{SessionID: sessionID.String()})
+		require.Error(t, err)
+		require.Len(t, rec.events, 1)
+		assert.Equal(t, "422", rec.events[0].Metadata["downstream_status"],
+			"DownstreamError must carry its actual HTTP status into the audit event")
+	})
+}
+
 func TestMapRevokerTransportError(t *testing.T) {
 	t.Run("deadline_exceeded", func(t *testing.T) {
 		err := mapRevokerError(context.DeadlineExceeded)

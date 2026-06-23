@@ -1,12 +1,27 @@
 package sessions
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func aggregateSessions(clientID string, sessions []DownstreamSession) (ClientSessionGroup, error) {
+	if len(sessions) == 0 {
+		return ClientSessionGroup{}, fmt.Errorf("no sessions")
+	}
+	acc := newGroupAccumulator(sessions[0])
+	acc.clientID = clientID
+	for _, s := range sessions {
+		if err := acc.add(s); err != nil {
+			return ClientSessionGroup{}, err
+		}
+	}
+	return acc.finalize()
+}
 
 func ts(hour int) string {
 	return time.Date(2026, 6, 15, hour, 0, 0, 0, time.UTC).Format(time.RFC3339)

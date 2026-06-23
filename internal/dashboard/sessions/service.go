@@ -138,14 +138,6 @@ func (s *Service) GroupedRead(ctx context.Context, in GroupedReadInput) (Grouped
 		}
 
 		downstreamCursor = page.NextCursor
-
-		if len(groups) >= resolved.groupLimit {
-			nextCursor, encErr := encodeResumeCursor(resolved, downstreamCursor, groups[len(groups)-1].ClientID)
-			if encErr != nil {
-				return GroupedSessionsPage{}, encErr
-			}
-			return s.attachNames(ctx, GroupedSessionsPage{Groups: groups, NextCursor: nextCursor})
-		}
 	}
 
 	return s.attachNames(ctx, GroupedSessionsPage{Groups: groups, NextCursor: ""})
@@ -356,13 +348,14 @@ func (s *Service) Revoke(ctx context.Context, in RevokeInput) (RevokeResponse, e
 	if callErr != nil {
 		upstreamErr := mapRevokerError(callErr)
 		emitOutcome := RevokeOutcome{
-			SessionID:        sessionID.String(),
-			DownstreamStatus: 0,
-			Outcome:          RevokeResultUpstreamError,
+			SessionID: sessionID.String(),
+			Outcome:   RevokeResultUpstreamError,
 		}
-		var ue *UpstreamError
-		if errors.As(upstreamErr, &ue) {
-			emitOutcome.DownstreamStatus = ue.StatusCode
+		// Only record downstream_status when an actual HTTP response was received;
+		// pure transport failures (timeout, connection refused) have no HTTP status.
+		var de *DownstreamError
+		if errors.As(callErr, &de) {
+			emitOutcome.DownstreamStatus = de.StatusCode
 		}
 		_ = s.audit.EmitIfRequired(ctx, sessionID.String(), correlationID, emitOutcome)
 		return RevokeResponse{}, upstreamErr

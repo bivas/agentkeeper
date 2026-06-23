@@ -112,16 +112,3 @@ func (a *groupAccumulator) finalize() (ClientSessionGroup, error) {
 	}, nil
 }
 
-func aggregateSessions(clientID string, sessions []DownstreamSession) (ClientSessionGroup, error) {
-	if len(sessions) == 0 {
-		return ClientSessionGroup{}, fmt.Errorf("no sessions")
-	}
-	acc := newGroupAccumulator(sessions[0])
-	acc.clientID = clientID
-	for _, s := range sessions {
-		if err := acc.add(s); err != nil {
-			return ClientSessionGroup{}, err
-		}
-	}
-	return acc.finalize()
-}
