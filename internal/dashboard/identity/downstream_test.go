@@ -106,3 +106,39 @@ func TestInjectDownstream_SyntheticIdentity_ThreadedIdentically(t *testing.T) {
 	assert.Equal(t, "Local Dev", req.Header.Get(httpmw.DefaultOperatorNameHeader))
 	assert.Equal(t, "dev@localhost", req.Header.Get(httpmw.DefaultOperatorEmailHeader))
 }
+
+func TestDownstreamHeaders_Validate_Valid(t *testing.T) {
+	h := identity.DownstreamHeaders{
+		NameHeader:  "X-Operator-Name",
+		EmailHeader: "X-Operator-Email",
+	}
+	assert.NoError(t, h.Validate())
+}
+
+func TestDownstreamHeaders_Validate_EmptyNameHeader(t *testing.T) {
+	h := identity.DownstreamHeaders{
+		NameHeader:  "",
+		EmailHeader: "X-Operator-Email",
+	}
+	err := h.Validate()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "NameHeader")
+}
+
+func TestDownstreamHeaders_Validate_EmptyEmailHeader(t *testing.T) {
+	h := identity.DownstreamHeaders{
+		NameHeader:  "X-Operator-Name",
+		EmailHeader: "",
+	}
+	err := h.Validate()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "EmailHeader")
+}
+
+func TestDownstreamHeaders_Validate_BothEmpty(t *testing.T) {
+	h := identity.DownstreamHeaders{}
+	err := h.Validate()
+	require.Error(t, err)
+	// NameHeader is checked first; the returned error names the first offending field.
+	assert.Contains(t, err.Error(), "NameHeader")
+}

@@ -2,6 +2,7 @@ package identity
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"github.com/bivas/agentkeeper/pkg/operator"
@@ -11,6 +12,18 @@ import (
 type DownstreamHeaders struct {
 	NameHeader  string
 	EmailHeader string
+}
+
+// Validate returns an error when any header name is blank, which would silently
+// produce malformed downstream requests.
+func (h DownstreamHeaders) Validate() error {
+	if h.NameHeader == "" {
+		return errors.New("DownstreamHeaders.NameHeader must not be empty")
+	}
+	if h.EmailHeader == "" {
+		return errors.New("DownstreamHeaders.EmailHeader must not be empty")
+	}
+	return nil
 }
 
 // InjectDownstream sets the configured operator headers on req from the

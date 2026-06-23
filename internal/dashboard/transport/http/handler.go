@@ -17,6 +17,7 @@ type meResponse struct {
 // No audit event or downstream I/O is performed.
 func MeHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Identity is guaranteed by the upstream identity middleware; the boolean is always true here.
 		id, _ := operator.FromContext(r.Context())
 		writeJSON(w, http.StatusOK, meResponse{
 			Name:  id.Name,

@@ -360,6 +360,66 @@ func TestMw_DevEnabled_ProxyIdentityWins(t *testing.T) {
 	assert.Equal(t, proxyEmail, got.Email)
 }
 
+// TestMw_CustomInboundHeaders guards FR-002: configurable inbound header names.
+// Middleware must read from the configured header, not the defaults.
+func TestMw_CustomInboundHeaders_ReadsFromConfigured(t *testing.T) {
+	const customNameHeader = "X-Custom-Operator-Name"
+	const customEmailHeader = "X-Custom-Operator-Email"
+
+	var got operator.Identity
+	var ok bool
+
+	cfg := identity.Config{
+		NameHeader:  customNameHeader,
+		EmailHeader: customEmailHeader,
+	}
+
+	handler := identity.Mw(cfg, zap.NewNop(), &identity.Metrics{})(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			got, ok = operator.FromContext(r.Context())
+			w.WriteHeader(http.StatusOK)
+		}),
+	)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	req.Header.Set(customNameHeader, "Custom Alice")
+	req.Header.Set(customEmailHeader, "custom.alice@example.com")
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	require.True(t, ok)
+	assert.Equal(t, "Custom Alice", got.Name)
+	assert.Equal(t, "custom.alice@example.com", got.Email)
+}
+
+func TestMw_CustomInboundHeaders_DefaultHeaderIgnored(t *testing.T) {
+	const customNameHeader = "X-Custom-Operator-Name"
+	const customEmailHeader = "X-Custom-Operator-Email"
+
+	nextCalled := false
+	cfg := identity.Config{
+		NameHeader:  customNameHeader,
+		EmailHeader: customEmailHeader,
+	}
+
+	handler := identity.Mw(cfg, zap.NewNop(), &identity.Metrics{})(
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			nextCalled = true
+			w.WriteHeader(http.StatusOK)
+		}),
+	)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	// Set only the default headers — middleware must NOT read from them when custom headers are configured.
+	req.Header.Set(httpmw.DefaultOperatorNameHeader, "Alice Default")
+	req.Header.Set(httpmw.DefaultOperatorEmailHeader, "alice.default@example.com")
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	assert.False(t, nextCalled, "request using default headers must be rejected when custom inbound headers are configured")
+	assert.Equal(t, http.StatusUnauthorized, rr.Code)
+}
+
 func TestMw_ProductionReject_HeaderValuesNeverLogged(t *testing.T) {
 	const secretName = "secret-operator-name-never-logged"
 	const secretEmail = "secret-operator-email-never-logged"

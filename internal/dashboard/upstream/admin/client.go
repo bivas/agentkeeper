@@ -68,6 +68,9 @@ func NewClient(
 		downstreamHeaders: downstream,
 		propagator:        otel.GetTextMapPropagator(),
 	}
+	if err := downstream.Validate(); err != nil {
+		logger.Warn("downstream headers misconfigured", zap.Error(err))
+	}
 	if meter != nil {
 		hist, err := meter.Float64Histogram("dashboard_client_admin_call_duration_seconds",
 			metric.WithDescription("Duration of dashboard-api client-admin calls in seconds"),

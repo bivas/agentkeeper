@@ -4,17 +4,19 @@ package system
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	metricNoop "go.opentelemetry.io/otel/metric/noop"
+	traceNoop "go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 
 	"github.com/bivas/agentkeeper/internal/dashboard/identity"
 	dashboardhttp "github.com/bivas/agentkeeper/internal/dashboard/transport/http"
+	dashboardadmin "github.com/bivas/agentkeeper/internal/dashboard/upstream/admin"
 	"github.com/stretchr/testify/require"
 )
 
@@ -31,7 +33,7 @@ func setupBFFRejectTestEnv(t *testing.T) *bffRejectTestEnv {
 		adminCalls.Add(1)
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, `{"roles":[]}`+"\n")
+		_, _ = w.Write([]byte(`{"roles":[]}` + "\n"))
 	}))
 	t.Cleanup(adminStandIn.Close)
 
@@ -44,23 +46,23 @@ func setupBFFRejectTestEnv(t *testing.T) *bffRejectTestEnv {
 	metrics, err := identity.NewMetrics(metricNoop.Meter{})
 	requireNoError(t, err)
 
-	rolesHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		resp, err := http.Get(adminStandIn.URL + "/v1/roles")
-		if err != nil {
-			w.WriteHeader(http.StatusBadGateway)
-			return
-		}
-		defer resp.Body.Close()
-		w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
-		w.WriteHeader(resp.StatusCode)
-		_, _ = io.Copy(w, resp.Body)
-	})
+	adminClient := dashboardadmin.NewClient(
+		adminStandIn.URL,
+		5*time.Second,
+		identity.DownstreamHeaders{
+			NameHeader:  defaultOperatorNameHeader,
+			EmailHeader: defaultOperatorEmailHeader,
+		},
+		logger,
+		traceNoop.Tracer{},
+		metricNoop.Meter{},
+	)
 
 	router := dashboardhttp.NewRouter(dashboardhttp.RouterDeps{
 		Logger:             logger,
 		IdentityMiddleware: identity.Mw(idCfg, logger, metrics),
 		MeHandler:          dashboardhttp.MeHandler(),
-		RolesHandler:       rolesHandler,
+		RolesHandler:       dashboardhttp.RolesHandler(adminClient),
 		Readiness:          &bffAlwaysReadyChecker{},
 	})
 

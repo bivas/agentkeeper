@@ -22,6 +22,8 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	traceNoop "go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/bivas/agentkeeper/internal/dashboard/identity"
 	"github.com/bivas/agentkeeper/pkg/httpmw"
@@ -261,4 +263,21 @@ func TestClient_Check_ReturnsHealthCheckError(t *testing.T) {
 	err := client.Check(context.Background())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "client-admin unreachable")
+}
+
+func TestNewClient_MisconfiguredDownstreamHeaders_LogsWarning(t *testing.T) {
+	core, logs := observer.New(zapcore.WarnLevel)
+	logger := zap.New(core)
+
+	_ = NewClient(
+		"http://127.0.0.1:1",
+		5*time.Second,
+		identity.DownstreamHeaders{NameHeader: "", EmailHeader: ""},
+		logger,
+		traceNoop.Tracer{},
+		noop.Meter{},
+	)
+
+	require.Equal(t, 1, logs.Len(), "expected exactly one warn log for misconfigured downstream headers")
+	assert.Equal(t, "downstream headers misconfigured", logs.All()[0].Message)
 }
