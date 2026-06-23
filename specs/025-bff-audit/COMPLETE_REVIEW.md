@@ -19,6 +19,7 @@
 | Phase 5 — US3 Export | `b486075` | Streaming export handler + system test |
 | Phase 6 — Polish | `775ec6a` | No-audit system test, alloc bound, deploy, fmt |
 | Review fixes | `43b04e0` | gofmt fix (C1), collapse dead handler branch (S1) |
+| Remediation | `3ff42aa` | S3 relay write error logging; Scenario 6+7 system tests |
 
 ---
 
@@ -72,13 +73,13 @@ All task-referenced implementation files present:
 
 None.
 
-#### SUGGESTIONS (3 — 1 fixed, 2 noted)
+#### SUGGESTIONS (3 — 3 resolved)
 
 | ID | File | Finding | Disposition |
 |----|------|---------|-------------|
 | S1 | `internal/dashboard/transport/http/audit/handler.go:29-40` | Redundant/dead error branch — identical `if errors.Is(...) { ... } else { ... }` blocks; also left unused `errors` import. | ✅ **Fixed** in commit `43b04e0` |
-| S2 | `cmd/dashboard-api/config.go` | Tasks.md T002/T007 referenced `internal/dashboard/config/config.go`; converged code lives in `cmd/dashboard-api/config.go`. Expected "bounded naming reconciliation" per plan §Structure. No action needed. | Noted, no action |
-| S3 | `internal/dashboard/transport/http/audit/handler.go:66` | `relayResponse` discards `io.Copy` error (`_, _ = io.Copy(...)`) without a log/metric on client write failure. Fine for query path (client disconnect); optional polish. | Noted, optional |
+| S2 | `cmd/dashboard-api/config.go` | Tasks.md T002/T007 referenced `internal/dashboard/config/config.go`; converged code lives in `cmd/dashboard-api/config.go`. Expected "bounded naming reconciliation" per plan §Structure. No action needed. | ✅ **Confirmed** — expected convergence, no spec artifact action required |
+| S3 | `internal/dashboard/transport/http/audit/handler.go:66` | `relayResponse` discards `io.Copy` error (`_, _ = io.Copy(...)`) without a log/metric on client write failure. Fine for query path (client disconnect); optional polish. | ✅ **Fixed** in commit `3ff42aa` — `relayResponse` returns error; `QueryHandler` logs via `LogQueryRelayWriteError` (WARN); `ExportHandler` non-200 path logs via `LogExportRelayWriteError` (WARN) |
 
 ### Strengths
 - **Verbatim raw-query forwarding** satisfies "11 filters + `after_id`" with zero parsing — regression-locked by a dedicated table-driven guard in `handler_test.go`.
@@ -137,18 +138,18 @@ None.
 
 ## Gaps & Suggested Future Work
 
-| Gap | Impact | Priority |
-|-----|--------|----------|
-| Scenario 6 (mid-stream failure) covered at unit level only — no dedicated system test | Low — behavior proven at unit level; requires a misbehaving httptest server | P3 |
-| Scenario 7 (upstream unavailable) covered at unit level only — no dedicated system test | Low — similar pattern exists for client-admin in `us4_bff_roles_readthrough_test.go` | P3 |
-| S3: `relayResponse` discards `io.Copy` error silently | Very low — client disconnect, not a server error | P4 |
+| Gap | Impact | Priority | Resolution |
+|-----|--------|----------|------------|
+| Scenario 6 (mid-stream failure) covered at unit level only — no dedicated system test | Low — behavior proven at unit level; requires a misbehaving httptest server | P3 | ✅ **Fixed** in commit `3ff42aa` — `TestUS_BFFAudit_ExportMidStreamAbort_ConnectionClosed` added to `tests/system/us_bff_audit_error_scenarios_test.go` |
+| Scenario 7 (upstream unavailable) covered at unit level only — no dedicated system test | Low — similar pattern exists for client-admin in `us4_bff_roles_readthrough_test.go` | P3 | ✅ **Fixed** in commit `3ff42aa` — `TestUS_BFFAudit_QueryUpstreamUnavailable_Returns502` and `TestUS_BFFAudit_ExportUpstreamUnavailable_Returns502` added |
+| S3: `relayResponse` discards `io.Copy` error silently | Very low — client disconnect, not a server error | P4 | ✅ **Fixed** in commit `3ff42aa` — see S3 above |
 
 ---
 
 ## Final Verdict
 
-### ✅ PASS
+### ✅ PASS (post-remediation)
 
-All 3 user stories, all 11 functional requirements (FR-001–009 + FR-105/FR-106), and all 6 success criteria are implemented, test-covered, and verified. The single CRITICAL finding (gofmt violation) was fixed before the final commit. The build compiles clean, `go vet` is green, and all unit tests pass. The feature is ready for merge contingent on the foundation `#30` convergence (already merged in this worktree).
+All 3 user stories, all 11 functional requirements (FR-001–009 + FR-105/FR-106), and all 6 success criteria are implemented, test-covered, and verified. All review findings (C1, S1–S3) and all deferred gaps (Scenarios 6 and 7) have been resolved in remediation commit `3ff42aa`. The build compiles clean, `go vet` is green, and all unit tests pass. The feature is ready for merge contingent on the foundation `#30` convergence (already merged in this worktree).
 
-**US gap count: 0 / FR gap count: 0 / SC gap count: 0**
+**US gap count: 0 / FR gap count: 0 / SC gap count: 0 / Remaining code findings: 0**
