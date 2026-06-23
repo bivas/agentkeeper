@@ -10,6 +10,7 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	httpaudit "github.com/bivas/agentkeeper/internal/dashboard/transport/http/audit"
 )
@@ -83,6 +84,34 @@ func TestObservability_ExportCounterRegisteredWithOutcomeLabels(t *testing.T) {
 		assert.Equal(t, int64(1), counterValue(t, reader, "bff_audit_export_total", outcome),
 			"bff_audit_export_total should accept outcome=%q", outcome)
 	}
+}
+
+func TestObservability_LogQueryRelayWriteError_EmitsWarnLog(t *testing.T) {
+	core, logs := observer.New(zap.WarnLevel)
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	obs, err := httpaudit.NewObservability(mp.Meter("test"), zap.New(core))
+	require.NoError(t, err)
+
+	obs.LogQueryRelayWriteError(zap.String("error", "write: broken pipe"))
+
+	entries := logs.FilterMessage("audit.query.relay_write_error").All()
+	require.Len(t, entries, 1)
+	assert.Equal(t, zap.WarnLevel, entries[0].Level)
+}
+
+func TestObservability_LogExportRelayWriteError_EmitsWarnLog(t *testing.T) {
+	core, logs := observer.New(zap.WarnLevel)
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	obs, err := httpaudit.NewObservability(mp.Meter("test"), zap.New(core))
+	require.NoError(t, err)
+
+	obs.LogExportRelayWriteError(zap.String("error", "write: broken pipe"))
+
+	entries := logs.FilterMessage("audit.export.relay_write_error").All()
+	require.Len(t, entries, 1)
+	assert.Equal(t, zap.WarnLevel, entries[0].Level)
 }
 
 func TestObservability_NewObservability_RegistersCounters(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	dashboardaudit "github.com/bivas/agentkeeper/internal/dashboard/audit"
+	"go.uber.org/zap"
 )
 
 // QueryHandler fans out GET /api/audit/events to client-auditor. It is structurally
@@ -37,7 +38,9 @@ func (h *QueryHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.obs.RecordQuery(ctx, outcome)
 	h.obs.LogQueryProxied()
 
-	relayResponse(w, status, hdr, body)
+	if err := relayResponse(w, status, hdr, body); err != nil {
+		h.obs.LogQueryRelayWriteError(zap.Error(err))
+	}
 }
 
 func queryOutcome(status int) string {
@@ -51,12 +54,13 @@ func queryOutcome(status int) string {
 	}
 }
 
-func relayResponse(w http.ResponseWriter, status int, hdr http.Header, body io.Reader) {
+func relayResponse(w http.ResponseWriter, status int, hdr http.Header, body io.Reader) error {
 	if ct := hdr.Get("Content-Type"); ct != "" {
 		w.Header().Set("Content-Type", ct)
 	}
 	w.WriteHeader(status)
-	_, _ = io.Copy(w, body)
+	_, err := io.Copy(w, body)
+	return err
 }
 
 func writeUpstreamUnavailable(w http.ResponseWriter) {

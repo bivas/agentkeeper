@@ -40,7 +40,9 @@ func (h *ExportHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if status != http.StatusOK {
 		outcome := exportOutcome(status)
 		h.obs.RecordExport(ctx, outcome)
-		relayResponse(w, status, hdr, body)
+		if err := relayResponse(w, status, hdr, body); err != nil {
+			h.obs.LogExportRelayWriteError(zap.Error(err))
+		}
 		return
 	}
 

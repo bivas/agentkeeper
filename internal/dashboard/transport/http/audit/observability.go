@@ -97,3 +97,21 @@ func (o *Observability) LogExportProxyReadError(fields ...zap.Field) {
 	}
 	o.logger.Error("audit.export.proxy_read_error", fields...)
 }
+
+// LogQueryRelayWriteError emits audit.query.relay_write_error at WARN level
+// (client disconnect is expected on the query path, not a server-side error).
+func (o *Observability) LogQueryRelayWriteError(fields ...zap.Field) {
+	if o == nil || o.logger == nil {
+		return
+	}
+	o.logger.Warn("audit.query.relay_write_error", fields...)
+}
+
+// LogExportRelayWriteError emits audit.export.relay_write_error at WARN level
+// (client disconnect on a non-200 relay path; not a server-side error).
+func (o *Observability) LogExportRelayWriteError(fields ...zap.Field) {
+	if o == nil || o.logger == nil {
+		return
+	}
+	o.logger.Warn("audit.export.relay_write_error", fields...)
+}

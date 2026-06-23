@@ -17,6 +17,7 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	dashboardaudit "github.com/bivas/agentkeeper/internal/dashboard/audit"
 	httpaudit "github.com/bivas/agentkeeper/internal/dashboard/transport/http/audit"
@@ -301,6 +302,49 @@ func TestQueryHandler_LiveTailRegressionGuard(t *testing.T) {
 			assert.NotContains(t, backend.queryCalls[0], "cursor=", "after_id must not be renamed to cursor")
 		})
 	}
+}
+
+// errorResponseWriter rejects Write calls to simulate a client disconnect.
+type errorResponseWriter struct {
+	header     http.Header
+	statusCode int
+	writeErr   error
+}
+
+func (e *errorResponseWriter) Header() http.Header {
+	if e.header == nil {
+		e.header = make(http.Header)
+	}
+	return e.header
+}
+
+func (e *errorResponseWriter) Write(_ []byte) (int, error) { return 0, e.writeErr }
+
+func (e *errorResponseWriter) WriteHeader(statusCode int) { e.statusCode = statusCode }
+
+func TestQueryHandler_RelayWriteError_LoggedNotPanicked(t *testing.T) {
+	const payload = `{"items":[],"next_cursor":"","elapsed_ms":1}`
+	backend := &fakeAuditBackend{
+		queryFn: func(_ context.Context, _ string) (int, http.Header, io.ReadCloser, error) {
+			return http.StatusOK, jsonHeader(), jsonBody(t, payload), nil
+		},
+	}
+
+	core, logs := observer.New(zap.WarnLevel)
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	obs, err := httpaudit.NewObservability(mp.Meter("test"), zap.New(core))
+	require.NoError(t, err)
+	handler := httpaudit.NewQueryHandler(backend, obs)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/audit/events?start=2026-06-01T00:00:00Z&end=2026-06-02T00:00:00Z", nil)
+	w := &errorResponseWriter{writeErr: errors.New("write: broken pipe")}
+
+	require.NotPanics(t, func() { handler.ServeHTTP(w, req) })
+
+	entries := logs.FilterMessage("audit.query.relay_write_error").All()
+	require.Len(t, entries, 1)
+	assert.Equal(t, zap.WarnLevel, entries[0].Level)
 }
 
 func TestQueryHandler_RecordsMetricsPerOutcomePath(t *testing.T) {
