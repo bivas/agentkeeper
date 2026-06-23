@@ -4,7 +4,7 @@
 **Branch**: `024-bff-sessions`
 **Issue**: GitHub `#28` (parent epic `#16`, chunk 7.3)
 **Worktree**: `/Users/eliran.bivas/projects/personal/agentkeeper--024-bff-sessions`
-**Review Date**: 2026-06-22
+**Review Date**: 2026-06-22 (remediation applied 2026-06-23)
 **Pillars**: Verify + Review (log-analysis skipped — no `LOG_DIR`)
 
 ---
@@ -50,12 +50,12 @@ Foundation (`022-bff-meta-identity` / `#30`) was merged at `8818b43` — T004/D1
 
 | Aspect | Result | Notes |
 |---|:--:|---|
-| Code quality | ✅ | Lint-clean; idiomatic; thin stateless fan-out |
-| Error handling | ✅ | Explicit; truthful outcome→status mapping; `TestRevoke_Never200OnRealFailure` |
-| Test coverage | ✅ | Behavioral unit tests + Testcontainers system tests per story |
+| Code quality | ✅ | Lint-clean; idiomatic; thin stateless fan-out; dead code removed (S2) |
+| Error handling | ✅ | Explicit; truthful outcome→status mapping; `TestRevoke_Never200OnRealFailure`; `downstream_status` fixed for transport failures (S4) |
+| Test coverage | ✅ | Behavioral unit tests + Testcontainers system tests per story; `TestRevoke_AuditDownstreamStatus` added for S4 invariant |
 | Type design | ✅ | `RevokeResult` enum, opaque `GroupCursor`, narrow fan-out interfaces |
 | Comments | ✅ | Accurate; reference R-decisions |
-| Simplification | ✅ (advisory only) | Minor dead-code observations (S2/S3 — suggestions) |
+| Simplification | ✅ | Dead-code removed (S2); test-only helper moved to test file (S3) |
 
 ---
 
@@ -75,23 +75,28 @@ Foundation (`022-bff-meta-identity` / `#30`) was merged at `8818b43` — T004/D1
 - *Description*: `.gitignore` listed other service binaries (`/client-admin`, `/client-auditor`, `/session-manager`, `/secret-broker`, `/secret-seeder`) but omitted `/dashboard-api`. A `go build ./cmd/dashboard-api` produced an un-ignored 15 MB binary at the root — at risk of accidental commit.
 - *Fix Applied*: Added `/dashboard-api` to `.gitignore` and removed the stray binary.
 
-### Suggestions (Not Fixed — Advisory)
+### Suggestions (All Resolved — commit `3df98f6`)
 
-**S1 — Response shape vs issue #28 illustration**
+**S1 — Response shape vs issue #28 illustration** *(Skipped — pure process)*
 - Issue #28 shows `{ items, next_cursor }` and action `operator.session.revoke`; agreed `contracts/bff-sessions-api.md` + implementation use `{ groups, nextCursor }` and action `session.revoke` differentiated by `Source.Service="dashboard-api"`.
 - The contract is authoritative. Coordinate with the frontend (`#020`) so consumers read `groups`/`nextCursor`.
 - *Location*: `internal/dashboard/sessions/types.go`
+- *Status*: SKIPPED — frontend coordination is a pure process item; no code change required.
 
-**S2 — Unreachable post-loop branch in `GroupedRead`**
-- In `service.go` the `if len(groups) >= resolved.groupLimit` block after the in-loop early-return is effectively dead (any limit-hit returns inside the loop). Remove or annotate as defensive.
+**S2 — Unreachable post-loop branch in `GroupedRead`** ✅ Fixed
+- In `service.go` the `if len(groups) >= resolved.groupLimit` block after the in-loop early-return was effectively dead (any limit-hit returns inside the loop).
+- *Fix Applied*: Removed the dead `if len(groups) >= resolved.groupLimit` block that followed `downstreamCursor = page.NextCursor`.
 - *Location*: `internal/dashboard/sessions/service.go`
 
-**S3 — Test-only helper in production file**
-- `aggregateSessions` (`group.go`) is exercised only by `group_test.go`; production grouping uses the streaming `groupProcessor`. Consider moving to the test file or removing.
-- *Location*: `internal/dashboard/sessions/group.go`
+**S3 — Test-only helper in production file** ✅ Fixed
+- `aggregateSessions` (`group.go`) was exercised only by `group_test.go`; production grouping uses the streaming `groupProcessor`.
+- *Fix Applied*: Moved `aggregateSessions` from `group.go` into `group_test.go` (same package — tests still compile and pass).
+- *Location*: `internal/dashboard/sessions/group.go` → `internal/dashboard/sessions/group_test.go`
 
-**S4 — `downstream_status` on pure transport failure**
-- On connection/timeout failures, `metadata.downstream_status` is set to the BFF-mapped gateway status (502/504) rather than a raw downstream status (none exists). Acceptable surrogate; optionally record `0`/omit when there was no HTTP response.
+**S4 — `downstream_status` on pure transport failure** ✅ Fixed
+- On connection/timeout failures, `metadata.downstream_status` was being set to the BFF-mapped gateway status (502/504) rather than reflecting the absence of an actual HTTP response.
+- *Fix Applied*: Changed `callErr` branch in `service.Revoke` to check `errors.As(callErr, &de)` for a `*DownstreamError` (meaning a real HTTP response was received). Only sets `DownstreamStatus = de.StatusCode` when true; leaves it `0` for pure transport failures.
+- Added `TestRevoke_AuditDownstreamStatus` to `service_revoke_test.go` to assert both cases.
 - *Location*: `internal/dashboard/sessions/service.go` (`Revoke` callErr branch)
 
 ---
@@ -143,6 +148,7 @@ Foundation (`022-bff-meta-identity` / `#30`) was merged at `8818b43` — T004/D1
 | Success Criteria | 5 | 5 | 0 | — |
 | Critical findings | — | — | 0 | — |
 | Important findings | 2 | 2 fixed | 0 | I1 and I2 both fixed |
+| Suggestions | 4 | 3 fixed, 1 skipped | 0 | S2/S3/S4 fixed; S1 skipped (pure process) |
 
 **Total gaps: 0**
 
@@ -164,9 +170,12 @@ Foundation (`022-bff-meta-identity` / `#30`) was merged at `8818b43` — T004/D1
 |---|---|:--:|
 | ✅ Done | Mark all 30 `tasks.md` checkboxes `[x]` (I1) | Fixed |
 | ✅ Done | Add `/dashboard-api` to `.gitignore` + remove stray binary (I2) | Fixed |
+| ✅ Done | S2: Remove dead post-loop branch in `GroupedRead` | Fixed (commit `3df98f6`) |
+| ✅ Done | S3: Move `aggregateSessions` from production file to test file | Fixed (commit `3df98f6`) |
+| ✅ Done | S4: Fix `downstream_status=0` on pure transport failure in audit event + add regression test | Fixed (commit `3df98f6`) |
 | ⚠️ Before merge | Run `make test-system` in CI to execute Testcontainers suites | Pending (needs Docker) |
 | 📋 Backlog | Track A2 dependency (session-manager correlation stamping) | Downstream-owned |
-| 💡 Optional | Address suggestions S1–S4 (response shape, dead code, test helper) | Advisory |
+| ℹ️ Skipped | S1: frontend response-shape coordination (`groups`/`nextCursor`) | Pure process — no code change |
 
 ---
 
@@ -183,7 +192,10 @@ Foundation (`022-bff-meta-identity` / `#30`) was merged at `8818b43` — T004/D1
 | Total gaps | 0 |
 | Critical findings | 0 |
 | Important findings fixed | 2/2 |
+| Suggestions addressed | 3/4 fixed, 1 skipped (S1 pure process) |
 
 ### **VERDICT: ✅ PASS — Ready for PR**
 
 All user stories, functional requirements, and success criteria are met. Important housekeeping findings (tasks.md checkboxes and .gitignore) are fixed. The implementation is lint-clean, has no vulnerabilities, and all unit tests pass with `-race`. System tests compile cleanly and should be executed in CI before merge. No requirement gaps were found.
+
+**Remediation (2026-06-23, commit `3df98f6`)**: All code-related suggestions (S2/S3/S4) from the original review have been addressed. S1 was skipped as a pure process/coordination item. A new regression test (`TestRevoke_AuditDownstreamStatus`) was added to lock in the S4 fix. Build, vet, and all tests continue to pass.
