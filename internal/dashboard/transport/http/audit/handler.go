@@ -12,12 +12,12 @@ import (
 // unwired from any audit emitter (FR-007) and relays the downstream response unchanged.
 // Live-tail after_id passthrough is guarded by TestQueryHandler_LiveTailRegressionGuard.
 type QueryHandler struct {
-	backend dashboardaudit.AuditBackend
+	backend dashboardaudit.Backend
 	obs     *Observability
 }
 
 // NewQueryHandler constructs the audit query fan-out handler.
-func NewQueryHandler(backend dashboardaudit.AuditBackend, obs *Observability) http.Handler {
+func NewQueryHandler(backend dashboardaudit.Backend, obs *Observability) http.Handler {
 	return &QueryHandler{backend: backend, obs: obs}
 }
 

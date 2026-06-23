@@ -111,4 +111,3 @@ func (a *groupAccumulator) finalize() (ClientSessionGroup, error) {
 		LatestRotationAt:  a.latestActivity.UTC().Format(time.RFC3339),
 	}, nil
 }
-

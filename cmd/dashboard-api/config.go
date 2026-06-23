@@ -90,17 +90,6 @@ type DashboardConfig struct {
 	Sessions SessionsConfig `mapstructure:"sessions"`
 }
 
-// AuditorConfig holds the client-auditor downstream HTTP client settings.
-type AuditorConfig struct {
-	BaseURL string        `mapstructure:"base_url"`
-	Timeout time.Duration `mapstructure:"timeout"`
-}
-
-// DownstreamsConfig holds downstream dependency settings.
-type DownstreamsConfig struct {
-	Auditor AuditorConfig `mapstructure:"auditor"`
-}
-
 // LogConfig holds structured logging settings.
 type LogConfig struct {
 	Level    string `mapstructure:"level"`

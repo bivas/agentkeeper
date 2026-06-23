@@ -36,7 +36,7 @@ func setupBFFAuditQueryEnv(t *testing.T, auditorBaseURL string) *bffAuditTestEnv
 	t.Helper()
 
 	logger := zap.NewNop()
-	auditBackend := dashboardaudit.NewHTTPAuditBackend(
+	auditBackend := dashboardaudit.NewHTTPBackend(
 		auditorBaseURL,
 		10*time.Second,
 		identity.DownstreamHeaders{

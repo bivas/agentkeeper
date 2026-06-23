@@ -14,12 +14,12 @@ const streamBufSize = 32 * 1024
 // ExportHandler fans out GET /api/audit/events/export to client-auditor. It is structurally
 // unwired from any audit emitter (FR-007) and streams the downstream response without buffering.
 type ExportHandler struct {
-	backend dashboardaudit.AuditBackend
+	backend dashboardaudit.Backend
 	obs     *Observability
 }
 
 // NewExportHandler constructs the audit export streaming proxy handler.
-func NewExportHandler(backend dashboardaudit.AuditBackend, obs *Observability) http.Handler {
+func NewExportHandler(backend dashboardaudit.Backend, obs *Observability) http.Handler {
 	return &ExportHandler{backend: backend, obs: obs}
 }
 

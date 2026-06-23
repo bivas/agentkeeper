@@ -23,9 +23,9 @@ import (
 	"github.com/bivas/agentkeeper/pkg/operator"
 )
 
-func newTestBackend(t *testing.T, baseURL string, queryTimeout time.Duration) audit.AuditBackend {
+func newTestBackend(t *testing.T, baseURL string, queryTimeout time.Duration) audit.Backend {
 	t.Helper()
-	return audit.NewHTTPAuditBackend(
+	return audit.NewHTTPBackend(
 		baseURL,
 		queryTimeout,
 		identity.DownstreamHeaders{
@@ -35,7 +35,7 @@ func newTestBackend(t *testing.T, baseURL string, queryTimeout time.Duration) au
 	)
 }
 
-func TestHTTPAuditBackend_Query_BuildsExpectedURL(t *testing.T) {
+func TestHTTPBackend_Query_BuildsExpectedURL(t *testing.T) {
 	const rawQuery = "start=2026-06-01T00:00:00Z&end=2026-06-02T00:00:00Z&page_size=50"
 	var gotMethod, gotPath, gotRawQuery string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -58,7 +58,7 @@ func TestHTTPAuditBackend_Query_BuildsExpectedURL(t *testing.T) {
 	assert.Equal(t, "application/json", hdr.Get("Content-Type"))
 }
 
-func TestHTTPAuditBackend_Export_BuildsExpectedURL(t *testing.T) {
+func TestHTTPBackend_Export_BuildsExpectedURL(t *testing.T) {
 	const rawQuery = "format=csv&start=2026-06-01T00:00:00Z&end=2026-06-02T00:00:00Z"
 	var gotMethod, gotPath, gotRawQuery string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -81,7 +81,7 @@ func TestHTTPAuditBackend_Export_BuildsExpectedURL(t *testing.T) {
 	assert.Equal(t, "text/csv; charset=utf-8", hdr.Get("Content-Type"))
 }
 
-func TestHTTPAuditBackend_ForwardsRawQueryVerbatim(t *testing.T) {
+func TestHTTPBackend_ForwardsRawQueryVerbatim(t *testing.T) {
 	const rawQuery = "after_id=abc%3D123&page_size=10"
 	var captured string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -96,7 +96,7 @@ func TestHTTPAuditBackend_ForwardsRawQueryVerbatim(t *testing.T) {
 	assert.Equal(t, rawQuery, captured)
 }
 
-func TestHTTPAuditBackend_ThreadsOperatorIdentityHeaders(t *testing.T) {
+func TestHTTPBackend_ThreadsOperatorIdentityHeaders(t *testing.T) {
 	var captured http.Header
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		captured = r.Header.Clone()
@@ -117,7 +117,7 @@ func TestHTTPAuditBackend_ThreadsOperatorIdentityHeaders(t *testing.T) {
 	assert.Equal(t, "alice@example.com", captured.Get(httpmw.DefaultOperatorEmailHeader))
 }
 
-func TestHTTPAuditBackend_ThreadsW3CTraceContext(t *testing.T) {
+func TestHTTPBackend_ThreadsW3CTraceContext(t *testing.T) {
 	exporter := tracetest.NewInMemoryExporter()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
 	otel.SetTracerProvider(tp)
@@ -142,7 +142,7 @@ func TestHTTPAuditBackend_ThreadsW3CTraceContext(t *testing.T) {
 	assert.NotEmpty(t, gotTraceparent)
 }
 
-func TestHTTPAuditBackend_ReturnsStreamingBodyWithoutBuffering(t *testing.T) {
+func TestHTTPBackend_ReturnsStreamingBodyWithoutBuffering(t *testing.T) {
 	const payload = `{"items":[{"id":"evt-1"}],"next_cursor":"","elapsed_ms":2}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, payload)
@@ -158,7 +158,7 @@ func TestHTTPAuditBackend_ReturnsStreamingBodyWithoutBuffering(t *testing.T) {
 	assert.Equal(t, payload, string(got))
 }
 
-func TestHTTPAuditBackend_ConnectionRefused_ReturnsTransportError(t *testing.T) {
+func TestHTTPBackend_ConnectionRefused_ReturnsTransportError(t *testing.T) {
 	backend := newTestBackend(t, "http://127.0.0.1:1", time.Second)
 
 	_, _, body, err := backend.Query(context.Background(), "start=2026-01-01T00:00:00Z&end=2026-01-02T00:00:00Z")
@@ -172,7 +172,7 @@ func TestHTTPAuditBackend_ConnectionRefused_ReturnsTransportError(t *testing.T) 
 	assert.Nil(t, body)
 }
 
-func TestHTTPAuditBackend_QueryTimeout_ReturnsTransportError(t *testing.T) {
+func TestHTTPBackend_QueryTimeout_ReturnsTransportError(t *testing.T) {
 	block := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
 		<-block
@@ -186,7 +186,7 @@ func TestHTTPAuditBackend_QueryTimeout_ReturnsTransportError(t *testing.T) {
 	assert.Nil(t, body)
 }
 
-func TestHTTPAuditBackend_OnlyReadPathsCalled(t *testing.T) {
+func TestHTTPBackend_OnlyReadPathsCalled(t *testing.T) {
 	var mu sync.Mutex
 	var calls []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

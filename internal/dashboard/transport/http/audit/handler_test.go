@@ -23,7 +23,7 @@ import (
 	httpaudit "github.com/bivas/agentkeeper/internal/dashboard/transport/http/audit"
 )
 
-type fakeAuditBackend struct {
+type fakeBackend struct {
 	mu          sync.Mutex
 	queryCalls  []string
 	exportCalls []string
@@ -31,7 +31,7 @@ type fakeAuditBackend struct {
 	exportFn    func(ctx context.Context, rawQuery string) (int, http.Header, io.ReadCloser, error)
 }
 
-func (f *fakeAuditBackend) Query(ctx context.Context, rawQuery string) (int, http.Header, io.ReadCloser, error) {
+func (f *fakeBackend) Query(ctx context.Context, rawQuery string) (int, http.Header, io.ReadCloser, error) {
 	f.mu.Lock()
 	f.queryCalls = append(f.queryCalls, rawQuery)
 	f.mu.Unlock()
@@ -41,7 +41,7 @@ func (f *fakeAuditBackend) Query(ctx context.Context, rawQuery string) (int, htt
 	return http.StatusOK, jsonHeader(), io.NopCloser(strings.NewReader(`{"items":[],"next_cursor":"","elapsed_ms":0}`)), nil
 }
 
-func (f *fakeAuditBackend) Export(ctx context.Context, rawQuery string) (int, http.Header, io.ReadCloser, error) {
+func (f *fakeBackend) Export(ctx context.Context, rawQuery string) (int, http.Header, io.ReadCloser, error) {
 	f.mu.Lock()
 	f.exportCalls = append(f.exportCalls, rawQuery)
 	f.mu.Unlock()
@@ -60,9 +60,9 @@ func jsonBody(t *testing.T, payload string) io.ReadCloser {
 	return io.NopCloser(strings.NewReader(payload))
 }
 
-func newQueryHandler(t *testing.T, backend dashboardaudit.AuditBackend) (*fakeAuditBackend, http.Handler, *sdkmetric.ManualReader) {
+func newQueryHandler(t *testing.T, backend dashboardaudit.Backend) (*fakeBackend, http.Handler, *sdkmetric.ManualReader) {
 	t.Helper()
-	fake, ok := backend.(*fakeAuditBackend)
+	fake, ok := backend.(*fakeBackend)
 	if !ok {
 		fake = nil
 	}
@@ -98,7 +98,7 @@ func queryCounter(t *testing.T, reader *sdkmetric.ManualReader, outcome string) 
 
 func TestQueryHandler_ForwardsRawQueryVerbatim(t *testing.T) {
 	const rawQuery = "start=2026-06-01T00:00:00Z&end=2026-06-02T00:00:00Z&action=secret.read&page_size=50&cursor=abc123"
-	backend := &fakeAuditBackend{}
+	backend := &fakeBackend{}
 	_, handler, _ := newQueryHandler(t, backend)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/audit/events?"+rawQuery, nil)
@@ -112,7 +112,7 @@ func TestQueryHandler_ForwardsRawQueryVerbatim(t *testing.T) {
 
 func TestQueryHandler_200RelaysBodyUnchanged(t *testing.T) {
 	const payload = `{"items":[{"id":"evt-1","action":"secret.read"}],"next_cursor":"token-abc","elapsed_ms":42}`
-	backend := &fakeAuditBackend{
+	backend := &fakeBackend{
 		queryFn: func(_ context.Context, _ string) (int, http.Header, io.ReadCloser, error) {
 			return http.StatusOK, jsonHeader(), jsonBody(t, payload), nil
 		},
@@ -130,7 +130,7 @@ func TestQueryHandler_200RelaysBodyUnchanged(t *testing.T) {
 
 func TestQueryHandler_RelaysDownstream400WindowTooLarge(t *testing.T) {
 	const payload = `{"error":"window_too_large","message":"time range must not exceed 7 days"}`
-	backend := &fakeAuditBackend{
+	backend := &fakeBackend{
 		queryFn: func(_ context.Context, _ string) (int, http.Header, io.ReadCloser, error) {
 			return http.StatusBadRequest, jsonHeader(), jsonBody(t, payload), nil
 		},
@@ -152,7 +152,7 @@ func TestQueryHandler_RelaysDownstream400WindowTooLarge(t *testing.T) {
 
 func TestQueryHandler_RelaysDownstream500(t *testing.T) {
 	const payload = `{"error":"internal_error","message":"scan failed"}`
-	backend := &fakeAuditBackend{
+	backend := &fakeBackend{
 		queryFn: func(_ context.Context, _ string) (int, http.Header, io.ReadCloser, error) {
 			return http.StatusInternalServerError, jsonHeader(), jsonBody(t, payload), nil
 		},
@@ -169,7 +169,7 @@ func TestQueryHandler_RelaysDownstream500(t *testing.T) {
 }
 
 func TestQueryHandler_AuditorUnreachable_502UpstreamUnavailable(t *testing.T) {
-	backend := &fakeAuditBackend{
+	backend := &fakeBackend{
 		queryFn: func(_ context.Context, _ string) (int, http.Header, io.ReadCloser, error) {
 			return 0, nil, nil, errors.Join(dashboardaudit.ErrAuditorUnavailable, errors.New("connection refused"))
 		},
@@ -190,7 +190,7 @@ func TestQueryHandler_AuditorUnreachable_502UpstreamUnavailable(t *testing.T) {
 
 func TestQueryHandler_NoMatch_EmptyItems(t *testing.T) {
 	const payload = `{"items":[],"next_cursor":"","elapsed_ms":3}`
-	backend := &fakeAuditBackend{
+	backend := &fakeBackend{
 		queryFn: func(_ context.Context, _ string) (int, http.Header, io.ReadCloser, error) {
 			return http.StatusOK, jsonHeader(), jsonBody(t, payload), nil
 		},
@@ -212,7 +212,7 @@ func TestQueryHandler_NoMatch_EmptyItems(t *testing.T) {
 }
 
 func TestQueryHandler_NoEmitterInvoked_OnlyQueryPath(t *testing.T) {
-	backend := &fakeAuditBackend{}
+	backend := &fakeBackend{}
 	_, handler, _ := newQueryHandler(t, backend)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/audit/events?start=2026-06-01T00:00:00Z&end=2026-06-02T00:00:00Z", nil)
@@ -229,7 +229,7 @@ func TestQueryHandler_LiveTailAfterID_ForwardedVerbatim_IdlePollRelayed200(t *te
 	rawQuery := "start=2026-06-01T00:00:00Z&end=2026-06-02T00:00:00Z&after_id=" + afterID
 	payload := `{"items":[],"next_cursor":"` + afterID + `","elapsed_ms":1}`
 
-	backend := &fakeAuditBackend{
+	backend := &fakeBackend{
 		queryFn: func(_ context.Context, _ string) (int, http.Header, io.ReadCloser, error) {
 			return http.StatusOK, jsonHeader(), jsonBody(t, payload), nil
 		},
@@ -281,9 +281,9 @@ func TestQueryHandler_LiveTailRegressionGuard(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			rawQuery := tc.rawQuery
 			downstream := tc.downstream
-			backend := &fakeAuditBackend{
+			backend := &fakeBackend{
 				queryFn: func(_ context.Context, captured string) (int, http.Header, io.ReadCloser, error) {
-					assert.Equal(t, rawQuery, captured, "AuditBackend.Query must receive inbound r.URL.RawQuery byte-for-byte unchanged")
+					assert.Equal(t, rawQuery, captured, "Backend.Query must receive inbound r.URL.RawQuery byte-for-byte unchanged")
 					return http.StatusOK, jsonHeader(), jsonBody(t, downstream), nil
 				},
 			}
@@ -324,7 +324,7 @@ func (e *errorResponseWriter) WriteHeader(statusCode int) { e.statusCode = statu
 
 func TestQueryHandler_RelayWriteError_LoggedNotPanicked(t *testing.T) {
 	const payload = `{"items":[],"next_cursor":"","elapsed_ms":1}`
-	backend := &fakeAuditBackend{
+	backend := &fakeBackend{
 		queryFn: func(_ context.Context, _ string) (int, http.Header, io.ReadCloser, error) {
 			return http.StatusOK, jsonHeader(), jsonBody(t, payload), nil
 		},
@@ -362,7 +362,7 @@ func TestQueryHandler_RecordsMetricsPerOutcomePath(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			status, payload, outcome := tc.status, tc.body, tc.outcome
-			backend := &fakeAuditBackend{
+			backend := &fakeBackend{
 				queryFn: func(_ context.Context, _ string) (int, http.Header, io.ReadCloser, error) {
 					return status, jsonHeader(), jsonBody(t, payload), nil
 				},

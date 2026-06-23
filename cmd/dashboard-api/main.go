@@ -185,7 +185,7 @@ func runServer(configPath string) error {
 		return fmt.Errorf("audit observability: %w", err)
 	}
 
-	auditBackend := dashboardaudit.NewHTTPAuditBackend(
+	auditBackend := dashboardaudit.NewHTTPBackend(
 		cfg.Downstreams.Auditor.BaseURL,
 		cfg.Downstreams.Auditor.Timeout,
 		dashboardidentity.DownstreamHeaders{
@@ -202,7 +202,7 @@ func runServer(configPath string) error {
 		MeHandler:          dashboardhttp.MeHandler(),
 		RolesHandler:       dashboardhttp.RolesHandler(adminClient),
 		UsersHandler:       dashboardhttp.NewUsersHandler(usersSvc),
-		Readiness: adminClient,
+		Readiness:          adminClient,
 		APIRouteRegistrar: func(r chi.Router) {
 			dashboardsessions.RegisterRoutes(r, sessionsSvc)
 		},

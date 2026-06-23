@@ -21,11 +21,8 @@ import (
 	httpaudit "github.com/bivas/agentkeeper/internal/dashboard/transport/http/audit"
 )
 
-func newExportHandler(t *testing.T, backend dashboardaudit.AuditBackend, logger *zap.Logger) (http.Handler, *sdkmetric.ManualReader, *observer.ObservedLogs) {
+func newExportHandler(t *testing.T, backend dashboardaudit.Backend, _ *zap.Logger) (http.Handler, *sdkmetric.ManualReader, *observer.ObservedLogs) {
 	t.Helper()
-	if logger == nil {
-		logger = zap.NewNop()
-	}
 	core, logs := observer.New(zap.InfoLevel)
 	reader := sdkmetric.NewManualReader()
 	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
@@ -68,7 +65,7 @@ func (r *midStreamErrReader) Close() error { return nil }
 
 func TestExportHandler_ForwardsRawQueryVerbatim(t *testing.T) {
 	const rawQuery = "format=csv&start=2026-06-01T00:00:00Z&end=2026-06-02T00:00:00Z&action=secret.read"
-	backend := &fakeAuditBackend{}
+	backend := &fakeBackend{}
 	handler, _, _ := newExportHandler(t, backend, nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/audit/events/export?"+rawQuery, nil)
@@ -82,7 +79,7 @@ func TestExportHandler_ForwardsRawQueryVerbatim(t *testing.T) {
 
 func TestExportHandler_200StreamsBodyPreservesHeadersOmitsContentLength(t *testing.T) {
 	const body = "id,action\n1,secret.read\n"
-	backend := &fakeAuditBackend{
+	backend := &fakeBackend{
 		exportFn: func(_ context.Context, _ string) (int, http.Header, io.ReadCloser, error) {
 			hdr := exportHeaders("text/csv; charset=utf-8", `attachment; filename="audit-export.csv"`)
 			hdr.Set("Content-Length", "999")
@@ -105,7 +102,7 @@ func TestExportHandler_200StreamsBodyPreservesHeadersOmitsContentLength(t *testi
 
 func TestExportHandler_RelaysPreStream400UnsupportedFormat(t *testing.T) {
 	const payload = `{"error":"unsupported_format","message":"format must be csv or jsonl"}`
-	backend := &fakeAuditBackend{
+	backend := &fakeBackend{
 		exportFn: func(_ context.Context, _ string) (int, http.Header, io.ReadCloser, error) {
 			return http.StatusBadRequest, jsonHeader(), jsonBody(t, payload), nil
 		},
@@ -126,7 +123,7 @@ func TestExportHandler_RelaysPreStream400UnsupportedFormat(t *testing.T) {
 
 func TestExportHandler_RelaysPreStream400WindowTooLarge(t *testing.T) {
 	const payload = `{"error":"window_too_large","message":"time range must not exceed 7 days"}`
-	backend := &fakeAuditBackend{
+	backend := &fakeBackend{
 		exportFn: func(_ context.Context, _ string) (int, http.Header, io.ReadCloser, error) {
 			return http.StatusBadRequest, jsonHeader(), jsonBody(t, payload), nil
 		},
@@ -143,7 +140,7 @@ func TestExportHandler_RelaysPreStream400WindowTooLarge(t *testing.T) {
 }
 
 func TestExportHandler_AuditorUnreachable_502UpstreamUnavailable(t *testing.T) {
-	backend := &fakeAuditBackend{
+	backend := &fakeBackend{
 		exportFn: func(_ context.Context, _ string) (int, http.Header, io.ReadCloser, error) {
 			return 0, nil, nil, errors.Join(dashboardaudit.ErrAuditorUnavailable, errors.New("connection refused"))
 		},
@@ -163,7 +160,7 @@ func TestExportHandler_AuditorUnreachable_502UpstreamUnavailable(t *testing.T) {
 
 func TestExportHandler_EmptyResult_HeaderOnlyCSV(t *testing.T) {
 	const body = "id,timestamp,action,actor_id,actor_type,actor_name,target_id,target_type,target_name,result_status,source_service,source_instance,correlation_id\n"
-	backend := &fakeAuditBackend{
+	backend := &fakeBackend{
 		exportFn: func(_ context.Context, _ string) (int, http.Header, io.ReadCloser, error) {
 			return http.StatusOK, exportHeaders("text/csv; charset=utf-8", `attachment; filename="audit-export.csv"`), io.NopCloser(strings.NewReader(body)), nil
 		},
@@ -179,7 +176,7 @@ func TestExportHandler_EmptyResult_HeaderOnlyCSV(t *testing.T) {
 }
 
 func TestExportHandler_EmptyResult_EmptyJSONL(t *testing.T) {
-	backend := &fakeAuditBackend{
+	backend := &fakeBackend{
 		exportFn: func(_ context.Context, _ string) (int, http.Header, io.ReadCloser, error) {
 			return http.StatusOK, exportHeaders("application/x-ndjson", `attachment; filename="audit-export.jsonl"`), io.NopCloser(strings.NewReader("")), nil
 		},
@@ -195,7 +192,7 @@ func TestExportHandler_EmptyResult_EmptyJSONL(t *testing.T) {
 }
 
 func TestExportHandler_MidStreamCopyError_PanicsErrAbortHandler(t *testing.T) {
-	backend := &fakeAuditBackend{
+	backend := &fakeBackend{
 		exportFn: func(_ context.Context, _ string) (int, http.Header, io.ReadCloser, error) {
 			return http.StatusOK, exportHeaders("application/x-ndjson", `attachment; filename="audit-export.jsonl"`), io.NopCloser(&midStreamErrReader{prefix: []byte(`{"id":"1"}`)}), nil
 		},
@@ -220,7 +217,7 @@ func TestExportHandler_MidStreamCopyError_PanicsErrAbortHandler(t *testing.T) {
 }
 
 func TestExportHandler_NoEmitterInvoked_OnlyExportPath(t *testing.T) {
-	backend := &fakeAuditBackend{}
+	backend := &fakeBackend{}
 	handler, _, _ := newExportHandler(t, backend, nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/audit/events/export?format=jsonl&start=2026-06-01T00:00:00Z&end=2026-06-02T00:00:00Z", nil)
@@ -252,8 +249,8 @@ func (d *discardResponseWriter) WriteHeader(statusCode int) { d.status = statusC
 
 func (d *discardResponseWriter) Flush() {}
 
-func exportBodyBackend(body string) *fakeAuditBackend {
-	return &fakeAuditBackend{
+func exportBodyBackend(body string) *fakeBackend {
+	return &fakeBackend{
 		exportFn: func(_ context.Context, _ string) (int, http.Header, io.ReadCloser, error) {
 			hdr := exportHeaders("application/x-ndjson", `attachment; filename="audit-export.jsonl"`)
 			return http.StatusOK, hdr, io.NopCloser(strings.NewReader(body)), nil
@@ -329,7 +326,7 @@ func TestExportHandler_RecordsMetricsPerOutcomePath(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			status, payload, outcome := tc.status, tc.body, tc.outcome
-			backend := &fakeAuditBackend{
+			backend := &fakeBackend{
 				exportFn: func(_ context.Context, _ string) (int, http.Header, io.ReadCloser, error) {
 					if status == http.StatusOK {
 						return status, exportHeaders("application/x-ndjson", `attachment; filename="audit-export.jsonl"`), io.NopCloser(strings.NewReader(payload)), nil
