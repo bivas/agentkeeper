@@ -47,7 +47,7 @@
 
 ### Tests for User Story 1 ⚠️ (write first, MUST fail)
 
-- [ ] T006 [P] [US1] Write `web/dashboard/tests/features/users/list.test.tsx`: stub `GET /api/users` to assert the table renders `displayName`/id(+copy)/status/created-at/updated-at/session-count-placeholder columns (FR-001), that a column-header click toggles client-side sort and Next/Prev walk the cursor stack (FR-002, R6/R8), that a name search + a status filter each narrow results and combine (FR-003), that a no-match response renders an explicit empty state (not an error), and that activating a row calls `navigate('/users/{id}')` inside a `MemoryRouter` (FR-004).
+- [ ] T006 [P] [US1] Write `web/dashboard/tests/features/users/list.test.tsx`: stub `GET /api/users` to assert the table renders `displayName`/id(+copy)/status/created-at/updated-at/session-count-placeholder columns (FR-001), that a column-header click toggles client-side sort and Next/Prev walk the cursor stack (FR-002, R6/R8), that a name search + a status filter each narrow results and combine (FR-003), that a no-match response renders an explicit empty state (not an error), that a failed fetch renders an error state with a Retry control that re-issues the identical request (FR-022, SC-008; contracts/ui-patterns.md §E), and that activating a row calls `navigate('/users/{id}')` inside a `MemoryRouter` (FR-004).
 - [ ] T007 [P] [US1] Write `web/dashboard/tests/components/copyable-id.test.tsx` per contracts/ui-patterns.md §D: mock clipboard; assert `truncate` renders a shortened id while both truncated and full variants copy the **full** value and show a brief "copied" confirmation.
 
 ### Implementation for User Story 1
@@ -93,14 +93,14 @@
 
 ### Tests for User Story 3 ⚠️ (write first, MUST fail)
 
-- [ ] T020 [P] [US3] Write `web/dashboard/tests/features/users/detail.test.tsx`: stub `GET /api/users/{id}`; assert the header shows display name, full id (+copy via `CopyableId`), status badge, and created/updated timestamps (FR-007); assert Overview/Roles/Path Rules/API Keys/Credentials/Sessions are all reachable (FR-008); assert an empty `roles`/`pathRules`/`apiKeys` payload renders explicit empty states per sub-section rather than an error.
+- [ ] T020 [P] [US3] Write `web/dashboard/tests/features/users/detail.test.tsx`: stub `GET /api/users/{id}`; assert the header shows display name, full id (+copy via `CopyableId`), status badge, and created/updated timestamps (FR-007); assert Overview/Roles/Path Rules/API Keys/Credentials/Sessions are all reachable (FR-008); assert an empty `roles`/`pathRules`/`apiKeys` payload renders explicit empty states per sub-section rather than an error; assert a failed `GET /api/users/{id}` renders an error state with a Retry control that re-issues the identical request (FR-022, SC-008; contracts/ui-patterns.md §E).
 
 ### Implementation for User Story 3
 
 - [ ] T021 [P] [US3] Add `ClientDetail`, `ClientCore`, `RoleRef`, `PathRule`, `ApiKeySummary` schemas to `web/dashboard/src/features/users/schemas.ts` per data-model.md §1.2/§1.3 (`ApiKeySummary` deliberately has no `key` field — FR-014/FR-023).
 - [ ] T022 [US3] Add a `useClientDetail` hook to `web/dashboard/src/features/users/api.ts` — `useValidatedSWR('/api/users/{id}', ClientDetail)`; this hook's `mutate` is the revalidation target every later per-client mutation (US4–US7) calls. Depends on T021.
 - [ ] T023 [P] [US3] Create `web/dashboard/src/features/users/components/OverviewSection.tsx` — client metadata + `activeSessionCount`(+`Capped` lower-bound rendering) summary, with an empty state when metadata is absent.
-- [ ] T024 [US3] Create `web/dashboard/src/features/users/ClientDetailRoute.tsx` — header (`CopyableId` full id, status badge, timestamps) + a sub-section nav rendering `OverviewSection` (T023) and empty-state placeholders for Roles/Path Rules/API Keys/Credentials/Sessions (filled in by US4–US6 below); make T020 pass for the header + Overview + placeholder-empty-state assertions. Depends on T022, T023.
+- [ ] T024 [US3] Create `web/dashboard/src/features/users/ClientDetailRoute.tsx` — header (`CopyableId` full id, status badge, timestamps) + a sub-section nav rendering `OverviewSection` (T023) and empty-state placeholders for Roles/Path Rules/API Keys/Credentials/Sessions (filled in by US4–US6 below), plus an error state with a Retry control (wired to the T022 `useClientDetail` `mutate`) when the detail fetch fails (FR-022, SC-008; contracts/ui-patterns.md §E); make T020 pass for the header + Overview + placeholder-empty-state + error/retry assertions. Depends on T022, T023.
 - [ ] T025 [US3] Add the child route `users/:clientId` → `ClientDetailRoute` to `web/dashboard/src/app/routes.tsx` (plan.md Project Structure — the one real route-table edit this feature makes). Depends on T024.
 
 **Checkpoint**: US1 + US2 + US3 independently functional.
@@ -125,8 +125,8 @@
 - [ ] T030 [US4] Add `createApiKey`, `revokeApiKey`, `createCredential` mutation functions to `web/dashboard/src/features/users/api.ts` — the two creates call `apiMutate(..., { sensitive: true })`. Depends on T005, T029.
 - [ ] T031 [P] [US4] Create `web/dashboard/src/components/OneTimeSecretDialog.tsx` per contracts/ui-patterns.md §B (ack-gated Done, `closeOnEscape/closeOnClickOutside={false}` until acknowledged, no internal persistence); make T026 pass.
 - [ ] T032 [P] [US4] Create `web/dashboard/src/components/ConfirmDialog.tsx` per contracts/ui-patterns.md §C; make T027 pass.
-- [ ] T033 [US4] Create `web/dashboard/src/features/users/components/ApiKeysSection.tsx` — metadata-only list (id/prefix/status/timestamps) + Create button opening `OneTimeSecretDialog` + per-row Revoke via `ConfirmDialog`, both through `runMutation` revalidating the T022 detail key. Depends on T030, T031, T032.
-- [ ] T034 [US4] Create `web/dashboard/src/features/users/components/CredentialsSection.tsx` — Create button opening the identical `OneTimeSecretDialog` flow (no listing beyond the one-time reveal, per FR-015); make T028 pass. Depends on T030, T031.
+- [ ] T033 [P] [US4] Create `web/dashboard/src/features/users/components/ApiKeysSection.tsx` — metadata-only list (id/prefix/status/timestamps) + Create button opening `OneTimeSecretDialog` + per-row Revoke via `ConfirmDialog`, both through `runMutation` revalidating the T022 detail key. Depends on T030, T031, T032.
+- [ ] T034 [P] [US4] Create `web/dashboard/src/features/users/components/CredentialsSection.tsx` — Create button opening the identical `OneTimeSecretDialog` flow (no listing beyond the one-time reveal, per FR-015); make T028 pass. Depends on T030, T031.
 - [ ] T035 [US4] Wire `ApiKeysSection` and `CredentialsSection` into `web/dashboard/src/features/users/ClientDetailRoute.tsx`, replacing their T024 placeholders. Depends on T033, T034, T024.
 
 **Checkpoint**: US1–US4 independently functional.
@@ -141,7 +141,7 @@
 
 ### Tests for User Story 5 ⚠️ (write first, MUST fail)
 
-- [ ] T036 [P] [US5] Write `web/dashboard/tests/features/users/roles-pathrules.test.tsx`: stub `GET /api/roles` + `POST/DELETE .../roles` + `POST/DELETE .../path-rules`; assert the assign picker is populated from `RolesCatalog` (not from the client's own roles) (research R9), assigning appends to the list, revoking opens a `ConfirmDialog` and, once confirmed, removes the row; the identical grant/revoke behavior for path-rules by pattern (FR-009/FR-010).
+- [ ] T036 [P] [US5] Write `web/dashboard/tests/features/users/roles-pathrules.test.tsx`: stub `GET /api/roles` + `POST/DELETE .../roles` + `POST/DELETE .../path-rules`; assert the assign picker is populated from `RolesCatalog` (not from the client's own roles) (research R9), assigning appends to the list, revoking opens a `ConfirmDialog` and, once confirmed, removes the row; the identical grant/revoke behavior for path-rules by pattern (FR-009/FR-010); assert a failed `GET /api/roles` renders an error state with a Retry control that re-issues the identical request rather than a broken/empty picker (FR-022, SC-008; contracts/ui-patterns.md §E).
 
 ### Implementation for User Story 5
 
@@ -164,7 +164,7 @@
 ### Tests for User Story 6 ⚠️ (write first, MUST fail)
 
 - [ ] T042 [P] [US6] Write `web/dashboard/tests/components/typed-confirmation.test.tsx` per contracts/ui-patterns.md §A: `expected='REVOKE'` — `revoke` (case) and `REVOKE ` (trailing space) leave confirm disabled, exact `REVOKE` enables it and calls `onConfirm` once; `expected='acme corp'` — exact display-name match enables, near-miss disables (SC-005).
-- [ ] T043 [P] [US6] Write `web/dashboard/tests/features/users/sessions.test.tsx`: stub `POST .../sessions/revoke-all`; assert the active-session summary renders (incl. the `activeSessionCountCapped` lower-bound case), the Revoke-All confirm is disabled until the exact word is typed, and confirming revokes all sessions, shows a notification including `revokedCount`, and refreshes the summary via detail revalidation (FR-016/FR-017).
+- [ ] T043 [P] [US6] Write `web/dashboard/tests/features/users/sessions.test.tsx`: stub `POST .../sessions/revoke-all`; assert the active-session summary renders (incl. the `activeSessionCountCapped` lower-bound case), the Revoke-All confirm is disabled until the exact word is typed, and confirming revokes all sessions, shows a notification including `revokedCount`, and refreshes the summary via detail revalidation (FR-016/FR-017); assert that when the underlying `GET /api/users/{id}` detail fetch fails, the Sessions sub-section shows an error state with a Retry control that re-issues the identical request (FR-022, SC-008; contracts/ui-patterns.md §E).
 
 ### Implementation for User Story 6
 
@@ -209,7 +209,10 @@
 
 ### Implementation for User Story 8
 
-- [ ] T053 [US8] Audit every mutation call site added in T017/T030/T033/T034/T038/T045/T050/T051 to confirm each is invoked exclusively through `runMutation` (no ad-hoc `try/catch` + notification + `mutate()` outside that convention); fix any drift found; make T052 pass. Depends on T052 and on US2/US4/US5/US6/US7 being implemented (T019, T035, T041, T048, T051).
+- [ ] T053 [P] [US8] Audit the mutation functions in `web/dashboard/src/features/users/api.ts` (T017 `registerClient`, T030 `createApiKey`/`revokeApiKey`/`createCredential`, T038 `assignRole`/`revokeRole`/`grantPathRule`/`revokePathRule`, T045 `revokeAllSessions`, T050 `deleteClient`) to confirm every caller invokes them exclusively through `runMutation` (no ad-hoc `try/catch` + notification + `mutate()` outside that convention); fix any drift found in this file only. Depends on T052.
+- [ ] T053b [P] [US8] Audit the mutation call site in `web/dashboard/src/features/users/components/ApiKeysSection.tsx` (T033 — Create/Revoke) to confirm it runs exclusively through `runMutation`; fix any drift found in this file only. Depends on T052.
+- [ ] T053c [P] [US8] Audit the mutation call site in `web/dashboard/src/features/users/components/CredentialsSection.tsx` (T034 — Create) to confirm it runs exclusively through `runMutation`; fix any drift found in this file only. Depends on T052.
+- [ ] T053d [US8] Audit the mutation call site in `web/dashboard/src/features/users/ClientDetailRoute.tsx` (T051 — Delete action) to confirm it runs exclusively through `runMutation`; fix any drift found in this file only; together with T053/T053b/T053c this closes out every mutation surface T052 exercises — make T052 pass once all four audits are complete. Depends on T052 and on US2/US4/US5/US6/US7 being implemented (T019, T035, T041, T048, T051).
 
 **Checkpoint**: All eight user stories independently functional.
 
@@ -269,7 +272,7 @@ Reproduced from plan.md "Validation Gate (Feature Completion)":
 - US5: T037 alone; then T038; then T039 ‖ T040; then T041.
 - US6: T042 ‖ T043 (tests); T044 alone; then T045; then T046; then T047; then T048.
 - US7: T050 alone; then T051.
-- US8: T052 alone (integration test spanning prior stories' surfaces); then T053.
+- US8: T052 alone (integration test spanning prior stories' surfaces); then T053 ‖ T053b ‖ T053c ‖ T053d (each audits a different single file).
 - Polish: T054 ‖ T055 ‖ T056; then T057; then T058.
 
 ---

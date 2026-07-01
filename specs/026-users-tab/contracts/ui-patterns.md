@@ -95,3 +95,15 @@ CopyableId(props: { value: string; truncate?: boolean })
 - `truncate` (list rows) shows a shortened id; detail header shows the full id; **both** copy the **full** `value` via `@mantine/hooks` `useClipboard` with a brief "copied" confirmation.
 
 **Test contract** (`tests/components/copyable-id.test.tsx`): click copy → clipboard receives the full value → brief confirmation shown.
+
+---
+
+## E. Retry Affordance (FR-022 · SC-008 — shared error+retry UI contract)
+
+Every list, detail, and sub-section that reads via `useValidatedSWR` renders one of three states: loading, data (or its own empty state), or **error**. The error state MUST render a visible **Retry** control that, when activated, re-issues the exact same failed request — not a full page reload and not a reset of filters/pagination. This is a **contract**, not a new shared component: each read surface wires its own SWR error branch to a `Retry` button that calls that hook's own `mutate()` (list: `useClients`; detail: `useClientDetail`; role catalog: `useRoles`), so retry always hits the identical URL/params that failed.
+
+**Acceptance**:
+- **AC-RT1** (SC-008): a failed read shows an explicit error state (never a blank or silent failure) with a Retry control.
+- **AC-RT2**: activating Retry re-issues the identical request rather than navigating away or resetting filters/pagination/cursor state.
+
+**Test contract**: covered inline within each read surface's own integration test rather than a separate component test (there is no standalone `RetryableError` component) — see `tests/features/users/list.test.tsx`, `detail.test.tsx`, `roles-pathrules.test.tsx`, and `sessions.test.tsx` (tasks.md T006/T020/T036/T043), each of which stubs a failed fetch and asserts a Retry control that re-triggers the same request.
