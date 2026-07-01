@@ -7,6 +7,8 @@ import { useClientDetail } from './api';
 import { ApiKeysSection } from './components/ApiKeysSection';
 import { CredentialsSection } from './components/CredentialsSection';
 import { OverviewSection } from './components/OverviewSection';
+import { PathRulesSection } from './components/PathRulesSection';
+import { RolesSection } from './components/RolesSection';
 
 function formatTimestamp(value: string): string {
   return dayjs(value).format('YYYY-MM-DD HH:mm');
@@ -63,7 +65,7 @@ export function ClientDetailRoute() {
         </Group>
       </Stack>
 
-      <Tabs defaultValue="overview">
+      <Tabs defaultValue="overview" keepMounted={false}>
         <Tabs.List>
           <Tabs.Tab value="overview">Overview</Tabs.Tab>
           <Tabs.Tab value="roles">Roles</Tabs.Tab>
@@ -82,22 +84,11 @@ export function ClientDetailRoute() {
         </Tabs.Panel>
 
         <Tabs.Panel value="roles" pt="md">
-          {roles.length > 0 ? (
-            <Text>{roles.length} role(s) assigned</Text>
-          ) : (
-            <SectionEmptyState testId="roles-empty-state" message="No roles assigned to this client." />
-          )}
+          <RolesSection clientId={client.id} roles={roles} revalidate={mutate} />
         </Tabs.Panel>
 
         <Tabs.Panel value="path-rules" pt="md">
-          {pathRules.length > 0 ? (
-            <Text>{pathRules.length} path rule(s)</Text>
-          ) : (
-            <SectionEmptyState
-              testId="path-rules-empty-state"
-              message="No path rules granted for this client."
-            />
-          )}
+          <PathRulesSection clientId={client.id} pathRules={pathRules} revalidate={mutate} />
         </Tabs.Panel>
 
         <Tabs.Panel value="api-keys" pt="md">

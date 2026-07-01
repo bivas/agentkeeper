@@ -7,6 +7,9 @@ import {
   ClientDetail,
   ClientList,
   CredentialCreated,
+  PathRuleCreated,
+  RoleAssignment,
+  RolesCatalog,
 } from './schemas';
 
 export function buildClientsUrl(filters: ClientListFilters, cursor = ''): string {
@@ -74,5 +77,37 @@ export function createCredential(clientId: string) {
     body: {},
     schema: CredentialCreated,
     sensitive: true,
+  });
+}
+
+export function useRoles() {
+  return useValidatedSWR('/api/roles', RolesCatalog);
+}
+
+export function assignRole(clientId: string, roleId: string) {
+  return apiMutate(`/api/users/${clientId}/roles`, {
+    method: 'POST',
+    body: { roleId },
+    schema: RoleAssignment,
+  });
+}
+
+export function revokeRole(clientId: string, roleId: string) {
+  return apiMutate(`/api/users/${clientId}/roles/${roleId}`, {
+    method: 'DELETE',
+  });
+}
+
+export function grantPathRule(clientId: string, pattern: string) {
+  return apiMutate(`/api/users/${clientId}/path-rules`, {
+    method: 'POST',
+    body: { pattern },
+    schema: PathRuleCreated,
+  });
+}
+
+export function revokePathRule(clientId: string, ruleId: string) {
+  return apiMutate(`/api/users/${clientId}/path-rules/${ruleId}`, {
+    method: 'DELETE',
   });
 }

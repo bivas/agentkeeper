@@ -141,15 +141,15 @@
 
 ### Tests for User Story 5 ⚠️ (write first, MUST fail)
 
-- [ ] T036 [P] [US5] Write `web/dashboard/tests/features/users/roles-pathrules.test.tsx`: stub `GET /api/roles` + `POST/DELETE .../roles` + `POST/DELETE .../path-rules`; assert the assign picker is populated from `RolesCatalog` (not from the client's own roles) (research R9), assigning appends to the list, revoking opens a `ConfirmDialog` and, once confirmed, removes the row; the identical grant/revoke behavior for path-rules by pattern (FR-009/FR-010); assert a failed `GET /api/roles` renders an error state with a Retry control that re-issues the identical request rather than a broken/empty picker (FR-022, SC-008; contracts/ui-patterns.md §E).
+- [X] T036 [P] [US5] Write `web/dashboard/tests/features/users/roles-pathrules.test.tsx`: stub `GET /api/roles` + `POST/DELETE .../roles` + `POST/DELETE .../path-rules`; assert the assign picker is populated from `RolesCatalog` (not from the client's own roles) (research R9), assigning appends to the list, revoking opens a `ConfirmDialog` and, once confirmed, removes the row; the identical grant/revoke behavior for path-rules by pattern (FR-009/FR-010); assert a failed `GET /api/roles` renders an error state with a Retry control that re-issues the identical request rather than a broken/empty picker (FR-022, SC-008; contracts/ui-patterns.md §E).
 
 ### Implementation for User Story 5
 
-- [ ] T037 [P] [US5] Add the `RolesCatalog` schema (data-model.md §1.4) and the `RoleAssignment`/`PathRuleCreated` write-response schemas (data-model.md §2.2) to `web/dashboard/src/features/users/schemas.ts`.
-- [ ] T038 [US5] Add `useRoles`, `assignRole`, `revokeRole`, `grantPathRule`, `revokePathRule` functions to `web/dashboard/src/features/users/api.ts` (`useRoles` reads `/api/roles`; the writes never send `assignedBy`/`createdBy` — data-model.md §2.1). Depends on T005, T037.
-- [ ] T039 [P] [US5] Create `web/dashboard/src/features/users/components/RolesSection.tsx` — assigned-roles list + assign picker (`useRoles`) + revoke via `ConfirmDialog` (T032), through `runMutation` revalidating the T022 detail key. Depends on T038, T032.
-- [ ] T040 [P] [US5] Create `web/dashboard/src/features/users/components/PathRulesSection.tsx` — path-rule list + grant-by-pattern input + revoke via `ConfirmDialog`; make T036 pass. Depends on T038, T032.
-- [ ] T041 [US5] Wire `RolesSection` and `PathRulesSection` into `web/dashboard/src/features/users/ClientDetailRoute.tsx`, replacing their T024 placeholders. Depends on T039, T040, T024.
+- [X] T037 [P] [US5] Add the `RolesCatalog` schema (data-model.md §1.4) and the `RoleAssignment`/`PathRuleCreated` write-response schemas (data-model.md §2.2) to `web/dashboard/src/features/users/schemas.ts`.
+- [X] T038 [US5] Add `useRoles`, `assignRole`, `revokeRole`, `grantPathRule`, `revokePathRule` functions to `web/dashboard/src/features/users/api.ts` (`useRoles` reads `/api/roles`; the writes never send `assignedBy`/`createdBy` — data-model.md §2.1). Depends on T005, T037.
+- [X] T039 [P] [US5] Create `web/dashboard/src/features/users/components/RolesSection.tsx` — assigned-roles list + assign picker (`useRoles`) + revoke via `ConfirmDialog` (T032), through `runMutation` revalidating the T022 detail key. Depends on T038, T032.
+- [X] T040 [P] [US5] Create `web/dashboard/src/features/users/components/PathRulesSection.tsx` — path-rule list + grant-by-pattern input + revoke via `ConfirmDialog`; make T036 pass. Depends on T038, T032.
+- [X] T041 [US5] Wire `RolesSection` and `PathRulesSection` into `web/dashboard/src/features/users/ClientDetailRoute.tsx`, replacing their T024 placeholders. Depends on T039, T040, T024.
 
 **Checkpoint**: US1–US5 independently functional.
 

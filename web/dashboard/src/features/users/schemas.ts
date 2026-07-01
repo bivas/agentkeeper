@@ -41,6 +41,19 @@ export const RoleRef = z.object({
 
 export type RoleRef = z.infer<typeof RoleRef>;
 
+export const RolesCatalog = z.object({
+  roles: z.array(RoleRef),
+});
+
+export type RolesCatalog = z.infer<typeof RolesCatalog>;
+
+export const RoleAssignment = z.object({
+  clientId: z.string().uuid(),
+  roleId: z.string().uuid(),
+});
+
+export type RoleAssignment = z.infer<typeof RoleAssignment>;
+
 export const PathRule = z.object({
   id: z.string().uuid(),
   clientId: z.string().uuid(),
@@ -51,6 +64,10 @@ export const PathRule = z.object({
 });
 
 export type PathRule = z.infer<typeof PathRule>;
+
+export const PathRuleCreated = PathRule;
+
+export type PathRuleCreated = z.infer<typeof PathRuleCreated>;
 
 export const ApiKeySummary = z.object({
   id: z.string().uuid(),
