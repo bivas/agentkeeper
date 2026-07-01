@@ -44,3 +44,29 @@ export function buildEventsKey(
 
   return `${apiBasePath}/audit/events?${params.toString()}`;
 }
+
+export function buildLiveTailUrl(
+  filters: AuditFilter,
+  afterId: string,
+  frozenRange?: ResolvedRange,
+): string | null {
+  const resolved = frozenRange ?? validateRange(filters);
+  if ('error' in resolved) {
+    return null;
+  }
+
+  const params = new URLSearchParams();
+  params.set('start', resolved.start);
+  params.set('end', resolved.end);
+
+  for (const key of FILTER_PARAM_KEYS) {
+    const value = filters[key];
+    if (value) {
+      params.set(key, value);
+    }
+  }
+
+  params.set('after_id', afterId);
+
+  return `${apiBasePath}/audit/events?${params.toString()}`;
+}

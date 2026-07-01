@@ -42,6 +42,7 @@ export function useAuditEvents(filters: AuditFilter) {
     loadedCount: items.length,
     elapsedMs,
     hasMore,
+    seedCursor: latestPage?.next_cursor ?? '',
     isLoading: isLoading && pages.length === 0,
     error: error as Error | undefined,
     loadMore: () => {

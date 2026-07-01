@@ -6,6 +6,7 @@ import { AuditTable } from './components/AuditTable';
 import { AuditToolbar } from './components/AuditToolbar';
 import { auditFilterDefaults, validateRange } from './filters';
 import { useAuditEvents } from './hooks/useAuditEvents';
+import { useLiveTail } from './hooks/useLiveTail';
 import { AuditFilterSchema } from './schemas';
 
 export default function AuditPage() {
@@ -13,8 +14,9 @@ export default function AuditPage() {
   const rangeResult = validateRange(filters);
   const rangeError = 'error' in rangeResult ? rangeResult.error : undefined;
 
-  const { items, loadedCount, elapsedMs, hasMore, isLoading, error, loadMore, mutate } =
+  const { items, loadedCount, elapsedMs, hasMore, seedCursor, isLoading, error, loadMore, mutate } =
     useAuditEvents(filters);
+  const liveTail = useLiveTail(filters, seedCursor);
 
   return (
     <Stack gap="md">
@@ -30,7 +32,23 @@ export default function AuditPage() {
           {rangeError}
         </Alert>
       ) : null}
-      <AuditToolbar loadedCount={loadedCount} hasMore={hasMore} elapsedMs={elapsedMs} />
+      <AuditToolbar
+        loadedCount={loadedCount}
+        hasMore={hasMore}
+        elapsedMs={elapsedMs}
+        liveTailEnabled={liveTail.enabled}
+        onLiveTailChange={(enabled) => {
+          if (enabled) {
+            const displayedIds = [
+              ...liveTail.prependedItems.map((event) => event.id),
+              ...items.map((event) => event.id),
+            ];
+            liveTail.enable(displayedIds);
+          } else {
+            liveTail.disable();
+          }
+        }}
+      />
       {!rangeError ? (
         <AuditTable
           items={items}
@@ -42,9 +60,12 @@ export default function AuditPage() {
           onGroupByCorrelation={(correlationId) => {
             setFilters({ ...filters, correlation_id: correlationId });
           }}
+          livePrependedItems={liveTail.prependedItems}
+          liveTailError={liveTail.error}
           onRetry={() => {
             void mutate(undefined, { revalidate: true });
           }}
+          onLiveTailRetry={liveTail.retry}
         />
       ) : null}
     </Stack>

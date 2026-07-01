@@ -96,7 +96,9 @@ export function AuditTable({
   onSelectRow,
   onGroupByCorrelation,
   livePrependedItems = [],
+  liveTailError,
   onRetry,
+  onLiveTailRetry,
 }: {
   items: AuditEvent[];
   isLoading: boolean;
@@ -106,7 +108,9 @@ export function AuditTable({
   onSelectRow(event: AuditEvent): void;
   onGroupByCorrelation?(correlationId: string): void;
   livePrependedItems?: AuditEvent[];
+  liveTailError?: Error;
   onRetry(): void;
+  onLiveTailRetry?(): void;
 }) {
   const [selectedEvent, setSelectedEvent] = useState<AuditEvent | null>(null);
   const displayedItems = [...livePrependedItems, ...items];
@@ -135,6 +139,14 @@ export function AuditTable({
 
   return (
     <div className="flex flex-col gap-4">
+      {liveTailError ? (
+        <Error
+          message={liveTailError.message || 'Live tail poll failed'}
+          onRetry={() => {
+            onLiveTailRetry?.();
+          }}
+        />
+      ) : null}
       <Table highlightOnHover striped>
         <Table.Thead>
           <Table.Tr>
