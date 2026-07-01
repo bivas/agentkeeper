@@ -115,14 +115,14 @@
 
 ### Tests for User Story 4 ⚠️ (write first, MUST fail)
 
-- [ ] T026 [P] [US4] Write `web/dashboard/tests/features/audit/export.test.ts`: `triggerExport(filters, 'csv')` and `triggerExport(filters, 'jsonl')` build `GET /api/audit/events/export?format=<fmt>&<resolved start/end + non-empty field filters>` (no `cursor`/`after_id`/`page_size`) and trigger a transient `<a href download="audit-<YYYYMMDD-HHMMSS>-csv.csv">` / `-jsonl.jsonl` navigation (never `fetch`→`Blob`); a range where `end-start > 7d` blocks with a notification, and no anchor/navigation is created (AC US4#1-4; FR-011; SC-005; `contracts/audit-api-consumption.md` §2/§4).
+- [X] T026 [P] [US4] Write `web/dashboard/tests/features/audit/export.test.ts`: `triggerExport(filters, 'csv')` and `triggerExport(filters, 'jsonl')` build `GET /api/audit/events/export?format=<fmt>&<resolved start/end + non-empty field filters>` (no `cursor`/`after_id`/`page_size`) and trigger a transient `<a href download="audit-<YYYYMMDD-HHMMSS>-csv.csv">` / `-jsonl.jsonl` navigation (never `fetch`→`Blob`); a range where `end-start > 7d` blocks with a notification, and no anchor/navigation is created (AC US4#1-4; FR-011; SC-005; `contracts/audit-api-consumption.md` §2/§4).
 
 ### Implementation for User Story 4
 
-- [ ] T027 [P] [US4] Implement `buildExportUrl(filters, format)` in `web/dashboard/src/features/audit/api.ts`: `format ∈ 'csv'|'jsonl'`; same resolved `start`/`end` + non-empty field filters as `buildEventsKey`, omitting `cursor`/`after_id`/`page_size`. Depends on T004, T007 (already complete by US4 — like T007/T010/T022, no incomplete-task dependency).
-- [ ] T028 [US4] Implement `triggerExport(filters, format)` in `web/dashboard/src/features/audit/export.ts`: calls `validateRange` first — on `{error}` shows a Mantine error notification and returns with **no** download; otherwise builds the Day.js filename `audit-<YYYYMMDD-HHMMSS>-<format>.<ext>` and triggers a transient `<a href={buildExportUrl(...)} download="...">` click/navigation (FR-011; research R7). Depends on T004, T027.
-- [ ] T029 [US4] Add a CSV/JSONL export menu to `web/dashboard/src/features/audit/components/AuditToolbar.tsx` calling `triggerExport` with `AuditPage`'s current filters. Depends on T012, T028.
-- [ ] T030 [US4] Run `export.test.ts` (T026); confirm it passes against T027–T029.
+- [X] T027 [P] [US4] Implement `buildExportUrl(filters, format)` in `web/dashboard/src/features/audit/api.ts`: `format ∈ 'csv'|'jsonl'`; same resolved `start`/`end` + non-empty field filters as `buildEventsKey`, omitting `cursor`/`after_id`/`page_size`. Depends on T004, T007 (already complete by US4 — like T007/T010/T022, no incomplete-task dependency).
+- [X] T028 [US4] Implement `triggerExport(filters, format)` in `web/dashboard/src/features/audit/export.ts`: calls `validateRange` first — on `{error}` shows a Mantine error notification and returns with **no** download; otherwise builds the Day.js filename `audit-<YYYYMMDD-HHMMSS>-<format>.<ext>` and triggers a transient `<a href={buildExportUrl(...)} download="...">` click/navigation (FR-011; research R7). Depends on T004, T027.
+- [X] T029 [US4] Add a CSV/JSONL export menu to `web/dashboard/src/features/audit/components/AuditToolbar.tsx` calling `triggerExport` with `AuditPage`'s current filters. Depends on T012, T028.
+- [X] T030 [US4] Run `export.test.ts` (T026); confirm it passes against T027–T029.
 
 **Checkpoint**: US1–US4 independently functional.
 

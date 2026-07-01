@@ -1,15 +1,21 @@
-import { Group, Switch, Text } from '@mantine/core';
+import { Button, Group, Menu, Switch, Text } from '@mantine/core';
+import { IconDownload } from '@tabler/icons-react';
+
+import { triggerExport } from '../export';
+import type { AuditFilter } from '../schemas';
 
 export function AuditToolbar({
   loadedCount,
   hasMore,
   elapsedMs,
+  filters,
   liveTailEnabled,
   onLiveTailChange,
 }: {
   loadedCount: number;
   hasMore: boolean;
   elapsedMs: number;
+  filters: AuditFilter;
   liveTailEnabled?: boolean;
   onLiveTailChange?(enabled: boolean): void;
 }) {
@@ -33,6 +39,29 @@ export function AuditToolbar({
           }}
         />
       ) : null}
+      <Menu position="bottom-end">
+        <Menu.Target>
+          <Button variant="default" leftSection={<IconDownload size={16} />} size="sm">
+            Export
+          </Button>
+        </Menu.Target>
+        <Menu.Dropdown>
+          <Menu.Item
+            onClick={() => {
+              triggerExport(filters, 'csv');
+            }}
+          >
+            CSV
+          </Menu.Item>
+          <Menu.Item
+            onClick={() => {
+              triggerExport(filters, 'jsonl');
+            }}
+          >
+            JSONL
+          </Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
     </Group>
   );
 }

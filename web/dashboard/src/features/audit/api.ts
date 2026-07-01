@@ -70,3 +70,30 @@ export function buildLiveTailUrl(
 
   return `${apiBasePath}/audit/events?${params.toString()}`;
 }
+
+export type ExportFormat = 'csv' | 'jsonl';
+
+export function buildExportUrl(
+  filters: AuditFilter,
+  format: ExportFormat,
+  frozenRange?: ResolvedRange,
+): string | null {
+  const resolved = frozenRange ?? validateRange(filters);
+  if ('error' in resolved) {
+    return null;
+  }
+
+  const params = new URLSearchParams();
+  params.set('format', format);
+  params.set('start', resolved.start);
+  params.set('end', resolved.end);
+
+  for (const key of FILTER_PARAM_KEYS) {
+    const value = filters[key];
+    if (value) {
+      params.set(key, value);
+    }
+  }
+
+  return `${apiBasePath}/audit/events/export?${params.toString()}`;
+}

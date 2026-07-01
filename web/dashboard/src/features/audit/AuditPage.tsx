@@ -36,6 +36,7 @@ export default function AuditPage() {
         loadedCount={loadedCount}
         hasMore={hasMore}
         elapsedMs={elapsedMs}
+        filters={filters}
         liveTailEnabled={liveTail.enabled}
         onLiveTailChange={(enabled) => {
           if (enabled) {
