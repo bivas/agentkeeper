@@ -20,8 +20,8 @@
 
 **Purpose**: Stand up the empty module skeletons this feature adds to the existing scaffold. No new dependencies (all libraries are already installed by `020-frontend-scaffold`).
 
-- [ ] T001 [P] Create the feature module skeleton `web/dashboard/src/features/users/` with empty `schemas.ts`, `api.ts`, `filters.ts`, and a `components/` subdirectory (plan.md Project Structure).
-- [ ] T002 [P] Create the shared cross-dashboard pattern directory `web/dashboard/src/components/` (new — does not exist yet) that will hold `TypedConfirmationDialog.tsx`, `OneTimeSecretDialog.tsx`, `ConfirmDialog.tsx`, `CopyableId.tsx` (plan.md: "reused by Sessions #35 / Audit #36").
+- [X] T001 [P] Create the feature module skeleton `web/dashboard/src/features/users/` with empty `schemas.ts`, `api.ts`, `filters.ts`, and a `components/` subdirectory (plan.md Project Structure).
+- [X] T002 [P] Create the shared cross-dashboard pattern directory `web/dashboard/src/components/` (new — does not exist yet) that will hold `TypedConfirmationDialog.tsx`, `OneTimeSecretDialog.tsx`, `ConfirmDialog.tsx`, `CopyableId.tsx` (plan.md: "reused by Sessions #35 / Audit #36").
 
 ---
 
