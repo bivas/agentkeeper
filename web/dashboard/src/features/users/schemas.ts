@@ -33,6 +33,48 @@ export const ClientCreated = ClientCore;
 
 export type ClientCreated = z.infer<typeof ClientCreated>;
 
+export const RoleRef = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  createdAt: z.string(),
+});
+
+export type RoleRef = z.infer<typeof RoleRef>;
+
+export const PathRule = z.object({
+  id: z.string().uuid(),
+  clientId: z.string().uuid(),
+  pattern: z.string(),
+  patternType: z.string(),
+  effect: z.string(),
+  createdAt: z.string(),
+});
+
+export type PathRule = z.infer<typeof PathRule>;
+
+export const ApiKeySummary = z.object({
+  id: z.string().uuid(),
+  clientId: z.string().uuid(),
+  keyPrefix: z.string(),
+  status: z.string(),
+  createdAt: z.string(),
+  expiresAt: z.string().nullable().optional(),
+  lastValidatedAt: z.string().nullable().optional(),
+});
+
+export type ApiKeySummary = z.infer<typeof ApiKeySummary>;
+
+export const ClientDetail = z.object({
+  client: ClientCore,
+  roles: z.array(RoleRef),
+  pathRules: z.array(PathRule),
+  apiKeys: z.array(ApiKeySummary),
+  activeSessionCount: z.number().int().nonnegative(),
+  activeSessionCountCapped: z.boolean(),
+});
+
+export type ClientDetail = z.infer<typeof ClientDetail>;
+
 export const ErrorEnvelope = z.object({
   error: z.string(),
   message: z.string(),

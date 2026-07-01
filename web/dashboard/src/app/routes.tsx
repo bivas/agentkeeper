@@ -4,6 +4,7 @@ import { createBrowserRouter, Navigate, type RouteObject } from 'react-router-do
 import AuditRoute from '../routes/AuditRoute';
 import SessionsRoute from '../routes/SessionsRoute';
 import UsersRoute from '../routes/UsersRoute';
+import { ClientDetailRoute } from '../features/users/ClientDetailRoute';
 import { AppShell } from './AppShell';
 
 function NotFoundRoute() {
@@ -17,6 +18,7 @@ export const appRoutes: RouteObject[] = [
     children: [
       { index: true, element: <Navigate to="/users" replace /> },
       { path: 'users', element: <UsersRoute /> },
+      { path: 'users/:clientId', element: <ClientDetailRoute /> },
       { path: 'sessions', element: <SessionsRoute /> },
       { path: 'audit', element: <AuditRoute /> },
       { path: '*', element: <NotFoundRoute /> },
