@@ -9,8 +9,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AuditPage from '../../../src/features/audit/AuditPage';
 import type { AuditEvent } from '../../../src/features/audit/schemas';
-
-const EVENTS_URL = '/api/audit/events';
+import {
+  EVENTS_URL,
+  getFetchUrl,
+  installAuditFetchStub,
+  jsonResponse,
+} from './testUtils';
 
 function makeEvent(overrides: Partial<AuditEvent> & { id: string }): AuditEvent {
   return {
@@ -25,14 +29,6 @@ function makeEvent(overrides: Partial<AuditEvent> & { id: string }): AuditEvent 
     correlationId: overrides.correlationId ?? 'corr-abcdef123456',
     metadata: overrides.metadata,
   };
-}
-
-function jsonResponse(body: unknown, status = 200): Response {
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    json: () => Promise.resolve(body),
-  } as Response;
 }
 
 function createTestRouter(initialEntry = '/audit') {
@@ -53,16 +49,6 @@ function renderAuditPage(initialEntry = '/audit') {
   );
 }
 
-function getFetchUrl(input: RequestInfo | URL): string {
-  if (typeof input === 'string') {
-    return input;
-  }
-  if (input instanceof URL) {
-    return input.toString();
-  }
-  return input.url;
-}
-
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -75,7 +61,7 @@ describe('Audit events table', () => {
   });
 
   it('renders FR-007 columns for a populated response', async () => {
-    vi.mocked(fetch).mockResolvedValue(
+    installAuditFetchStub(() =>
       jsonResponse({
         items: [makeEvent({ id: 'evt-1' })],
         next_cursor: '',
@@ -101,7 +87,7 @@ describe('Audit events table', () => {
   });
 
   it('requests only non-empty canonical filter params', async () => {
-    vi.mocked(fetch).mockResolvedValue(
+    installAuditFetchStub(() =>
       jsonResponse({ items: [], next_cursor: '', elapsed_ms: 5 }),
     );
 
@@ -113,7 +99,10 @@ describe('Audit events table', () => {
       expect(fetch).toHaveBeenCalled();
     });
 
-    const url = new URL(getFetchUrl(vi.mocked(fetch).mock.calls[0]![0] as string), 'http://localhost');
+    const eventsCall = vi
+      .mocked(fetch)
+      .mock.calls.find((call) => getFetchUrl(call[0] as string).includes(EVENTS_URL));
+    const url = new URL(getFetchUrl(eventsCall![0] as string), 'http://localhost');
     expect(url.pathname).toBe(EVENTS_URL);
     expect(url.searchParams.get('actor_type')).toBe('agent');
     expect(url.searchParams.get('result_status')).toBe('denied');
@@ -138,8 +127,7 @@ describe('Audit events table', () => {
       elapsed_ms: 12,
     };
 
-    vi.mocked(fetch).mockImplementation(async (input) => {
-      const url = new URL(getFetchUrl(input), 'http://localhost');
+    installAuditFetchStub((url) => {
       const cursor = url.searchParams.get('cursor');
       if (!cursor) {
         return jsonResponse(page1);
@@ -177,7 +165,7 @@ describe('Audit events table', () => {
   });
 
   it('shows loaded count and elapsed_ms from the response', async () => {
-    vi.mocked(fetch).mockResolvedValue(
+    installAuditFetchStub(() =>
       jsonResponse({
         items: [makeEvent({ id: 'evt-1' }), makeEvent({ id: 'evt-2' })],
         next_cursor: 'more',
@@ -195,7 +183,7 @@ describe('Audit events table', () => {
   });
 
   it('renders an explicit empty state for an empty items array', async () => {
-    vi.mocked(fetch).mockResolvedValue(
+    installAuditFetchStub(() =>
       jsonResponse({ items: [], next_cursor: '', elapsed_ms: 3 }),
     );
 
@@ -208,7 +196,7 @@ describe('Audit events table', () => {
   });
 
   it('renders a retry-able error state on non-2xx responses', async () => {
-    vi.mocked(fetch).mockResolvedValue(jsonResponse({ error: 'upstream' }, 502));
+    installAuditFetchStub(() => jsonResponse({ error: 'upstream' }, 502));
 
     const user = userEvent.setup();
     renderAuditPage();
@@ -217,7 +205,7 @@ describe('Audit events table', () => {
       expect(screen.getByRole('alert')).toBeInTheDocument();
     });
 
-    vi.mocked(fetch).mockResolvedValue(
+    installAuditFetchStub(() =>
       jsonResponse({
         items: [makeEvent({ id: 'evt-recovered', action: 'recovered.action' })],
         next_cursor: '',

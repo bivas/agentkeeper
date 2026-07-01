@@ -70,3 +70,18 @@ export const AuditFilterSchema = z.object({
 });
 
 export type AuditFilter = z.infer<typeof AuditFilterSchema>;
+
+export const OperatorSchema = z.object({
+  name: z.string(),
+  email: z.string(),
+});
+
+export type Operator = z.infer<typeof OperatorSchema>;
+
+export const SavedViewSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  filters: AuditFilterSchema,
+});
+
+export type SavedView = z.infer<typeof SavedViewSchema>;

@@ -9,8 +9,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AuditPage from '../../../src/features/audit/AuditPage';
 import type { AuditEvent } from '../../../src/features/audit/schemas';
-
-const EVENTS_URL = '/api/audit/events';
+import {
+  EVENTS_URL,
+  getFetchUrl,
+  installAuditFetchStub,
+  jsonResponse,
+} from './testUtils';
 const POLL_MS = 2000;
 const AUTO_OFF_MS = 600_000;
 
@@ -43,14 +47,6 @@ function makeEvent(overrides: Partial<AuditEvent> & { id: string }): AuditEvent 
   };
 }
 
-function jsonResponse(body: unknown, status = 200): Response {
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    json: () => Promise.resolve(body),
-  } as Response;
-}
-
 function createTestRouter(initialEntry = '/audit') {
   return createMemoryRouter([{ path: '/audit', element: <AuditPage /> }], {
     initialEntries: [initialEntry],
@@ -67,16 +63,6 @@ function renderAuditPage(initialEntry = '/audit') {
       </SWRConfig>
     </MantineProvider>,
   );
-}
-
-function getFetchUrl(input: RequestInfo | URL): string {
-  if (typeof input === 'string') {
-    return input;
-  }
-  if (typeof input === 'URL') {
-    return input.toString();
-  }
-  return input.url;
 }
 
 function auditFetchCalls(): string[] {
@@ -113,8 +99,7 @@ describe('Audit live tail', () => {
       elapsed_ms: 11,
     };
 
-    vi.mocked(fetch).mockImplementation(async (input) => {
-      const url = parseAuditUrl(getFetchUrl(input));
+    installAuditFetchStub((url) => {
       if (url.searchParams.has('after_id')) {
         return jsonResponse({
           items: [makeEvent({ id: 'evt-new', action: 'new.action' })],
@@ -165,8 +150,7 @@ describe('Audit live tail', () => {
   it('does not re-prepend an id that is already shown (dedupe backstop)', async () => {
     const existing = makeEvent({ id: 'evt-dup', action: 'dup.action' });
 
-    vi.mocked(fetch).mockImplementation(async (input) => {
-      const url = parseAuditUrl(getFetchUrl(input));
+    installAuditFetchStub((url) => {
       if (url.searchParams.has('after_id')) {
         return jsonResponse({
           items: [existing],
@@ -205,8 +189,7 @@ describe('Audit live tail', () => {
   it('leaves rows and order unchanged when a poll returns no new events', async () => {
     const marker = 'marker-idle';
 
-    vi.mocked(fetch).mockImplementation(async (input) => {
-      const url = parseAuditUrl(getFetchUrl(input));
+    installAuditFetchStub((url) => {
       if (url.searchParams.has('after_id')) {
         return jsonResponse({ items: [], next_cursor: marker, elapsed_ms: 2 });
       }
@@ -253,8 +236,7 @@ describe('Audit live tail', () => {
   it('surfaces a retry-able error on poll failure without clearing rows or stopping the interval', async () => {
     let tailPollCount = 0;
 
-    vi.mocked(fetch).mockImplementation(async (input) => {
-      const url = parseAuditUrl(getFetchUrl(input));
+    installAuditFetchStub((url) => {
       if (url.searchParams.has('after_id')) {
         tailPollCount += 1;
         if (tailPollCount === 1) {
@@ -300,8 +282,7 @@ describe('Audit live tail', () => {
   it(
     'auto-disables after 600000ms and re-enable restarts the interval and window',
     async () => {
-    vi.mocked(fetch).mockImplementation(async (input) => {
-      const url = parseAuditUrl(getFetchUrl(input));
+    installAuditFetchStub((url) => {
       if (url.searchParams.has('after_id')) {
         return jsonResponse({ items: [], next_cursor: 'marker-seed', elapsed_ms: 1 });
       }
@@ -359,8 +340,7 @@ describe('Audit live tail', () => {
   it('does not reset live-tail timers when opening the drawer or copying JSON', async () => {
     const event = makeEvent({ id: 'evt-drawer', action: 'drawer.action' });
 
-    vi.mocked(fetch).mockImplementation(async (input) => {
-      const url = parseAuditUrl(getFetchUrl(input));
+    installAuditFetchStub((url) => {
       if (url.searchParams.has('after_id')) {
         return jsonResponse({
           items: [makeEvent({ id: 'evt-after-drawer', action: 'after.drawer' })],

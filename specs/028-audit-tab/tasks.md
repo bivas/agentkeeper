@@ -136,16 +136,16 @@
 
 ### Tests for User Story 5 ⚠️ (write first, MUST fail)
 
-- [ ] T031 [P] [US5] Write `web/dashboard/tests/features/audit/savedViews.test.tsx`: `useSavedViews(operatorScope)` save→apply→rename→delete round-trips through the `preferences` helper under `ak-audit-saved-views:<operatorScope>`; saving under an existing name is rejected with a clear message (no silent overwrite/duplicate); a different `operatorScope` (simulating a different `/api/me` identity) does not see another scope's views; a `localStorage` that throws degrades gracefully (no crash, view list empty) (AC US5#1-5; FR-012; SC-006; `data-model.md` §5/§7).
+- [X] T031 [P] [US5] Write `web/dashboard/tests/features/audit/savedViews.test.tsx`: `useSavedViews(operatorScope)` save→apply→rename→delete round-trips through the `preferences` helper under `ak-audit-saved-views:<operatorScope>`; saving under an existing name is rejected with a clear message (no silent overwrite/duplicate); a different `operatorScope` (simulating a different `/api/me` identity) does not see another scope's views; a `localStorage` that throws degrades gracefully (no crash, view list empty) (AC US5#1-5; FR-012; SC-006; `data-model.md` §5/§7).
 
 ### Implementation for User Story 5
 
-- [ ] T032 [P] [US5] Add `Operator` (`{name, email}`, `GET /api/me` response) and `SavedView` (`{id, name, filters: AuditFilter}`) Zod schemas to `web/dashboard/src/features/audit/schemas.ts` per `data-model.md` §5/§7.
-- [ ] T033 [US5] Implement `useOperator()` in `web/dashboard/src/features/audit/hooks/useOperator.ts` — `useValidatedSWR('/api/me', OperatorSchema)`; derives `operatorScope = email || name || 'anonymous'` (used only for local-storage namespacing, never for authz). Depends on T032.
-- [ ] T034 [US5] Implement `useSavedViews(operatorScope)` in `web/dashboard/src/features/audit/hooks/useSavedViews.ts` — CRUD (`save(name, filters)`, `apply(id)`, `rename(id, name)`, `delete(id)`) backed by `getPreference`/`setPreference`/`removePreference` (`ak-audit-saved-views:<operatorScope>`, JSON array of `SavedView`); `save` rejects with a message when `name` already exists in the current scope's list. Depends on T004, T032, T033.
-- [ ] T035 [US5] Create `web/dashboard/src/features/audit/components/SavedViewsBar.tsx` — save/apply/rename/delete UI driven by `useSavedViews`, calling an `onApply(filters)` callback on apply. Depends on T034.
-- [ ] T036 [US5] Wire `SavedViewsBar` into `web/dashboard/src/features/audit/AuditPage.tsx`: `useOperator()` supplies `operatorScope`; `onApply` calls the page's `setFilters` (single-action URL update). Depends on T013, T033, T035.
-- [ ] T037 [US5] Run `savedViews.test.tsx` (T031); confirm it passes against T032–T036.
+- [X] T032 [P] [US5] Add `Operator` (`{name, email}`, `GET /api/me` response) and `SavedView` (`{id, name, filters: AuditFilter}`) Zod schemas to `web/dashboard/src/features/audit/schemas.ts` per `data-model.md` §5/§7.
+- [X] T033 [US5] Implement `useOperator()` in `web/dashboard/src/features/audit/hooks/useOperator.ts` — `useValidatedSWR('/api/me', OperatorSchema)`; derives `operatorScope = email || name || 'anonymous'` (used only for local-storage namespacing, never for authz). Depends on T032.
+- [X] T034 [US5] Implement `useSavedViews(operatorScope)` in `web/dashboard/src/features/audit/hooks/useSavedViews.ts` — CRUD (`save(name, filters)`, `apply(id)`, `rename(id, name)`, `delete(id)`) backed by `getPreference`/`setPreference`/`removePreference` (`ak-audit-saved-views:<operatorScope>`, JSON array of `SavedView`); `save` rejects with a message when `name` already exists in the current scope's list. Depends on T004, T032, T033.
+- [X] T035 [US5] Create `web/dashboard/src/features/audit/components/SavedViewsBar.tsx` — save/apply/rename/delete UI driven by `useSavedViews`, calling an `onApply(filters)` callback on apply. Depends on T034.
+- [X] T036 [US5] Wire `SavedViewsBar` into `web/dashboard/src/features/audit/AuditPage.tsx`: `useOperator()` supplies `operatorScope`; `onApply` calls the page's `setFilters` (single-action URL update). Depends on T013, T033, T035.
+- [X] T037 [US5] Run `savedViews.test.tsx` (T031); confirm it passes against T032–T036.
 
 **Checkpoint**: All five user stories independently functional.
 

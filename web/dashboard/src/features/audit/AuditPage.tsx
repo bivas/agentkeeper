@@ -4,13 +4,16 @@ import { useFilterState } from '../../lib/url/filterState';
 import { AuditFilters } from './components/AuditFilters';
 import { AuditTable } from './components/AuditTable';
 import { AuditToolbar } from './components/AuditToolbar';
+import { SavedViewsBar } from './components/SavedViewsBar';
 import { auditFilterDefaults, validateRange } from './filters';
 import { useAuditEvents } from './hooks/useAuditEvents';
 import { useLiveTail } from './hooks/useLiveTail';
+import { useOperator } from './hooks/useOperator';
 import { AuditFilterSchema } from './schemas';
 
 export default function AuditPage() {
   const [filters, setFilters] = useFilterState(AuditFilterSchema, auditFilterDefaults);
+  const { operatorScope } = useOperator();
   const rangeResult = validateRange(filters);
   const rangeError = 'error' in rangeResult ? rangeResult.error : undefined;
 
@@ -24,6 +27,13 @@ export default function AuditPage() {
       <AuditFilters
         filters={filters}
         onChange={(next) => {
+          setFilters(next);
+        }}
+      />
+      <SavedViewsBar
+        operatorScope={operatorScope}
+        filters={filters}
+        onApply={(next) => {
           setFilters(next);
         }}
       />

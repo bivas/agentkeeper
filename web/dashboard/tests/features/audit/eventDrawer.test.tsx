@@ -9,8 +9,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AuditPage from '../../../src/features/audit/AuditPage';
 import type { AuditEvent } from '../../../src/features/audit/schemas';
-
-const EVENTS_URL = '/api/audit/events';
+import {
+  EVENTS_URL,
+  getFetchUrl,
+  installAuditFetchStub,
+  jsonResponse,
+} from './testUtils';
 
 const copyMock = vi.hoisted(() => vi.fn());
 
@@ -41,14 +45,6 @@ function makeEvent(overrides: Partial<AuditEvent> & { id: string }): AuditEvent 
   };
 }
 
-function jsonResponse(body: unknown, status = 200): Response {
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    json: () => Promise.resolve(body),
-  } as Response;
-}
-
 function createTestRouter(initialEntry = '/audit') {
   return createMemoryRouter([{ path: '/audit', element: <AuditPage /> }], {
     initialEntries: [initialEntry],
@@ -68,16 +64,6 @@ function renderAuditPage(initialEntry = '/audit') {
   return { ...view, router };
 }
 
-function getFetchUrl(input: RequestInfo | URL): string {
-  if (typeof input === 'string') {
-    return input;
-  }
-  if (input instanceof URL) {
-    return input.toString();
-  }
-  return input.url;
-}
-
 afterEach(() => {
   cleanup();
   notifications.clean();
@@ -94,7 +80,7 @@ describe('Audit event drawer', () => {
 
   it('opens a drawer with every AuditEvent field flattened plus metadata entries', async () => {
     const event = makeEvent({ id: 'evt-drawer-1', action: 'session.create' });
-    vi.mocked(fetch).mockResolvedValue(
+    installAuditFetchStub(() =>
       jsonResponse({ items: [event], next_cursor: '', elapsed_ms: 5 }),
     );
 
@@ -129,7 +115,7 @@ describe('Audit event drawer', () => {
 
   it('copies full event JSON via useClipboard and shows a success notification', async () => {
     const event = makeEvent({ id: 'evt-copy-1' });
-    vi.mocked(fetch).mockResolvedValue(
+    installAuditFetchStub(() =>
       jsonResponse({ items: [event], next_cursor: '', elapsed_ms: 3 }),
     );
     const showSpy = vi.spyOn(notifications, 'show');
@@ -154,7 +140,7 @@ describe('Audit event drawer', () => {
 
   it('shows a failure notification when clipboard copy rejects', async () => {
     const event = makeEvent({ id: 'evt-copy-fail' });
-    vi.mocked(fetch).mockResolvedValue(
+    installAuditFetchStub(() =>
       jsonResponse({ items: [event], next_cursor: '', elapsed_ms: 3 }),
     );
     copyMock.mockRejectedValue(new Error('clipboard unavailable'));
@@ -199,8 +185,7 @@ describe('Audit event drawer', () => {
       }),
     ];
 
-    vi.mocked(fetch).mockImplementation(async (input) => {
-      const url = new URL(getFetchUrl(input), 'http://localhost');
+    installAuditFetchStub((url) => {
       const correlationId = url.searchParams.get('correlation_id');
       if (correlationId === 'corr-operator-pair') {
         return jsonResponse({ items: correlatedPair, next_cursor: '', elapsed_ms: 11 });
@@ -246,8 +231,7 @@ describe('Audit event drawer', () => {
       correlationId: 'corr-solo-only',
     });
 
-    vi.mocked(fetch).mockImplementation(async (input) => {
-      const url = new URL(getFetchUrl(input), 'http://localhost');
+    installAuditFetchStub((url) => {
       if (url.searchParams.get('correlation_id') === 'corr-solo-only') {
         return jsonResponse({ items: [soloEvent], next_cursor: '', elapsed_ms: 2 });
       }
@@ -277,8 +261,7 @@ describe('Audit event drawer', () => {
     const event = makeEvent({ id: 'evt-group-fail', correlationId: 'corr-fail-query' });
     let groupedAttempts = 0;
 
-    vi.mocked(fetch).mockImplementation(async (input) => {
-      const url = new URL(getFetchUrl(input), 'http://localhost');
+    installAuditFetchStub((url) => {
       if (url.searchParams.get('correlation_id') === 'corr-fail-query') {
         groupedAttempts += 1;
         if (groupedAttempts === 1) {
@@ -317,7 +300,7 @@ describe('Audit event drawer', () => {
   });
 
   it('copies correlation id from the table cell with a success notification', async () => {
-    vi.mocked(fetch).mockResolvedValue(
+    installAuditFetchStub(() =>
       jsonResponse({
         items: [makeEvent({ id: 'evt-cid-table', correlationId: 'corr-table-copy-me' })],
         next_cursor: '',
@@ -344,7 +327,7 @@ describe('Audit event drawer', () => {
   });
 
   it('copies correlation id from the drawer with a success notification', async () => {
-    vi.mocked(fetch).mockResolvedValue(
+    installAuditFetchStub(() =>
       jsonResponse({
         items: [makeEvent({ id: 'evt-cid-drawer', correlationId: 'corr-drawer-copy-me' })],
         next_cursor: '',
