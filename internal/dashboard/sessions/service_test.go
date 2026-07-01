@@ -304,3 +304,177 @@ func TestGroupedRead_DoesNotEmitAudit(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, rec.events, "grouped read must not emit audit events")
 }
+
+func strPtr(v string) *string { return &v }
+
+func TestFlatRead_ReturnsIndividualSessionsForClient(t *testing.T) {
+	clientID := "00000000-0000-0000-0000-000000000001"
+	lister := &fakeSessionLister{
+		pages: map[string]DownstreamPage{
+			"__start__": {
+				Sessions: []DownstreamSession{
+					{
+						SessionID: "s1", ClientID: clientID, Status: "active",
+						CreatedAt: ts(1), ExpiresAt: ts(2), LastActivityAt: ts(1),
+						ApiKeyPrefix: strPtr("ak_live_abc"),
+					},
+					{
+						SessionID: "s2", ClientID: clientID, Status: "active",
+						CreatedAt: ts(1), ExpiresAt: ts(2), LastActivityAt: ts(1),
+					},
+				},
+				NextCursor: "next-page",
+			},
+		},
+	}
+	svc := testService(lister, &fakeClientNamer{})
+
+	page, err := svc.FlatRead(context.Background(), FlatReadInput{ClientID: clientID})
+	require.NoError(t, err)
+	require.Len(t, page.Sessions, 2)
+	assert.Equal(t, "s1", page.Sessions[0].SessionID)
+	assert.Equal(t, clientID, page.Sessions[0].ClientID)
+	require.NotNil(t, page.Sessions[0].ApiKeyPrefix)
+	assert.Equal(t, "ak_live_abc", *page.Sessions[0].ApiKeyPrefix)
+	assert.Equal(t, "next-page", page.NextCursor)
+
+	require.Len(t, lister.calls, 1)
+	assert.Equal(t, clientID, lister.calls[0].ClientID)
+	assert.Equal(t, []string{"active"}, lister.calls[0].Status)
+}
+
+func TestFlatRead_ApiKeyPrefixNilWhenAbsent(t *testing.T) {
+	clientID := "00000000-0000-0000-0000-000000000001"
+	lister := &fakeSessionLister{
+		pages: map[string]DownstreamPage{
+			"__start__": {
+				Sessions: []DownstreamSession{
+					{SessionID: "s1", ClientID: clientID, Status: "active", CreatedAt: ts(1), ExpiresAt: ts(2), LastActivityAt: ts(1)},
+				},
+			},
+		},
+	}
+	svc := testService(lister, &fakeClientNamer{})
+
+	page, err := svc.FlatRead(context.Background(), FlatReadInput{ClientID: clientID})
+	require.NoError(t, err)
+	require.Len(t, page.Sessions, 1)
+	assert.Nil(t, page.Sessions[0].ApiKeyPrefix, "apiKeyPrefix must be blank/null when session-manager does not provide it")
+}
+
+func TestFlatRead_RequiresClientID(t *testing.T) {
+	svc := testService(&fakeSessionLister{}, &fakeClientNamer{})
+
+	_, err := svc.FlatRead(context.Background(), FlatReadInput{})
+	require.Error(t, err)
+	require.True(t, IsValidationError(err))
+	ve := err.(*ValidationError)
+	require.NotEmpty(t, ve.Fields)
+	assert.Equal(t, "client_id", ve.Fields[0].Field)
+}
+
+func TestFlatRead_ValidationErrors(t *testing.T) {
+	now := fixedNow()
+	svc := testService(&fakeSessionLister{pages: map[string]DownstreamPage{}}, &fakeClientNamer{})
+	clientID := "00000000-0000-0000-0000-000000000001"
+
+	tests := []struct {
+		name  string
+		input FlatReadInput
+		field string
+	}{
+		{
+			name:  "bad_client_id",
+			input: FlatReadInput{ClientID: "not-a-uuid"},
+			field: "client_id",
+		},
+		{
+			name: "end_before_start",
+			input: FlatReadInput{
+				ClientID: clientID,
+				Start:    now.Add(-time.Hour).Format(time.RFC3339),
+				End:      now.Add(-2 * time.Hour).Format(time.RFC3339),
+			},
+			field: "end",
+		},
+		{
+			name: "window_exceeds_7d",
+			input: FlatReadInput{
+				ClientID: clientID,
+				Start:    now.Add(-8 * 24 * time.Hour).Format(time.RFC3339),
+				End:      now.Format(time.RFC3339),
+			},
+			field: "end",
+		},
+		{
+			name:  "unknown_status",
+			input: FlatReadInput{ClientID: clientID, Status: []string{"bogus"}},
+			field: "status",
+		},
+		{
+			name:  "limit_too_high",
+			input: FlatReadInput{ClientID: clientID, Limit: intPtr(201)},
+			field: "limit",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := svc.FlatRead(context.Background(), tt.input)
+			require.Error(t, err)
+			require.True(t, IsValidationError(err))
+			ve := err.(*ValidationError)
+			require.NotEmpty(t, ve.Fields)
+			assert.Equal(t, tt.field, ve.Fields[0].Field)
+		})
+	}
+}
+
+func TestFlatRead_DoesNotEmitAudit(t *testing.T) {
+	rec := &recordingAuditor{}
+	clientID := "00000000-0000-0000-0000-000000000001"
+	lister := &fakeSessionLister{
+		pages: map[string]DownstreamPage{
+			"__start__": {
+				Sessions: []DownstreamSession{
+					{SessionID: "s1", ClientID: clientID, Status: "active", CreatedAt: ts(1), ExpiresAt: ts(2), LastActivityAt: ts(1)},
+				},
+			},
+		},
+	}
+	svc := NewService(ServiceDeps{
+		Lister:  lister,
+		Auditor: rec,
+		Config: ServiceConfig{
+			DefaultWindow:       7 * 24 * time.Hour,
+			DefaultGroupLimit:   50,
+			MaxGroupLimit:       200,
+			DownstreamPageLimit: 50,
+		},
+		Now: fixedNow,
+	})
+
+	_, err := svc.FlatRead(context.Background(), FlatReadInput{ClientID: clientID})
+	require.NoError(t, err)
+	assert.Empty(t, rec.events, "flat read must not emit audit events")
+}
+
+func TestGroupedRead_UnaffectedByFlatModeAddition(t *testing.T) {
+	clientID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
+	lister := &fakeSessionLister{
+		pages: map[string]DownstreamPage{
+			"__start__": {
+				Sessions: []DownstreamSession{
+					{ClientID: clientID.String(), CreatedAt: ts(1), ExpiresAt: ts(2), LastActivityAt: ts(1)},
+				},
+			},
+		},
+	}
+	svc := testService(lister, &fakeClientNamer{})
+
+	page, err := svc.GroupedRead(context.Background(), GroupedReadInput{Limit: intPtr(10)})
+	require.NoError(t, err)
+	require.Len(t, page.Groups, 1)
+	assert.Equal(t, clientID.String(), page.Groups[0].ClientID)
+	assert.Equal(t, 1, page.Groups[0].SessionCount)
+}

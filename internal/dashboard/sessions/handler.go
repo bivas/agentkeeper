@@ -44,11 +44,30 @@ func (h *groupedSessionsHandler) serveHTTP(w http.ResponseWriter, r *http.Reques
 		limitPtr = &limit
 	}
 
+	clientID := q.Get("client_id")
+	if clientID != "" && q.Get("group") == "false" {
+		flatPage, err := h.svc.FlatRead(r.Context(), FlatReadInput{
+			Start:     q.Get("start"),
+			End:       q.Get("end"),
+			Status:    q["status"],
+			ClientID:  clientID,
+			Limit:     limitPtr,
+			Cursor:    q.Get("cursor"),
+			RequestID: r.Header.Get(headerRequestID),
+		})
+		if err != nil {
+			writeHandlerError(w, err)
+			return
+		}
+		writeHandlerJSON(w, http.StatusOK, flatPage)
+		return
+	}
+
 	page, err := h.svc.GroupedRead(r.Context(), GroupedReadInput{
 		Start:     q.Get("start"),
 		End:       q.Get("end"),
 		Status:    q["status"],
-		ClientID:  q.Get("client_id"),
+		ClientID:  clientID,
 		Limit:     limitPtr,
 		Cursor:    q.Get("cursor"),
 		RequestID: r.Header.Get(headerRequestID),

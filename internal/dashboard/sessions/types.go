@@ -1,6 +1,13 @@
 package sessions
 
 // DownstreamSession mirrors a session-manager GET /v1/sessions item (data-model.md).
+//
+// ApiKeyPrefix is not currently returned by session-manager's /v1/sessions response
+// (sessions are keyed by a random session token, not linked to an api_keys row), so
+// this always decodes to nil for now. It is kept as an explicit nullable field so the
+// flat per-client contract (sessions-consumption.md §2, "blank when absent") is honored
+// without fabricating a value, and so the field lights up for free once session-manager
+// starts returning it.
 type DownstreamSession struct {
 	SessionID      string  `json:"sessionId"`
 	ClientID       string  `json:"clientId"`
@@ -9,6 +16,25 @@ type DownstreamSession struct {
 	ExpiresAt      string  `json:"expiresAt"`
 	LastActivityAt string  `json:"lastActivityAt"`
 	RevokedAt      *string `json:"revokedAt"`
+	ApiKeyPrefix   *string `json:"apiKeyPrefix"`
+}
+
+// ClientSessionItem is one row of GET /api/sessions?client_id={id}&group=false — the
+// flat, ungrouped per-client session list (contracts/sessions-consumption.md §2).
+type ClientSessionItem struct {
+	SessionID      string  `json:"sessionId"`
+	ClientID       string  `json:"clientId"`
+	Status         string  `json:"status"`
+	CreatedAt      string  `json:"createdAt"`
+	ExpiresAt      string  `json:"expiresAt"`
+	LastActivityAt string  `json:"lastActivityAt"`
+	ApiKeyPrefix   *string `json:"apiKeyPrefix"`
+}
+
+// ClientSessionsPage is the flat per-client session-list response envelope.
+type ClientSessionsPage struct {
+	Sessions   []ClientSessionItem `json:"sessions"`
+	NextCursor string              `json:"nextCursor"`
 }
 
 // ClientSessionGroup is one aggregated summary row per client (data-model.md).

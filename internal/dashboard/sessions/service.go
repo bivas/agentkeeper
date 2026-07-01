@@ -143,6 +143,100 @@ func (s *Service) GroupedRead(ctx context.Context, in GroupedReadInput) (Grouped
 	return s.attachNames(ctx, GroupedSessionsPage{Groups: groups, NextCursor: ""})
 }
 
+// FlatReadInput is the resolved flat per-client session-list request
+// (contracts/sessions-consumption.md §2).
+type FlatReadInput struct {
+	ClientID  string
+	Start     string
+	End       string
+	Status    []string
+	Limit     *int
+	Cursor    string
+	RequestID string
+}
+
+// FlatRead returns the individual (ungrouped) sessions for one client, passing the
+// downstream cursor straight through (no aggregation). Read-only; emits no audit event,
+// matching GroupedRead (FR-008).
+func (s *Service) FlatRead(ctx context.Context, in FlatReadInput) (ClientSessionsPage, error) {
+	clientID := strings.TrimSpace(in.ClientID)
+	if clientID == "" {
+		return ClientSessionsPage{}, NewValidationError(FieldError{Field: "client_id", Message: "is required"})
+	}
+	if _, err := uuid.Parse(clientID); err != nil {
+		return ClientSessionsPage{}, NewValidationError(FieldError{Field: "client_id", Message: "must be a valid UUID"})
+	}
+
+	now := s.now().UTC()
+	start := now.Add(-s.cfg.DefaultWindow)
+	end := now
+	status := []string{"active"}
+
+	if in.Start != "" {
+		parsed, err := time.Parse(time.RFC3339, in.Start)
+		if err != nil {
+			return ClientSessionsPage{}, NewValidationError(FieldError{Field: "start", Message: "must be a valid RFC 3339 timestamp"})
+		}
+		start = parsed.UTC()
+	}
+	if in.End != "" {
+		parsed, err := time.Parse(time.RFC3339, in.End)
+		if err != nil {
+			return ClientSessionsPage{}, NewValidationError(FieldError{Field: "end", Message: "must be a valid RFC 3339 timestamp"})
+		}
+		end = parsed.UTC()
+	}
+	if end.Before(start) {
+		return ClientSessionsPage{}, NewValidationError(FieldError{Field: "end", Message: "must not be before start"})
+	}
+	if end.Sub(start) > maxSessionListWindow {
+		return ClientSessionsPage{}, NewValidationError(FieldError{Field: "end", Message: "window must not exceed 7 days"})
+	}
+
+	if len(in.Status) > 0 {
+		status = make([]string, 0, len(in.Status))
+		for _, st := range in.Status {
+			if _, ok := validStatuses[st]; !ok {
+				return ClientSessionsPage{}, NewValidationError(FieldError{Field: "status", Message: "must be one of: active, expired, revoked"})
+			}
+			status = append(status, st)
+		}
+	}
+
+	limit, err := resolveGroupLimit(in.Limit, s.cfg.DefaultGroupLimit, s.cfg.MaxGroupLimit)
+	if err != nil {
+		return ClientSessionsPage{}, err
+	}
+
+	page, err := s.lister.List(ctx, ListParams{
+		Start:     start.Format(time.RFC3339),
+		End:       end.Format(time.RFC3339),
+		Status:    status,
+		ClientID:  clientID,
+		Limit:     limit,
+		Cursor:    in.Cursor,
+		RequestID: in.RequestID,
+	})
+	if err != nil {
+		return ClientSessionsPage{}, mapListerError(err)
+	}
+
+	items := make([]ClientSessionItem, len(page.Sessions))
+	for i, sess := range page.Sessions {
+		items[i] = ClientSessionItem{
+			SessionID:      sess.SessionID,
+			ClientID:       sess.ClientID,
+			Status:         sess.Status,
+			CreatedAt:      sess.CreatedAt,
+			ExpiresAt:      sess.ExpiresAt,
+			LastActivityAt: sess.LastActivityAt,
+			ApiKeyPrefix:   sess.ApiKeyPrefix,
+		}
+	}
+
+	return ClientSessionsPage{Sessions: items, NextCursor: page.NextCursor}, nil
+}
+
 func encodeResumeCursor(resolved resolvedGroupedRead, downstreamCursor, lastEmitted string) (string, error) {
 	return EncodeGroupCursor(GroupCursor{
 		DownstreamCursor:    downstreamCursor,
