@@ -25,3 +25,16 @@ export class HttpError extends Error {
     super(message ?? `HTTP ${status} for ${url}`);
   }
 }
+
+export class ApiError extends Error {
+  override readonly name = 'ApiError';
+
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly details?: { field?: string; message: string }[],
+  ) {
+    super(message);
+  }
+}
