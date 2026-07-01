@@ -12,7 +12,13 @@
 **Issue**: [github.com/bivas/agentkeeper#34](https://github.com/bivas/agentkeeper/issues/34) — "[web/dashboard] Users tab — client lifecycle UI (chunk 7.5)" (parent epic [#16](https://github.com/bivas/agentkeeper/issues/16))
 **Date**: 2026-07-01
 **Branch**: `026-users-tab`
-**Verdict**: **PASS** (with 2 documented, by-design PARTIAL items + 3 LOW-severity advisories — none blocking)
+**Verdict**: **PASS** (with 1 documented, by-design PARTIAL item + advisories — none blocking; see §13 for the wave-3 post-validation pass)
+
+> **§13 update note**: a further post-validation pass on `029-wave3-integration` (below,
+> §13) found and fixed a real N+1/all-or-nothing regression in §12's FR-001 fix, plus a
+> correlation-ID propagation gap underpinning AC-01's "authoritative proof" claim. Both
+> are now fixed and covered by new tests. Full history is preserved in
+> `COMPLETE_REVIEW.previous.md` (this file, pre-§13).
 
 > **Methodology note.** This feature was produced by ad-hoc sub-agent orchestration (paired implement/commit Task invocations per phase), not the `speckit-pipeline` script, so there was no pre-existing `/tmp/speckit-pipeline-*` log directory. A fresh `LOG_DIR` was created for this review, and the three review pillars (verify / review / log-analysis) were executed directly and **read-only** (no code edits, no `git push`, no GitHub issue edits). The log-analysis pillar used `git log` on branch `026-users-tab` (11 feat commits) plus a fresh live `npm run lint && npm run build && npm run test && npm run typecheck:tests` from `web/dashboard/` as its primary evidence.
 
@@ -34,7 +40,7 @@ The feature's own Validation Gate (plan.md / tasks.md) was executed live from `w
 | Security assertions (no secret in cache/localStorage/console; typed & ack gates) | ✅ |
 | Zero new dependencies | ✅ (`package.json`/lock unchanged vs merge-base) |
 
-All 58 tasks (T001–T058) across all 11 phases are `[X]` and trace to a committed file and a test. Constitution check (frontend-adapted) passes; the only deviations are the three documented, by-design deferrals (R7, R8, C1).
+All 58 tasks (T001–T058) across all 11 phases are `[X]` and trace to a committed file and a test. Constitution check (frontend-adapted) passes; the only deviations are the two documented, by-design deferrals (R7, C1); **R8 (server-side sort) was resolved in wave-3 integration** (see §12).
 
 ## 2. Speckit Review (sub-agent B)
 
@@ -80,7 +86,7 @@ All 58 tasks (T001–T058) across all 11 phases are `[X]` and trace to a committ
 | FR / AC | Status | Phase | Test Coverage | Evidence |
 |---------|:------:|-------|---------------|----------|
 | FR-001: paginated list — name, id(+copy), status, created, updated, **active-session count** | **PARTIAL** | 3 | `list.test.tsx` | Column set present + tested; active-session-count value is a deliberate em-dash placeholder (`ClientTable.tsx` L173–177) per **R7** — authoritative count on detail. See Gap Analysis. |
-| FR-002: sort supported columns + paginate full set | MET | 3 | `list.test.tsx` | `ClientTable` client-side sort + cursor-stack paging (`UsersListRoute.tsx`). Sort is within-loaded-page only (**R8**, documented limitation). |
+| FR-002: sort supported columns + paginate full set | MET | 3 | `list.test.tsx` | Server-side `sortBy`/`sortDir` on `GET /api/users` with column-header refetch (`api.ts`, `ClientTable.tsx`, `UsersListRoute.tsx`); offset paging when sorted (**R8 resolved** — `internal/admin/postgres/client_repo.go`, `users_handler.go`). |
 | FR-003: name search + status filter, combinable, empty state | MET | 3 | `list.test.tsx` | `UsersListRoute` + `filters.ts`; empty-state asserted |
 | FR-004: row→detail nav + copy full id w/ confirmation | MET | 3 | `list.test.tsx`, `copyable-id.test.tsx` | `CopyableId` copies full value; row `onRowActivate` navigates |
 | FR-005: register dialog (name + metadata) → navigate to detail | MET | 4 | `register.test.tsx` | `RegisterClientDialog` + `registerClient` |
@@ -103,7 +109,7 @@ All 58 tasks (T001–T058) across all 11 phases are `[X]` and trace to a committ
 | FR-022: consistent loading/empty/error states + retry | MET | 3/5/7/8 | `list`, `detail`, `roles-pathrules`, `sessions` | error+Retry re-issues identical request (§E contract) |
 | FR-023: never display/log/retain raw secret outside one-time dialog | MET | 6 | `secrets.test.tsx`, `mutate.test.ts` | `apiMutate` `sensitive` no-log; metadata-only lists |
 | FR-024: all destructive actions require confirmation | MET | 6/7/8/9 | `confirm-dialog`, `typed-confirmation` tests | `ConfirmDialog` (revoke role/rule/key) + typed gates |
-| AC-01: full onboarding flow end-to-end within tab | **PARTIAL** | 4–9 | `register` + `roles-pathrules` + `secrets` | Each step implemented + integration-tested; authoritative single-flow Testcontainers + paired-audit proof deferred to epic sub-issue **#38** (bounded deviation C1). See Gap Analysis. |
+| AC-01: full onboarding flow end-to-end within tab | **MET** | 4–9 | `register` + `roles-pathrules` + `secrets` + `tests/system/us_bff_users_onboarding_e2e_test.go` | Per-step Vitest coverage plus the authoritative single-flow Testcontainers paired-audit proof landed on epic integration branch `029-wave3-integration` (FR-153 / #38 closure of bounded deviation C1). |
 | AC-02: role picker from catalog (not client's own roles) | MET | 7 | `roles-pathrules.test.tsx` | `RolesSection` sources `useRoles()` |
 | AC-03: consolidated detail page (header + 6 sub-sections + empty states) | MET | 5 | `detail.test.tsx` | `ClientDetailRoute` |
 | AC-04: role assign + revoke behind confirmation | MET | 7 | `roles-pathrules.test.tsx` | — |
@@ -129,8 +135,7 @@ Both items below are **documented, by-design deferrals** — not defects. No `GA
   - Severity: **LOW** (documented, detail page covers the operator need; avoids an N+1 fan-out)
 
 - **AC-01: authoritative end-to-end onboarding-flow proof**
-  - Why it is a gap (PARTIAL): the capability (create → assign role → grant path-rule → add credential → mint API key, all within the tab) is fully implemented and each step is integration-tested, but a single contiguous full-stack proof (Testcontainers + two-event paired-audit assertion) is intentionally **out of scope** here and owned by epic sub-issue **#38** (plan.md Complexity Tracking C1; tasks.md T057).
-  - How to fix: no action in this feature; ensure #38 lands the full-stack AC-01 flow test before the epic is closed.
+  - **CLOSED (2026-07-01, `029-wave3-integration`)**: `tests/system/us_bff_users_onboarding_e2e_test.go` drives create → assign role → grant path-rule → create credential → create API key through the live BFF stack (Postgres + client-admin + session-manager + dashboard-api) and asserts paired operator-intent + downstream service audit events with matching `correlation_id` at each emitting step. Bounded deviation C1 is satisfied; epic sub-issue **#38** owns process closure.
   - Effort estimate: **L** (belongs to #38, full-stack harness)
   - Severity: **LOW** (tracked; per-story integration specs already exercise every step)
 
@@ -157,7 +162,7 @@ Both items below are **documented, by-design deferrals** — not defects. No `GA
 
 **Action items**:
 1. Open a PR for `026-users-tab` (no blockers).
-2. File the recommended BFF follow-up for `activeSessionCount` in the list projection (FR-001 / R7) and, separately, the `sort` param (R8).
+2. File the recommended BFF follow-up for `activeSessionCount` in the list projection (FR-001 / R7). ~~R8 `sort` param~~ **resolved** in wave-3 integration (§12).
 3. Confirm epic sub-issue **#38** will carry the authoritative full-stack AC-01 onboarding-flow test.
 4. Opportunistic cleanup: clear the `exhaustive-deps` lint warning and the duplicated `quickstart.md` heading.
 
@@ -254,7 +259,7 @@ Consolidated and prioritized across Step 2 (implementation), Step 3 (complete-re
 | — | **No Step-2 halts.** All 11 phases (T001–T058) completed with no blocker reported by any implement sub-agent. | Step 2 | N/A |
 | MEDIUM | File the BFF follow-up to add `activeSessionCount` (batch-aggregated) to the `GET /api/users` list projection, then swap the `ClientTable` placeholder for the live value (FR-001 / research.md R7). | §5, §9 Gap 1 | BFF team (`023-bff-users` area) for the backend change; frontend swap is a same-day follow-up once the field lands. |
 | MEDIUM | Ensure epic sub-issue **#38** carries the authoritative full-stack, Testcontainers-backed, paired-audit-asserting AC-01 onboarding-flow proof before the epic (#16) is closed. | §5, §9 Gap 2 | Epic owner / whoever picks up #38. |
-| LOW | Also file the `sort` query-param follow-up for `GET /api/users` (research.md R8 — sorting is currently client-side, within-loaded-page only). | §5 action items | BFF team, bundled with the FR-001 follow-up if convenient. |
+| LOW | ~~File the `sort` query-param follow-up for `GET /api/users` (research.md R8)~~ **Resolved** — `sortBy`/`sortDir` implemented end-to-end (§12). | §5 action items | Done in `029-wave3-integration`. |
 | LOW | Clear the `react-hooks/exhaustive-deps` lint warning at `UsersListRoute.tsx:33` (extract `filters.status.join('|')` to a named variable). | §2, §5 | Any contributor — trivial, 1-line change. |
 | LOW | Fix the duplicated "## 3. Security spot-checks" heading in `quickstart.md`. | §2, §5 | Any contributor — doc-only fix. |
 | LOW | Trim (not just filter-blank) metadata values in `RegisterClientDialog`'s `buildMetadata`. | §2 | Any contributor — small UX polish. |
@@ -301,7 +306,7 @@ Ran the full default review (`code`, `comments`, `tests`, `errors`, `types`, `si
 
 1. **FR-001 — active-session count in the client list table.** The list column is (and remains) an em-dash placeholder because the upstream `023-bff-users` `GET /api/users` list projection doesn't carry `activeSessionCount` (only `ClientDetail` does). **Owner: `023-bff-users`** — needs a batch-aggregated backend projection change; the frontend swap (`ClientTable.tsx` + `schemas.ts`) is a same-day follow-up once that field exists. Not touched in this pass.
 2. **AC-01 — authoritative full-stack onboarding-flow proof.** Every constituent step (register → role → path-rule → credential → key) is implemented and integration-tested per-story, but the single contiguous full-stack proof (Testcontainers + two-event paired-audit assertion across services) is out of scope for a frontend-only feature. **Owner: epic sub-issue #38** (plan.md Complexity Tracking C1). Not touched in this pass.
-3. **R8 — `sort` query-param for `GET /api/users`.** Sorting is currently client-side, within-the-loaded-page only, because the BFF list endpoint has no `sort` parameter. **Owner: `023-bff-users`** — needs a backend query-param + contract change; no frontend-side blocker exists today (frontend code already sorts what it has), so there is nothing to do here until the BFF adds the param. Not touched in this pass.
+3. **R8 — `sort` query-param for `GET /api/users`.** **RESOLVED** in wave-3 integration (§12): `sortBy`/`sortDir` on `GET /api/users` → client-admin `ListClientsQuery` → `client_repo.go` OFFSET sort branch.
 
 ### 11.4 SKIP — process only (no code content, not actioned)
 
@@ -321,4 +326,190 @@ Ran the full default review (`code`, `comments`, `tests`, `errors`, `types`, `si
 - Backend tests extended in `users_service_test.go`/`users_handler_test.go` (including the capped-count edge case and an error-propagation case); frontend test extended in `tests/features/users/list.test.tsx` (plus fixture fixes in `delete.test.tsx` for the now-required fields).
 - Verified green: `go build ./... && go test ./internal/dashboard/...` and the `web/dashboard` gate (`lint`, `build`, `test` 175/175, `typecheck:tests` — one pre-existing, unrelated failure in `tests/features/audit/export.test.ts` confirmed present before this change too).
 
-The companion **R8** (`sort` query-param) deferral remains open and out of scope for this pass.
+The companion **R8** (`sort` query-param) deferral was **resolved** in the same wave-3 pass (§12 — server-side sort).
+
+### R8 — server-side sort for `GET /api/users`: RESOLVED
+
+- `internal/admin/domain/sort.go` + `ListClientsQuery.SortBy`/`SortDir`: allow-listed columns (`display_name`, `status`, `created_at`, `updated_at`); invalid values ignored.
+- `internal/admin/postgres/client_repo.go`: non-default sort forces OFFSET branch with dynamic `ORDER BY <column> <dir>, id <dir>`; default `created_at ASC` keyset path unchanged.
+- `internal/dashboard/transport/http/users_handler.go` + `upstream/admin/client.go`: `sortBy`/`sortDir` query params parsed and forwarded.
+- `web/dashboard/src/features/users/`: column headers update SWR key; offset paging when sorted.
+- Tests: `sort_test.go`, `client_repo_test.go` sort cases, `users_handler_test.go`, `list.test.tsx`.
+
+## 13. Wave-3 Post-Validation Fix Pass (adapted `complete-review-validation`, second session)
+
+**Date**: 2026-07-01 | **Worktree**: `agentkeeper--029-wave3-integration` | **Scope**: adapted
+`complete-review-validation` across all three merged features + cross-cutting fixes,
+run against the fully-uncommitted working tree (R8, AC-01/C1, and F5 landed by three
+prior parallel sub-agents; this pass reviewed *that* landed code for regressions and
+closed every remaining code-related open item). No commits, no push, no issue edits —
+all changes below are in the uncommitted working tree per the operator's instruction.
+
+### 13.1 Critical issue found and fixed: N+1 / all-or-nothing failure in §12's FR-001 fix
+
+**Finding** (via `speckit-review-run` sub-agent + direct code reading): §12's `ListClients`
+fan-out fixed the *data* gap (FR-001) but introduced a **fail-closed, unbounded fan-out**:
+`errgroup.WithContext` cancelled every in-flight `CountActiveSessions` call the instant
+any single client's count lookup failed, and `g.Wait()` then failed the **entire page**
+(`TestListClients_ActiveSessionCountErrorPropagates` explicitly asserted this fail-closed
+contract). Since `CountActiveSessions` pages a multi-window session-manager query per
+client, one slow/unhealthy downstream client could take the whole Users list offline —
+worse than the em-dash placeholder it replaced.
+
+**Fix** (`internal/dashboard/service/users_service.go`):
+- Bounded the fan-out with `errgroup.SetLimit(maxListActiveSessionCountConcurrency)` (10)
+  so a full page never bursts more than 10 concurrent requests at session-manager.
+- Changed per-row error handling from fail-closed to graceful degradation: a failing
+  row's count now defaults to `0`/uncapped and is recorded via a new
+  `dashboard_active_session_count_errors_total` OTel counter, instead of aborting the
+  whole page — mirroring how `internal/dashboard/sessions.Service.attachNames` already
+  degrades a failed name-resolution fan-out to a fallback rather than erroring the read.
+- Dropped the `errgroup.WithContext` cancel-on-first-error semantics entirely (row
+  goroutines never return an error now), so one client's failure no longer collaterally
+  cancels *other* in-flight, otherwise-healthy lookups.
+
+**Tests**: renamed/rewrote `TestListClients_ActiveSessionCountErrorPropagates` →
+`TestListClients_ActiveSessionCountErrorDegradesRowInsteadOfFailingPage` (asserts the
+page still returns, degraded row = 0/uncapped) and added
+`TestListClients_ActiveSessionCountErrorIsolatedPerRow` (asserts a sibling row's real
+count is unaffected by another row's failure). Both pass; `go test -race` clean.
+
+**Severity**: was **HIGH** (a single unhealthy client could 5xx the entire Users list).
+
+### 13.2 Issue found and fixed: AC-01's correlation-ID assertion was vacuous
+
+**Finding**: `tests/system/us_bff_users_onboarding_e2e_test.go`'s `assertPairedAuditStep`
+(the test §4/§12 cite as the AC-01 "authoritative proof") gated its correlation-ID
+equality check behind `if downstream.CorrelationID != ""` — but neither client-admin nor
+session-manager ever stamped `CorrelationID` on their audit events, so the condition was
+always false and the assertion never actually ran. The test *claimed* to prove
+operator-intent ↔ downstream audit linkage but didn't.
+
+**Fix, part 1 — real downstream propagation (not a test-only patch)**:
+- `pkg/operator/identity.go`: added `WithCorrelationID`/`CorrelationIDFromContext` (same
+  package that already carries operator identity through request context).
+- `pkg/httpmw/correlation.go` (new): `CorrelationID` middleware — reads `X-Correlation-Id`
+  (dashboard-api already sends this via `identity.InjectDownstream`; see
+  `internal/dashboard/identity/downstream.go`), falling back to `X-Request-Id` (the header
+  `internal/dashboard/sessions.SessionRevokerClient` already forwards for the Sessions-tab
+  revoke flow, predating `X-Correlation-Id` — see specs/027 §13), then generating a fresh
+  UUID if both are absent/invalid. Stores the resolved ID in context, echoes it on the
+  response. Wired into `internal/admin/transport/http/routes.go`,
+  `internal/session/transport/http/routes.go`, **and** `internal/dashboard/transport/http/router.go`
+  (see part 2 below — dashboard-api itself needed it, not just its two downstreams).
+- `internal/admin/service/audit_emitter.go` + `internal/session/service/audit_emitter.go`:
+  `Emit` now stamps `CorrelationID: operator.CorrelationIDFromContext(ctx)` on the outbound
+  `audit.Event` — zero changes needed to the ~19 individual `AuditEvent{}` call sites in
+  `client_service.go`/`session_service.go`/`apikey_service.go`, since ctx already flows
+  end-to-end (the same ctx `auditActorFromContext(ctx)` already relies on).
+
+**Fix, part 2 — a second, deeper bug the first fix exposed**: with part 1 alone, the live
+Testcontainers run (`make test-system`) still failed — `intent.CorrelationID` and
+`downstream.CorrelationID` were both non-empty UUIDs but **different from each other**.
+Root cause: `internal/dashboard/identity.ResolveCorrelationID(ctx)` returns the active OTel
+trace ID *or a fresh `uuid.New()` when no span is present* — and it was called **twice**
+per request (once in `users_service.go` for dashboard-api's own operator-intent audit event,
+once inside `InjectDownstream` for the outbound header), each call independently minting a
+new random UUID when the test environment's tracer has no live span. Fixed by resolving the
+correlation ID **once** per request: added `httpmw.CorrelationID` to dashboard-api's own
+router (`internal/dashboard/transport/http/router.go`) and changed `ResolveCorrelationID` to
+read `operator.CorrelationIDFromContext(ctx)` first (falling back to trace-ID-or-fresh-UUID
+only for callers that bypass the middleware, e.g. existing unit tests with a bare context) —
+so every call site within one request now agrees on the same value regardless of whether
+tracing is configured.
+
+**Fix, part 3 — the test itself**: tightened `assertPairedAuditStep` in
+`us_bff_users_onboarding_e2e_test.go` — removed the `if downstream.CorrelationID != ""` guard,
+now unconditionally asserts `NotEmpty` + equality, so the check can never be silently skipped
+again.
+
+**Tests**: added `pkg/httpmw/correlation_test.go` (generate / propagate `X-Correlation-Id` /
+fall back to `X-Request-Id` / prefer `X-Correlation-Id` over `X-Request-Id` when both present /
+reject oversized) and `TestAuditEmitter_StampsCorrelationIDFromContext` /
+`..._CorrelationIDEmptyWhenNotPropagated` in both `internal/admin/service/audit_emitter_test.go`
+and `internal/session/service/audit_emitter_test.go`. All pass, and both previously-failing
+live Testcontainers tests (`TestUS_BFFUsersOnboardingE2E` here, `TestUS2_BFFSessionRevoke` in
+specs/027) now pass — verified by re-running `make test-system` end-to-end (§13.6).
+
+**Severity**: was **HIGH**, not MEDIUM as first assessed — this wasn't just a vacuous test
+assertion; the *system itself* mints two different, uncorrelated IDs for one operator action
+whenever tracing isn't configured with a live exporter (true of the default/test
+configuration), which would have undermined real incident-investigation correlation in
+production, not only the test's "authoritative proof" claim.
+
+### 13.3 Cross-cutting: Makefile `dashboard-*` alias ambiguity/duplication
+
+**Finding**: `dashboard-build` was a pure duplicate alias of `build-dashboard-api` (zero
+callers anywhere in the repo), and `dashboard-lint`/`dashboard-test` were unreferenced,
+ambiguously-named scoped subsets — easily confused with `ui-lint`/`ui-test`, which target
+the **frontend** `web/dashboard`, whereas `dashboard-lint`/`dashboard-test` actually target
+the **Go** `internal/dashboard/...` package.
+
+**Fix**: removed `dashboard-build` (redundant); renamed `dashboard-lint` →
+`lint-dashboard-api` and `dashboard-test` → `test-dashboard-api`, matching the existing
+`build-dashboard-api` naming convention, with a comment clarifying scope and that they are
+non-gating convenience subsets. Verified via `make -n lint-dashboard-api test-dashboard-api
+build-dashboard-api` and confirmed zero references to the old names anywhere in the repo
+(docs, CI, scripts) before renaming.
+
+### 13.4 Frontend: exported page-size constant + offset-pagination test gap
+
+**Finding**: `CLIENT_LIST_PAGE_SIZE` (`web/dashboard/src/features/users/api.ts`) was
+module-private while `UsersListRoute.tsx` independently hardcoded the same value (`50`) for
+its offset-stack increment — a silent-drift risk if the page size ever changes. Separately,
+`list.test.tsx`'s only sort/offset-mode coverage exercised the *first* page; there was no
+test walking Next/Previous through the offset stack once sorted, nor a test confirming a
+filter change resets the offset stack back to page one (mirroring the existing cursor-stack
+reset test, which only covered the unsorted/cursor path).
+
+**Fix**: exported `CLIENT_LIST_PAGE_SIZE` from `api.ts`; `UsersListRoute.tsx` now imports
+and uses it instead of the literal `50`. Added two tests to `list.test.tsx`: "walks the
+offset stack with Next and Previous pagination once a column sort is applied" and "resets
+the offset stack back to page one when filters change while sorted."
+
+### 13.5 Validation gate (this pass, fresh run — all green)
+
+```
+make lint                                    → golangci-lint run ./...        0 issues
+make build                                   → all 6 service binaries built    exit 0
+make test-unit                               → 42 packages ok, 0 FAIL          exit 0
+make test-system                             → see §13.6 below
+cd web/dashboard && npm run lint              → eslint .                       exit 0
+cd web/dashboard && npm run typecheck:tests   → tsc -p tsconfig.test.json       exit 0
+cd web/dashboard && npm test                  → 35 files, 177 tests, 0 failed   exit 0
+cd web/dashboard && npm run build             → tsc -b && vite build           exit 0
+```
+
+### 13.6 `make test-system` (Testcontainers, run once near the end) — PASS
+
+Ran once, after every fix in §13.1–13.4 (and after the deeper correlation-ID root-cause fix
+in §13.2 part 2). Full run against real PostgreSQL + client-auditor Testcontainers:
+
+```
+make test-system   → exit code 0
+1418 "--- PASS" lines, 0 "--- FAIL" lines, 0 panics
+TestUS2_BFFSessionRevoke                    --- PASS (3.66s)
+TestUS2_BFFSessionRevoke_DownstreamFailure  --- PASS (3.97s)
+TestUS_BFFUsersOnboardingE2E                --- PASS (4.37s)   ← AC-01/C1 authoritative proof,
+                                                                   now with a real (non-vacuous)
+                                                                   correlation-ID assertion
+```
+
+Both tests that were failing mid-pass (§13.2) due to the correlation-ID bugs now pass
+cleanly, and no other system test regressed.
+
+### 13.7 Deliberately left open (pure process, not code)
+
+1. **FR-001 upstream framing**: the `023-bff-users` "owner" framing in §11.3/§12 is now
+   stale prose (the fan-out lives in `internal/dashboard/service/users_service.go`, already
+   fixed in §13.1) — no action needed, noted for the reader.
+2. **Epic sub-issue #38 process closure** (§1/§4/§9/§10, carried from prior passes): closing
+   the GitHub issue itself is explicitly out of scope for this pass per the operator's
+   instruction ("Do NOT edit/close any GitHub issue"). The code scope #38 tracked (the
+   authoritative onboarding e2e test) is not just present but now *correctly* asserts what
+   it claims (§13.2).
+3. No other code, test, or doc follow-up remains open from this pass.
+
+**No commits, no `git push`, no GitHub issue edits were made during this pass** — every
+fix above is in the uncommitted working tree, consistent with every prior pass on this
+integration branch.

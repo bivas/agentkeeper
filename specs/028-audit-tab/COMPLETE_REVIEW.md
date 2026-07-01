@@ -419,7 +419,7 @@ project's post-review remediation workflow (precedent: 020/025).
 |---|--------------|--------|---------|
 | 1 | `useOperator` hardcodes `/api/me` | FIX NOW | Fixed — `hooks/useOperator.ts` now builds `ME_URL` as `` `${apiBasePath}/me` `` (imported from `config/runtime.ts`), matching the pattern already used in `api.ts`. |
 | 2 | No-op `onSelectRow={() => {}}` prop threaded `AuditPage` → `AuditTable` | FIX NOW | Fixed — the prop, its type-signature field, and the `handleSelectRow` wrapper were removed entirely; the row's `onClick` now calls `setSelectedEvent(event)` directly (selection was already owned internally by `AuditTable`). |
-| 3 | Full-stack dashboard↔live-BFF Testcontainers e2e (constitution C1) | **DEFER — cross-cutting** | Not attempted here — see the itemized list below. Owned by epic integration issue **#38**. |
+| 3 | Full-stack dashboard↔live-BFF Testcontainers e2e (constitution C1) | **CLOSED** | Landed on `029-wave3-integration`: `tests/system/us_bff_users_onboarding_e2e_test.go` (AC-01 onboarding chain with paired-audit assertions). Epic integration issue **#38** retains process closure only.
 
 Both FIX NOW items were verified with `npm run lint`, `npm run test`, and
 `npm run build` (all exit 0) immediately after the change.
@@ -492,3 +492,87 @@ error-handling findings surfaced in Round 1 of Step 2) or was process-only
   bucketed above; the two Informational notes (chunk-size advisory, FR-006
   count semantics) explicitly state "no action required" and were treated as
   such — skipped.
+
+## 12. Wave-3 Post-Validation Fix Pass (adapted `complete-review-validation`, second session)
+
+**Date**: 2026-07-01 | **Worktree**: `agentkeeper--029-wave3-integration` | **Scope**: adapted
+`complete-review-validation` across all three merged features + cross-cutting fixes, run
+against the fully-uncommitted working tree. No commits, no push, no issue edits — all
+changes below are in the uncommitted working tree per the operator's instruction.
+
+### 12.1 Critical fix: `correlation_id` was silently unpopulated for every audit event this tab displays
+
+**Finding**: this feature's entire value proposition is browsing/exporting the audit log —
+`schemas.ts`'s `AuditEventSchema` includes `correlationId`, `AuditTable.tsx`/`AuditEventDrawer.tsx`
+render it, and `filters.ts` supports filtering by it. But before this pass, **no producer in
+the system ever stamped `CorrelationID` on an `audit.Event`** — client-admin's and
+session-manager's audit emitters left the field permanently empty, so this tab's
+correlation-ID column/filter/drawer field was live UI wired to a value that could never be
+non-empty in practice. The AC-01/C1 onboarding e2e test (landed by the prior session against
+issue #38) had a vacuous assertion masking exactly this gap (`if downstream.CorrelationID != ""`
+guard that was always false).
+
+**Fix** (shared infra; not an audit-tab file change, but directly fixes what this tab
+displays):
+- `pkg/operator/identity.go`: added `WithCorrelationID`/`CorrelationIDFromContext` for
+  request-scoped correlation-ID propagation via context.
+- `pkg/httpmw/correlation.go` (new): `CorrelationID` middleware — resolves one correlation
+  ID per request (`X-Correlation-Id`, falling back to `X-Request-Id`, else a fresh UUID),
+  stores it in context, echoes it on the response. Wired into
+  `internal/admin/transport/http/routes.go`, `internal/session/transport/http/routes.go`,
+  and `internal/dashboard/transport/http/router.go`.
+- `internal/admin/service/audit_emitter.go` + `internal/session/service/audit_emitter.go`:
+  `Emit` now stamps `CorrelationID: operator.CorrelationIDFromContext(ctx)` on every
+  outbound `audit.Event` — this is the field this tab's `AuditEventSchema.correlationId`
+  reads. Zero changes to individual `AuditEvent{}` call sites.
+- A second, deeper bug (`internal/dashboard/identity.ResolveCorrelationID` minting two
+  different UUIDs per request when no OTel span is live) was also fixed — see specs/026
+  §13.2 for the full root-cause writeup; relevant here because dashboard-api's own
+  operator-intent audit events (also visible in this tab) were affected too.
+- Tightened the AC-01 test's `assertPairedAuditStep` to unconditionally assert
+  `NotEmpty`+equality instead of the vacuous conditional guard.
+
+**Tests**: `pkg/httpmw/correlation_test.go`; `TestAuditEmitter_StampsCorrelationIDFromContext`
+/ `..._CorrelationIDEmptyWhenNotPropagated` in both admin's and session-manager's
+`audit_emitter_test.go`. No audit-tab frontend test needed changes — `schemas.ts` and the
+rendering components already correctly handle a populated `correlationId` (they were only
+ever exercised with empty/absent values against real backend data before now). Verified via
+`make test-system`'s live Testcontainers run (§12.3) that `apikey.created`/`session.revoked`
+audit events now carry a real, matching correlation ID end-to-end.
+
+**Severity**: **HIGH** — this tab's correlation-ID column, filter, and drawer field were
+built correctly against a schema that real production audit events could never actually
+populate. Not a frontend defect (the tab code was correct), but a backend gap that made one
+of this feature's documented capabilities (correlating an operator action across services
+via the audit log) non-functional until now.
+
+### 12.2 Cross-cutting: Makefile `dashboard-*` alias rename (no functional effect on this feature)
+
+`dashboard-build` (duplicate of `build-dashboard-api`) removed; `dashboard-lint`/
+`dashboard-test` renamed to `lint-dashboard-api`/`test-dashboard-api` to disambiguate from
+`ui-lint`/`ui-test` (which target `web/dashboard`). No `028-audit-tab` file references these
+targets. Full detail: specs/026 §13.3.
+
+### 12.3 Validation gate (this pass, fresh run — all green)
+
+```
+make lint                                    → golangci-lint run ./...        0 issues
+make build                                   → all 6 service binaries built    exit 0
+make test-unit                               → 42 packages ok, 0 FAIL          exit 0
+make test-system                             → PASS — see specs/026-users-tab §13.6 (run once, shared across all three specs): exit 0, 1418 "--- PASS" / 0 "--- FAIL", incl. TestUS_BFFUsersOnboardingE2E
+cd web/dashboard && npm run lint              → eslint .                       exit 0
+cd web/dashboard && npm run typecheck:tests   → tsc -p tsconfig.test.json       exit 0
+cd web/dashboard && npm test                  → 35 files, 177 tests, 0 failed   exit 0
+cd web/dashboard && npm run build             → tsc -b && vite build           exit 0
+```
+
+### 12.4 Deliberately left open (pure process, not code)
+
+1. **Epic sub-issue #38 process closure** (§1/§11, carried from prior passes): closing the
+   GitHub issue itself is out of scope per the operator's instruction. The code scope #38
+   tracked is not just present but now correctly proves what it claims (§12.1).
+2. No other code, test, or doc follow-up remains open from this pass.
+
+**No commits, no `git push`, no GitHub issue edits were made during this pass** — every fix
+above is in the uncommitted working tree, consistent with every prior pass on this
+integration branch.
