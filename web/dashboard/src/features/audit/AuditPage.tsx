@@ -13,7 +13,7 @@ import { AuditFilterSchema } from './schemas';
 
 export default function AuditPage() {
   const [filters, setFilters] = useFilterState(AuditFilterSchema, auditFilterDefaults);
-  const { operatorScope } = useOperator();
+  const { operatorScope, error: operatorError } = useOperator();
   const rangeResult = validateRange(filters);
   const rangeError = 'error' in rangeResult ? rangeResult.error : undefined;
 
@@ -24,6 +24,12 @@ export default function AuditPage() {
   return (
     <Stack gap="md">
       <Title order={2}>Audit</Title>
+      {operatorError ? (
+        <Alert color="yellow" title="Couldn't verify your identity">
+          Saved views may not be scoped correctly and could be shared with other unidentified
+          operators until this is resolved: {operatorError.message}
+        </Alert>
+      ) : null}
       <AuditFilters
         filters={filters}
         onChange={(next) => {
@@ -67,7 +73,6 @@ export default function AuditPage() {
           error={error}
           hasMore={hasMore}
           onLoadMore={loadMore}
-          onSelectRow={() => {}}
           onGroupByCorrelation={(correlationId) => {
             setFilters({ ...filters, correlation_id: correlationId });
           }}

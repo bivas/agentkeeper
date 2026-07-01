@@ -14,6 +14,7 @@ import {
   getFetchUrl,
   installAuditFetchStub,
   jsonResponse,
+  ME_URL,
 } from './testUtils';
 
 function makeEvent(overrides: Partial<AuditEvent> & { id: string }): AuditEvent {
@@ -219,5 +220,25 @@ describe('Audit events table', () => {
       expect(screen.getByText('recovered.action')).toBeInTheDocument();
     });
     expect(vi.mocked(fetch).mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('surfaces a warning banner when the operator identity lookup fails, without blocking the table', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = new URL(getFetchUrl(input), 'http://localhost');
+      if (url.pathname === ME_URL) {
+        return jsonResponse({ error: 'unauthorized' }, 401);
+      }
+      if (url.pathname === EVENTS_URL) {
+        return jsonResponse({ items: [], next_cursor: '', elapsed_ms: 3 });
+      }
+      return jsonResponse({ error: 'not found' }, 404);
+    });
+
+    renderAuditPage();
+
+    await waitFor(() => {
+      expect(screen.getByText(/couldn.t verify your identity/i)).toBeInTheDocument();
+    });
+    expect(screen.getByText(/no events found/i)).toBeInTheDocument();
   });
 });

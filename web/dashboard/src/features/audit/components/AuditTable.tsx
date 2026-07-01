@@ -93,7 +93,6 @@ export function AuditTable({
   error,
   hasMore,
   onLoadMore,
-  onSelectRow,
   onGroupByCorrelation,
   livePrependedItems = [],
   liveTailError,
@@ -105,7 +104,6 @@ export function AuditTable({
   error?: Error;
   hasMore: boolean;
   onLoadMore(): void;
-  onSelectRow(event: AuditEvent): void;
   onGroupByCorrelation?(correlationId: string): void;
   livePrependedItems?: AuditEvent[];
   liveTailError?: Error;
@@ -114,11 +112,6 @@ export function AuditTable({
 }) {
   const [selectedEvent, setSelectedEvent] = useState<AuditEvent | null>(null);
   const displayedItems = [...livePrependedItems, ...items];
-
-  const handleSelectRow = (event: AuditEvent) => {
-    setSelectedEvent(event);
-    onSelectRow(event);
-  };
 
   const handleGroupByCorrelation = (correlationId: string) => {
     setSelectedEvent(null);
@@ -166,7 +159,7 @@ export function AuditTable({
             return (
               <Table.Tr
                 key={event.id}
-                onClick={() => handleSelectRow(event)}
+                onClick={() => setSelectedEvent(event)}
                 style={{ cursor: 'pointer' }}
                 aria-label={`${event.action} ${event.actor.name}`}
               >

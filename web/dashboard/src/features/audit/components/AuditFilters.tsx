@@ -1,4 +1,5 @@
 import { Select, SimpleGrid, TextInput } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
 import { type ComponentType, useEffect, useState } from 'react';
 
 import type { AuditFilter, RangePreset } from '../schemas';
@@ -36,15 +37,29 @@ function CustomRangePickers({
     value: Date | null;
     onChange(value: string | null): void;
   }> | null>(null);
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
     let active = true;
 
-    void import('@mantine/dates').then((module) => {
-      if (active) {
-        setDateTimePicker(() => module.DateTimePicker);
-      }
-    });
+    import('@mantine/dates')
+      .then((module) => {
+        if (active) {
+          setDateTimePicker(() => module.DateTimePicker);
+        }
+      })
+      .catch((error: unknown) => {
+        if (!active) {
+          return;
+        }
+        console.error('Failed to load the custom date range picker', error);
+        setLoadError(true);
+        notifications.show({
+          title: 'Custom range unavailable',
+          message: 'Failed to load the date picker. Try refreshing the page.',
+          color: 'red',
+        });
+      });
 
     return () => {
       active = false;
@@ -56,10 +71,11 @@ function CustomRangePickers({
   };
 
   if (!DateTimePicker) {
+    const fallbackError = loadError ? 'Date picker failed to load' : undefined;
     return (
       <>
-        <TextInput label="Start" value={filters.start} readOnly />
-        <TextInput label="End" value={filters.end} readOnly />
+        <TextInput label="Start" value={filters.start} readOnly error={fallbackError} />
+        <TextInput label="End" value={filters.end} readOnly error={fallbackError} />
       </>
     );
   }
