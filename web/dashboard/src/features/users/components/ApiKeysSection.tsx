@@ -59,7 +59,7 @@ export function ApiKeysSection({ clientId, apiKeys, revalidate }: ApiKeysSection
 
     const keyId = revokeTarget.id;
 
-    await runMutation({
+    const outcome = await runMutation({
       action: 'revoke API key',
       run: () => revokeApiKey(clientId, keyId),
       revalidate,
@@ -68,6 +68,11 @@ export function ApiKeysSection({ clientId, apiKeys, revalidate }: ApiKeysSection
         setRevokeTarget(null);
       },
     });
+
+    if (!outcome.ok) {
+      setRevokeTarget(null);
+      await revalidate();
+    }
   };
 
   return (
