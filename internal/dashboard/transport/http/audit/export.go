@@ -54,6 +54,14 @@ func (h *ExportHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusOK)
 
+	// Commit the response headers immediately in chunked mode before writing any
+	// body bytes. Without this flush, Go's net/http server can observe the entire
+	// small body during finishRequest and retrospectively set Content-Length,
+	// violating the streaming contract (FR-005 / SC-003).
+	if flusher, ok := w.(http.Flusher); ok {
+		flusher.Flush()
+	}
+
 	if err := streamCopy(w, body); err != nil {
 		h.obs.LogExportProxyReadError(zap.Error(err))
 		h.obs.RecordExport(ctx, OutcomeError)

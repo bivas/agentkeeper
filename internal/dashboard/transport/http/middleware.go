@@ -162,6 +162,21 @@ func (sr *statusRecorder) WriteHeader(code int) {
 	sr.ResponseWriter.WriteHeader(code)
 }
 
+// Flush delegates to the underlying ResponseWriter when it implements http.Flusher.
+// Without this delegation, streaming handlers that rely on chunked transfer encoding
+// (e.g. the audit export proxy) cannot flush headers before writing body bytes, causing
+// Go's net/http server to set Content-Length on small responses instead of using chunked TE.
+func (sr *statusRecorder) Flush() {
+	if f, ok := sr.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Unwrap returns the underlying ResponseWriter for use with http.ResponseController.
+func (sr *statusRecorder) Unwrap() http.ResponseWriter {
+	return sr.ResponseWriter
+}
+
 type bodyCaptureRecorder struct {
 	statusRecorder
 	body   []byte

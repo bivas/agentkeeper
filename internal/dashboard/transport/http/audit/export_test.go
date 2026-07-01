@@ -158,6 +158,33 @@ func TestExportHandler_AuditorUnreachable_502UpstreamUnavailable(t *testing.T) {
 	assert.Equal(t, int64(1), exportCounter(t, reader, httpaudit.OutcomeUpstreamError))
 }
 
+// TestExportHandler_SmallBody_NoContentLength guards against the regression where a
+// single-event (~400 byte) export response caused Go's net/http server to emit a
+// Content-Length header instead of using chunked transfer encoding. It uses a real
+// httptest.Server + http.Client so that the actual HTTP framing is observable.
+func TestExportHandler_SmallBody_NoContentLength(t *testing.T) {
+	const body = `{"id":"1","action":"secret.read","actor_id":"u1","actor_type":"user","actor_name":"alice","target_id":"t1","target_type":"secret","target_name":"s","result_status":"ok","source_service":"broker"}` + "\n"
+	backend := &fakeBackend{
+		exportFn: func(_ context.Context, _ string) (int, http.Header, io.ReadCloser, error) {
+			hdr := exportHeaders("application/x-ndjson", `attachment; filename="audit-export.jsonl"`)
+			return http.StatusOK, hdr, io.NopCloser(strings.NewReader(body)), nil
+		},
+	}
+	handler, _, _ := newExportHandler(t, backend, nil)
+
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/?format=jsonl&start=2026-06-01T00:00:00Z&end=2026-06-02T00:00:00Z")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = resp.Body.Close() })
+
+	assert.Empty(t, resp.Header.Get("Content-Length"), "small export body must not include Content-Length header (chunked streaming required)")
+	gotBody, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.Equal(t, body, string(gotBody))
+}
+
 func TestExportHandler_EmptyResult_HeaderOnlyCSV(t *testing.T) {
 	const body = "id,timestamp,action,actor_id,actor_type,actor_name,target_id,target_type,target_name,result_status,source_service,source_instance,correlation_id\n"
 	backend := &fakeBackend{
