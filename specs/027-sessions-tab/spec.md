@@ -1,6 +1,6 @@
 # Feature Specification: Operator Dashboard — Sessions Tab (Grouped Live Session Observability)
 
-**Feature Branch**: `026-sessions-tab`
+**Feature Branch**: `027-sessions-tab`
 
 **Created**: 2026-07-01
 
