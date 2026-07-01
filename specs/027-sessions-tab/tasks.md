@@ -165,12 +165,12 @@ Research R2's mitigation, so the feature stays buildable/testable now.
 
 ### Tests for User Story 5 ⚠️ (write first, MUST fail)
 
-- [ ] T035 [P] [US5] Write `web/dashboard/tests/features/sessions/refreshPreference.test.ts`: assert the default cadence is 15000ms on first load; selecting 5s/30s/60s/Manual changes the `refreshInterval` passed to `useSessionGroups`/`useClientSessions` (Manual → `0`, disabling polling and requiring the explicit Refresh button); assert the chosen interval is read back from `ak-sess-refresh` after a simulated reload (spec US5-AS1/AS2/AS3; SC-005).
+- [X] T035 [P] [US5] Write `web/dashboard/tests/features/sessions/refreshPreference.test.ts`: assert the default cadence is 15000ms on first load; selecting 5s/30s/60s/Manual changes the `refreshInterval` passed to `useSessionGroups`/`useClientSessions` (Manual → `0`, disabling polling and requiring the explicit Refresh button); assert the chosen interval is read back from `ak-sess-refresh` after a simulated reload (spec US5-AS1/AS2/AS3; SC-005).
 
 ### Implementation for User Story 5
 
-- [ ] T036 [US5] Add a refresh-interval `Select` (`5s/15s/30s/60s/Manual`) + an explicit "Refresh" button to `SessionsToolbar.tsx` (T032), reading/writing via `refreshPreference.ts` (T009) and passing the resolved value as the `refreshInterval` option to `useSessionGroups` (T011) and any open `useClientSessions` (T019); the Refresh button calls SWR `mutate()` directly.
-- [ ] T037 [US5] Make `refreshPreference.test.ts` (T035) pass.
+- [X] T036 [US5] Add a refresh-interval `Select` (`5s/15s/30s/60s/Manual`) + an explicit "Refresh" button to `SessionsToolbar.tsx` (T032), reading/writing via `refreshPreference.ts` (T009) and passing the resolved value as the `refreshInterval` option to `useSessionGroups` (T011) and any open `useClientSessions` (T019); the Refresh button calls SWR `mutate()` directly.
+- [X] T037 [US5] Make `refreshPreference.test.ts` (T035) pass.
 
 ---
 

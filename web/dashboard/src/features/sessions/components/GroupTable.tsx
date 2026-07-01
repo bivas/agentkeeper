@@ -10,10 +10,11 @@ import { LoadingState } from './states/LoadingState';
 
 type GroupTableProps = {
   filters: FilterState;
+  refreshIntervalMs: number;
 };
 
-export function GroupTable({ filters }: GroupTableProps) {
-  const { data, error, isLoading, mutate } = useSessionGroups(filters);
+export function GroupTable({ filters, refreshIntervalMs }: GroupTableProps) {
+  const { data, error, isLoading, mutate } = useSessionGroups(filters, refreshIntervalMs);
   const [expandedClientIds, setExpandedClientIds] = useState<Set<string>>(() => new Set());
 
   const toggleExpand = useCallback((clientId: string) => {
@@ -59,6 +60,7 @@ export function GroupTable({ filters }: GroupTableProps) {
             key={group.clientId}
             group={group}
             filters={filters}
+            refreshIntervalMs={refreshIntervalMs}
             isExpanded={expandedClientIds.has(group.clientId)}
             onToggleExpand={() => toggleExpand(group.clientId)}
           />

@@ -1,6 +1,5 @@
 import { useValidatedSWR } from '../../../lib/api/useValidatedSWR';
 import type { FilterState } from '../filters';
-import { getRefreshIntervalMs } from '../lib/refreshPreference';
 import { clientSessionsKey } from './keys';
 import { ClientSessionsPageSchema } from './schemas';
 
@@ -9,10 +8,14 @@ import { ClientSessionsPageSchema } from './schemas';
  * The assumed `group=false` URL lives only in `clientSessionsKey` so a future
  * BFF route change touches `keys.ts` and this hook's key builder — not callers.
  */
-export function useClientSessions(clientId: string, filters: FilterState) {
+export function useClientSessions(
+  clientId: string,
+  filters: FilterState,
+  refreshInterval: number,
+) {
   return useValidatedSWR(
     clientSessionsKey(clientId, filters),
     ClientSessionsPageSchema,
-    { refreshInterval: getRefreshIntervalMs() },
+    { refreshInterval },
   );
 }

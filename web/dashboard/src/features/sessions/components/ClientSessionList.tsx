@@ -10,10 +10,19 @@ import { LoadingState } from './states/LoadingState';
 type ClientSessionListProps = {
   clientId: string;
   filters: FilterState;
+  refreshIntervalMs: number;
 };
 
-export function ClientSessionList({ clientId, filters }: ClientSessionListProps) {
-  const { data, error, isLoading, mutate } = useClientSessions(clientId, filters);
+export function ClientSessionList({
+  clientId,
+  filters,
+  refreshIntervalMs,
+}: ClientSessionListProps) {
+  const { data, error, isLoading, mutate } = useClientSessions(
+    clientId,
+    filters,
+    refreshIntervalMs,
+  );
 
   if (isLoading) {
     return (

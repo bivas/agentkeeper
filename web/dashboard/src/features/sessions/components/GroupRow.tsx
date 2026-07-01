@@ -11,6 +11,7 @@ import { RevokeAllModal } from './RevokeAllModal';
 type GroupRowProps = {
   group: ClientSessionGroup;
   filters: FilterState;
+  refreshIntervalMs: number;
   isExpanded: boolean;
   onToggleExpand: () => void;
 };
@@ -26,7 +27,13 @@ function TimestampCell({ iso }: { iso: string }) {
   );
 }
 
-export function GroupRow({ group, filters, isExpanded, onToggleExpand }: GroupRowProps) {
+export function GroupRow({
+  group,
+  filters,
+  refreshIntervalMs,
+  isExpanded,
+  onToggleExpand,
+}: GroupRowProps) {
   const [revokeAllOpen, setRevokeAllOpen] = useState(false);
   const showRotation = group.sessionCount > 1;
   const expandLabel = isExpanded ? `Collapse ${group.clientName}` : `Expand ${group.clientName}`;
@@ -82,7 +89,13 @@ export function GroupRow({ group, filters, isExpanded, onToggleExpand }: GroupRo
           </Button>
         </Table.Td>
       </Table.Tr>
-      {isExpanded ? <ClientSessionList clientId={group.clientId} filters={filters} /> : null}
+      {isExpanded ? (
+        <ClientSessionList
+          clientId={group.clientId}
+          filters={filters}
+          refreshIntervalMs={refreshIntervalMs}
+        />
+      ) : null}
       <RevokeAllModal
         opened={revokeAllOpen}
         onClose={() => setRevokeAllOpen(false)}
