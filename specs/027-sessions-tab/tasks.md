@@ -66,16 +66,16 @@ Research R2's mitigation, so the feature stays buildable/testable now.
 
 ### Tests for User Story 1 ⚠️ (write first, MUST fail)
 
-- [ ] T010 [P] [US1] Write `web/dashboard/tests/features/sessions/groupTable.test.tsx`: stub `fetch` for `GET /api/sessions` with a multi-client `GroupedSessionsPage` payload; assert one row per client showing `clientName`+`clientId`, `sessionCount`, `earliestCreatedAt`, `latestExpiresAt`, `latestActivityAt`; assert `latestRotationAt` renders only when `sessionCount > 1`; assert an empty `groups: []` response renders an explicit "No active sessions" empty state, not an error or blank table (spec US1-AS1/AS2/AS3; SC-001, SC-002).
+- [X] T010 [P] [US1] Write `web/dashboard/tests/features/sessions/groupTable.test.tsx`: stub `fetch` for `GET /api/sessions` with a multi-client `GroupedSessionsPage` payload; assert one row per client showing `clientName`+`clientId`, `sessionCount`, `earliestCreatedAt`, `latestExpiresAt`, `latestActivityAt`; assert `latestRotationAt` renders only when `sessionCount > 1`; assert an empty `groups: []` response renders an explicit "No active sessions" empty state, not an error or blank table (spec US1-AS1/AS2/AS3; SC-001, SC-002).
 
 ### Implementation for User Story 1
 
-- [ ] T011 [US1] Create `web/dashboard/src/features/sessions/api/useSessionGroups.ts` — `useSessionGroups(filters)` wrapping the scaffold's `useValidatedSWR(groupedSessionsKey(filters), GroupedSessionsPageSchema, { refreshInterval })` (depends on T003, T005).
-- [ ] T012 [US1] Create `web/dashboard/src/features/sessions/components/states/LoadingState.tsx`, `EmptyState.tsx`, `ErrorState.tsx` — shared `Skeleton` / explicit empty-copy / `Alert` + Retry (`mutate()`) components reused by US1, US2, and US6 (FR-020).
-- [ ] T013 [US1] Create `web/dashboard/src/features/sessions/components/GroupRow.tsx` — renders the six group aggregates (FR-001, FR-002), `latestRotationAt` shown only when `sessionCount > 1` (FR-003).
-- [ ] T014 [US1] Create `web/dashboard/src/features/sessions/components/GroupTable.tsx` — renders a `GroupRow` per item from `useSessionGroups` (T011), delegating to `LoadingState`/`EmptyState`/`ErrorState` (T012) for the three non-happy-path states.
-- [ ] T015 [US1] Create `web/dashboard/src/features/sessions/SessionsTab.tsx` calling the scaffold's `useFilterState(FilterStateSchema, defaults)` (T004) and passing the resulting `filters` into `GroupTable` (T014) — which forwards `filters` to `useSessionGroups(filters)` (T011) — as the tab's single source of filter state; mount `GroupTable` with that wiring; replace the placeholder body of `web/dashboard/src/routes/SessionsRoute.tsx` (EXISTING) with `<SessionsTab />`.
-- [ ] T016 [US1] Make `groupTable.test.tsx` (T010) pass; confirm `npm run lint && npm run test && npm run build` exit 0 for the US1 slice.
+- [X] T011 [US1] Create `web/dashboard/src/features/sessions/api/useSessionGroups.ts` — `useSessionGroups(filters)` wrapping the scaffold's `useValidatedSWR(groupedSessionsKey(filters), GroupedSessionsPageSchema, { refreshInterval })` (depends on T003, T005).
+- [X] T012 [US1] Create `web/dashboard/src/features/sessions/components/states/LoadingState.tsx`, `EmptyState.tsx`, `ErrorState.tsx` — shared `Skeleton` / explicit empty-copy / `Alert` + Retry (`mutate()`) components reused by US1, US2, and US6 (FR-020).
+- [X] T013 [US1] Create `web/dashboard/src/features/sessions/components/GroupRow.tsx` — renders the six group aggregates (FR-001, FR-002), `latestRotationAt` shown only when `sessionCount > 1` (FR-003).
+- [X] T014 [US1] Create `web/dashboard/src/features/sessions/components/GroupTable.tsx` — renders a `GroupRow` per item from `useSessionGroups` (T011), delegating to `LoadingState`/`EmptyState`/`ErrorState` (T012) for the three non-happy-path states.
+- [X] T015 [US1] Create `web/dashboard/src/features/sessions/SessionsTab.tsx` calling the scaffold's `useFilterState(FilterStateSchema, defaults)` (T004) and passing the resulting `filters` into `GroupTable` (T014) — which forwards `filters` to `useSessionGroups(filters)` (T011) — as the tab's single source of filter state; mount `GroupTable` with that wiring; replace the placeholder body of `web/dashboard/src/routes/SessionsRoute.tsx` (EXISTING) with `<SessionsTab />`.
+- [X] T016 [US1] Make `groupTable.test.tsx` (T010) pass; confirm `npm run lint && npm run test && npm run build` exit 0 for the US1 slice.
 
 **Checkpoint**: US1 fully functional and independently testable — this is the MVP.
 

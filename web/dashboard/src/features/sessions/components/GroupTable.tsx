@@ -1,0 +1,48 @@
+import { Table } from '@mantine/core';
+
+import type { FilterState } from '../filters';
+import { useSessionGroups } from '../api/useSessionGroups';
+import { GroupRow } from './GroupRow';
+import { EmptyState } from './states/EmptyState';
+import { ErrorState } from './states/ErrorState';
+import { LoadingState } from './states/LoadingState';
+
+type GroupTableProps = {
+  filters: FilterState;
+};
+
+export function GroupTable({ filters }: GroupTableProps) {
+  const { data, error, isLoading, mutate } = useSessionGroups(filters);
+
+  if (isLoading) {
+    return <LoadingState />;
+  }
+
+  if (error) {
+    return <ErrorState onRetry={() => void mutate()} />;
+  }
+
+  if (!data || data.groups.length === 0) {
+    return <EmptyState />;
+  }
+
+  return (
+    <Table striped highlightOnHover>
+      <Table.Thead>
+        <Table.Tr>
+          <Table.Th>Client</Table.Th>
+          <Table.Th>Sessions</Table.Th>
+          <Table.Th>Earliest Created</Table.Th>
+          <Table.Th>Latest Expires</Table.Th>
+          <Table.Th>Latest Activity</Table.Th>
+          <Table.Th>Latest Rotation</Table.Th>
+        </Table.Tr>
+      </Table.Thead>
+      <Table.Tbody>
+        {data.groups.map((group) => (
+          <GroupRow key={group.clientId} group={group} />
+        ))}
+      </Table.Tbody>
+    </Table>
+  );
+}
