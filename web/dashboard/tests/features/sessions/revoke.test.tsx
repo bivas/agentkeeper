@@ -66,13 +66,23 @@ function jsonResponse(body: unknown, status = 200): Response {
   } as Response;
 }
 
-function isGroupedSessionsRequest(url: string): boolean {
-  const parsed = new URL(url, 'http://localhost');
+function toFetchUrl(input: RequestInfo | URL): string {
+  if (typeof input === 'string') {
+    return input;
+  }
+  if (input instanceof URL) {
+    return input.href;
+  }
+  return input.url;
+}
+
+function isGroupedSessionsRequest(input: RequestInfo | URL): boolean {
+  const parsed = new URL(toFetchUrl(input), 'http://localhost');
   return parsed.pathname.endsWith('/api/sessions') && parsed.searchParams.get('group') !== 'false';
 }
 
-function isFlatSessionsRequest(url: string): boolean {
-  const parsed = new URL(url, 'http://localhost');
+function isFlatSessionsRequest(input: RequestInfo | URL): boolean {
+  const parsed = new URL(toFetchUrl(input), 'http://localhost');
   return (
     parsed.pathname.endsWith('/api/sessions') &&
     parsed.searchParams.get('group') === 'false' &&
@@ -80,13 +90,13 @@ function isFlatSessionsRequest(url: string): boolean {
   );
 }
 
-function isRevokeSessionRequest(url: string, init?: RequestInit): boolean {
-  const parsed = new URL(url, 'http://localhost');
+function isRevokeSessionRequest(input: RequestInfo | URL, init?: RequestInit): boolean {
+  const parsed = new URL(toFetchUrl(input), 'http://localhost');
   return parsed.pathname === `/api/sessions/${SESSION_ID}` && init?.method === 'DELETE';
 }
 
-function isRevokeAllRequest(url: string, init?: RequestInit): boolean {
-  const parsed = new URL(url, 'http://localhost');
+function isRevokeAllRequest(input: RequestInfo | URL, init?: RequestInit): boolean {
+  const parsed = new URL(toFetchUrl(input), 'http://localhost');
   return (
     parsed.pathname === `/api/users/${CLIENT_ID}/sessions/revoke-all` && init?.method === 'POST'
   );
@@ -112,7 +122,7 @@ function createWrapper(initialEntry = '/sessions', isolatedCache = true) {
 }
 
 function renderGroupTable(isolatedCache = true) {
-  return render(<GroupTable filters={defaults} />, {
+  return render(<GroupTable filters={defaults} refreshIntervalMs={0} />, {
     wrapper: createWrapper('/sessions', isolatedCache),
   });
 }

@@ -13,6 +13,7 @@ import type {
   GroupedSessionsPage,
 } from '../../../src/features/sessions/api/schemas';
 import { SessionsTab } from '../../../src/features/sessions/SessionsTab';
+import * as refreshPreference from '../../../src/features/sessions/lib/refreshPreference';
 import {
   expiryCountdown,
   formatAbsolute,
@@ -216,5 +217,51 @@ describe('Session drawer (US6)', () => {
         `/audit?target_id=${SESSION_WITH_PREFIX.sessionId}&target_type=session`,
       );
     });
+  });
+
+  it('shows error banner with Retry instead of stale session rows when flat read failure persists across refresh (FR-020)', async () => {
+    const user = userEvent.setup();
+    const intervalSpy = vi
+      .spyOn(refreshPreference, 'getRefreshIntervalMs')
+      .mockReturnValue(100);
+    let flatCallCount = 0;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (isGroupedSessionsRequest(url)) {
+          return Promise.resolve(jsonResponse(GROUPED_PAYLOAD));
+        }
+        if (isFlatSessionsRequest(url)) {
+          flatCallCount += 1;
+          if (flatCallCount === 1) {
+            return Promise.resolve(jsonResponse(FLAT_PAYLOAD));
+          }
+          return Promise.resolve(jsonResponse({}, 502));
+        }
+        return Promise.resolve(jsonResponse({}, 404));
+      }),
+    );
+
+    renderSessionsTab();
+
+    await expandAndOpenDrawer(user);
+
+    const drawer = screen.getByRole('dialog');
+    expect(within(drawer).getByText(SESSION_WITH_PREFIX.sessionId)).toBeInTheDocument();
+
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('sessions-error')).toBeInTheDocument();
+      },
+      { timeout: 3000 },
+    );
+
+    expect(screen.getByRole('button', { name: /Retry/i })).toBeInTheDocument();
+    expect(screen.getByText('Failed to load sessions')).toBeInTheDocument();
+    expect(screen.queryByRole('row', { name: /aaaaaaaa/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('row', { name: /bbbbbbbb/ })).not.toBeInTheDocument();
+
+    intervalSpy.mockRestore();
   });
 });

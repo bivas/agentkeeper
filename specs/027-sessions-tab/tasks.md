@@ -213,14 +213,14 @@ Research R2's mitigation, so the feature stays buildable/testable now.
 
 ## Phase 11: Polish & Cross-Cutting Concerns
 
-- [ ] T047 [P] Extend the persistent-error-not-masked-by-refresh assertion (Risk R6 / FR-020) in each of the following three per-story test files, adding a case where not already present: stub a persistent SWR `error` while stale `data` remains present and assert the error banner + Retry (`ErrorState`, T012) renders instead of the stale content —
+- [X] T047 [P] Extend the persistent-error-not-masked-by-refresh assertion (Risk R6 / FR-020) in each of the following three per-story test files, adding a case where not already present: stub a persistent SWR `error` while stale `data` remains present and assert the error banner + Retry (`ErrorState`, T012) renders instead of the stale content —
   - `groupTable.test.tsx` (T010) for `GroupTable` (T014);
   - `expansion.test.tsx` (T018) for the expanded `SessionRow` list (T021);
   - `drawer.test.tsx` (T038) for `SessionDrawer` (T039).
-- [ ] T048 [P] Run `npm run test:coverage` from `web/dashboard/` and confirm coverage is emitted over `src/features/sessions/**` and `src/lib/api/mutation.ts`.
-- [ ] T049 Run the quickstart.md gate commands (`npm run lint`, `npm run test`, `npm run test:coverage`, `npm run build`, `npm run typecheck:tests`) and confirm all exit 0.
-- [ ] T050 Execute the quickstart.md manual walkthrough steps 1, 3, 4, 5, 6, 8, 9 against a seeded BFF (live-verifiable without R2); steps 2 and 7 (session-detail data via the flat read) remain subject to the Risk R2 caveat until T017's dependency is resolved upstream.
-- [ ] T051 [P] Confirm zero new npm dependencies were introduced: `git diff web/dashboard/package.json web/dashboard/package-lock.json` is empty (plan.md's zero-new-deps constraint).
+- [X] T048 [P] Run `npm run test:coverage` from `web/dashboard/` and confirm coverage is emitted over `src/features/sessions/**` and `src/lib/api/mutation.ts`.
+- [X] T049 Run the quickstart.md gate commands (`npm run lint`, `npm run test`, `npm run test:coverage`, `npm run build`, `npm run typecheck:tests`) and confirm all exit 0.
+- [X] T050 Execute the quickstart.md manual walkthrough steps 1, 3, 4, 5, 6, 8, 9 against a seeded BFF (live-verifiable without R2); steps 2 and 7 (session-detail data via the flat read) remain subject to the Risk R2 caveat until T017's dependency is resolved upstream.
+- [X] T051 [P] Confirm zero new npm dependencies were introduced: `git diff web/dashboard/package.json web/dashboard/package-lock.json` is empty (plan.md's zero-new-deps constraint).
 
 ---
 

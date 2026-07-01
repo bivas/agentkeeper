@@ -1,7 +1,7 @@
 import { MantineProvider } from '@mantine/core';
 import '@mantine/core/styles.css';
 import { Notifications } from '@mantine/notifications';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { SWRConfig } from 'swr';
@@ -49,6 +49,16 @@ function jsonResponse(body: unknown, status = 200): Response {
   } as Response;
 }
 
+function toFetchUrl(input: RequestInfo | URL): string {
+  if (typeof input === 'string') {
+    return input;
+  }
+  if (input instanceof URL) {
+    return input.href;
+  }
+  return input.url;
+}
+
 function createWrapper(initialEntry = '/sessions') {
   return function Wrapper({ children }: { children: ReactNode }) {
     return createElement(
@@ -68,8 +78,11 @@ function createWrapper(initialEntry = '/sessions') {
   };
 }
 
-function renderGroupTable() {
-  return render(<GroupTable filters={defaults} />, { wrapper: createWrapper() });
+function renderGroupTable(refreshIntervalMs = 0) {
+  return render(
+    <GroupTable filters={defaults} refreshIntervalMs={refreshIntervalMs} />,
+    { wrapper: createWrapper() },
+  );
 }
 
 function getGroupRow(clientName: string) {
@@ -146,7 +159,8 @@ describe('GroupTable (US1)', () => {
   });
 
   it('renders an explicit empty state when groups is empty', async () => {
-    vi.mocked(fetch).mockImplementation((url: string) => {
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
+      const url = toFetchUrl(input);
       if (url.includes('/api/sessions')) {
         return Promise.resolve(jsonResponse(EMPTY_PAYLOAD));
       }
@@ -156,6 +170,38 @@ describe('GroupTable (US1)', () => {
     renderGroupTable();
 
     expect(await screen.findByText('No active sessions')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('shows error banner with Retry instead of stale groups when load failure persists across refresh (FR-020)', async () => {
+    let groupedCallCount = 0;
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
+      const url = toFetchUrl(input);
+      if (url.includes('/api/sessions')) {
+        groupedCallCount += 1;
+        if (groupedCallCount === 1) {
+          return Promise.resolve(jsonResponse(MULTI_CLIENT_PAYLOAD));
+        }
+        return Promise.resolve(jsonResponse({}, 502));
+      }
+      return Promise.resolve(jsonResponse({}, 404));
+    });
+
+    renderGroupTable(100);
+
+    expect(await screen.findByRole('row', { name: /Acme Corp/ })).toBeInTheDocument();
+
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('sessions-error')).toBeInTheDocument();
+      },
+      { timeout: 3000 },
+    );
+
+    expect(screen.getByRole('button', { name: /Retry/i })).toBeInTheDocument();
+    expect(screen.getByText('Failed to load sessions')).toBeInTheDocument();
+    expect(screen.queryByRole('row', { name: /Acme Corp/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('row', { name: /Beta Inc/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 });

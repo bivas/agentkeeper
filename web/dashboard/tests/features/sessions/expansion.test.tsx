@@ -72,6 +72,16 @@ function jsonResponse(body: unknown, status = 200): Response {
   } as Response;
 }
 
+function toFetchUrl(input: RequestInfo | URL): string {
+  if (typeof input === 'string') {
+    return input;
+  }
+  if (input instanceof URL) {
+    return input.href;
+  }
+  return input.url;
+}
+
 function isGroupedSessionsRequest(url: string): boolean {
   const parsed = new URL(url, 'http://localhost');
   return parsed.pathname.endsWith('/api/sessions') && parsed.searchParams.get('group') !== 'false';
@@ -105,8 +115,11 @@ function createWrapper(initialEntry = '/sessions') {
   };
 }
 
-function renderGroupTable() {
-  return render(<GroupTable filters={defaults} />, { wrapper: createWrapper() });
+function renderGroupTable(refreshIntervalMs = 0) {
+  return render(
+    <GroupTable filters={defaults} refreshIntervalMs={refreshIntervalMs} />,
+    { wrapper: createWrapper() },
+  );
 }
 
 function getSessionRow(sessionId: string) {
@@ -246,5 +259,44 @@ describe('GroupTable expansion (US2)', () => {
 
     expect(text).toContain(SESSION_WITH_PREFIX.apiKeyPrefix);
     expect(text).not.toContain('ak_live_abc_secret');
+  });
+
+  it('shows error banner with Retry instead of stale session rows when flat read failure persists across refresh (FR-020)', async () => {
+    const user = userEvent.setup();
+    let flatCallCount = 0;
+
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
+      const url = toFetchUrl(input);
+      if (isGroupedSessionsRequest(url)) {
+        return Promise.resolve(jsonResponse(GROUPED_PAYLOAD));
+      }
+      if (isFlatSessionsRequest(url)) {
+        flatCallCount += 1;
+        if (flatCallCount === 1) {
+          return Promise.resolve(jsonResponse(FLAT_PAYLOAD));
+        }
+        return Promise.resolve(jsonResponse({}, 502));
+      }
+      return Promise.resolve(jsonResponse({}, 404));
+    });
+
+    renderGroupTable(100);
+
+    await screen.findByRole('row', { name: /Acme Corp/ });
+    await user.click(screen.getByRole('button', { name: /Expand Acme Corp/i }));
+
+    expect(await screen.findByRole('row', { name: /aaaaaaaa/ })).toBeInTheDocument();
+
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('sessions-error')).toBeInTheDocument();
+      },
+      { timeout: 3000 },
+    );
+
+    expect(screen.getByRole('button', { name: /Retry/i })).toBeInTheDocument();
+    expect(screen.getByText('Failed to load sessions')).toBeInTheDocument();
+    expect(screen.queryByRole('row', { name: /aaaaaaaa/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('row', { name: /bbbbbbbb/ })).not.toBeInTheDocument();
   });
 });
