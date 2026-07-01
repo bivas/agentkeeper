@@ -20,6 +20,7 @@ export class HttpError extends Error {
     readonly status: number,
     readonly url: string,
     message?: string,
+    readonly code?: string,
   ) {
     super(message ?? `HTTP ${status} for ${url}`);
   }
