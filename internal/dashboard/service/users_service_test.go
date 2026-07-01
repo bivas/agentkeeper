@@ -164,9 +164,15 @@ func TestListClients_ProjectsSummaryFields(t *testing.T) {
 			}, nil
 		},
 	}
+	session := &mockSessionManagerPort{
+		countActiveSessionsFn: func(_ context.Context, clientID string) (int, bool, error) {
+			assert.Equal(t, "11111111-1111-1111-1111-111111111111", clientID)
+			return 3, false, nil
+		},
+	}
 	auditRec := &recordingAuditEmitter{}
 
-	svc := NewUsersService(admin, &mockSessionManagerPort{}, auditRec, UsersServiceConfig{}, nil)
+	svc := NewUsersService(admin, session, auditRec, UsersServiceConfig{}, nil)
 	page, err := svc.ListClients(context.Background(), domain.ListClientsQuery{
 		PageSize: 25,
 		Statuses: []string{"active"},
@@ -178,7 +184,62 @@ func TestListClients_ProjectsSummaryFields(t *testing.T) {
 	assert.Equal(t, "active", page.Clients[0].Status)
 	assert.Equal(t, "2026-06-22T10:00:00Z", page.Clients[0].CreatedAt)
 	assert.Equal(t, "2026-06-22T11:00:00Z", page.Clients[0].UpdatedAt)
+	assert.Equal(t, 3, page.Clients[0].ActiveSessionCount)
+	assert.False(t, page.Clients[0].ActiveSessionCountCapped)
 	assert.Equal(t, "next-page", page.NextCursor)
+}
+
+func TestListClients_ActiveSessionCountCappedPerRow(t *testing.T) {
+	admin := &mockClientAdminPort{
+		listClientsFn: func(_ context.Context, _ domain.ListClientsQuery) (domain.ClientListPage, error) {
+			return domain.ClientListPage{
+				Clients: []domain.ClientSummary{
+					{ID: "11111111-1111-1111-1111-111111111111", DisplayName: "acme"},
+					{ID: "22222222-2222-2222-2222-222222222222", DisplayName: "globex"},
+				},
+			}, nil
+		},
+	}
+	session := &mockSessionManagerPort{
+		countActiveSessionsFn: func(_ context.Context, clientID string) (int, bool, error) {
+			if clientID == "11111111-1111-1111-1111-111111111111" {
+				return 50, true, nil
+			}
+			return 2, false, nil
+		},
+	}
+	auditRec := &recordingAuditEmitter{}
+
+	svc := NewUsersService(admin, session, auditRec, UsersServiceConfig{}, nil)
+	page, err := svc.ListClients(context.Background(), domain.ListClientsQuery{PageSize: 50})
+	require.NoError(t, err)
+	require.Len(t, page.Clients, 2)
+	assert.Equal(t, 50, page.Clients[0].ActiveSessionCount)
+	assert.True(t, page.Clients[0].ActiveSessionCountCapped)
+	assert.Equal(t, 2, page.Clients[1].ActiveSessionCount)
+	assert.False(t, page.Clients[1].ActiveSessionCountCapped)
+}
+
+func TestListClients_ActiveSessionCountErrorPropagates(t *testing.T) {
+	admin := &mockClientAdminPort{
+		listClientsFn: func(_ context.Context, _ domain.ListClientsQuery) (domain.ClientListPage, error) {
+			return domain.ClientListPage{
+				Clients: []domain.ClientSummary{
+					{ID: testDetailClientID, DisplayName: "acme"},
+				},
+			}, nil
+		},
+	}
+	session := &mockSessionManagerPort{
+		countActiveSessionsFn: func(_ context.Context, _ string) (int, bool, error) {
+			return 0, false, upstream.ErrUpstreamUnavailable
+		},
+	}
+	auditRec := &recordingAuditEmitter{}
+
+	svc := NewUsersService(admin, session, auditRec, UsersServiceConfig{}, nil)
+	_, err := svc.ListClients(context.Background(), domain.ListClientsQuery{PageSize: 50})
+	require.Error(t, err)
 }
 
 func TestListClients_DoesNotEmitAudit(t *testing.T) {

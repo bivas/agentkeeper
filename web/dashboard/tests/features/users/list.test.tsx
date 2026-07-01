@@ -15,6 +15,8 @@ const CLIENT_A = {
   status: 'active' as const,
   createdAt: '2025-01-15T10:00:00Z',
   updatedAt: '2025-06-01T12:00:00Z',
+  activeSessionCount: 3,
+  activeSessionCountCapped: false,
 };
 
 const CLIENT_B = {
@@ -23,6 +25,8 @@ const CLIENT_B = {
   status: 'suspended' as const,
   createdAt: '2025-02-20T08:30:00Z',
   updatedAt: '2025-05-10T09:15:00Z',
+  activeSessionCount: 0,
+  activeSessionCountCapped: false,
 };
 
 const CLIENT_C = {
@@ -31,6 +35,8 @@ const CLIENT_C = {
   status: 'active' as const,
   createdAt: '2025-03-01T14:00:00Z',
   updatedAt: '2025-04-01T16:45:00Z',
+  activeSessionCount: 50,
+  activeSessionCountCapped: true,
 };
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -80,7 +86,7 @@ describe('Users list (US1)', () => {
     vi.stubGlobal('fetch', vi.fn());
   });
 
-  it('renders table columns including display name, id copy, status, timestamps, and session placeholder', async () => {
+  it('renders table columns including display name, id copy, status, timestamps, and active session count', async () => {
     vi.mocked(fetch).mockResolvedValue(
       jsonResponse({ clients: [CLIENT_A, CLIENT_B], nextCursor: '' }),
     );
@@ -96,13 +102,28 @@ describe('Users list (US1)', () => {
     expect(screen.getByRole('columnheader', { name: /status/i })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /created/i })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /updated/i })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: /sessions/i })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /active sessions/i })).toBeInTheDocument();
 
     const row = screen.getByRole('row', { name: new RegExp(CLIENT_A.displayName, 'i') });
     expect(within(row).getByText(CLIENT_A.displayName)).toBeInTheDocument();
     expect(within(row).getByRole('button', { name: 'Copy id' })).toBeInTheDocument();
     expect(within(row).getByText('active')).toBeInTheDocument();
-    expect(within(row).getByText('—')).toBeInTheDocument();
+    expect(within(row).getByTestId('client-active-session-count')).toHaveTextContent('3');
+  });
+
+  it('renders a capped active-session count with a trailing plus sign', async () => {
+    vi.mocked(fetch).mockResolvedValue(
+      jsonResponse({ clients: [CLIENT_C], nextCursor: '' }),
+    );
+
+    renderList();
+
+    await waitFor(() => {
+      expect(screen.getByText(CLIENT_C.displayName)).toBeInTheDocument();
+    });
+
+    const row = screen.getByRole('row', { name: new RegExp(CLIENT_C.displayName, 'i') });
+    expect(within(row).getByTestId('client-active-session-count')).toHaveTextContent('50+');
   });
 
   it('toggles client-side sort when a column header is clicked', async () => {

@@ -29,11 +29,13 @@ func TestUsersHandler_ListClients_Success(t *testing.T) {
 			return domain.ClientListPage{
 				Clients: []domain.ClientSummary{
 					{
-						ID:          "11111111-1111-1111-1111-111111111111",
-						DisplayName: "acme",
-						Status:      "active",
-						CreatedAt:   "2026-06-22T10:00:00Z",
-						UpdatedAt:   "2026-06-22T11:00:00Z",
+						ID:                       "11111111-1111-1111-1111-111111111111",
+						DisplayName:              "acme",
+						Status:                   "active",
+						CreatedAt:                "2026-06-22T10:00:00Z",
+						UpdatedAt:                "2026-06-22T11:00:00Z",
+						ActiveSessionCount:       50,
+						ActiveSessionCountCapped: true,
 					},
 				},
 				NextCursor: "cursor-1",
@@ -56,6 +58,8 @@ func TestUsersHandler_ListClients_Success(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
 	require.Len(t, body.Clients, 1)
 	assert.Equal(t, "acme", body.Clients[0].DisplayName)
+	assert.Equal(t, 50, body.Clients[0].ActiveSessionCount)
+	assert.True(t, body.Clients[0].ActiveSessionCountCapped)
 	assert.Equal(t, "cursor-1", body.NextCursor)
 }
 

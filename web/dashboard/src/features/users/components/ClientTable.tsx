@@ -1,12 +1,4 @@
-import {
-  Badge,
-  Button,
-  Group,
-  Stack,
-  Table,
-  Text,
-  Tooltip,
-} from '@mantine/core';
+import { Badge, Button, Group, Stack, Table, Text } from '@mantine/core';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
 
@@ -63,6 +55,14 @@ function sortIndicator(active: boolean, direction: SortDirection): string {
   }
 
   return direction === 'asc' ? ' ↑' : ' ↓';
+}
+
+function formatSessionCount(count: number, capped: boolean): string {
+  if (capped) {
+    return `${count}+`;
+  }
+
+  return String(count);
 }
 
 export function ClientTable({
@@ -150,7 +150,7 @@ export function ClientTable({
                 Updated{sortIndicator(sortColumn === 'updatedAt', sortDirection)}
               </Button>
             </Table.Th>
-            <Table.Th>Sessions</Table.Th>
+            <Table.Th>Active sessions</Table.Th>
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
@@ -170,10 +170,8 @@ export function ClientTable({
               </Table.Td>
               <Table.Td title={client.createdAt}>{formatTimestamp(client.createdAt)}</Table.Td>
               <Table.Td title={client.updatedAt}>{formatTimestamp(client.updatedAt)}</Table.Td>
-              <Table.Td>
-                <Tooltip label="Open the client to see active sessions">
-                  <Text span>—</Text>
-                </Tooltip>
+              <Table.Td data-testid="client-active-session-count">
+                {formatSessionCount(client.activeSessionCount, client.activeSessionCountCapped)}
               </Table.Td>
             </Table.Tr>
           ))}

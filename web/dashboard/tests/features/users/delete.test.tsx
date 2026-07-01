@@ -37,6 +37,8 @@ const OTHER_CLIENT = {
   status: 'active' as const,
   createdAt: '2025-02-20T08:30:00Z',
   updatedAt: '2025-05-10T09:15:00Z',
+  activeSessionCount: 0,
+  activeSessionCountCapped: false,
 };
 
 const LIST_KEY = buildClientsUrl(clientListFilterDefaults);
@@ -161,6 +163,8 @@ describe('Delete client (US7)', () => {
                     status: 'active',
                     createdAt: CLIENT_DETAIL.client.createdAt,
                     updatedAt: CLIENT_DETAIL.client.updatedAt,
+                    activeSessionCount: 0,
+                    activeSessionCountCapped: false,
                   },
                   OTHER_CLIENT,
                 ]
@@ -239,6 +243,8 @@ describe('Delete client (US7)', () => {
                   status: 'active',
                   createdAt: CLIENT_DETAIL.client.createdAt,
                   updatedAt: CLIENT_DETAIL.client.updatedAt,
+                  activeSessionCount: 0,
+                  activeSessionCountCapped: false,
                 },
               ],
               nextCursor: '',

@@ -6,6 +6,8 @@ export const ClientSummary = z.object({
   status: z.enum(['active', 'suspended', 'deleted']),
   createdAt: z.string(),
   updatedAt: z.string(),
+  activeSessionCount: z.number().int().nonnegative(),
+  activeSessionCountCapped: z.boolean(),
 });
 
 export type ClientSummary = z.infer<typeof ClientSummary>;

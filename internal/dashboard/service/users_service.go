@@ -60,15 +60,37 @@ func NewUsersService(
 }
 
 // ListClients returns a paginated, filtered client summary list with no audit emission.
+// Active-session counts are fanned out per row (bounded by page size) reusing the same
+// per-client CountActiveSessions call as GetClientDetail (FR-001).
 func (s *UsersService) ListClients(ctx context.Context, q domain.ListClientsQuery) (domain.ClientListPage, error) {
 	page, err := s.admin.ListClients(ctx, q)
 	if err != nil {
 		return domain.ClientListPage{}, err
 	}
 
+	counts := make([]int, len(page.Clients))
+	capped := make([]bool, len(page.Clients))
+
+	g, gctx := errgroup.WithContext(ctx)
+	for i, c := range page.Clients {
+		i, clientID := i, c.ID
+		g.Go(func() error {
+			count, isCapped, err := s.session.CountActiveSessions(gctx, clientID)
+			if err != nil {
+				return err
+			}
+			counts[i] = count
+			capped[i] = isCapped
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return domain.ClientListPage{}, err
+	}
+
 	summaries := make([]domain.ClientSummary, len(page.Clients))
 	for i, c := range page.Clients {
-		summaries[i] = projectClientSummary(c)
+		summaries[i] = projectClientSummary(c, counts[i], capped[i])
 	}
 
 	return domain.ClientListPage{
@@ -77,13 +99,15 @@ func (s *UsersService) ListClients(ctx context.Context, q domain.ListClientsQuer
 	}, nil
 }
 
-func projectClientSummary(c domain.ClientSummary) domain.ClientSummary {
+func projectClientSummary(c domain.ClientSummary, activeSessionCount int, activeSessionCountCapped bool) domain.ClientSummary {
 	return domain.ClientSummary{
-		ID:          c.ID,
-		DisplayName: c.DisplayName,
-		Status:      c.Status,
-		CreatedAt:   c.CreatedAt,
-		UpdatedAt:   c.UpdatedAt,
+		ID:                       c.ID,
+		DisplayName:              c.DisplayName,
+		Status:                   c.Status,
+		CreatedAt:                c.CreatedAt,
+		UpdatedAt:                c.UpdatedAt,
+		ActiveSessionCount:       activeSessionCount,
+		ActiveSessionCountCapped: activeSessionCountCapped,
 	}
 }
 

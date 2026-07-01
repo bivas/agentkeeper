@@ -3,11 +3,13 @@ package domain
 
 // ClientSummary is the lean list projection for GET /api/users (US1).
 type ClientSummary struct {
-	ID          string `json:"id"`
-	DisplayName string `json:"displayName"`
-	Status      string `json:"status"`
-	CreatedAt   string `json:"createdAt"`
-	UpdatedAt   string `json:"updatedAt"`
+	ID                       string `json:"id"`
+	DisplayName              string `json:"displayName"`
+	Status                   string `json:"status"`
+	CreatedAt                string `json:"createdAt"`
+	UpdatedAt                string `json:"updatedAt"`
+	ActiveSessionCount       int    `json:"activeSessionCount"`
+	ActiveSessionCountCapped bool   `json:"activeSessionCountCapped"`
 }
 
 // ClientCore is the client record without embedded collections.
