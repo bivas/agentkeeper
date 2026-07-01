@@ -29,12 +29,12 @@ function parseExportUrl(href: string): URL {
 
 describe('audit export', () => {
   let createdAnchor: HTMLAnchorElement | undefined;
-  let clickSpy: ReturnType<typeof vi.fn>;
+  let clickSpy: ReturnType<typeof vi.fn<() => void>>;
 
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-07-01T14:30:45.123Z'));
-    clickSpy = vi.fn();
+    clickSpy = vi.fn<() => void>();
     createdAnchor = undefined;
 
     const originalCreateElement = Document.prototype.createElement;
@@ -46,7 +46,9 @@ describe('audit export', () => {
       const el = originalCreateElement.call(this, tagName, options);
       if (tagName.toLowerCase() === 'a') {
         createdAnchor = el as HTMLAnchorElement;
-        el.click = clickSpy;
+        // `click` is typed as `() => void`; delegate to `clickSpy` so call
+        // assertions below keep working without a direct-assignment type mismatch.
+        vi.spyOn(createdAnchor, 'click').mockImplementation(() => clickSpy());
       }
       return el;
     });

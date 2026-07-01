@@ -230,7 +230,7 @@ func (s *Service) FlatRead(ctx context.Context, in FlatReadInput) (ClientSession
 			CreatedAt:      sess.CreatedAt,
 			ExpiresAt:      sess.ExpiresAt,
 			LastActivityAt: sess.LastActivityAt,
-			ApiKeyPrefix:   sess.ApiKeyPrefix,
+			APIKeyPrefix:   sess.APIKeyPrefix,
 		}
 	}
 

@@ -316,7 +316,7 @@ func TestFlatRead_ReturnsIndividualSessionsForClient(t *testing.T) {
 					{
 						SessionID: "s1", ClientID: clientID, Status: "active",
 						CreatedAt: ts(1), ExpiresAt: ts(2), LastActivityAt: ts(1),
-						ApiKeyPrefix: strPtr("ak_live_abc"),
+						APIKeyPrefix: strPtr("ak_live_abc"),
 					},
 					{
 						SessionID: "s2", ClientID: clientID, Status: "active",
@@ -334,8 +334,8 @@ func TestFlatRead_ReturnsIndividualSessionsForClient(t *testing.T) {
 	require.Len(t, page.Sessions, 2)
 	assert.Equal(t, "s1", page.Sessions[0].SessionID)
 	assert.Equal(t, clientID, page.Sessions[0].ClientID)
-	require.NotNil(t, page.Sessions[0].ApiKeyPrefix)
-	assert.Equal(t, "ak_live_abc", *page.Sessions[0].ApiKeyPrefix)
+	require.NotNil(t, page.Sessions[0].APIKeyPrefix)
+	assert.Equal(t, "ak_live_abc", *page.Sessions[0].APIKeyPrefix)
 	assert.Equal(t, "next-page", page.NextCursor)
 
 	require.Len(t, lister.calls, 1)
@@ -343,7 +343,7 @@ func TestFlatRead_ReturnsIndividualSessionsForClient(t *testing.T) {
 	assert.Equal(t, []string{"active"}, lister.calls[0].Status)
 }
 
-func TestFlatRead_ApiKeyPrefixNilWhenAbsent(t *testing.T) {
+func TestFlatRead_APIKeyPrefixNilWhenAbsent(t *testing.T) {
 	clientID := "00000000-0000-0000-0000-000000000001"
 	lister := &fakeSessionLister{
 		pages: map[string]DownstreamPage{
@@ -359,7 +359,7 @@ func TestFlatRead_ApiKeyPrefixNilWhenAbsent(t *testing.T) {
 	page, err := svc.FlatRead(context.Background(), FlatReadInput{ClientID: clientID})
 	require.NoError(t, err)
 	require.Len(t, page.Sessions, 1)
-	assert.Nil(t, page.Sessions[0].ApiKeyPrefix, "apiKeyPrefix must be blank/null when session-manager does not provide it")
+	assert.Nil(t, page.Sessions[0].APIKeyPrefix, "apiKeyPrefix must be blank/null when session-manager does not provide it")
 }
 
 func TestFlatRead_RequiresClientID(t *testing.T) {

@@ -2,7 +2,7 @@ package sessions
 
 // DownstreamSession mirrors a session-manager GET /v1/sessions item (data-model.md).
 //
-// ApiKeyPrefix is not currently returned by session-manager's /v1/sessions response
+// APIKeyPrefix is not currently returned by session-manager's /v1/sessions response
 // (sessions are keyed by a random session token, not linked to an api_keys row), so
 // this always decodes to nil for now. It is kept as an explicit nullable field so the
 // flat per-client contract (sessions-consumption.md §2, "blank when absent") is honored
@@ -16,7 +16,7 @@ type DownstreamSession struct {
 	ExpiresAt      string  `json:"expiresAt"`
 	LastActivityAt string  `json:"lastActivityAt"`
 	RevokedAt      *string `json:"revokedAt"`
-	ApiKeyPrefix   *string `json:"apiKeyPrefix"`
+	APIKeyPrefix   *string `json:"apiKeyPrefix"`
 }
 
 // ClientSessionItem is one row of GET /api/sessions?client_id={id}&group=false — the
@@ -28,7 +28,7 @@ type ClientSessionItem struct {
 	CreatedAt      string  `json:"createdAt"`
 	ExpiresAt      string  `json:"expiresAt"`
 	LastActivityAt string  `json:"lastActivityAt"`
-	ApiKeyPrefix   *string `json:"apiKeyPrefix"`
+	APIKeyPrefix   *string `json:"apiKeyPrefix"`
 }
 
 // ClientSessionsPage is the flat per-client session-list response envelope.
