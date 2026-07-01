@@ -153,11 +153,11 @@
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 
-- [ ] T038 [P] Write `web/dashboard/tests/features/audit/readOnly.test.ts`: a regression guard for FR-015 ("the tab MUST be read-only... MUST NOT create, modify, or delete audit events"). Renders the fully composed `AuditPage` (T014) with a `global.fetch` spy and drives the browse (T007), drawer/group-by-correlation (T017–T019), live-tail (T022–T024), and export (T027–T029) flows end to end; asserts every captured `fetch` call across the whole scenario uses method `GET` (or omits `method`, which defaults to `GET`) and that no `POST`/`PUT`/`PATCH`/`DELETE` request is ever issued; also asserts the export flow only ever triggers an `<a download>` navigation (inherently `GET`), never a `fetch`. Depends on T014, T019, T024, T029 (exercises the fully composed page across all four flows).
-- [ ] T039 [P] Update the "Project layout" section of `web/dashboard/README.md` to note that `src/routes/AuditRoute.tsx` now renders the Audit tab (`src/features/audit/`) rather than being a placeholder.
-- [ ] T040 [P] Run `npm run test:coverage` from `web/dashboard/` and confirm v8 coverage is emitted for `src/features/audit/**` alongside the existing scaffold suites.
-- [ ] T041 Run the full Validation Gate (below) and confirm all items pass.
-- [ ] T042 Execute the `quickstart.md` manual walkthrough (steps 1–8) — against a live BFF if available, otherwise cross-check each step against the passing Vitest suites — and confirm the Success-Criteria Validation Matrix (SC-001…SC-008) holds.
+- [X] T038 [P] Write `web/dashboard/tests/features/audit/readOnly.test.ts`: a regression guard for FR-015 ("the tab MUST be read-only... MUST NOT create, modify, or delete audit events"). Renders the fully composed `AuditPage` (T014) with a `global.fetch` spy and drives the browse (T007), drawer/group-by-correlation (T017–T019), live-tail (T022–T024), and export (T027–T029) flows end to end; asserts every captured `fetch` call across the whole scenario uses method `GET` (or omits `method`, which defaults to `GET`) and that no `POST`/`PUT`/`PATCH`/`DELETE` request is ever issued; also asserts the export flow only ever triggers an `<a download>` navigation (inherently `GET`), never a `fetch`. Depends on T014, T019, T024, T029 (exercises the fully composed page across all four flows).
+- [X] T039 [P] Update the "Project layout" section of `web/dashboard/README.md` to note that `src/routes/AuditRoute.tsx` now renders the Audit tab (`src/features/audit/`) rather than being a placeholder.
+- [X] T040 [P] Run `npm run test:coverage` from `web/dashboard/` and confirm v8 coverage is emitted for `src/features/audit/**` alongside the existing scaffold suites.
+- [X] T041 Run the full Validation Gate (below) and confirm all items pass.
+- [X] T042 Execute the `quickstart.md` manual walkthrough (steps 1–8) — against a live BFF if available, otherwise cross-check each step against the passing Vitest suites — and confirm the Success-Criteria Validation Matrix (SC-001…SC-008) holds.
 
 ---
 

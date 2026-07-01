@@ -37,9 +37,10 @@ Open the localhost URL printed by Vite. The app shell loads with Users, Sessions
 src/
   app/        App shell, routing table, shared header widgets
   config/     Runtime constants (API base path, refresh intervals)
+  features/   Feature modules (e.g. audit/ — log viewer, live tail, export, saved views)
   lib/        Shared helpers (API fetch boundary, URL filters, preferences)
-  routes/     Placeholder tab route components
-tests/        Vitest suites (app shell, lib helpers, container smoke script)
+  routes/     Tab route components (AuditRoute renders src/features/audit/)
+tests/        Vitest suites (app shell, lib helpers, features/audit, container smoke script)
 ```
 
 Prototype HTML/JSX files live under `prototype/` for visual reference only — they are not part of the shipping build.
