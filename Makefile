@@ -23,6 +23,7 @@ GOFLAGS := -v
 LDFLAGS := -s -w
 
 .PHONY: all build build-auditor build-admin build-session build-broker build-seeder build-dashboard-api \
+        lint-dashboard-api test-dashboard-api \
         docker-build docker-build-auditor docker-build-admin docker-build-session docker-build-broker docker-build-seeder docker-build-dashboard-api \
         test test-unit test-system test-unit-session test-system-session test-kind \
         ui-deps ui-lint ui-test \
@@ -92,6 +93,19 @@ build-seeder:
 
 build-dashboard-api:
 	CGO_ENABLED=0 $(GO) build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(DASHBOARDAPI_BINARY) $(DASHBOARDAPI_CMD)
+
+# lint-dashboard-api / test-dashboard-api are scoped convenience targets for
+# iterating on the Go dashboard-api service (internal/dashboard/...) without
+# paying for a full `make lint` / `make test-unit` run. They are subsets of
+# those aggregate targets, not additional gates — neither is a prerequisite
+# of `build`, `lint`, or `test-unit`. Naming mirrors `build-dashboard-api`
+# (not `dashboard-*`) to avoid confusion with `ui-lint` / `ui-test`, which
+# target the web/dashboard frontend, not this Go package.
+lint-dashboard-api: $(TOOL_SENTINEL)
+	$(TOOL_BIN)/golangci-lint run ./internal/dashboard/...
+
+test-dashboard-api:
+	$(GO) test $(GOFLAGS) -race -count=1 ./internal/dashboard/...
 
 docker-build: docker-build-auditor docker-build-admin docker-build-session docker-build-broker docker-build-seeder docker-build-dashboard-api
 
