@@ -196,4 +196,134 @@ describe('Register client (US2)', () => {
       }),
     });
   });
+
+  it('trims leading/trailing whitespace from metadata keys and values before sending', async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(CREATED_CLIENT, 201));
+
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.type(screen.getByLabelText(/display name/i), 'New Client');
+    await user.click(screen.getByRole('button', { name: /add metadata/i }));
+
+    const dialog = screen.getByRole('dialog');
+    const keyInputs = within(dialog).getAllByLabelText(/^key$/i);
+    const valueInputs = within(dialog).getAllByLabelText(/^value$/i);
+
+    await user.type(keyInputs[0]!, '  env  ');
+    await user.type(valueInputs[0]!, '  staging  ');
+    await user.click(screen.getByRole('button', { name: /^register$/i }));
+
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalled();
+    });
+
+    expect(fetch).toHaveBeenCalledWith('/api/users', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        displayName: 'New Client',
+        metadata: { env: 'staging' },
+      }),
+    });
+  });
+
+  it('drops metadata rows that are whitespace-only after trimming', async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(CREATED_CLIENT, 201));
+
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.type(screen.getByLabelText(/display name/i), 'New Client');
+    await user.click(screen.getByRole('button', { name: /add metadata/i }));
+
+    const dialog = screen.getByRole('dialog');
+    const keyInputs = within(dialog).getAllByLabelText(/^key$/i);
+    const valueInputs = within(dialog).getAllByLabelText(/^value$/i);
+
+    await user.type(keyInputs[0]!, '   ');
+    await user.type(valueInputs[0]!, '   ');
+    await user.click(screen.getByRole('button', { name: /^register$/i }));
+
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalled();
+    });
+
+    expect(fetch).toHaveBeenCalledWith('/api/users', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ displayName: 'New Client' }),
+    });
+  });
+
+  it('drops a row whose key is whitespace-only even when its value is not (and vice versa)', async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(CREATED_CLIENT, 201));
+
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.type(screen.getByLabelText(/display name/i), 'New Client');
+
+    await user.click(screen.getByRole('button', { name: /add metadata/i }));
+    await user.click(screen.getByRole('button', { name: /add metadata/i }));
+
+    const dialog = screen.getByRole('dialog');
+    const keyInputs = within(dialog).getAllByLabelText(/^key$/i);
+    const valueInputs = within(dialog).getAllByLabelText(/^value$/i);
+
+    // Row 0: key is whitespace-only, value is real -> dropped.
+    await user.type(keyInputs[0]!, '   ');
+    await user.type(valueInputs[0]!, 'staging');
+    // Row 1: key is real, value is whitespace-only -> dropped.
+    await user.type(keyInputs[1]!, 'env');
+    await user.type(valueInputs[1]!, '   ');
+
+    await user.click(screen.getByRole('button', { name: /^register$/i }));
+
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalled();
+    });
+
+    expect(fetch).toHaveBeenCalledWith('/api/users', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ displayName: 'New Client' }),
+    });
+  });
+
+  it('collapses rows whose keys collide only after trimming, keeping the last value', async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(CREATED_CLIENT, 201));
+
+    const user = userEvent.setup();
+    renderDialog();
+
+    await user.type(screen.getByLabelText(/display name/i), 'New Client');
+
+    await user.click(screen.getByRole('button', { name: /add metadata/i }));
+    await user.click(screen.getByRole('button', { name: /add metadata/i }));
+
+    const dialog = screen.getByRole('dialog');
+    const keyInputs = within(dialog).getAllByLabelText(/^key$/i);
+    const valueInputs = within(dialog).getAllByLabelText(/^value$/i);
+
+    await user.type(keyInputs[0]!, 'env');
+    await user.type(valueInputs[0]!, 'staging');
+    await user.type(keyInputs[1]!, '  env  ');
+    await user.type(valueInputs[1]!, 'production');
+
+    await user.click(screen.getByRole('button', { name: /^register$/i }));
+
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalled();
+    });
+
+    expect(fetch).toHaveBeenCalledWith('/api/users', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        displayName: 'New Client',
+        metadata: { env: 'production' },
+      }),
+    });
+  });
 });

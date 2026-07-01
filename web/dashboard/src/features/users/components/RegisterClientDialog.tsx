@@ -19,8 +19,8 @@ type RegisterClientDialogProps = {
 
 function buildMetadata(rows: MetadataRow[]): Record<string, string> | undefined {
   const entries = rows
-    .filter((row) => row.key.trim() !== '' && row.value.trim() !== '')
-    .map((row) => [row.key, row.value] as const);
+    .map((row) => [row.key.trim(), row.value.trim()] as const)
+    .filter(([key, value]) => key !== '' && value !== '');
 
   if (entries.length === 0) {
     return undefined;

@@ -46,11 +46,6 @@ Open the dashboard and navigate to **Users** (`/users`).
 - After dismissing a one-time key/credential dialog, open DevTools → Application → Local Storage and the SWR cache: the raw `key`/`secret` is **absent**. The Console shows **no** raw secret even if you force a malformed secret response (the `sensitive` no-log path — [contracts/mutation-boundary.md](./contracts/mutation-boundary.md)).
 - The API Keys / Credentials lists render **metadata only** (id/prefix/label/timestamps) at all times outside the one-time dialog.
 
-## 3. Security spot-checks (SC-003 / SC-007)
-
-- After dismissing a one-time key/credential dialog, open DevTools → Application → Local Storage and the SWR cache: the raw `key`/`secret` is **absent**. The Console shows **no** raw secret even if you force a malformed secret response (the `sensitive` no-log path — [contracts/mutation-boundary.md](./contracts/mutation-boundary.md)).
-- The API Keys / Credentials lists render **metadata only** (id/prefix/label/timestamps) at all times outside the one-time dialog.
-
 ### Automated coverage (Phase 11 — T056)
 
 The manual DevTools cross-check above is **fully exercised in CI** by:

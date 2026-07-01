@@ -26,11 +26,12 @@ export function UsersListRoute() {
   const [cursor, setCursor] = useState('');
   const [cursorStack, setCursorStack] = useState<string[]>(['']);
   const [registerOpen, setRegisterOpen] = useState(false);
+  const statusKey = filters.status.join('|');
 
   useEffect(() => {
     setCursor('');
     setCursorStack(['']);
-  }, [filters.name, filters.status.join('|')]);
+  }, [filters.name, statusKey]);
 
   const { data, error, isLoading, mutate } = useClients(filters, cursor);
 
