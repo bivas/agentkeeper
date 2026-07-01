@@ -200,14 +200,14 @@ Research R2's mitigation, so the feature stays buildable/testable now.
 
 ### Tests for User Story 7 ⚠️ (write first, MUST fail)
 
-- [ ] T042 [P] [US7] Write `web/dashboard/tests/features/sessions/filtersUrl.test.tsx`: selecting a client in the searchable filter narrows the rendered groups/sessions to that client and sets `?client_id=`; in `recent24h` view, selecting statuses in the multi-select narrows results and sets repeated `?status=`; the status control is hidden/inert in `active` view; rendering the tab at a URL with `view`, `client_id`, and `status` params restores that exact filtered state on a fresh mount (spec US7-AS1/AS2/AS3; SC-008).
+- [X] T042 [P] [US7] Write `web/dashboard/tests/features/sessions/filtersUrl.test.tsx`: selecting a client in the searchable filter narrows the rendered groups/sessions to that client and sets `?client_id=`; in `recent24h` view, selecting statuses in the multi-select narrows results and sets repeated `?status=`; the status control is hidden/inert in `active` view; rendering the tab at a URL with `view`, `client_id`, and `status` params restores that exact filtered state on a fresh mount (spec US7-AS1/AS2/AS3; SC-008).
 
 ### Implementation for User Story 7
 
-- [ ] T043 [US7] Add a searchable client `Select` to `SessionsToolbar.tsx` (T032), with options derived from the currently-loaded groups (`clientId` → `clientName`, de-duplicated and sorted — research R6), bound to `FilterState.client_id`.
-- [ ] T044 [US7] Add a status `MultiSelect` (`active`/`expired`/`revoked`) to `SessionsToolbar.tsx` (T032), rendered/enabled only when `FilterState.view === 'recent24h'` (hidden/inert in `active` — FR-017 edge case), bound to `FilterState.status`.
-- [ ] T045 [US7] Confirm `SessionsTab.tsx` (T015) sources `view`/`client_id`/`status` exclusively from the scaffold's `useFilterState(FilterStateSchema, defaults)` (T004) — no duplicate component state — so the URL round-trips and a filter matching nothing resolves to the existing `EmptyState` (T012) rather than an error.
-- [ ] T046 [US7] Make `filtersUrl.test.tsx` (T042) pass.
+- [X] T043 [US7] Add a searchable client `Select` to `SessionsToolbar.tsx` (T032), with options derived from the currently-loaded groups (`clientId` → `clientName`, de-duplicated and sorted — research R6), bound to `FilterState.client_id`.
+- [X] T044 [US7] Add a status `MultiSelect` (`active`/`expired`/`revoked`) to `SessionsToolbar.tsx` (T032), rendered/enabled only when `FilterState.view === 'recent24h'` (hidden/inert in `active` — FR-017 edge case), bound to `FilterState.status`.
+- [X] T045 [US7] Confirm `SessionsTab.tsx` (T015) sources `view`/`client_id`/`status` exclusively from the scaffold's `useFilterState(FilterStateSchema, defaults)` (T004) — no duplicate component state — so the URL round-trips and a filter matching nothing resolves to the existing `EmptyState` (T012) rather than an error.
+- [X] T046 [US7] Make `filtersUrl.test.tsx` (T042) pass.
 
 ---
 
