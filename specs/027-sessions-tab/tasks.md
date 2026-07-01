@@ -74,7 +74,7 @@ Research R2's mitigation, so the feature stays buildable/testable now.
 - [ ] T012 [US1] Create `web/dashboard/src/features/sessions/components/states/LoadingState.tsx`, `EmptyState.tsx`, `ErrorState.tsx` — shared `Skeleton` / explicit empty-copy / `Alert` + Retry (`mutate()`) components reused by US1, US2, and US6 (FR-020).
 - [ ] T013 [US1] Create `web/dashboard/src/features/sessions/components/GroupRow.tsx` — renders the six group aggregates (FR-001, FR-002), `latestRotationAt` shown only when `sessionCount > 1` (FR-003).
 - [ ] T014 [US1] Create `web/dashboard/src/features/sessions/components/GroupTable.tsx` — renders a `GroupRow` per item from `useSessionGroups` (T011), delegating to `LoadingState`/`EmptyState`/`ErrorState` (T012) for the three non-happy-path states.
-- [ ] T015 [US1] Create `web/dashboard/src/features/sessions/SessionsTab.tsx` mounting `GroupTable` (T014); replace the placeholder body of `web/dashboard/src/routes/SessionsRoute.tsx` (EXISTING) with `<SessionsTab />`.
+- [ ] T015 [US1] Create `web/dashboard/src/features/sessions/SessionsTab.tsx` calling the scaffold's `useFilterState(FilterStateSchema, defaults)` (T004) and passing the resulting `filters` into `GroupTable` (T014) — which forwards `filters` to `useSessionGroups(filters)` (T011) — as the tab's single source of filter state; mount `GroupTable` with that wiring; replace the placeholder body of `web/dashboard/src/routes/SessionsRoute.tsx` (EXISTING) with `<SessionsTab />`.
 - [ ] T016 [US1] Make `groupTable.test.tsx` (T010) pass; confirm `npm run lint && npm run test && npm run build` exit 0 for the US1 slice.
 
 **Checkpoint**: US1 fully functional and independently testable — this is the MVP.
@@ -213,7 +213,10 @@ Research R2's mitigation, so the feature stays buildable/testable now.
 
 ## Phase 11: Polish & Cross-Cutting Concerns
 
-- [ ] T047 [P] Confirm the persistent-error-not-masked-by-refresh behavior (Risk R6 / FR-020) holds across `GroupTable` (T014), expanded `SessionRow` lists (T021), and `SessionDrawer` (T039) — extend the relevant per-story test with an assertion if not already covered: a persistent SWR `error` shows the error banner + Retry even while stale `data` is present.
+- [ ] T047 [P] Extend the persistent-error-not-masked-by-refresh assertion (Risk R6 / FR-020) in each of the following three per-story test files, adding a case where not already present: stub a persistent SWR `error` while stale `data` remains present and assert the error banner + Retry (`ErrorState`, T012) renders instead of the stale content —
+  - `groupTable.test.tsx` (T010) for `GroupTable` (T014);
+  - `expansion.test.tsx` (T018) for the expanded `SessionRow` list (T021);
+  - `drawer.test.tsx` (T038) for `SessionDrawer` (T039).
 - [ ] T048 [P] Run `npm run test:coverage` from `web/dashboard/` and confirm coverage is emitted over `src/features/sessions/**` and `src/lib/api/mutation.ts`.
 - [ ] T049 Run the quickstart.md gate commands (`npm run lint`, `npm run test`, `npm run test:coverage`, `npm run build`, `npm run typecheck:tests`) and confirm all exit 0.
 - [ ] T050 Execute the quickstart.md manual walkthrough steps 1, 3, 4, 5, 6, 8, 9 against a seeded BFF (live-verifiable without R2); steps 2 and 7 (session-detail data via the flat read) remain subject to the Risk R2 caveat until T017's dependency is resolved upstream.
