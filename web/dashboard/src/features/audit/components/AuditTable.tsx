@@ -1,10 +1,13 @@
+import { useState, type MouseEvent } from 'react';
 import { ActionIcon, Badge, Button, Table, Text, Tooltip } from '@mantine/core';
 import { useClipboard } from '@mantine/hooks';
+import { notifications } from '@mantine/notifications';
 import { IconCopy } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
 
 import type { AuditEvent } from '../schemas';
+import { AuditEventDrawer } from './AuditEventDrawer';
 import { Empty, Error, Loading } from './states';
 
 dayjs.extend(relativeTime);
@@ -45,6 +48,24 @@ function resultColor(status: string): string {
 function CorrelationIdCell({ correlationId }: { correlationId: string }) {
   const clipboard = useClipboard({ timeout: 1500 });
 
+  const handleCopy = async (event: MouseEvent) => {
+    event.stopPropagation();
+    try {
+      await clipboard.copy(correlationId);
+      notifications.show({
+        title: 'Copied',
+        message: 'Correlation ID copied to clipboard',
+        color: 'green',
+      });
+    } catch {
+      notifications.show({
+        title: 'Copy failed',
+        message: 'Unable to copy correlation ID to clipboard',
+        color: 'red',
+      });
+    }
+  };
+
   return (
     <div className="flex items-center gap-1">
       <Text size="sm" ff="monospace">
@@ -56,8 +77,7 @@ function CorrelationIdCell({ correlationId }: { correlationId: string }) {
           size="sm"
           aria-label="Copy correlation ID"
           onClick={(event) => {
-            event.stopPropagation();
-            clipboard.copy(correlationId);
+            void handleCopy(event);
           }}
         >
           <IconCopy size={14} />
@@ -84,12 +104,22 @@ export function AuditTable({
   hasMore: boolean;
   onLoadMore(): void;
   onSelectRow(event: AuditEvent): void;
-  onGroupByCorrelation?: (correlationId: string) => void;
+  onGroupByCorrelation?(correlationId: string): void;
   livePrependedItems?: AuditEvent[];
   onRetry(): void;
 }) {
-  void onGroupByCorrelation;
+  const [selectedEvent, setSelectedEvent] = useState<AuditEvent | null>(null);
   const displayedItems = [...livePrependedItems, ...items];
+
+  const handleSelectRow = (event: AuditEvent) => {
+    setSelectedEvent(event);
+    onSelectRow(event);
+  };
+
+  const handleGroupByCorrelation = (correlationId: string) => {
+    setSelectedEvent(null);
+    onGroupByCorrelation?.(correlationId);
+  };
 
   if (error && displayedItems.length === 0) {
     return <Error message={error.message || 'Failed to load audit events'} onRetry={onRetry} />;
@@ -124,7 +154,7 @@ export function AuditTable({
             return (
               <Table.Tr
                 key={event.id}
-                onClick={() => onSelectRow(event)}
+                onClick={() => handleSelectRow(event)}
                 style={{ cursor: 'pointer' }}
                 aria-label={`${event.action} ${event.actor.name}`}
               >
@@ -163,6 +193,11 @@ export function AuditTable({
           Load more
         </Button>
       ) : null}
+      <AuditEventDrawer
+        event={selectedEvent}
+        onClose={() => setSelectedEvent(null)}
+        onGroupByCorrelation={handleGroupByCorrelation}
+      />
     </div>
   );
 }

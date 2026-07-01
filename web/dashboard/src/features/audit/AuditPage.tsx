@@ -39,6 +39,9 @@ export default function AuditPage() {
           hasMore={hasMore}
           onLoadMore={loadMore}
           onSelectRow={() => {}}
+          onGroupByCorrelation={(correlationId) => {
+            setFilters({ ...filters, correlation_id: correlationId });
+          }}
           onRetry={() => {
             void mutate(undefined, { revalidate: true });
           }}
