@@ -1,4 +1,18 @@
-import type { ZodIssue } from 'zod';
+import { z, type ZodIssue } from 'zod';
+
+const ErrorDetailSchema = z.object({
+  field: z.string().optional(),
+  message: z.string(),
+});
+
+/** Platform error envelope shape shared by all API error responses (data-model §6). */
+export const ErrorEnvelopeSchema = z.object({
+  error: z.string(),
+  message: z.string(),
+  details: z.array(ErrorDetailSchema).optional(),
+});
+
+export type ErrorEnvelope = z.infer<typeof ErrorEnvelopeSchema>;
 
 export class ValidationError extends Error {
   override readonly name = 'ValidationError';

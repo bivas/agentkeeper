@@ -4,7 +4,7 @@
 
 This feature introduces **no database and no server-side persistence**. Its "data model" is (a) the **Zod schemas** the tab validates BFF responses against at the fetch boundary, and (b) the small **client-side state shapes** the tab holds (URL-synced filters/view + one `localStorage` preference). All session data lives in the BFF/backend; the tab is a pure presentation layer (spec Assumptions).
 
-Schemas live in `web/dashboard/src/features/sessions/api/schemas.ts` and are consumed by `useValidatedSWR`/`apiMutate` — components never see unvalidated data (constitution III; scaffold fetch-boundary contract). Field names mirror the delivered BFF contracts (`specs/024-bff-sessions`, `specs/023-bff-users`, `specs/014-sessions-list-endpoint`).
+Feature-specific schemas live in `web/dashboard/src/features/sessions/api/schemas.ts` and are consumed by `useValidatedSWR`/`apiMutate` — components never see unvalidated data (constitution III; scaffold fetch-boundary contract). The one platform-level exception is `ErrorEnvelope` (§6): it is defined in `web/dashboard/src/lib/api/errors.ts` (Principle III/IV — a shared transport seam must not depend on a feature) and re-exported from `schemas.ts` for feature-internal convenience. Field names mirror the delivered BFF contracts (`specs/024-bff-sessions`, `specs/023-bff-users`, `specs/014-sessions-list-endpoint`).
 
 ---
 

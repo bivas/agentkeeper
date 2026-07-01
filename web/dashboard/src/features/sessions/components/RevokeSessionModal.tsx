@@ -10,6 +10,8 @@ type RevokeSessionModalProps = {
   sessionId: string;
   clientId: string;
   filters: FilterState;
+  /** Called after a successful revoke, in addition to onClose (e.g. to also close a parent drawer). */
+  onRevoked?: () => void;
 };
 
 export function RevokeSessionModal({
@@ -18,6 +20,7 @@ export function RevokeSessionModal({
   sessionId,
   clientId,
   filters,
+  onRevoked,
 }: RevokeSessionModalProps) {
   const { session: revokeSession } = useRevoke(filters);
   const [loading, setLoading] = useState(false);
@@ -27,6 +30,7 @@ export function RevokeSessionModal({
     try {
       await revokeSession(sessionId, clientId);
       onClose();
+      onRevoked?.();
     } catch {
       // Failure notification handled in useRevoke.
     } finally {

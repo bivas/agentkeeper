@@ -85,6 +85,14 @@ function isFlatSessionsRequest(url: string): boolean {
   );
 }
 
+function isRevokeSessionRequest(url: string, init?: RequestInit): boolean {
+  const parsed = new URL(url, 'http://localhost');
+  return (
+    parsed.pathname === `/api/sessions/${SESSION_WITH_PREFIX.sessionId}` &&
+    init?.method === 'DELETE'
+  );
+}
+
 function AuditLocationProbe() {
   const location = useLocation();
   return (
@@ -201,6 +209,44 @@ describe('Session drawer (US6)', () => {
     expect(
       within(drawer).getByRole('button', { name: /View audit events/i }),
     ).toBeInTheDocument();
+  });
+
+  it('closes the drawer (instead of leaving a stale snapshot) after a successful in-drawer revoke (F3)', async () => {
+    const user = userEvent.setup();
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+        if (isRevokeSessionRequest(url, init)) {
+          return Promise.resolve(
+            jsonResponse({ sessionId: SESSION_WITH_PREFIX.sessionId, status: 'revoked' }),
+          );
+        }
+        if (isGroupedSessionsRequest(url)) {
+          return Promise.resolve(jsonResponse(GROUPED_PAYLOAD));
+        }
+        if (isFlatSessionsRequest(url)) {
+          return Promise.resolve(jsonResponse(FLAT_PAYLOAD));
+        }
+        return Promise.resolve(jsonResponse({}, 404));
+      }),
+    );
+
+    renderSessionsTab();
+
+    await expandAndOpenDrawer(user);
+
+    const drawer = await screen.findByRole('dialog', { name: 'Session detail' });
+    await user.click(
+      within(drawer).getByRole('button', { name: /Revoke session aaaaaaaa/i }),
+    );
+
+    const confirmDialog = await screen.findByRole('dialog', { name: 'Revoke session' });
+    await user.click(within(confirmDialog).getByRole('button', { name: /^Revoke$/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Session detail' })).not.toBeInTheDocument();
+    });
   });
 
   it('navigates to the audit tab scoped to the session when View audit events is activated', async () => {

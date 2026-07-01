@@ -2,6 +2,7 @@ import dayjs from 'dayjs';
 
 import { apiBasePath } from '../../../config/runtime';
 import type { FilterState } from '../filters';
+import { bucketedNowMs } from '../lib/time';
 import type { SessionStatus } from './schemas';
 
 const RECENT_VIEW_STATUSES: SessionStatus[] = ['active', 'expired', 'revoked'];
@@ -30,7 +31,11 @@ function buildSessionsQueryParams(
   }
 
   if (filters.view === 'recent24h') {
-    const now = dayjs();
+    // Bucketed (not raw) "now" so the key is a pure function of
+    // (filters, currentBucket) — all call sites (useSessionGroups,
+    // useClientSessions, useRevoke.revalidate) agree on the same value
+    // within a bucket instead of churning the SWR key on every render.
+    const now = dayjs(bucketedNowMs());
     params.set('start', now.subtract(24, 'hour').toISOString());
     params.set('end', now.toISOString());
   }

@@ -6,6 +6,15 @@ dayjs.extend(relativeTime);
 /** Shared 1s tick interval for live expiry countdowns (research R8). */
 export const LIVE_TICK_MS = 1000;
 
+/**
+ * Floors `Date.now()` to the nearest `bucketMs` boundary so callers that build
+ * derived values (e.g. SWR cache keys) from "now" agree on the same value
+ * within a bucket, instead of producing a new value on every invocation.
+ */
+export function bucketedNowMs(bucketMs = 60_000): number {
+  return Math.floor(Date.now() / bucketMs) * bucketMs;
+}
+
 export function formatAbsolute(iso: string): string {
   return dayjs(iso).format('YYYY-MM-DD HH:mm:ss');
 }

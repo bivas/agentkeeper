@@ -179,6 +179,7 @@ export function SessionDrawer({ opened, onClose, session, filters }: SessionDraw
         sessionId={session.sessionId}
         clientId={session.clientId}
         filters={filters}
+        onRevoked={onClose}
       />
     </>
   );

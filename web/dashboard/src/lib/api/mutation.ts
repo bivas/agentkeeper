@@ -1,8 +1,7 @@
 import { notifications } from '@mantine/notifications';
 import type { ZodType } from 'zod';
 
-import { ErrorEnvelopeSchema } from '../../features/sessions/api/schemas';
-import { ApiError, HttpError, ValidationError } from './errors';
+import { ApiError, ErrorEnvelopeSchema, HttpError, ValidationError } from './errors';
 
 export async function apiMutate<T>(
   url: string,

@@ -26,7 +26,7 @@ apiMutate<T>(
    - not an envelope / unparseable → throw the scaffold's `HttpError(status, url)`.
 3. **2xx** → if a `schema` is given, `schema.parse(json)` and return `T` (a validation failure reuses the scaffold's notify+log path and throws `ValidationError`); if no `schema`, resolve `void`.
 
-`ApiError` is added to `src/lib/api/errors.ts` alongside `ValidationError`/`HttpError` (`name: 'ApiError'`, fields `status`, `code`, `message`, `details?`).
+`ApiError` is added to `src/lib/api/errors.ts` alongside `ValidationError`/`HttpError` (`name: 'ApiError'`, fields `status`, `code`, `message`, `details?`). `ErrorEnvelopeSchema` (data-model.md §6) is also defined in `src/lib/api/errors.ts` — a platform shape, not a feature one — and re-exported from `features/sessions/api/schemas.ts` for feature-internal convenience.
 
 ## Revalidation + notification contract (feature hook `useRevoke`)
 

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export { ErrorEnvelopeSchema, type ErrorEnvelope } from '../../../lib/api/errors';
+
 export const SessionStatusSchema = z.enum(['active', 'expired', 'revoked']);
 export type SessionStatus = z.infer<typeof SessionStatusSchema>;
 
@@ -56,15 +58,3 @@ export const RevokeAllResultSchema = z.object({
 
 export type RevokeAllResult = z.infer<typeof RevokeAllResultSchema>;
 
-const ErrorDetailSchema = z.object({
-  field: z.string().optional(),
-  message: z.string(),
-});
-
-export const ErrorEnvelopeSchema = z.object({
-  error: z.string(),
-  message: z.string(),
-  details: z.array(ErrorDetailSchema).optional(),
-});
-
-export type ErrorEnvelope = z.infer<typeof ErrorEnvelopeSchema>;

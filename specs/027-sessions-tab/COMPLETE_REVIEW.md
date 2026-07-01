@@ -350,3 +350,68 @@ Consolidated, prioritized checklist:
 6. ☐ F5 — single ~648 kB JS bundle (Vite's >500 kB warning); this is a pre-existing scaffold trait (`020-frontend-scaffold`), not introduced by this feature — route-level code-splitting would need to be addressed at the scaffold/app-shell level.
 
 No action items are BLOCKER-severity. The branch is complete (51/51 tasks, 11/11 phases committed), all gates are green, zero new dependencies, and nothing has been pushed to any remote.
+
+---
+
+## 11. Post-Review Fix Pass
+
+**Date**: 2026-07-01. **Scope**: resolve the action items in §9/§10 above, within this worktree only (no backend/Go changes, no other worktree touched).
+
+### Classification of every action item in §10
+
+| Item | Bucket | Disposition |
+|---|---|---|
+| 1. Coordinate with the #28/`024-bff-sessions` owner (HIGH) | **SKIP — process only** | Purely coordination ("comment on #28 / a tracking issue"); no code content of its own. Not actioned. |
+| 2. Fix F1 — recent-24h SWR key churn (MEDIUM) | **FIX NOW** | Implemented exactly as proposed in §9. |
+| 3. Fix F2 — `mutation.ts` → feature-schema layer inversion (LOW-MEDIUM) | **FIX NOW** | Implemented exactly as proposed in §9. |
+| 4. F3 — drawer stale snapshot after in-drawer revoke (LOW, optional) | **FIX NOW** | Real, low-risk, in-worktree frontend fix; implemented (see below). |
+| 5. F4 — `mutation.ts` error/fallback branch coverage (LOW, optional) | **FIX NOW** | Real, low-risk, in-worktree test-only fix; implemented (see below). |
+| 6. F5 — 647.89 kB bundle size (LOW, optional) | **DEFER — cross-cutting** | Per the report's own text, this is "a pre-existing scaffold trait... route-level code-splitting would need to be addressed at the scaffold/app-shell level" — owned by `020-frontend-scaffold`, a different spec/feature. Not actioned. |
+
+The underlying **R2** gap (§5, OUT-OF-SCOPE) that item 1 coordinates around is recorded separately below since it is the substantive cross-cutting dependency, distinct from the "coordinate" action itself.
+
+### What was fixed (Step 1)
+
+1. **F1 — recent-24h SWR key stability.** Added `bucketedNowMs(bucketMs = 60_000)` to `web/dashboard/src/features/sessions/lib/time.ts` (floors `Date.now()` to the nearest minute) and switched `keys.ts`'s `buildSessionsQueryParams` from a raw `dayjs()` call to `dayjs(bucketedNowMs())`. The recent-24h SWR key is now a pure function of `(filters, currentBucket)`, so `useSessionGroups`, `useClientSessions`, and `useRevoke.revalidate()` agree on the same key within a bucket — restoring FR-009 ("Manual" disables auto-refresh) and FR-019 (revoke revalidation targeting) at runtime in the 24h view, not just under frozen-clock tests. Added `web/dashboard/tests/features/sessions/keys.test.ts` — direct unit tests asserting the grouped/client-session keys stay identical across renders within a bucket, change once the clock crosses a bucket boundary, and that the active-only view (no time window) is unaffected. All existing tests (which happen to freeze the clock on whole-minute boundaries) remained green with **no changes**, confirming the fix doesn't reintroduce the flakiness the frozen-clock tests were masking.
+2. **F2 — transport/feature layer-boundary inversion.** Moved `ErrorEnvelopeSchema` (and its private `ErrorDetailSchema` helper) from `features/sessions/api/schemas.ts` into `lib/api/errors.ts`, alongside the sibling `ValidationError`/`HttpError`/`ApiError` classes. Updated `lib/api/mutation.ts` to import `ErrorEnvelopeSchema` from `./errors` instead of the feature module. Left a re-export (`export { ErrorEnvelopeSchema, type ErrorEnvelope } from '../../../lib/api/errors'`) in `schemas.ts` for feature-internal backward compatibility, exactly as proposed. Pure relocation, zero logic change; no test changed behavior.
+3. **F3 — `SessionDrawer` stale snapshot after in-drawer revoke.** Added an optional `onRevoked` callback to `RevokeSessionModal`, invoked after a successful revoke (in addition to closing the confirm modal). `SessionDrawer` wires `onRevoked={onClose}`, so a successful in-drawer revoke now closes the drawer instead of leaving a stale `SessionItem` snapshot visible until manually re-opened. A failed revoke leaves the drawer open (so the operator can see the failure notification and retry), matching existing failure-path UX elsewhere in the feature. Added a regression test in `drawer.test.tsx` asserting the drawer closes after a successful in-drawer revoke.
+4. **F4 — `mutation.ts` coverage.** Added `web/dashboard/tests/lib/mutation.test.ts` with direct unit tests for `apiMutate`: success without a schema, success with a schema, `ApiError` on a valid error envelope, `HttpError` fallback on a non-envelope error body, `HttpError` fallback when the error body isn't valid JSON, and `ValidationError` + notification on a 2xx response that fails schema validation. `mutation.ts` statement and branch coverage both went from 68%/n·a to **100%/100%**.
+5. **Doc-accuracy fix (surfaced during the Step 2 review, not in the original §10 list).** F2's relocation made one sentence in `data-model.md` ("Schemas live in `.../schemas.ts`") slightly imprecise for `ErrorEnvelope` specifically. Updated `data-model.md` §0 and `contracts/mutation-boundary.md` to state that `ErrorEnvelopeSchema` is defined in `lib/api/errors.ts` (a platform shape) and re-exported from `schemas.ts` for feature-internal convenience — no code change, docs now match the moved code exactly.
+
+**Verification after every meaningful change**: `npm run lint` (0), `npm run typecheck:tests` (0), `npm run test` (60/60, up from 49 — 11 new tests: 4 in `keys.test.ts`, 6 in `mutation.test.ts`, 1 in `drawer.test.tsx`), `npm run test:coverage` (93.58% stmts / 81.97% branch / 92.52% funcs / 94.5% lines — up from 90.86%/78.94%/89.62%/91.71%), `npm run build` (0; bundle size warning unchanged/expected, see F5 below).
+
+### Step 2 — `speckit-review-run` outcome
+
+Ran the review's six lenses (`code`, `comments`, `tests`, `errors`, `types`, `simplify` — all enabled per `review-config.yml`) against the diff introduced by this fix pass (the pre-existing 11-phase implementation was already fully reviewed in §1–§10 above and was not re-litigated). Note: `.specify/extensions/review/scripts/bash/detect-changed-files.sh --json` was run as instructed; because two of this pass's new test files were untracked, they were `git add`-ed first so the script's staged-diff detection picked them up (the script's `git diff --diff-filter=ACMR` only sees tracked/staged paths — an existing script limitation, not a review-run finding).
+
+- **Round 1**: 0 Critical, 0 Important. One **Suggestion**-level finding (comments lens): `data-model.md`'s "Schemas live in `.../schemas.ts`" sentence became slightly imprecise after F2 relocated `ErrorEnvelopeSchema` to `lib/api/errors.ts`. Applied (see doc-accuracy fix above) since it was easy and safe.
+- **Round 2**: re-reviewed the full diff including the doc fix. **0 Critical, 0 Important, 0 new Suggestions.** Converged clean.
+
+**Converged in 2 rounds** (well within the 4-round budget). No Critical/Important issues were ever found in either round; the only finding across both rounds was the one Suggestion-level doc nit above, which was fixed rather than deferred.
+
+### DEFER — cross-cutting (verbatim, for the later cross-worktree pass)
+
+```
+- R2 / FR-005·FR-007·FR-004·FR-015: individual per-client sessions + per-session `apiKeyPrefix`
+  Classification:   OUT-OF-SCOPE — explicitly deferred to Sessions BFF #28 / specs/024-bff-sessions
+  Why (not a gap):  The merged BFF exposes only the grouped aggregate read + single-session
+                    revoke. Planning deliberately pinned the `SessionItem` schema (data-model §2)
+                    and built/tested US2 & US6 against stubbed `fetch` shaped to it (Research R2
+                    mitigation). Tracked as coordination task T017 (not a code task).
+  Real-world impact: US2 "expand → sessions" and US6 "session drawer detail" (incl. the
+                    non-secret API-key prefix) will not show live data until #28 adds the
+                    flat read `GET /api/sessions?client_id={id}&group=false` → { sessions[], nextCursor }
+                    including `apiKeyPrefix` (blank/absent for non-key sessions).
+  How to close:     Resolve T017 with the #28 owner (comment on #28 or a tracking issue);
+                    the tab already isolates the URL/flag in `useClientSessions`/`keys.ts`
+                    so confirming/adjusting the route touches one place. No frontend rework
+                    expected if the BFF matches the pinned schema.
+  Effort estimate:  M (backend #28 work, not this branch)
+  Severity:         HIGH for end-to-end US2/US6 value; not a blocker for this presentation-only branch
+```
+
+- **F5 — bundle size** (~648 kB single JS chunk, Vite's >500 kB warning): pre-existing trait of `020-frontend-scaffold`'s app shell (no route-level code-splitting configured there); this feature adds to the single bundle like every other tab but does not introduce the underlying scaffold limitation. Route-level code-splitting (e.g. `React.lazy` per tab, or `manualChunks` in `vite.config.ts`) would need to be addressed at the scaffold/app-shell level, not from within `web/dashboard/src/features/sessions/`. Not actioned from this worktree.
+
+### SKIP — process only
+
+- "**Coordinate with the #28/`024-bff-sessions` owner**" (§10 item 1): no code content of its own — purely a request to comment on/coordinate with another issue's owner. Not actioned from this worktree; the substantive R2 dependency it refers to is recorded above for the cross-worktree pass.
