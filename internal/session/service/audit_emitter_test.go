@@ -20,6 +20,7 @@ import (
 
 	"github.com/bivas/agentkeeper/internal/session/domain"
 	"github.com/bivas/agentkeeper/pkg/audit"
+	"github.com/bivas/agentkeeper/pkg/operator"
 )
 
 type mockAuditor struct {
@@ -73,6 +74,59 @@ func TestAuditEmitter_SuccessfulEmission(t *testing.T) {
 	assert.Equal(t, "session-manager", captured.Source.Service)
 	assert.Equal(t, "1.0", captured.SchemaVersion)
 	assert.Equal(t, map[string]string{"client_id": "abc"}, captured.Metadata)
+}
+
+// TestAuditEmitter_StampsCorrelationIDFromContext proves the downstream audit
+// event carries the same correlation ID the caller (e.g. dashboard-api)
+// propagated via the CorrelationID middleware, so operator-intent and
+// downstream events can be joined for one operator action.
+func TestAuditEmitter_StampsCorrelationIDFromContext(t *testing.T) {
+	var captured audit.Event
+	auditor := &mockAuditor{
+		writeFn: func(_ context.Context, event audit.Event) (audit.WriteResult, error) {
+			captured = event
+			return audit.WriteResult{ID: "evt-1"}, nil
+		},
+	}
+
+	emitter, err := NewAuditEmitter(auditor, "session-manager", zap.NewNop(), noop.Meter{}, traceNoop.Tracer{})
+	require.NoError(t, err)
+
+	ctx := operator.WithCorrelationID(context.Background(), "corr-456")
+	emitter.Emit(ctx, domain.AuditEvent{
+		Action:     "apikey.created",
+		ActorID:    "client-abc",
+		ActorType:  "client",
+		TargetID:   "key-123",
+		TargetType: "api_key",
+		Result:     "success",
+	})
+
+	assert.Equal(t, "corr-456", captured.CorrelationID)
+}
+
+func TestAuditEmitter_CorrelationIDEmptyWhenNotPropagated(t *testing.T) {
+	var captured audit.Event
+	auditor := &mockAuditor{
+		writeFn: func(_ context.Context, event audit.Event) (audit.WriteResult, error) {
+			captured = event
+			return audit.WriteResult{ID: "evt-1"}, nil
+		},
+	}
+
+	emitter, err := NewAuditEmitter(auditor, "session-manager", zap.NewNop(), noop.Meter{}, traceNoop.Tracer{})
+	require.NoError(t, err)
+
+	emitter.Emit(context.Background(), domain.AuditEvent{
+		Action:     "apikey.created",
+		ActorID:    "client-abc",
+		ActorType:  "client",
+		TargetID:   "key-123",
+		TargetType: "api_key",
+		Result:     "success",
+	})
+
+	assert.Empty(t, captured.CorrelationID)
 }
 
 func TestAuditEmitter_ActorNameMapping(t *testing.T) {

@@ -20,6 +20,7 @@ func NewRouter(handler *Handler, health *HealthHandler, logger *zap.Logger, oper
 		return otelhttp.NewHandler(next, "session-manager")
 	})
 	r.Use(RequestID)
+	r.Use(httpmw.CorrelationID)
 	r.Use(httpmw.OperatorIdentity(operatorNameHeader, operatorEmailHeader))
 	r.Use(PanicRecovery(logger))
 	r.Use(RequestLogging(logger))

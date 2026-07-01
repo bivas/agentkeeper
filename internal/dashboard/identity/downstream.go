@@ -35,8 +35,17 @@ func (h DownstreamHeaders) Validate() error {
 	return nil
 }
 
-// ResolveCorrelationID returns the active trace ID or a fresh UUID when no span is present.
+// ResolveCorrelationID returns the ID the request-scoped CorrelationID
+// middleware (pkg/httpmw) resolved for this request, if present — this is
+// what makes every call site within one request (an operator-intent audit
+// event here, a downstream header in InjectDownstream) agree on the same
+// value. Falls back to the active trace ID, then a fresh UUID, for callers
+// that reach this without going through that middleware (e.g. tests
+// constructing a bare context, or a background job).
 func ResolveCorrelationID(ctx context.Context) string {
+	if id := operator.CorrelationIDFromContext(ctx); id != "" {
+		return id
+	}
 	span := trace.SpanFromContext(ctx)
 	if sc := span.SpanContext(); sc.HasTraceID() {
 		return sc.TraceID().String()

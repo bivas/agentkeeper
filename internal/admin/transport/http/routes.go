@@ -22,6 +22,7 @@ func NewRouter(handler *Handler, logger *zap.Logger, operatorNameHeader, operato
 	})
 	r.Use(middleware.RealIP)
 	r.Use(RequestID)
+	r.Use(httpmw.CorrelationID)
 	r.Use(httpmw.OperatorIdentity(operatorNameHeader, operatorEmailHeader))
 	r.Use(PanicRecovery(logger))
 	r.Use(RequestLogging(logger))

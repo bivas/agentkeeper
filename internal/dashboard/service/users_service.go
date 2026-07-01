@@ -25,13 +25,19 @@ type UsersServiceConfig struct {
 	ActiveSessionCountMaxPages int
 }
 
+// maxListActiveSessionCountConcurrency bounds the per-row CountActiveSessions
+// fan-out so a full page (up to maxUsersListPageSize rows) never bursts more
+// than this many concurrent requests at session-manager.
+const maxListActiveSessionCountConcurrency = 10
+
 // UsersService orchestrates Users slice fan-out, aggregation, and operator-intent audit.
 type UsersService struct {
-	admin          domain.ClientAdminPort
-	session        domain.SessionManagerPort
-	audit          domain.AuditEmitter
-	cfg            UsersServiceConfig
-	auditEmitTotal metric.Int64Counter
+	admin                        domain.ClientAdminPort
+	session                      domain.SessionManagerPort
+	audit                        domain.AuditEmitter
+	cfg                          UsersServiceConfig
+	auditEmitTotal               metric.Int64Counter
+	activeSessionCountErrorTotal metric.Int64Counter
 }
 
 // NewUsersService constructs a UsersService with the given downstream ports and config.
@@ -49,19 +55,28 @@ func NewUsersService(
 		cfg:     cfg,
 	}
 	if meter != nil {
-		counter, err := meter.Int64Counter("dashboard_audit_emit_total",
+		if counter, err := meter.Int64Counter("dashboard_audit_emit_total",
 			metric.WithDescription("Total dashboard-api operator-intent audit emit attempts"),
-		)
-		if err == nil {
+		); err == nil {
 			s.auditEmitTotal = counter
+		}
+		if counter, err := meter.Int64Counter("dashboard_active_session_count_errors_total",
+			metric.WithDescription("Total per-row active-session-count lookups that failed and were degraded to zero on the Users list"),
+		); err == nil {
+			s.activeSessionCountErrorTotal = counter
 		}
 	}
 	return s
 }
 
 // ListClients returns a paginated, filtered client summary list with no audit emission.
-// Active-session counts are fanned out per row (bounded by page size) reusing the same
-// per-client CountActiveSessions call as GetClientDetail (FR-001).
+// Active-session counts are fanned out per row, bounded to
+// maxListActiveSessionCountConcurrency in-flight requests at a time (FR-001).
+// Unlike GetClientDetail's fail-closed single-entity contract (R6), a list read is
+// best-effort per row: if one client's session-count lookup fails, that row degrades
+// to a zero count (recorded via the activeSessionCountErrorTotal counter) instead of
+// failing the entire page — mirroring how internal/dashboard/sessions.Service.attachNames
+// degrades a failed name-resolution fan-out to a fallback rather than erroring the read.
 func (s *UsersService) ListClients(ctx context.Context, q domain.ListClientsQuery) (domain.ClientListPage, error) {
 	page, err := s.admin.ListClients(ctx, q)
 	if err != nil {
@@ -71,22 +86,22 @@ func (s *UsersService) ListClients(ctx context.Context, q domain.ListClientsQuer
 	counts := make([]int, len(page.Clients))
 	capped := make([]bool, len(page.Clients))
 
-	g, gctx := errgroup.WithContext(ctx)
+	var g errgroup.Group
+	g.SetLimit(maxListActiveSessionCountConcurrency)
 	for i, c := range page.Clients {
 		i, clientID := i, c.ID
 		g.Go(func() error {
-			count, isCapped, err := s.session.CountActiveSessions(gctx, clientID)
+			count, isCapped, err := s.session.CountActiveSessions(ctx, clientID)
 			if err != nil {
-				return err
+				s.recordActiveSessionCountError(ctx)
+				return nil
 			}
 			counts[i] = count
 			capped[i] = isCapped
 			return nil
 		})
 	}
-	if err := g.Wait(); err != nil {
-		return domain.ClientListPage{}, err
-	}
+	_ = g.Wait() // row goroutines never return an error; failures degrade in place above.
 
 	summaries := make([]domain.ClientSummary, len(page.Clients))
 	for i, c := range page.Clients {
@@ -97,6 +112,12 @@ func (s *UsersService) ListClients(ctx context.Context, q domain.ListClientsQuer
 		Clients:    summaries,
 		NextCursor: page.NextCursor,
 	}, nil
+}
+
+func (s *UsersService) recordActiveSessionCountError(ctx context.Context) {
+	if s.activeSessionCountErrorTotal != nil {
+		s.activeSessionCountErrorTotal.Add(ctx, 1)
+	}
 }
 
 func projectClientSummary(c domain.ClientSummary, activeSessionCount int, activeSessionCountCapped bool) domain.ClientSummary {

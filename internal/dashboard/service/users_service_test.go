@@ -220,7 +220,7 @@ func TestListClients_ActiveSessionCountCappedPerRow(t *testing.T) {
 	assert.False(t, page.Clients[1].ActiveSessionCountCapped)
 }
 
-func TestListClients_ActiveSessionCountErrorPropagates(t *testing.T) {
+func TestListClients_ActiveSessionCountErrorDegradesRowInsteadOfFailingPage(t *testing.T) {
 	admin := &mockClientAdminPort{
 		listClientsFn: func(_ context.Context, _ domain.ListClientsQuery) (domain.ClientListPage, error) {
 			return domain.ClientListPage{
@@ -238,8 +238,42 @@ func TestListClients_ActiveSessionCountErrorPropagates(t *testing.T) {
 	auditRec := &recordingAuditEmitter{}
 
 	svc := NewUsersService(admin, session, auditRec, UsersServiceConfig{}, nil)
-	_, err := svc.ListClients(context.Background(), domain.ListClientsQuery{PageSize: 50})
-	require.Error(t, err)
+	page, err := svc.ListClients(context.Background(), domain.ListClientsQuery{PageSize: 50})
+	require.NoError(t, err, "one row's session-count failure must not fail the whole list (unlike GetClientDetail's fail-closed R6 contract)")
+	require.Len(t, page.Clients, 1)
+	assert.Equal(t, 0, page.Clients[0].ActiveSessionCount)
+	assert.False(t, page.Clients[0].ActiveSessionCountCapped)
+}
+
+func TestListClients_ActiveSessionCountErrorIsolatedPerRow(t *testing.T) {
+	const failingID = "11111111-1111-1111-1111-111111111111"
+	const healthyID = "22222222-2222-2222-2222-222222222222"
+	admin := &mockClientAdminPort{
+		listClientsFn: func(_ context.Context, _ domain.ListClientsQuery) (domain.ClientListPage, error) {
+			return domain.ClientListPage{
+				Clients: []domain.ClientSummary{
+					{ID: failingID, DisplayName: "flaky"},
+					{ID: healthyID, DisplayName: "healthy"},
+				},
+			}, nil
+		},
+	}
+	session := &mockSessionManagerPort{
+		countActiveSessionsFn: func(_ context.Context, clientID string) (int, bool, error) {
+			if clientID == failingID {
+				return 0, false, upstream.ErrUpstreamUnavailable
+			}
+			return 7, false, nil
+		},
+	}
+	auditRec := &recordingAuditEmitter{}
+
+	svc := NewUsersService(admin, session, auditRec, UsersServiceConfig{}, nil)
+	page, err := svc.ListClients(context.Background(), domain.ListClientsQuery{PageSize: 50})
+	require.NoError(t, err)
+	require.Len(t, page.Clients, 2)
+	assert.Equal(t, 0, page.Clients[0].ActiveSessionCount, "failing row degrades to zero")
+	assert.Equal(t, 7, page.Clients[1].ActiveSessionCount, "sibling row's real count is unaffected by another row's failure")
 }
 
 func TestListClients_DoesNotEmitAudit(t *testing.T) {

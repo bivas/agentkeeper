@@ -12,6 +12,7 @@ import (
 
 	"github.com/bivas/agentkeeper/internal/session/domain"
 	"github.com/bivas/agentkeeper/pkg/audit"
+	"github.com/bivas/agentkeeper/pkg/operator"
 )
 
 type auditEmitter struct {
@@ -61,7 +62,8 @@ func (e *auditEmitter) Emit(ctx context.Context, evt domain.AuditEvent) {
 		Source: audit.Source{
 			Service: e.serviceName,
 		},
-		Metadata: evt.Metadata,
+		CorrelationID: operator.CorrelationIDFromContext(ctx),
+		Metadata:      evt.Metadata,
 	}
 
 	if _, err := e.auditor.Write(ctx, event); err != nil {

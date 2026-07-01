@@ -7,6 +7,8 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.uber.org/zap"
+
+	"github.com/bivas/agentkeeper/pkg/httpmw"
 )
 
 // RouterDeps holds injected dependencies for the dashboard HTTP router.
@@ -32,6 +34,13 @@ func NewRouter(deps RouterDeps) chi.Router {
 	})
 	r.Use(middleware.RealIP)
 	r.Use(RequestID)
+	// CorrelationID resolves ONE ID for the whole request and stores it in
+	// context, so every downstream call (identity.InjectDownstream) and every
+	// dashboard-api-emitted operator-intent audit event
+	// (identity.ResolveCorrelationID) agree on the same value. Without this,
+	// each independently falls back to trace-ID-or-fresh-UUID and can mint two
+	// different IDs for what should be one correlated operator action.
+	r.Use(httpmw.CorrelationID)
 
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 		writeNotFound(w)
