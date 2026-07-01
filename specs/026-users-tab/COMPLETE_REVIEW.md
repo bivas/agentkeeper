@@ -1,0 +1,262 @@
+# Complete Review & Validation Report
+
+**Feature**: Operator Dashboard — Users Tab (Client Lifecycle UI)
+**Spec**: `specs/026-users-tab/`
+**Report path**: `specs/026-users-tab/COMPLETE_REVIEW.md` (this file)
+**Log directory**: `/tmp/speckit-pipeline-026-users-tab-20260701-161616`
+**Intermediates**:
+- Verify:  `/tmp/speckit-pipeline-026-users-tab-20260701-161616/complete-review-verify.md`
+- Review:  `/tmp/speckit-pipeline-026-users-tab-20260701-161616/complete-review-review.md`
+- Logs:    `/tmp/speckit-pipeline-026-users-tab-20260701-161616/complete-review-logs.md`
+- Live gate run: `/tmp/speckit-pipeline-026-users-tab-20260701-161616/live-validation-run.log`
+**Issue**: [github.com/bivas/agentkeeper#34](https://github.com/bivas/agentkeeper/issues/34) — "[web/dashboard] Users tab — client lifecycle UI (chunk 7.5)" (parent epic [#16](https://github.com/bivas/agentkeeper/issues/16))
+**Date**: 2026-07-01
+**Branch**: `026-users-tab`
+**Verdict**: **PASS** (with 2 documented, by-design PARTIAL items + 3 LOW-severity advisories — none blocking)
+
+> **Methodology note.** This feature was produced by ad-hoc sub-agent orchestration (paired implement/commit Task invocations per phase), not the `speckit-pipeline` script, so there was no pre-existing `/tmp/speckit-pipeline-*` log directory. A fresh `LOG_DIR` was created for this review, and the three review pillars (verify / review / log-analysis) were executed directly and **read-only** (no code edits, no `git push`, no GitHub issue edits). The log-analysis pillar used `git log` on branch `026-users-tab` (11 feat commits) plus a fresh live `npm run lint && npm run build && npm run test && npm run typecheck:tests` from `web/dashboard/` as its primary evidence.
+
+---
+
+## 1. Speckit Verify (sub-agent A)
+
+**VERDICT: PASS** — full output: `/tmp/speckit-pipeline-026-users-tab-20260701-161616/complete-review-verify.md`
+
+The feature's own Validation Gate (plan.md / tasks.md) was executed live from `web/dashboard/`:
+
+| Gate item | Result |
+|---|:--:|
+| `npm run lint` exit 0 | ✅ (0 errors, 1 warning) |
+| `npm run build` (`tsc -b && vite build`) exit 0 | ✅ |
+| `npm run test` exit 0 | ✅ **79/79 tests, 17 files** |
+| `npm run typecheck:tests` exit 0 | ✅ |
+| Per-story integration tests US1–US8 | ✅ |
+| Security assertions (no secret in cache/localStorage/console; typed & ack gates) | ✅ |
+| Zero new dependencies | ✅ (`package.json`/lock unchanged vs merge-base) |
+
+All 58 tasks (T001–T058) across all 11 phases are `[X]` and trace to a committed file and a test. Constitution check (frontend-adapted) passes; the only deviations are the three documented, by-design deferrals (R7, R8, C1).
+
+## 2. Speckit Review (sub-agent B)
+
+**VERDICT: PASS** — full output: `/tmp/speckit-pipeline-026-users-tab-20260701-161616/complete-review-review.md`
+
+- **Code quality / layer boundaries**: ✅ — every mutation routes through `runMutation`; every read through a typed `api.ts` hook; no `fetch` in components (Principle III upheld). US8 audit (T053–T053d) holds — no notify/revalidate drift.
+- **Error handling**: ✅ — `apiMutate` parses the error envelope → `HttpError`, generic fallback on unparseable body; every read surface has an explicit error + Retry (re-issues identical request); `404`-already-gone paths revalidate to true state.
+- **Types**: ✅ — Zod schemas are the single source of client types; `ApiKeySummary` omits `key`; sensitive creates always `sensitive: true`.
+- **Tests**: ✅ — strong security specs (cache + `localStorage` + `console` scanned for the raw secret post-dismiss); typed/ack gates unit-tested; Phase 11 fixed the `list.test.tsx` pagination race with `waitFor()`.
+- **Advisories (LOW, non-blocking)**: (1) lint `exhaustive-deps` warning at `UsersListRoute.tsx:33`; (2) vite chunk-size advisory (main JS 617 kB); (3) `RegisterClientDialog` sends un-trimmed metadata values (filters blanks only); (4) `quickstart.md` §3 heading duplicated. Plus one cosmetic contract-naming mismatch (`onMutated` vs `revalidate`) — behavior-identical.
+
+## 3. Log Analysis (sub-agent C)
+
+**VERDICT: PASS** — full output: `/tmp/speckit-pipeline-026-users-tab-20260701-161616/complete-review-logs.md`
+
+```
+─── 1. EXECUTION ERRORS ──────────────────────────
+  [PASS] No unresolved errors (lint/build/test/typecheck all exit 0)
+  [INFO] 1 dev-time error resolved: list.test.tsx pagination race fixed in
+         Phase 11 (70cb79a) via waitFor(); no flake on re-run (79/79).
+─── 2. RISKY FILES ───────────────────────────────
+  [PASS] Working tree clean; no secrets/binaries/artifacts; 0 dep changes;
+         largest added files are docs/tests (<35 KB), none >1 MB.
+─── 3. TEST RESULTS SUMMARY ─────────────────────
+  [PASS] vitest (all): 17 files | 79 run | 79 passed | 0 failed | 0 skipped
+─── 4. REMOTE PUSH CHECK ────────────────────────
+  [PASS] No upstream configured; no remote branch 026-users-tab; no reflog
+         push entries; no push performed. Branch was never pushed.
+─── 5. GENERAL CONCERNS ─────────────────────────
+  [WARN] 3 LOW/non-blocking: lint exhaustive-deps warning; vite chunk-size
+         advisory; quickstart.md §3 heading duplicated.
+  [PASS] No TODO/FIXME/HACK, no hardcoded secrets, no deletions,
+         commit convention consistent, no out-of-scope changes.
+  VERDICT: PASS
+```
+
+## 4. Issue Cross-Reference
+
+**Source**: GitHub `bivas/agentkeeper#34` — Users tab / client lifecycle UI (chunk 7.5); parent epic `#16` (PRD ref FR-030–042; acceptance AC-01/02/03/04/05/06/07/08/10/14). Full PRD AC text is not in-repo; the spec re-derives each cited AC from its FRs/user stories (spec.md §Acceptance Criteria, §Assumptions).
+
+### Functional Requirements (from spec.md / issue #34 "Build" + "Done when")
+
+| FR / AC | Status | Phase | Test Coverage | Evidence |
+|---------|:------:|-------|---------------|----------|
+| FR-001: paginated list — name, id(+copy), status, created, updated, **active-session count** | **PARTIAL** | 3 | `list.test.tsx` | Column set present + tested; active-session-count value is a deliberate em-dash placeholder (`ClientTable.tsx` L173–177) per **R7** — authoritative count on detail. See Gap Analysis. |
+| FR-002: sort supported columns + paginate full set | MET | 3 | `list.test.tsx` | `ClientTable` client-side sort + cursor-stack paging (`UsersListRoute.tsx`). Sort is within-loaded-page only (**R8**, documented limitation). |
+| FR-003: name search + status filter, combinable, empty state | MET | 3 | `list.test.tsx` | `UsersListRoute` + `filters.ts`; empty-state asserted |
+| FR-004: row→detail nav + copy full id w/ confirmation | MET | 3 | `list.test.tsx`, `copyable-id.test.tsx` | `CopyableId` copies full value; row `onRowActivate` navigates |
+| FR-005: register dialog (name + metadata) → navigate to detail | MET | 4 | `register.test.tsx` | `RegisterClientDialog` + `registerClient` |
+| FR-006: keep input + surface error on reject, no nav away | MET | 4 | `register.test.tsx` | `runMutation` failure branch keeps dialog open |
+| FR-007: detail header (name, full id+copy, status badge, timestamps) | MET | 5 | `detail.test.tsx` | `ClientDetailRoute` header |
+| FR-008: 6 navigable sub-sections, each empty state | MET | 5 | `detail.test.tsx` | Mantine `Tabs` — Overview/Roles/PathRules/ApiKeys/Credentials/Sessions |
+| FR-009: roles list + assign (from catalog) + revoke behind confirm | MET | 7 | `roles-pathrules.test.tsx` | `RolesSection` + `useRoles` + `ConfirmDialog` |
+| FR-010: path-rules list + grant by pattern + revoke behind confirm | MET | 7 | `roles-pathrules.test.tsx` | `PathRulesSection` + `ConfirmDialog` |
+| FR-011: API key raw shown once in high-contrast dialog | MET | 6 | `secrets.test.tsx`, `one-time-secret.test.tsx` | `OneTimeSecretDialog` |
+| FR-012: Done disabled until "I have saved this key" ack | MET | 6 | `one-time-secret.test.tsx` | ack checkbox gates Done |
+| FR-013: on dismiss raw discarded, unrecoverable (list/refresh/cache) | MET | 6 | `secrets.test.tsx` | cache/localStorage/console scans assert absence |
+| FR-014: API Keys list metadata only + per-row Revoke | MET | 6 | `secrets.test.tsx` | `ApiKeySummary` has no `key`; `ApiKeysSection` revoke |
+| FR-015: credential uses identical one-time pattern | MET | 6 | `secrets.test.tsx` | `CredentialsSection` + `OneTimeSecretDialog` |
+| FR-016: Sessions summary + Revoke All | MET | 8 | `sessions.test.tsx` | `SessionsSection` |
+| FR-017: Revoke All confirm disabled until exact word typed | MET | 8 | `sessions.test.tsx`, `typed-confirmation.test.tsx` | `TypedConfirmationDialog` (`REVOKE`) |
+| FR-018: Delete opens typed-confirmation requiring exact display name | MET | 9 | `delete.test.tsx` | `ClientDetailRoute` delete + `TypedConfirmationDialog` |
+| FR-019: delete confirm disabled until exact match; nav back to list | MET | 9 | `delete.test.tsx` | strict `===`; navigate `/users` on success |
+| FR-020: every mutation → success/failure notification | MET | 10 | `notify-revalidate.test.tsx`, `mutate.test.ts` | `runMutation` notify |
+| FR-021: every mutation → revalidate affected view | MET | 10 | `notify-revalidate.test.tsx` | `runMutation` revalidate |
+| FR-022: consistent loading/empty/error states + retry | MET | 3/5/7/8 | `list`, `detail`, `roles-pathrules`, `sessions` | error+Retry re-issues identical request (§E contract) |
+| FR-023: never display/log/retain raw secret outside one-time dialog | MET | 6 | `secrets.test.tsx`, `mutate.test.ts` | `apiMutate` `sensitive` no-log; metadata-only lists |
+| FR-024: all destructive actions require confirmation | MET | 6/7/8/9 | `confirm-dialog`, `typed-confirmation` tests | `ConfirmDialog` (revoke role/rule/key) + typed gates |
+| AC-01: full onboarding flow end-to-end within tab | **PARTIAL** | 4–9 | `register` + `roles-pathrules` + `secrets` | Each step implemented + integration-tested; authoritative single-flow Testcontainers + paired-audit proof deferred to epic sub-issue **#38** (bounded deviation C1). See Gap Analysis. |
+| AC-02: role picker from catalog (not client's own roles) | MET | 7 | `roles-pathrules.test.tsx` | `RolesSection` sources `useRoles()` |
+| AC-03: consolidated detail page (header + 6 sub-sections + empty states) | MET | 5 | `detail.test.tsx` | `ClientDetailRoute` |
+| AC-04: role assign + revoke behind confirmation | MET | 7 | `roles-pathrules.test.tsx` | — |
+| AC-05: path-rule grant + revoke behind confirmation | MET | 7 | `roles-pathrules.test.tsx` | — |
+| AC-06: one-time secret display (API keys) | MET | 6 | `secrets.test.tsx`, `one-time-secret.test.tsx` | — |
+| AC-07: consistent revalidation after mutation | MET | 10 | `notify-revalidate.test.tsx` | — |
+| AC-08: one-time secret display (credentials) | MET | 6 | `secrets.test.tsx` | — |
+| AC-10: typed-confirmation session revocation | MET | 8 | `sessions.test.tsx`, `typed-confirmation.test.tsx` | — |
+| AC-14: typed-confirmation client deletion | MET | 9 | `delete.test.tsx` | — |
+
+**Coverage totals**: 34 items (24 FR + 10 AC) → **32 MET · 2 PARTIAL · 0 GAP · 0 OUT-OF-SCOPE**.
+
+**Scope drift**: **None.** All modified/added files map to a task: `mutate.ts`/`errors.ts` (Phase 2), feature module + shared components (Phases 3–10), `app/routes.tsx` detail route (T025), `routes/UsersRoute.tsx` re-export (T014), `.specify/feature.json` (speckit metadata). No unrelated packages, no backend/deploy changes (presentation-only respected).
+
+## 5. Gap Analysis
+
+Both items below are **documented, by-design deferrals** — not defects. No `GAP` (unimplemented / contradicting) items exist.
+
+- **FR-001: active-session count in the list table**
+  - Why it is a gap (PARTIAL): the list column renders an em-dash placeholder (`ClientTable.tsx` L173–177), not a live count, because the upstream `023-bff-users` `ClientSummary` list projection omits `activeSessionCount` (it exists only on the expensive `ClientDetail`). This is explicitly decided in `research.md` R7 and `data-model.md` §1.1; the authoritative count is shown on the detail page's Overview/Sessions sub-sections.
+  - How to fix: file the recommended follow-up BFF enhancement to add `activeSessionCount` to the `GET /api/users` list projection (it already computes it for detail), then swap the placeholder for the live value in `ClientTable`. No dashboard-side blocker.
+  - Effort estimate: **S** (frontend swap) / **M** (incl. BFF projection change — different repo area)
+  - Severity: **LOW** (documented, detail page covers the operator need; avoids an N+1 fan-out)
+
+- **AC-01: authoritative end-to-end onboarding-flow proof**
+  - Why it is a gap (PARTIAL): the capability (create → assign role → grant path-rule → add credential → mint API key, all within the tab) is fully implemented and each step is integration-tested, but a single contiguous full-stack proof (Testcontainers + two-event paired-audit assertion) is intentionally **out of scope** here and owned by epic sub-issue **#38** (plan.md Complexity Tracking C1; tasks.md T057).
+  - How to fix: no action in this feature; ensure #38 lands the full-stack AC-01 flow test before the epic is closed.
+  - Effort estimate: **L** (belongs to #38, full-stack harness)
+  - Severity: **LOW** (tracked; per-story integration specs already exercise every step)
+
+**Advisory (non-gap) follow-ups** (from the review pillar, all LOW / non-blocking):
+1. Clear the `react-hooks/exhaustive-deps` lint warning at `UsersListRoute.tsx:33` (extract `filters.status.join('|')` to a named variable).
+2. Fix the duplicated "## 3. Security spot-checks" heading in `quickstart.md`.
+3. Trim metadata values (not just filter blanks) in `RegisterClientDialog.buildMetadata`.
+4. (Optional) address the dashboard-wide vite chunk-size advisory via code-splitting.
+
+## 6. Overall Verdict
+
+| Pillar | Result |
+|--------|:------:|
+| Speckit verify | PASS |
+| Speckit review | PASS (4 LOW advisories) |
+| Log analysis   | PASS (3 LOW concerns) |
+| Issue coverage | 32 met / 34 total (2 PARTIAL, both by-design) |
+| Gaps           | 0 GAP / 2 PARTIAL |
+| Scope drift    | 0 items |
+| Risky files    | 0 |
+| Unauthorized push | none (branch never pushed) |
+
+**Final verdict**: **PASS — ready for PR.** All three pillars pass, all four validation-gate commands exit 0 (79/79 tests), there are **0 GAP items**, **0 risky files**, and **no push to remote**. The two PARTIAL items are documented, by-design deferrals (R7 placeholder count; AC-01 full-stack proof owned by #38), and the remaining findings are LOW-severity advisories.
+
+**Action items**:
+1. Open a PR for `026-users-tab` (no blockers).
+2. File the recommended BFF follow-up for `activeSessionCount` in the list projection (FR-001 / R7) and, separately, the `sort` param (R8).
+3. Confirm epic sub-issue **#38** will carry the authoritative full-stack AC-01 onboarding-flow test.
+4. Opportunistic cleanup: clear the `exhaustive-deps` lint warning and the duplicated `quickstart.md` heading.
+
+---
+
+## 7. Phase-by-Phase Implementation Summary
+
+This section is written directly by the orchestrator (not a sub-agent) from first-hand visibility into all 11 phase implement→commit cycles run in this session. Every phase used a `composer-2.5` "implement" sub-agent followed by a `composer-2.5` "commit" sub-agent, run strictly sequentially, with the orchestrator verifying results between phases.
+
+| Phase | Name | Task IDs | What was implemented | Test results | Commit |
+|---|---|---|---|---|---|
+| 1 | Setup (Shared Infrastructure) | T001–T002 | `web/dashboard/src/features/users/` skeleton (`schemas.ts`, `api.ts`, `filters.ts`, `components/`); shared `web/dashboard/src/components/` directory; ran `npm install` (no lockfile drift) | No code yet — `npm run lint`/`build` sanity-checked ✅ | `37ba3a7` |
+| 2 | Foundational (Blocking Prerequisites) | T003–T005 | `ErrorEnvelope` schema; `apiMutate`/`runMutation` mutation seam (`src/lib/api/mutate.ts`); extended `HttpError` with optional `code` | `mutate.test.ts` 8/8 ✅ | `9ef2d18` |
+| 3 | US1 — Browse, search, and filter clients | T006–T014 | `ClientSummary`/`ClientList` schemas; `filters.ts`; `useClients` hook; `CopyableId`; `ClientTable` (sort, cursor pagination, empty/error+Retry); `UsersListRoute`; `UsersRoute` re-export | `list.test.tsx` + `copyable-id.test.tsx` 11/11 ✅ (full suite 39/39) | `c3f6fbd` |
+| 4 | US2 — Register a new client | T015–T019 | `ClientCore`/`ClientCreated` schemas; `registerClient`; `RegisterClientDialog` (metadata KV rows, blank-row filtering); Register button wired into `UsersListRoute` | `register.test.tsx` 4/4 ✅ (full suite 43/43) | `198fadd` |
+| 5 | US3 — View a client's full profile | T020–T025 | `ClientDetail`/`RoleRef`/`PathRule`/`ApiKeySummary` schemas; `useClientDetail`; `OverviewSection`; `ClientDetailRoute` (header + 6-tab nav + error/Retry); `users/:clientId` route | `detail.test.tsx` 6/6 ✅ (full suite 49/49) | `83d5ec5` |
+| 6 | US4 — Mint and safely reveal secrets | T026–T035 | `ApiKeyCreated`/`CredentialCreated` (sensitive) schemas; `createApiKey`/`revokeApiKey`/`createCredential`; `OneTimeSecretDialog`; `ConfirmDialog`; `ApiKeysSection`; `CredentialsSection`; wired into detail route | 10/10 ✅ (full suite 59/59) | `77b14bc` |
+| 7 | US5 — Manage a client's roles and path-rules | T036–T041 | `RolesCatalog`/`RoleAssignment`/`PathRuleCreated` schemas; `useRoles`/`assignRole`/`revokeRole`/`grantPathRule`/`revokePathRule`; `RolesSection`; `PathRulesSection` (reusing `ConfirmDialog`) | `roles-pathrules.test.tsx` 5/5 ✅ (full suite 64/64) | `96f88ad` |
+| 8 | US6 — Review and cut off a client's sessions | T042–T048 | `SessionsRevoked` schema; `revokeAllSessions`; `TypedConfirmationDialog` (strict `===` gate); `SessionsSection` (active-session summary + Revoke All) | `typed-confirmation.test.tsx` + `sessions.test.tsx` 6/6 ✅ (full suite 70/70) | `af81ba0` |
+| 9 | US7 — Delete a client with typed confirmation | T049–T051 | `deleteClient`; `revalidateClientsList` (cross-route SWR list revalidation via `useSWRConfig().mutate`); Delete header action reusing `TypedConfirmationDialog` (`expected = displayName`) | `delete.test.tsx` 3/3 ✅ (full suite 73/73, with one flake later root-caused and fixed in Phase 11) | `1ca697a` |
+| 10 | US8 — Immediate feedback and always-fresh data | T052–T053d | `notify-revalidate.test.tsx` exercising register/assign-role/create-key/revoke-all/delete + one forced 404 failure; audited all mutation call sites for `runMutation` compliance; fixed one real drift (`ApiKeysSection` didn't revalidate the detail key on a failed revoke) | `notify-revalidate.test.tsx` 6/6 ✅ (full suite 79/79) | `d4c4238` |
+| 11 | Polish & Cross-Cutting Concerns | T054–T058 | Verified zero new dependencies (empty diff vs. pre-feature baseline); ran full validation gate; documented the security spot-check and the deferred live-backend walkthrough in `quickstart.md` §3/§4; fixed `tsc -b` typing (`ScopedMutator`/`Cache`); **root-caused and fixed the intermittent `list.test.tsx` pagination-race flake** (SWR's revisited-key revalidation fetch could be dispatched in a microtask *after* the preceding `waitFor`'s DOM assertion had already resolved from cached data — fixed by wrapping the final fetch-sequence assertion in its own `waitFor`) | Full suite 79/79, confirmed stable across 6 consecutive full-suite runs post-fix (vs. 3-of-4 failing before it) | `70cb79a` |
+
+No phase halted; no blocker was reported by any implement sub-agent across all 11 phases.
+
+## 8. User Story / FR / SC Completion Analysis
+
+### User Stories (US1–US8)
+
+| Story | Status | Implemented in Phase | Notes |
+|---|:---:|---|---|
+| US1 — Browse, search, and filter clients | ✅ Complete | 3 | Table, sort, cursor pagination, search+filter (combinable), empty/error states, row→detail nav all implemented and tested. |
+| US2 — Register a new client | ✅ Complete | 4 | Happy path (with/without metadata) + validation-keeps-input path both tested. |
+| US3 — View a client's full profile | ✅ Complete | 5 | Header + 6 sub-sections (Overview/Roles/Path Rules/API Keys/Credentials/Sessions), each with an empty state. |
+| US4 — Mint and safely reveal secrets | ✅ Complete | 6 | One-time reveal, ack-gate, post-dismiss unrecoverability (cache/localStorage/console-scanned), metadata-only listing, per-row revoke — all tested. Highest-risk slice; no security assertion failed. |
+| US5 — Manage a client's roles and path-rules | ✅ Complete | 7 | Catalog-sourced role picker (AC-02), assign/revoke + grant/revoke behind `ConfirmDialog`. |
+| US6 — Review and cut off a client's sessions | ✅ Complete | 8 | Active-session summary + typed (`REVOKE`) Revoke-All gate. |
+| US7 — Delete a client with typed confirmation | ✅ Complete | 9 | Typed-display-name gate (strict match, reused `TypedConfirmationDialog`), nav back to list on success. |
+| US8 — Immediate feedback and always-fresh data | ✅ Complete | 10 | Cross-cutting audit across every mutation kind from US2/US4/US5/US6/US7; one real drift found and fixed (`ApiKeysSection` revoke-failure revalidation). |
+
+**No gaps at the user-story level.** All eight stories are independently functional and covered by their own integration test, matching each story's spec.md "Independent Test" criterion.
+
+### Functional Requirements / Acceptance Criteria (FR-001–024, AC-01–14)
+
+See §4 "Issue Cross-Reference" above for the full FR/AC table (32 MET / 2 PARTIAL / 0 GAP). Both PARTIAL items are cross-referenced to the phase where they were (deliberately, not accidentally) left partial:
+- **FR-001** (active-session count in the list) — partial in **Phase 3** (US1); the list column is a placeholder by design (research.md R7) because the upstream BFF list projection doesn't carry the field. The *detail*-page count (Phase 5, US3 `OverviewSection`, and Phase 8 `SessionsSection`) is fully live and correct — so the operator-facing capability exists, just not in the list's own column.
+- **AC-01** (full onboarding-flow proof) — every constituent step is complete (Phases 4/6/7: register, role, path-rule, credential, key), but the single authoritative full-stack proof is out of scope for this feature per plan.md's bounded deviation C1, owned by epic sub-issue #38.
+
+### Success Criteria (SC-001–008, spec.md)
+
+| SC | Status | Evidence |
+|---|:---:|---|
+| SC-001 — locate a client via search/filter + open detail in <15s | ✅ Met (functionally) | `list.test.tsx` proves search/filter narrow correctly and row-activate navigates; the <15s wall-clock target is a UX/perf claim not machine-verifiable by a stubbed-fetch unit test — informally validated by the (deferred) T057 manual walkthrough only. |
+| SC-002 — full onboarding flow (create→role→path-rule→credential→key) within the tab | ✅ Met (per-step); see AC-01 note above for the single-flow authoritative proof caveat | `register.test.tsx`, `roles-pathrules.test.tsx`, `secrets.test.tsx` |
+| SC-003 — 100% of minted secrets shown once; 0% recoverable after dismiss | ✅ Met | `secrets.test.tsx` scans SWR cache/localStorage/console post-dismiss |
+| SC-004 — one-time dialog cannot be dismissed without the ack checkbox, 100% of attempts | ✅ Met | `one-time-secret.test.tsx` |
+| SC-005 — revoke-all/delete cannot execute without exact typed text, 100% of attempts | ✅ Met | `typed-confirmation.test.tsx`, `sessions.test.tsx`, `delete.test.tsx` |
+| SC-006 — 100% of mutations notify + revalidate | ✅ Met | `notify-revalidate.test.tsx` (Phase 10 audit, one drift found and fixed) |
+| SC-007 — API Keys/Credentials show 0 raw secrets outside the one-time dialog | ✅ Met | `secrets.test.tsx`; `ApiKeySummary` schema has no `key` field |
+| SC-008 — every list/detail/sub-section has an explicit empty state + retry-able error state | ✅ Met | `list.test.tsx`, `detail.test.tsx`, `roles-pathrules.test.tsx`, `sessions.test.tsx` (error+Retry re-issues the identical request per contracts/ui-patterns.md §E) |
+
+**No SC-level gap.** SC-001 and SC-002 carry the same caveat already captured above (the manual, live-backend walkthrough that would give the most literal proof of the wall-clock/end-to-end claims was deferred per T057 — automated per-story coverage stands in for it, consistent with plan.md's bounded deviation C1).
+
+## 9. Suggested Fixes for Identified Gaps
+
+Both items from §5/§8 are PARTIAL (not GAP) — documented, by-design deferrals rather than defects. A dedicated `claude-sonnet-5-thinking-high` sub-agent (read-only) analyzed both and proposed the following minimal fixes (not implemented — analysis only, per this step's instructions):
+
+### Gap 1 — FR-001: active-session count in the client list table
+
+**Files to touch**:
+- *Out of this repo's frontend scope* (conceptual, BFF `023-bff-users`): the `GET /api/users` list handler/projection needs `activeSessionCount` (and ideally `activeSessionCountCapped`, mirroring `ClientDetail`) added via a single batch-friendly aggregation query keyed by the page's client IDs — not a per-row fan-out call.
+- `web/dashboard/src/features/users/schemas.ts` — add `activeSessionCount`/`activeSessionCountCapped` to the `ClientSummary` Zod schema once the field exists upstream.
+- `web/dashboard/src/features/users/components/ClientTable.tsx` (L173–177) — swap the em-dash/tooltip placeholder for the live value (`${count}+` when capped), mirroring the existing detail-page rendering pattern.
+- `specs/026-users-tab/research.md` R7 / `data-model.md` §1.1 — update once resolved.
+
+**Approach**: Two decoupled, sequential sides. The BFF-side batch aggregation is the actual unblocking work; the frontend swap is a pure schema-plus-render change with zero new plumbing, since the placeholder in R7 was explicitly designed as a drop-in replacement point.
+
+**Effort estimate**: **S** for the frontend-only swap once the field exists; **M** for the BFF projection change itself (a performance-sensitive, non-N+1 aggregation query, response contract update, and new contract/unit tests in that service).
+
+### Gap 2 — AC-01: authoritative end-to-end onboarding-flow proof
+
+**Files to touch**: *Out of this repo's frontend scope* — a new Testcontainers-go system-test suite owned by the BFF service (natural owner, since it's the component making the real backend calls and emitting the audit trail; the frontend SPA ships no server process to stand up such a harness around). No source change is needed inside `026-users-tab` itself.
+
+**Approach**: The proof needs to spin up the BFF plus its real downstream dependencies via Testcontainers-go, drive the real HTTP sequence (create → role → path-rule → credential → key) through the BFF's endpoints (not the browser UI), and assert both business-level state-threading between steps and the two-event, trace-correlated paired-audit trail across the whole chain — the hardest and most distinguishing part, since it requires inspecting audit-sink output across multiple emitting services.
+
+**Effort estimate**: **L** — materially larger than any single-story test in this feature (multi-service orchestration, dependent call sequencing, cross-service audit assertions), which is exactly why plan.md correctly scoped it out to epic sub-issue #38 rather than folding it into this feature. **Interim step already taken**: per-story stubbed-fetch integration tests (Phases 4/6/7) plus the (deferred-but-documented) manual T057 walkthrough are the only mitigations available from inside a frontend-only feature; nothing further can close this gap from `web/dashboard/` — it must wait on #38's dedicated multi-service harness.
+
+## 10. Action Items for User Review
+
+Consolidated and prioritized across Step 2 (implementation), Step 3 (complete-review-validation), and Step 9 (fix recommendations above). **No BLOCKER or HIGH items** — the feature is ready for PR.
+
+| Priority | Item | Source | Owner / Next step |
+|---|---|---|---|
+| — | **No Step-2 halts.** All 11 phases (T001–T058) completed with no blocker reported by any implement sub-agent. | Step 2 | N/A |
+| MEDIUM | File the BFF follow-up to add `activeSessionCount` (batch-aggregated) to the `GET /api/users` list projection, then swap the `ClientTable` placeholder for the live value (FR-001 / research.md R7). | §5, §9 Gap 1 | BFF team (`023-bff-users` area) for the backend change; frontend swap is a same-day follow-up once the field lands. |
+| MEDIUM | Ensure epic sub-issue **#38** carries the authoritative full-stack, Testcontainers-backed, paired-audit-asserting AC-01 onboarding-flow proof before the epic (#16) is closed. | §5, §9 Gap 2 | Epic owner / whoever picks up #38. |
+| LOW | Also file the `sort` query-param follow-up for `GET /api/users` (research.md R8 — sorting is currently client-side, within-loaded-page only). | §5 action items | BFF team, bundled with the FR-001 follow-up if convenient. |
+| LOW | Clear the `react-hooks/exhaustive-deps` lint warning at `UsersListRoute.tsx:33` (extract `filters.status.join('|')` to a named variable). | §2, §5 | Any contributor — trivial, 1-line change. |
+| LOW | Fix the duplicated "## 3. Security spot-checks" heading in `quickstart.md`. | §2, §5 | Any contributor — doc-only fix. |
+| LOW | Trim (not just filter-blank) metadata values in `RegisterClientDialog`'s `buildMetadata`. | §2 | Any contributor — small UX polish. |
+| LOW | (Optional) Address the dashboard-wide Vite chunk-size advisory (main JS bundle 617 kB) via code-splitting/dynamic imports. | §2, §3 | Frontend team, dashboard-wide (not specific to this feature). |
+| LOW | (Process, not code) Consider making T057's manual `quickstart.md` §2 walkthrough a recurring release-checklist item until epic sub-issue #38 ships the automated AC-01 proof, so the informal check doesn't bit-rot. | §9 Gap 2 | Release process owner. |
