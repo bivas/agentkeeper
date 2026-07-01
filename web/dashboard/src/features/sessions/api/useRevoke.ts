@@ -42,6 +42,7 @@ export function useRevoke(filters: FilterState) {
           message,
           color: 'red',
         });
+        await revalidate(clientId);
         throw error;
       }
     },
@@ -71,6 +72,7 @@ export function useRevoke(filters: FilterState) {
           message,
           color: 'red',
         });
+        await revalidate(clientId);
         throw error;
       }
     },
