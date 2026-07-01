@@ -46,17 +46,17 @@
 
 ### Tests for User Story 1 ⚠️ (write first, MUST fail)
 
-- [ ] T005 [P] [US1] Write `web/dashboard/tests/features/audit/filters.test.ts`: assert `parseFilters(serializeFilters(f)) === f` for all 11 fields + each `range` preset and `custom`; the default-view URL is `/audit` with no query string; an unknown query param and a per-field malformed value are dropped without crashing (remaining valid fields still apply); a `custom` range where `end-start > 7d` is rejected by `validateRange` with a message and is not queried (AC US1#2,3,6,8; FR-001–004; SC-001/002; `contracts/url-contract.md` §4 G1/G2/G4/G5/G6).
+- [ ] T005 [P] [US1] Write `web/dashboard/tests/features/audit/filters.test.ts`: assert `parseFilters(serializeFilters(f)) === f` for all 11 fields + each `range` preset and `custom`; the default-view URL is `/audit` with no query string; an unknown query param and a per-field malformed value are dropped without crashing (remaining valid fields still apply); a pre-formed cross-tab deep-link URL (e.g. `/audit?target_type=session&target_id=<id>`, arriving directly — not built via `serializeFilters`) is parsed by `parseFilters` alone and pre-applies that filter on load, including the `correlation_id`-only deep-link form (`contracts/url-contract.md` §4 G3); a `custom` range of exactly 7 days (`end-start === 7d`) is accepted by `validateRange` and queried (spec Edge Cases "Range boundary"), while a `custom` range where `end-start > 7d` is rejected by `validateRange` with a message and is not queried (AC US1#2,3,6,8; FR-001–004; SC-001/002; `contracts/url-contract.md` §4 G1/G2/G3/G4/G5/G6).
 - [ ] T006 [P] [US1] Write `web/dashboard/tests/features/audit/auditEvents.test.tsx`: stub `global.fetch` for `GET /api/audit/events`; assert the table renders the FR-007 columns (absolute timestamp + relative-time tooltip, actor type+name, action, target, result-status badge, truncated correlation id + copy affordance); setting multiple filters produces a request with only the non-empty canonical params (AND semantics); backward paging sends the prior page's `next_cursor` as `cursor` and accumulates without duplicating/skipping events, stopping when `next_cursor === ""`; `elapsed_ms` + loaded-event count render per response; `{items:[]}` renders an explicit empty state (not an error); any non-2xx renders a retry-able error state whose retry calls `mutate()` (AC US1#1,2,4,5,7; FR-005–007/013; SC-003/008; `contracts/audit-api-consumption.md` §4).
 
 ### Implementation for User Story 1
 
-- [ ] T007 [US1] Implement `buildEventsKey(filters, cursor?)` in `web/dashboard/src/features/audit/api.ts`: resolves `filters` via `validateRange`, then builds the `/api/audit/events` query string with `start`,`end`, the non-empty field filters (canonical names), fixed `page_size=50`, and `cursor` when provided (`contracts/audit-api-consumption.md` §1). Depends on T003, T004.
-- [ ] T008 [P] [US1] Create `web/dashboard/src/features/audit/components/states.tsx` — shared `Loading`, `Empty`, and `Error` (accepts a `retry` callback) presenter components (FR-013).
+- [ ] T007 [P] [US1] Implement `buildEventsKey(filters, cursor?)` in `web/dashboard/src/features/audit/api.ts`: resolves `filters` via `validateRange`, then builds the `/api/audit/events` query string with `start`,`end`, the non-empty field filters (canonical names), fixed `page_size=50`, and `cursor` when provided (`contracts/audit-api-consumption.md` §1). Depends on T003, T004 (same as T010 — both depend only on already-complete Foundational tasks).
+- [ ] T008 [P] [US1] Create `web/dashboard/src/features/audit/components/states.tsx` — shared presenter components with explicit prop signatures: `Loading(props?: { label?: string })`, `Empty(props?: { message?: string })`, `Error(props: { message: string; onRetry(): void })` (FR-013).
 - [ ] T009 [US1] Implement `useAuditEvents(filters)` in `web/dashboard/src/features/audit/hooks/useAuditEvents.ts`: `useSWRInfinite` over the shared validated `fetcher(url, AuditEventsResponseSchema)` and `buildEventsKey`, accumulating pages and halting `getKey` when the latest page's `next_cursor === ""`; exposes `{ items, loadedCount, elapsedMs, hasMore, isLoading, error, loadMore, mutate }` (research R2). Depends on T003, T007.
-- [ ] T010 [P] [US1] Create `web/dashboard/src/features/audit/components/AuditFilters.tsx` — the 11 structured filter controls (Mantine `TextInput`/`Select` for the 10 exact-match fields, `@mantine/dates` range control for `range`/custom `start`/`end`) wired to the scaffold `useFilterState(AuditFilterSchema, defaults)`; contains **no** free-text/full-text input (FR-001/002). Depends on T003, T004.
-- [ ] T011 [US1] Create `web/dashboard/src/features/audit/components/AuditTable.tsx` — renders the FR-007 columns from `useAuditEvents().items`, using `states.tsx` for the loading/empty/error(retry) branches, and a "Load more" affordance while `hasMore` is true. Depends on T008, T009.
-- [ ] T012 [US1] Create `web/dashboard/src/features/audit/components/AuditToolbar.tsx` (initial slice) — displays `loadedCount` (+ "more available" while `hasMore`) and `elapsedMs` from `useAuditEvents` (FR-006). Depends on T009.
+- [ ] T010 [P] [US1] Create `web/dashboard/src/features/audit/components/AuditFilters.tsx` — `AuditFilters(props: { filters: AuditFilter; onChange(next: AuditFilter): void })`; the 11 structured filter controls (Mantine `TextInput`/`Select` for the 10 exact-match fields, `@mantine/dates` range control for `range`/custom `start`/`end`) wired to the scaffold `useFilterState(AuditFilterSchema, defaults)`; contains **no** free-text/full-text input (FR-001/002). Depends on T003, T004.
+- [ ] T011 [P] [US1] Create `web/dashboard/src/features/audit/components/AuditTable.tsx` — `AuditTable(props: { items: AuditEvent[]; isLoading: boolean; error?: Error; hasMore: boolean; onLoadMore(): void; onSelectRow(event: AuditEvent): void; onGroupByCorrelation?(correlationId: string): void; livePrependedItems?: AuditEvent[] })` (`onGroupByCorrelation` is unused until T018 wires the drawer and `livePrependedItems` until T024 wires live tail; both declared now so US2/US3 need no signature change); renders the FR-007 columns from `useAuditEvents().items`, using `states.tsx` for the loading/empty/error(retry) branches, and a "Load more" affordance while `hasMore` is true. Depends on T008, T009 (parallel with T012 — both depend only on the already-complete T009).
+- [ ] T012 [P] [US1] Create `web/dashboard/src/features/audit/components/AuditToolbar.tsx` (initial slice) — `AuditToolbar(props: { loadedCount: number; hasMore: boolean; elapsedMs: number })`; displays `loadedCount` (+ "more available" while `hasMore`) and `elapsedMs` from `useAuditEvents` (FR-006). Depends on T009 (parallel with T011 — both depend only on the already-complete T009).
 - [ ] T013 [US1] Create `web/dashboard/src/features/audit/AuditPage.tsx` — owns `AuditFilter` state via `useFilterState`, composes `AuditFilters` + `AuditToolbar` + `AuditTable`, and passes the resolved filters into `useAuditEvents`. Depends on T010, T011, T012.
 - [ ] T014 [US1] Replace the placeholder body of `web/dashboard/src/routes/AuditRoute.tsx` with a thin wrapper rendering `<AuditPage/>` — the only file edited outside `src/features/audit/`. Depends on T013.
 - [ ] T015 [US1] Run `filters.test.ts` (T005) and `auditEvents.test.tsx` (T006); confirm both pass against T007–T014.
@@ -73,12 +73,12 @@
 
 ### Tests for User Story 2 ⚠️ (write first, MUST fail)
 
-- [ ] T016 [P] [US2] Write `web/dashboard/tests/features/audit/eventDrawer.test.tsx`: selecting a table row opens a drawer showing every `AuditEvent` field flattened (nested `actor`/`target`/`result`/`source` as dotted keys) plus each `metadata` entry as a key/value list; "Copy JSON" calls `useClipboard().copy(JSON.stringify(event, null, 2))` and shows a success notification, and shows a failure notification when the clipboard write rejects; "Group by correlation ID" sets the `correlation_id` filter and triggers a re-query that surfaces the two-event operator-action pair for a stubbed correlated response; the correlation-id copy affordance works from both the table cell and the drawer (AC US2#1-4; FR-007–009/014; SC-007; `contracts/audit-api-consumption.md` checklist).
+- [ ] T016 [P] [US2] Write `web/dashboard/tests/features/audit/eventDrawer.test.tsx`: selecting a table row opens a drawer showing every `AuditEvent` field flattened (nested `actor`/`target`/`result`/`source` as dotted keys) plus each `metadata` entry as a key/value list; "Copy JSON" calls `useClipboard().copy(JSON.stringify(event, null, 2))` and shows a success notification, and shows a failure notification when the clipboard write rejects; "Group by correlation ID" sets the `correlation_id` filter and triggers a re-query that surfaces the two-event operator-action pair for a stubbed correlated response, and — for a correlation id with only one matching event — returns just that single event rather than erroring (spec Edge Cases "Correlation ID with a single event"); a failed "Group by correlation ID" re-query (non-2xx) surfaces the same shared retry-able `states.tsx` `Error` state used by the table (FR-013), and retrying re-issues the grouped query; the correlation-id copy affordance works from both the table cell and the drawer (AC US2#1-4; FR-007–009/013/014; SC-007/008; `contracts/audit-api-consumption.md` checklist).
 
 ### Implementation for User Story 2
 
-- [ ] T017 [US2] Create `web/dashboard/src/features/audit/components/AuditEventDrawer.tsx` — Mantine `Drawer` (right side, keyboard-dismissable) flattening the selected `AuditEvent` (incl. nested objects as dotted keys) + `metadata` into a kv list; a "Copy JSON" action (`@mantine/hooks` `useClipboard` + `@mantine/notifications`); a "Group by correlation ID" action accepting an `onGroupByCorrelation(correlationId)` callback (FR-008/009). Depends on T003, T004, T009.
-- [ ] T018 [US2] Add row-selection state and the correlation-id copy affordance to `web/dashboard/src/features/audit/components/AuditTable.tsx`, rendering `AuditEventDrawer` for the selected event. Depends on T011, T017.
+- [ ] T017 [US2] Create `web/dashboard/src/features/audit/components/AuditEventDrawer.tsx` — `AuditEventDrawer(props: { event: AuditEvent | null; onClose(): void; onGroupByCorrelation(correlationId: string): void })`; Mantine `Drawer` (right side, keyboard-dismissable, open when `event !== null`) flattening the selected `AuditEvent` (incl. nested objects as dotted keys) + `metadata` into a kv list; a "Copy JSON" action (`@mantine/hooks` `useClipboard` + `@mantine/notifications`); a "Group by correlation ID" action invoking `onGroupByCorrelation` with `event.correlationId` (FR-008/009). Depends on T003, T004, T009.
+- [ ] T018 [US2] Add row-selection state to `web/dashboard/src/features/audit/components/AuditTable.tsx` — a local `useState<AuditEvent | null>` set via the `onSelectRow` prop from T011's signature — plus the correlation-id copy affordance; renders `AuditEventDrawer` for the selected event, passing it as `event`, clearing selection via `onClose`, and forwarding `onGroupByCorrelation` up through an `AuditTable` callback prop so `AuditPage` (T019) can re-query. Depends on T011, T017.
 - [ ] T019 [US2] Wire `onGroupByCorrelation` in `web/dashboard/src/features/audit/AuditPage.tsx` to call `setFilters({ ...filters, correlation_id: id })` (single-action URL update + re-query). Depends on T013, T018.
 - [ ] T020 [US2] Run `eventDrawer.test.tsx` (T016); confirm it passes against T017–T019.
 
@@ -94,13 +94,13 @@
 
 ### Tests for User Story 3 ⚠️ (write first, MUST fail)
 
-- [ ] T021 [P] [US3] Write `web/dashboard/tests/features/audit/liveTail.test.tsx` using Vitest fake timers: enabling live tail issues a `GET /api/audit/events?...&after_id=<marker>` poll on a ~2000ms interval carrying the current `AuditFilter`; newly returned (oldest-first) events are prepended without clearing or reordering existing rows; an id already shown is not re-prepended (dedupe backstop); after 600000ms (10 min) the tail auto-disables; calling enable again restarts both the interval and the 10-minute window; opening the drawer / Copy JSON (T017) does not reset either timer (AC US3#1-4; FR-010; SC-004; `data-model.md` §6).
+- [ ] T021 [P] [US3] Write `web/dashboard/tests/features/audit/liveTail.test.tsx` using Vitest fake timers: enabling live tail issues a `GET /api/audit/events?...&after_id=<marker>` poll on a ~2000ms interval carrying the current `AuditFilter`; newly returned (oldest-first) events are prepended without clearing or reordering existing rows; an id already shown is not re-prepended (dedupe backstop); a poll that returns `{items: [], next_cursor: <same marker>}` leaves the shown rows and their order completely unchanged — no re-render/re-order/flicker (spec Edge Cases "Live tail with no new events"); a poll that fails (non-2xx or network error) surfaces the shared retry-able `states.tsx` `Error` state without clearing already-shown rows or stopping the interval, and the next successful poll clears the error and resumes prepending (FR-013); after 600000ms (10 min) the tail auto-disables; calling enable again restarts both the interval and the 10-minute window; opening the drawer / Copy JSON (T017) does not reset either timer (AC US3#1-4; FR-010/013; SC-004/008; `data-model.md` §6).
 
 ### Implementation for User Story 3
 
-- [ ] T022 [US3] Add a live-tail query builder to `web/dashboard/src/features/audit/api.ts` — `buildLiveTailUrl(filters, afterId)`: same resolved `start`/`end` + field filters as `buildEventsKey`, plus `after_id` instead of `cursor`/`page_size` semantics for the forward poll (`contracts/audit-api-consumption.md` §1). Depends on T007.
+- [ ] T022 [P] [US3] Add a live-tail query builder to `web/dashboard/src/features/audit/api.ts` — `buildLiveTailUrl(filters, afterId)`: same resolved `start`/`end` + field filters as `buildEventsKey`, plus `after_id` instead of `cursor`/`page_size` semantics for the forward poll (`contracts/audit-api-consumption.md` §1). Depends on T007 (already complete by US3 — like T007/T010/T027, no incomplete-task dependency).
 - [ ] T023 [US3] Implement `useLiveTail(filters, seedCursor)` in `web/dashboard/src/features/audit/hooks/useLiveTail.ts`: state `{enabled, marker, seenIds: Set<string>, startedAt}`; `setInterval` (~2000ms) fetches via `buildLiveTailUrl` + the shared validated `fetcher`, prepends only ids not in `seenIds`, advances `marker` to the response's `next_cursor`; `setTimeout` (600000ms) auto-disables; `enable()` seeds `marker` from `seedCursor`, resets `startedAt`, and (re)starts both timers; `disable()` clears both timers (research R6). Depends on T003, T022.
-- [ ] T024 [US3] Add the live-tail toggle to `web/dashboard/src/features/audit/components/AuditToolbar.tsx`; wire its prepended events into `AuditTable`'s shown-event list without disturbing `useAuditEvents`' own pagination state (FR-010). Depends on T012, T023.
+- [ ] T024 [US3] Add the live-tail toggle to `web/dashboard/src/features/audit/components/AuditToolbar.tsx`; wire its prepended events into `AuditTable`'s shown-event list — `AuditTable` (T011) accepts an additional optional `livePrependedItems?: AuditEvent[]` prop, merged ahead of `useAuditEvents().items` for display, so the live-tail hook's state never touches `useAuditEvents`' own pagination state (FR-010). Depends on T011, T012, T023.
 - [ ] T025 [US3] Run `liveTail.test.tsx` (T021); confirm it passes against T022–T024.
 
 **Checkpoint**: US1 + US2 + US3 independently functional.
@@ -119,7 +119,7 @@
 
 ### Implementation for User Story 4
 
-- [ ] T027 [US4] Implement `buildExportUrl(filters, format)` in `web/dashboard/src/features/audit/api.ts`: `format ∈ 'csv'|'jsonl'`; same resolved `start`/`end` + non-empty field filters as `buildEventsKey`, omitting `cursor`/`after_id`/`page_size`. Depends on T004, T007.
+- [ ] T027 [P] [US4] Implement `buildExportUrl(filters, format)` in `web/dashboard/src/features/audit/api.ts`: `format ∈ 'csv'|'jsonl'`; same resolved `start`/`end` + non-empty field filters as `buildEventsKey`, omitting `cursor`/`after_id`/`page_size`. Depends on T004, T007 (already complete by US4 — like T007/T010/T022, no incomplete-task dependency).
 - [ ] T028 [US4] Implement `triggerExport(filters, format)` in `web/dashboard/src/features/audit/export.ts`: calls `validateRange` first — on `{error}` shows a Mantine error notification and returns with **no** download; otherwise builds the Day.js filename `audit-<YYYYMMDD-HHMMSS>-<format>.<ext>` and triggers a transient `<a href={buildExportUrl(...)} download="...">` click/navigation (FR-011; research R7). Depends on T004, T027.
 - [ ] T029 [US4] Add a CSV/JSONL export menu to `web/dashboard/src/features/audit/components/AuditToolbar.tsx` calling `triggerExport` with `AuditPage`'s current filters. Depends on T012, T028.
 - [ ] T030 [US4] Run `export.test.ts` (T026); confirm it passes against T027–T029.
@@ -153,10 +153,11 @@
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 
-- [ ] T038 [P] Update the "Project layout" section of `web/dashboard/README.md` to note that `src/routes/AuditRoute.tsx` now renders the Audit tab (`src/features/audit/`) rather than being a placeholder.
-- [ ] T039 [P] Run `npm run test:coverage` from `web/dashboard/` and confirm v8 coverage is emitted for `src/features/audit/**` alongside the existing scaffold suites.
-- [ ] T040 Run the full Validation Gate (below) and confirm all items pass.
-- [ ] T041 Execute the `quickstart.md` manual walkthrough (steps 1–8) — against a live BFF if available, otherwise cross-check each step against the passing Vitest suites — and confirm the Success-Criteria Validation Matrix (SC-001…SC-008) holds.
+- [ ] T038 [P] Write `web/dashboard/tests/features/audit/readOnly.test.ts`: a regression guard for FR-015 ("the tab MUST be read-only... MUST NOT create, modify, or delete audit events"). Renders the fully composed `AuditPage` (T014) with a `global.fetch` spy and drives the browse (T007), drawer/group-by-correlation (T017–T019), live-tail (T022–T024), and export (T027–T029) flows end to end; asserts every captured `fetch` call across the whole scenario uses method `GET` (or omits `method`, which defaults to `GET`) and that no `POST`/`PUT`/`PATCH`/`DELETE` request is ever issued; also asserts the export flow only ever triggers an `<a download>` navigation (inherently `GET`), never a `fetch`. Depends on T014, T019, T024, T029 (exercises the fully composed page across all four flows).
+- [ ] T039 [P] Update the "Project layout" section of `web/dashboard/README.md` to note that `src/routes/AuditRoute.tsx` now renders the Audit tab (`src/features/audit/`) rather than being a placeholder.
+- [ ] T040 [P] Run `npm run test:coverage` from `web/dashboard/` and confirm v8 coverage is emitted for `src/features/audit/**` alongside the existing scaffold suites.
+- [ ] T041 Run the full Validation Gate (below) and confirm all items pass.
+- [ ] T042 Execute the `quickstart.md` manual walkthrough (steps 1–8) — against a live BFF if available, otherwise cross-check each step against the passing Vitest suites — and confirm the Success-Criteria Validation Matrix (SC-001…SC-008) holds.
 
 ---
 
@@ -172,6 +173,7 @@ Frontend equivalents of the constitution's Go `make` gates (run from `web/dashbo
 6. **US5 — saved views** (FR-012; SC-006): `savedViews.test.tsx` passes (CRUD, operator scoping, storage-unavailable degradation).
 7. **No new dependencies**: `web/dashboard/package.json`/`package-lock.json` are unchanged by this feature (plan.md).
 8. **Single external route edit**: `git diff` outside `web/dashboard/src/features/audit/` and `web/dashboard/tests/features/audit/` touches only `web/dashboard/src/routes/AuditRoute.tsx`.
+9. **Read-only guarantee** (FR-015): `readOnly.test.ts` passes — no non-`GET` request is issued anywhere across the browse/drawer/live-tail/export flows.
 
 ---
 
@@ -199,12 +201,12 @@ Frontend equivalents of the constitution's Go `make` gates (run from `web/dashbo
 
 - Setup: T001 ‖ T002.
 - Foundational: T003 alone (T004 depends on it).
-- US1: T005 ‖ T006 (tests); then T008 ‖ T010 (different files, both post-Foundational); T011 ‖ T012 (both depend only on T009).
+- US1: T005 ‖ T006 (tests); then T007 ‖ T008 ‖ T010 (different files, all depend only on the already-complete Foundational phase); T011 ‖ T012 (both depend only on the already-complete T009).
 - US2: T016 (test) alone; implementation T017→T018→T019 is sequential (each depends on the previous file).
-- US3: T021 (test) alone; T022 before T023; T024 after T023.
-- US4: T026 (test) alone; T027 before T028; T029 after T028.
+- US3: T021 (test) alone; T022 [P] (depends only on the already-complete T007) before T023; T024 after T023.
+- US4: T026 (test) alone; T027 [P] (depends only on the already-complete T004/T007) before T028; T029 after T028.
 - US5: T031 (test) ‖ T032 (schema, independent of the test file); then T033 after T032; T034 after T032/T033; T035 after T034; T036 after T035.
-- Polish: T038 ‖ T039.
+- Polish: T038 ‖ T039 ‖ T040.
 
 ---
 
@@ -238,7 +240,7 @@ Task: "T012 [US1] toolbar count/elapsed slice in web/dashboard/src/features/audi
 4. US3 → live tail (~2s poll, prepend, 10-min auto-off).
 5. US4 → CSV/JSONL streaming export with the 7-day export block.
 6. US5 → operator-scoped saved views (save/apply/rename/delete).
-7. Polish → README note, coverage, validation gate, quickstart sign-off.
+7. Polish → read-only regression guard, README note, coverage, validation gate, quickstart sign-off.
 
 Each story adds value without breaking previous ones; all five compose into the single `/audit` route.
 

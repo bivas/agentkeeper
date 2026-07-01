@@ -88,6 +88,8 @@ The eleven structured filters (FR-001) that define a query, mirrored to the URL 
 
 **State transitions**: `setFilters(next)` writes to the URL (React Router `useSearchParams`, `replace: true`); reload/share re-reads identical state; applying a saved view or "group by correlation id" is just a `setFilters` call.
 
+> **Correlation Group** (spec Key Entities): not a distinct shape — it is realized implicitly as the result set of an `AuditEventsResponse` (§2) query with `correlation_id` set to a single value. "Group by correlation ID" (FR-009) is simply `setFilters({ ...filters, correlation_id: event.correlationId })` followed by the normal query re-run; a correlation id with one matching event returns that one event, not an error (spec Edge Cases).
+
 ---
 
 ## 4. TimeRange (part of AuditFilter; resolved to `start`/`end`)
