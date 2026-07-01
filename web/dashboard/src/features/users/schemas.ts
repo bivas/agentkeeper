@@ -102,6 +102,13 @@ export const CredentialCreated = z.object({
 
 export type CredentialCreated = z.infer<typeof CredentialCreated>;
 
+export const SessionsRevoked = z.object({
+  clientId: z.string().uuid(),
+  revokedCount: z.number().int().nonnegative(),
+});
+
+export type SessionsRevoked = z.infer<typeof SessionsRevoked>;
+
 export const ClientDetail = z.object({
   client: ClientCore,
   roles: z.array(RoleRef),

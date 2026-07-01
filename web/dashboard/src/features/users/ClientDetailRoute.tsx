@@ -9,17 +9,10 @@ import { CredentialsSection } from './components/CredentialsSection';
 import { OverviewSection } from './components/OverviewSection';
 import { PathRulesSection } from './components/PathRulesSection';
 import { RolesSection } from './components/RolesSection';
+import { SessionsSection } from './components/SessionsSection';
 
 function formatTimestamp(value: string): string {
   return dayjs(value).format('YYYY-MM-DD HH:mm');
-}
-
-function SectionEmptyState({ testId, message }: { testId: string; message: string }) {
-  return (
-    <Text data-testid={testId} c="dimmed">
-      {message}
-    </Text>
-  );
 }
 
 export function ClientDetailRoute() {
@@ -30,7 +23,7 @@ export function ClientDetailRoute() {
     return <Text>Loading client…</Text>;
   }
 
-  if (error) {
+  if (error && !data) {
     return (
       <Stack data-testid="client-detail-error-state" gap="sm">
         <Text c="red">Failed to load client.</Text>
@@ -100,7 +93,13 @@ export function ClientDetailRoute() {
         </Tabs.Panel>
 
         <Tabs.Panel value="sessions" pt="md">
-          <SectionEmptyState testId="sessions-empty-state" message="No active sessions." />
+          <SessionsSection
+            clientId={client.id}
+            activeSessionCount={activeSessionCount}
+            activeSessionCountCapped={activeSessionCountCapped}
+            revalidate={mutate}
+            detailError={error}
+          />
         </Tabs.Panel>
       </Tabs>
     </Stack>

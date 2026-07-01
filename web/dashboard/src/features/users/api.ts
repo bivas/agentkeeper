@@ -10,6 +10,7 @@ import {
   PathRuleCreated,
   RoleAssignment,
   RolesCatalog,
+  SessionsRevoked,
 } from './schemas';
 
 export function buildClientsUrl(filters: ClientListFilters, cursor = ''): string {
@@ -109,5 +110,13 @@ export function grantPathRule(clientId: string, pattern: string) {
 export function revokePathRule(clientId: string, ruleId: string) {
   return apiMutate(`/api/users/${clientId}/path-rules/${ruleId}`, {
     method: 'DELETE',
+  });
+}
+
+export function revokeAllSessions(clientId: string) {
+  return apiMutate(`/api/users/${clientId}/sessions/revoke-all`, {
+    method: 'POST',
+    body: {},
+    schema: SessionsRevoked,
   });
 }

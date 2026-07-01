@@ -163,16 +163,16 @@
 
 ### Tests for User Story 6 ⚠️ (write first, MUST fail)
 
-- [ ] T042 [P] [US6] Write `web/dashboard/tests/components/typed-confirmation.test.tsx` per contracts/ui-patterns.md §A: `expected='REVOKE'` — `revoke` (case) and `REVOKE ` (trailing space) leave confirm disabled, exact `REVOKE` enables it and calls `onConfirm` once; `expected='acme corp'` — exact display-name match enables, near-miss disables (SC-005).
-- [ ] T043 [P] [US6] Write `web/dashboard/tests/features/users/sessions.test.tsx`: stub `POST .../sessions/revoke-all`; assert the active-session summary renders (incl. the `activeSessionCountCapped` lower-bound case), the Revoke-All confirm is disabled until the exact word is typed, and confirming revokes all sessions, shows a notification including `revokedCount`, and refreshes the summary via detail revalidation (FR-016/FR-017); assert that when the underlying `GET /api/users/{id}` detail fetch fails, the Sessions sub-section shows an error state with a Retry control that re-issues the identical request (FR-022, SC-008; contracts/ui-patterns.md §E).
+- [X] T042 [P] [US6] Write `web/dashboard/tests/components/typed-confirmation.test.tsx` per contracts/ui-patterns.md §A: `expected='REVOKE'` — `revoke` (case) and `REVOKE ` (trailing space) leave confirm disabled, exact `REVOKE` enables it and calls `onConfirm` once; `expected='acme corp'` — exact display-name match enables, near-miss disables (SC-005).
+- [X] T043 [P] [US6] Write `web/dashboard/tests/features/users/sessions.test.tsx`: stub `POST .../sessions/revoke-all`; assert the active-session summary renders (incl. the `activeSessionCountCapped` lower-bound case), the Revoke-All confirm is disabled until the exact word is typed, and confirming revokes all sessions, shows a notification including `revokedCount`, and refreshes the summary via detail revalidation (FR-016/FR-017); assert that when the underlying `GET /api/users/{id}` detail fetch fails, the Sessions sub-section shows an error state with a Retry control that re-issues the identical request (FR-022, SC-008; contracts/ui-patterns.md §E).
 
 ### Implementation for User Story 6
 
-- [ ] T044 [P] [US6] Add the `SessionsRevoked` schema (`{ clientId, revokedCount }`) to `web/dashboard/src/features/users/schemas.ts` per data-model.md §2.2.
-- [ ] T045 [US6] Add a `revokeAllSessions` mutation function to `web/dashboard/src/features/users/api.ts` — `apiMutate(POST .../sessions/revoke-all, { schema: SessionsRevoked })`. Depends on T005, T044.
-- [ ] T046 [P] [US6] Create `web/dashboard/src/components/TypedConfirmationDialog.tsx` per contracts/ui-patterns.md §A (strict `===`, no trim/case-fold, `Escape`/backdrop reset without confirming); make T042 pass.
-- [ ] T047 [US6] Create `web/dashboard/src/features/users/components/SessionsSection.tsx` — active-session summary + "Revoke All" via `TypedConfirmationDialog` (`expected` = the fixed word, e.g. `REVOKE`), through `runMutation` revalidating the T022 detail key; make T043 pass. Depends on T045, T046.
-- [ ] T048 [US6] Wire `SessionsSection` into `web/dashboard/src/features/users/ClientDetailRoute.tsx`, replacing its T024 placeholder. Depends on T047, T024.
+- [X] T044 [P] [US6] Add the `SessionsRevoked` schema (`{ clientId, revokedCount }`) to `web/dashboard/src/features/users/schemas.ts` per data-model.md §2.2.
+- [X] T045 [US6] Add a `revokeAllSessions` mutation function to `web/dashboard/src/features/users/api.ts` — `apiMutate(POST .../sessions/revoke-all, { schema: SessionsRevoked })`. Depends on T005, T044.
+- [X] T046 [P] [US6] Create `web/dashboard/src/components/TypedConfirmationDialog.tsx` per contracts/ui-patterns.md §A (strict `===`, no trim/case-fold, `Escape`/backdrop reset without confirming); make T042 pass.
+- [X] T047 [US6] Create `web/dashboard/src/features/users/components/SessionsSection.tsx` — active-session summary + "Revoke All" via `TypedConfirmationDialog` (`expected` = the fixed word, e.g. `REVOKE`), through `runMutation` revalidating the T022 detail key; make T043 pass. Depends on T045, T046.
+- [X] T048 [US6] Wire `SessionsSection` into `web/dashboard/src/features/users/ClientDetailRoute.tsx`, replacing its T024 placeholder. Depends on T047, T024.
 
 **Checkpoint**: US1–US6 independently functional.
 
