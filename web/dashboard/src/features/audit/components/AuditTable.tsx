@@ -1,0 +1,168 @@
+import { ActionIcon, Badge, Button, Table, Text, Tooltip } from '@mantine/core';
+import { useClipboard } from '@mantine/hooks';
+import { IconCopy } from '@tabler/icons-react';
+import dayjs from 'dayjs';
+import relativeTime from 'dayjs/plugin/relativeTime';
+
+import type { AuditEvent } from '../schemas';
+import { Empty, Error, Loading } from './states';
+
+dayjs.extend(relativeTime);
+
+function formatTarget(target: AuditEvent['target']): string {
+  if (!target) {
+    return '—';
+  }
+  if (target.name) {
+    return target.name;
+  }
+  if (target.id) {
+    return target.id;
+  }
+  if (target.type) {
+    return target.type;
+  }
+  return '—';
+}
+
+function truncateCorrelationId(correlationId: string): string {
+  if (correlationId.length <= 12) {
+    return correlationId;
+  }
+  return `${correlationId.slice(0, 8)}…`;
+}
+
+function resultColor(status: string): string {
+  if (status === 'success') {
+    return 'green';
+  }
+  if (status === 'denied' || status === 'error') {
+    return 'red';
+  }
+  return 'gray';
+}
+
+function CorrelationIdCell({ correlationId }: { correlationId: string }) {
+  const clipboard = useClipboard({ timeout: 1500 });
+
+  return (
+    <div className="flex items-center gap-1">
+      <Text size="sm" ff="monospace">
+        {truncateCorrelationId(correlationId)}
+      </Text>
+      <Tooltip label={clipboard.copied ? 'Copied' : 'Copy correlation ID'}>
+        <ActionIcon
+          variant="subtle"
+          size="sm"
+          aria-label="Copy correlation ID"
+          onClick={(event) => {
+            event.stopPropagation();
+            clipboard.copy(correlationId);
+          }}
+        >
+          <IconCopy size={14} />
+        </ActionIcon>
+      </Tooltip>
+    </div>
+  );
+}
+
+export function AuditTable({
+  items,
+  isLoading,
+  error,
+  hasMore,
+  onLoadMore,
+  onSelectRow,
+  onGroupByCorrelation,
+  livePrependedItems = [],
+  onRetry,
+}: {
+  items: AuditEvent[];
+  isLoading: boolean;
+  error?: Error;
+  hasMore: boolean;
+  onLoadMore(): void;
+  onSelectRow(event: AuditEvent): void;
+  onGroupByCorrelation?: (correlationId: string) => void;
+  livePrependedItems?: AuditEvent[];
+  onRetry(): void;
+}) {
+  void onGroupByCorrelation;
+  const displayedItems = [...livePrependedItems, ...items];
+
+  if (error && displayedItems.length === 0) {
+    return <Error message={error.message || 'Failed to load audit events'} onRetry={onRetry} />;
+  }
+
+  if (isLoading && displayedItems.length === 0) {
+    return <Loading />;
+  }
+
+  if (!isLoading && displayedItems.length === 0) {
+    return <Empty />;
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Table highlightOnHover striped>
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th>Timestamp</Table.Th>
+            <Table.Th>Actor</Table.Th>
+            <Table.Th>Action</Table.Th>
+            <Table.Th>Target</Table.Th>
+            <Table.Th>Result</Table.Th>
+            <Table.Th>Correlation ID</Table.Th>
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {displayedItems.map((event) => {
+            const absolute = dayjs(event.timestamp).format('YYYY-MM-DD HH:mm:ss');
+            const relative = dayjs(event.timestamp).fromNow();
+
+            return (
+              <Table.Tr
+                key={event.id}
+                onClick={() => onSelectRow(event)}
+                style={{ cursor: 'pointer' }}
+                aria-label={`${event.action} ${event.actor.name}`}
+              >
+                <Table.Td>
+                  <Tooltip label={relative}>
+                    <Text size="sm">{absolute}</Text>
+                  </Tooltip>
+                </Table.Td>
+                <Table.Td>
+                  <Text size="sm">{event.actor.type}</Text>
+                  <Text size="sm" fw={500}>
+                    {event.actor.name}
+                  </Text>
+                </Table.Td>
+                <Table.Td>
+                  <Text size="sm">{event.action}</Text>
+                </Table.Td>
+                <Table.Td>
+                  <Text size="sm">{formatTarget(event.target)}</Text>
+                </Table.Td>
+                <Table.Td>
+                  <Badge color={resultColor(event.result.status)} variant="light">
+                    {event.result.status}
+                  </Badge>
+                </Table.Td>
+                <Table.Td>
+                  <CorrelationIdCell correlationId={event.correlationId} />
+                </Table.Td>
+              </Table.Tr>
+            );
+          })}
+        </Table.Tbody>
+      </Table>
+      {hasMore ? (
+        <Button variant="light" onClick={onLoadMore}>
+          Load more
+        </Button>
+      ) : null}
+    </div>
+  );
+}

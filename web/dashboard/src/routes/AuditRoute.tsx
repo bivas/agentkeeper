@@ -1,3 +1,5 @@
+import AuditPage from '../features/audit/AuditPage';
+
 export default function AuditRoute() {
-  return <div>Audit</div>;
+  return <AuditPage />;
 }
