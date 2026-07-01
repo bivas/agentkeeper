@@ -103,6 +103,16 @@ func TestListClients_QueryForwarding(t *testing.T) {
 	assert.Equal(t, "50", gotQuery.Get("pageSize"))
 	assert.Equal(t, "10", gotQuery.Get("offset"))
 	assert.Empty(t, gotQuery.Get("cursor"))
+
+	gotQuery = nil
+	_, err = newTestClient(t, srv.URL, nil).ListClients(context.Background(), domain.ListClientsQuery{
+		PageSize: 50,
+		SortBy:   "displayName",
+		SortDir:  "desc",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "displayName", gotQuery.Get("sortBy"))
+	assert.Equal(t, "desc", gotQuery.Get("sortDir"))
 }
 
 func TestListClients_Success_DecodesClientsAndNextCursor(t *testing.T) {

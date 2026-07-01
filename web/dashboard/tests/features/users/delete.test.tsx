@@ -41,7 +41,7 @@ const OTHER_CLIENT = {
   activeSessionCountCapped: false,
 };
 
-const LIST_KEY = buildClientsUrl(clientListFilterDefaults);
+const LIST_KEY = buildClientsUrl(clientListFilterDefaults, { mode: 'cursor', cursor: '' });
 
 function jsonResponse(body: unknown, status = 200): Response {
   return {

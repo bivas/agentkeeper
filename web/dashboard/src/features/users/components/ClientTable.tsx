@@ -1,12 +1,9 @@
 import { Badge, Button, Group, Stack, Table, Text } from '@mantine/core';
 import dayjs from 'dayjs';
-import { useMemo, useState } from 'react';
 
 import { CopyableId } from '../../../components/CopyableId';
+import type { ClientListSort, ClientListSortColumn, ClientListSortDirection } from '../api';
 import type { ClientSummary } from '../schemas';
-
-type SortColumn = 'displayName' | 'status' | 'createdAt' | 'updatedAt';
-type SortDirection = 'asc' | 'desc';
 
 type ClientTableProps = {
   clients: ClientSummary[];
@@ -14,42 +11,19 @@ type ClientTableProps = {
   hasPreviousPage: boolean;
   loading: boolean;
   error: Error | undefined;
+  sort: ClientListSort | null;
   onRetry: () => void;
   onNext: () => void;
   onPrevious: () => void;
+  onSortChange: (sort: ClientListSort) => void;
   onRowActivate: (clientId: string) => void;
 };
-
-function sortClients(
-  clients: ClientSummary[],
-  column: SortColumn,
-  direction: SortDirection,
-): ClientSummary[] {
-  const sorted = [...clients];
-
-  sorted.sort((left, right) => {
-    const leftValue = left[column];
-    const rightValue = right[column];
-
-    if (leftValue < rightValue) {
-      return direction === 'asc' ? -1 : 1;
-    }
-
-    if (leftValue > rightValue) {
-      return direction === 'asc' ? 1 : -1;
-    }
-
-    return 0;
-  });
-
-  return sorted;
-}
 
 function formatTimestamp(value: string): string {
   return dayjs(value).format('YYYY-MM-DD HH:mm');
 }
 
-function sortIndicator(active: boolean, direction: SortDirection): string {
+function sortIndicator(active: boolean, direction: ClientListSortDirection): string {
   if (!active) {
     return '';
   }
@@ -71,30 +45,23 @@ export function ClientTable({
   hasPreviousPage,
   loading,
   error,
+  sort,
   onRetry,
   onNext,
   onPrevious,
+  onSortChange,
   onRowActivate,
 }: ClientTableProps) {
-  const [sortColumn, setSortColumn] = useState<SortColumn | null>(null);
-  const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
-
-  const sortedClients = useMemo(() => {
-    if (!sortColumn) {
-      return clients;
-    }
-
-    return sortClients(clients, sortColumn, sortDirection);
-  }, [clients, sortColumn, sortDirection]);
-
-  const handleSort = (column: SortColumn) => {
-    if (sortColumn === column) {
-      setSortDirection((current) => (current === 'asc' ? 'desc' : 'asc'));
+  const handleSort = (column: ClientListSortColumn) => {
+    if (sort?.sortBy === column) {
+      onSortChange({
+        sortBy: column,
+        sortDir: sort.sortDir === 'asc' ? 'desc' : 'asc',
+      });
       return;
     }
 
-    setSortColumn(column);
-    setSortDirection('asc');
+    onSortChange({ sortBy: column, sortDir: 'asc' });
   };
 
   if (loading) {
@@ -131,30 +98,31 @@ export function ClientTable({
                 size="compact-sm"
                 onClick={() => handleSort('displayName')}
               >
-                Display name{sortIndicator(sortColumn === 'displayName', sortDirection)}
+                Display name
+                {sortIndicator(sort?.sortBy === 'displayName', sort?.sortDir ?? 'asc')}
               </Button>
             </Table.Th>
             <Table.Th>Id</Table.Th>
             <Table.Th>
               <Button variant="subtle" size="compact-sm" onClick={() => handleSort('status')}>
-                Status{sortIndicator(sortColumn === 'status', sortDirection)}
+                Status{sortIndicator(sort?.sortBy === 'status', sort?.sortDir ?? 'asc')}
               </Button>
             </Table.Th>
             <Table.Th>
               <Button variant="subtle" size="compact-sm" onClick={() => handleSort('createdAt')}>
-                Created{sortIndicator(sortColumn === 'createdAt', sortDirection)}
+                Created{sortIndicator(sort?.sortBy === 'createdAt', sort?.sortDir ?? 'asc')}
               </Button>
             </Table.Th>
             <Table.Th>
               <Button variant="subtle" size="compact-sm" onClick={() => handleSort('updatedAt')}>
-                Updated{sortIndicator(sortColumn === 'updatedAt', sortDirection)}
+                Updated{sortIndicator(sort?.sortBy === 'updatedAt', sort?.sortDir ?? 'asc')}
               </Button>
             </Table.Th>
             <Table.Th>Active sessions</Table.Th>
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
-          {sortedClients.map((client) => (
+          {clients.map((client) => (
             <Table.Tr
               key={client.id}
               aria-label={client.displayName}

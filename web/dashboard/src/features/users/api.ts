@@ -15,12 +15,39 @@ import {
   SessionsRevoked,
 } from './schemas';
 
-export function buildClientsUrl(filters: ClientListFilters, cursor = ''): string {
-  const params = new URLSearchParams();
-  params.set('pageSize', '50');
+export const CLIENT_LIST_PAGE_SIZE = 50;
 
-  if (cursor) {
-    params.set('cursor', cursor);
+export type ClientListSortColumn = 'displayName' | 'status' | 'createdAt' | 'updatedAt';
+export type ClientListSortDirection = 'asc' | 'desc';
+
+export type ClientListSort = {
+  sortBy: ClientListSortColumn;
+  sortDir: ClientListSortDirection;
+};
+
+export type ClientListPagination =
+  | { mode: 'cursor'; cursor: string }
+  | { mode: 'offset'; offset: number };
+
+export function buildClientsUrl(
+  filters: ClientListFilters,
+  pagination: ClientListPagination,
+  sort: ClientListSort | null = null,
+): string {
+  const params = new URLSearchParams();
+  params.set('pageSize', String(CLIENT_LIST_PAGE_SIZE));
+
+  if (pagination.mode === 'cursor' && pagination.cursor) {
+    params.set('cursor', pagination.cursor);
+  }
+
+  if (pagination.mode === 'offset' && pagination.offset > 0) {
+    params.set('offset', String(pagination.offset));
+  }
+
+  if (sort) {
+    params.set('sortBy', sort.sortBy);
+    params.set('sortDir', sort.sortDir);
   }
 
   if (filters.name) {
@@ -34,8 +61,12 @@ export function buildClientsUrl(filters: ClientListFilters, cursor = ''): string
   return `/api/users?${params.toString()}`;
 }
 
-export function useClients(filters: ClientListFilters, cursor = '') {
-  return useValidatedSWR(buildClientsUrl(filters, cursor), ClientList);
+export function useClients(
+  filters: ClientListFilters,
+  pagination: ClientListPagination,
+  sort: ClientListSort | null = null,
+) {
+  return useValidatedSWR(buildClientsUrl(filters, pagination, sort), ClientList);
 }
 
 export type RegisterClientBody = {
@@ -130,7 +161,7 @@ export function deleteClient(clientId: string) {
 }
 
 export async function revalidateClientsList(boundMutate: ScopedMutator) {
-  const defaultListUrl = buildClientsUrl(clientListFilterDefaults);
+  const defaultListUrl = buildClientsUrl(clientListFilterDefaults, { mode: 'cursor', cursor: '' });
 
   await boundMutate(
     (key?: Arguments) => typeof key === 'string' && key.startsWith('/api/users?'),

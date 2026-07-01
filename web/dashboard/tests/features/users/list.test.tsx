@@ -7,6 +7,7 @@ import { createMemoryRouter, RouterProvider, useParams } from 'react-router-dom'
 import { SWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { CLIENT_LIST_PAGE_SIZE } from '../../../src/features/users/api';
 import { UsersListRoute } from '../../../src/features/users/UsersListRoute';
 
 const CLIENT_A = {
@@ -126,10 +127,29 @@ describe('Users list (US1)', () => {
     expect(within(row).getByTestId('client-active-session-count')).toHaveTextContent('50+');
   });
 
-  it('toggles client-side sort when a column header is clicked', async () => {
-    vi.mocked(fetch).mockResolvedValue(
-      jsonResponse({ clients: [CLIENT_B, CLIENT_A, CLIENT_C], nextCursor: '' }),
-    );
+  it('refetches with server-side sort params when a column header is clicked', async () => {
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockImplementation(async (input) => {
+      const params = parseUsersUrl(String(input));
+      const sortBy = params.get('sortBy');
+      const sortDir = params.get('sortDir') ?? 'asc';
+
+      let clients = [CLIENT_B, CLIENT_A, CLIENT_C];
+
+      if (sortBy === 'displayName') {
+        clients = [...clients].sort((left, right) => {
+          if (left.displayName < right.displayName) {
+            return sortDir === 'asc' ? -1 : 1;
+          }
+          if (left.displayName > right.displayName) {
+            return sortDir === 'asc' ? 1 : -1;
+          }
+          return 0;
+        });
+      }
+
+      return jsonResponse({ clients, nextCursor: '' });
+    });
 
     const user = userEvent.setup();
     renderList();
@@ -138,19 +158,39 @@ describe('Users list (US1)', () => {
       expect(screen.getByText(CLIENT_A.displayName)).toBeInTheDocument();
     });
 
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(parseUsersUrl(String(fetchMock.mock.calls[0]?.[0])).get('sortBy')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: /^Display name/i }));
+
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(2);
+    });
+
+    const sortRequest = String(fetchMock.mock.calls.at(-1)?.[0]);
+    expect(parseUsersUrl(sortRequest).get('sortBy')).toBe('displayName');
+    expect(parseUsersUrl(sortRequest).get('sortDir')).toBe('asc');
+
     const getDisplayNames = () =>
       screen
         .getAllByRole('row')
         .slice(1)
         .map((row) => within(row).getAllByRole('cell')[0].textContent);
 
-    expect(getDisplayNames()).toEqual(['Beta LLC', 'Acme Corp', 'Gamma Inc']);
+    await waitFor(() => {
+      expect(getDisplayNames()).toEqual(['Acme Corp', 'Beta LLC', 'Gamma Inc']);
+    });
 
     await user.click(screen.getByRole('button', { name: /^Display name/i }));
-    expect(getDisplayNames()).toEqual(['Acme Corp', 'Beta LLC', 'Gamma Inc']);
 
-    await user.click(screen.getByRole('button', { name: /^Display name/i }));
-    expect(getDisplayNames()).toEqual(['Gamma Inc', 'Beta LLC', 'Acme Corp']);
+    await waitFor(() => {
+      const latestRequest = String(fetchMock.mock.calls.at(-1)?.[0]);
+      expect(parseUsersUrl(latestRequest).get('sortDir')).toBe('desc');
+    });
+
+    await waitFor(() => {
+      expect(getDisplayNames()).toEqual(['Gamma Inc', 'Beta LLC', 'Acme Corp']);
+    });
   });
 
   it('walks the cursor stack with Next and Previous pagination', async () => {
@@ -222,6 +262,104 @@ describe('Users list (US1)', () => {
         'cursor-page-2',
         null,
       ]);
+    });
+  });
+
+  it('walks the offset stack with Next and Previous pagination once a column sort is applied', async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.mocked(fetch);
+    const allClients = [CLIENT_A, CLIENT_B, CLIENT_C];
+
+    fetchMock.mockImplementation(async (input) => {
+      const params = parseUsersUrl(String(input));
+      const offset = Number(params.get('offset') ?? '0');
+      const pageIndex = offset / CLIENT_LIST_PAGE_SIZE;
+      const page = allClients.slice(pageIndex, pageIndex + 1);
+      return jsonResponse({ clients: page, nextCursor: pageIndex + 1 < allClients.length ? 'has-more' : '' });
+    });
+
+    renderList();
+
+    await waitFor(() => {
+      expect(screen.getByText(CLIENT_A.displayName)).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: /^Display name/i }));
+
+    await waitFor(() => {
+      const latestRequest = String(fetchMock.mock.calls.at(-1)?.[0]);
+      expect(parseUsersUrl(latestRequest).get('sortBy')).toBe('displayName');
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Next page' }));
+    await waitFor(() => {
+      const latestRequest = String(fetchMock.mock.calls.at(-1)?.[0]);
+      expect(parseUsersUrl(latestRequest).get('offset')).toBe(String(CLIENT_LIST_PAGE_SIZE));
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Next page' }));
+    await waitFor(() => {
+      const latestRequest = String(fetchMock.mock.calls.at(-1)?.[0]);
+      expect(parseUsersUrl(latestRequest).get('offset')).toBe(String(CLIENT_LIST_PAGE_SIZE * 2));
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Previous page' }));
+    await waitFor(() => {
+      const latestRequest = String(fetchMock.mock.calls.at(-1)?.[0]);
+      expect(parseUsersUrl(latestRequest).get('offset')).toBe(String(CLIENT_LIST_PAGE_SIZE));
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Previous page' }));
+    await waitFor(() => {
+      const latestRequest = String(fetchMock.mock.calls.at(-1)?.[0]);
+      // offset=0 is omitted from the URL entirely (buildClientsUrl only sets it when > 0).
+      expect(parseUsersUrl(latestRequest).get('offset')).toBeNull();
+    });
+  });
+
+  it('resets the offset stack back to page one when filters change while sorted', async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.mocked(fetch);
+    const allClients = [CLIENT_A, CLIENT_B, CLIENT_C];
+
+    fetchMock.mockImplementation(async (input) => {
+      const params = parseUsersUrl(String(input));
+      const offset = Number(params.get('offset') ?? '0');
+      const pageIndex = offset / CLIENT_LIST_PAGE_SIZE;
+      const name = params.get('name') ?? '';
+      let clients = allClients;
+      if (name) {
+        clients = clients.filter((c) => c.displayName.toLowerCase().includes(name.toLowerCase()));
+      }
+      const page = clients.slice(pageIndex, pageIndex + 1);
+      return jsonResponse({ clients: page, nextCursor: pageIndex + 1 < clients.length ? 'has-more' : '' });
+    });
+
+    renderList();
+
+    await waitFor(() => {
+      expect(screen.getByText(CLIENT_A.displayName)).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: /^Display name/i }));
+    await waitFor(() => {
+      const latestRequest = String(fetchMock.mock.calls.at(-1)?.[0]);
+      expect(parseUsersUrl(latestRequest).get('sortBy')).toBe('displayName');
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Next page' }));
+    await waitFor(() => {
+      const latestRequest = String(fetchMock.mock.calls.at(-1)?.[0]);
+      expect(parseUsersUrl(latestRequest).get('offset')).toBe(String(CLIENT_LIST_PAGE_SIZE));
+    });
+
+    const searchInput = screen.getByRole('textbox', { name: /search by name/i });
+    await user.type(searchInput, 'Beta');
+
+    await waitFor(() => {
+      const latestRequest = String(fetchMock.mock.calls.at(-1)?.[0]);
+      expect(parseUsersUrl(latestRequest).get('offset')).toBeNull();
+      expect(parseUsersUrl(latestRequest).get('name')).toBe('Beta');
     });
   });
 

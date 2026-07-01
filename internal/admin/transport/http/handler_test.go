@@ -1266,6 +1266,43 @@ func TestHandler_ListClients_NoNameFilter(t *testing.T) {
 	}
 }
 
+func TestHandler_ListClients_SortParamsForwarded(t *testing.T) {
+	var captured domain.ListClientsQuery
+	h := newTestHandler()
+	h.clients = &mockClientService{
+		ListFunc: func(_ context.Context, q domain.ListClientsQuery) (*domain.ClientPage, error) {
+			captured = q
+			return &domain.ClientPage{Clients: []domain.ClientProfile{}}, nil
+		},
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/clients?sortBy=displayName&sortDir=desc", nil)
+	rr := httptest.NewRecorder()
+	h.ListClients(rr, req)
+
+	require.Equal(t, http.StatusOK, rr.Code)
+	assert.Equal(t, "displayName", captured.SortBy)
+	assert.Equal(t, "desc", captured.SortDir)
+}
+
+func TestHandler_ListClients_InvalidSortByIgnored(t *testing.T) {
+	var captured domain.ListClientsQuery
+	h := newTestHandler()
+	h.clients = &mockClientService{
+		ListFunc: func(_ context.Context, q domain.ListClientsQuery) (*domain.ClientPage, error) {
+			captured = q
+			return &domain.ClientPage{Clients: []domain.ClientProfile{}}, nil
+		},
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/clients?sortBy=evil", nil)
+	rr := httptest.NewRecorder()
+	h.ListClients(rr, req)
+
+	require.Equal(t, http.StatusOK, rr.Code)
+	assert.Empty(t, captured.SortBy)
+}
+
 func TestHandler_CheckAuthorization_ServiceError(t *testing.T) {
 	h := newTestHandler()
 	h.authz = &mockAuthorizationService{

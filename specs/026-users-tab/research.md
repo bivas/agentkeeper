@@ -88,15 +88,17 @@ Format per decision: **Decision / Rationale / Alternatives considered**.
 
 ## R8 — GAP: the list endpoint has no `sort` parameter
 
-**Context**: Spec **FR-002** requires the table to "support sorting by its supported columns." The BFF list endpoint (`GET /api/users?pageSize=&cursor=&offset=&status=&name=`) exposes **no `sort` query parameter** (grep of `023` confirms none), and downstream ordering is a fixed keyset (`created_at DESC`).
+**Status (2026-07-01)**: **Resolved** in wave-3 integration (`029-wave3-integration`). `GET /api/users` now accepts `sortBy`/`sortDir`; the BFF forwards to client-admin; `internal/admin/postgres/client_repo.go` applies allow-listed `ORDER BY` via the OFFSET branch when a non-default sort is requested. Frontend column headers update the SWR key to refetch server-sorted pages.
 
-**Decision**: Implement **client-side sorting of the currently-loaded page** (Mantine `Table` column headers toggling asc/desc over the in-memory rows of the current cursor page) for the sortable columns (display name, status, created-at, updated-at). Do **not** claim global cross-page server sort. Document server-side sort as a follow-up BFF enhancement (add a `sort` param) if global ordering across the full set is later required.
+**Original context**: Spec **FR-002** requires the table to "support sorting by its supported columns." The BFF list endpoint (`GET /api/users?pageSize=&cursor=&offset=&status=&name=`) exposed **no `sort` query parameter** (grep of `023` confirmed none), and downstream ordering was a fixed keyset (`created_at ASC`).
 
-**Rationale**: With no server `sort` param and keyset (cursor) paging, honest client-side sort of the loaded page is the realizable behavior without a BFF change (presentation-only constraint). It satisfies the operator's within-page sorting need and keeps interaction snappy. Combined with search/filter (which *do* narrow server-side), the operator can locate a client quickly (SC-001).
+**Original decision**: Implement **client-side sorting of the currently-loaded page** (Mantine `Table` column headers toggling asc/desc over the in-memory rows of the current cursor page) for the sortable columns (display name, status, created-at, updated-at). Do **not** claim global cross-page server sort. Document server-side sort as a follow-up BFF enhancement (add a `sort` param) if global ordering across the full set is later required.
+
+**Original rationale**: With no server `sort` param and keyset (cursor) paging, honest client-side sort of the loaded page was the realizable behavior without a BFF change (presentation-only constraint). It satisfied the operator's within-page sorting need and kept interaction snappy. Combined with search/filter (which *do* narrow server-side), the operator could locate a client quickly (SC-001).
 
 **Alternatives considered**: (a) Fetch all pages then sort client-side — rejected: unbounded memory/latency on large sets; defeats paging. (b) Send an unsupported `sort` param and hope — rejected: the BFF would 400 (`validation_failed`) on unknown query. (c) Drop sorting — rejected: contradicts FR-002.
 
-> **Risk logged**: sorting is within-loaded-page only until a BFF `sort` param exists. Tracked in plan risks; recommend a follow-up BFF issue.
+> ~~**Risk logged**: sorting is within-loaded-page only until a BFF `sort` param exists.~~ **Closed** — server-side sort shipped (allow-listed columns: `displayName`, `status`, `createdAt`, `updatedAt`).
 
 ---
 
@@ -151,10 +153,10 @@ Format per decision: **Decision / Rationale / Alternatives considered**.
 | R5 | List filters | Reuse `useFilterState` `{ name, status[] }`; URL is source of truth |
 | R6 | Pagination | Cursor-based next/prev with a cursor stack |
 | R7 | **GAP** count-in-list | Column shown as placeholder; authoritative count on detail; recommend BFF list follow-up (risk) |
-| R8 | **GAP** sorting | Client-side sort of loaded page; recommend BFF `sort` param follow-up (risk) |
+| R8 | ~~**GAP** sorting~~ **Resolved** | Server-side `sortBy`/`sortDir` on `GET /api/users` (wave-3 integration) |
 | R9 | Role picker | `GET /api/roles` (`022`); assign sends `{ roleId }` |
 | R10 | Copy affordance | `@mantine/hooks` `useClipboard` (no new dep) |
 | R11 | Timestamps | Day.js (no new dep) |
 | R12 | Testing | Vitest + Testing-Library, stubbed `fetch`, per-story specs; full-stack = #38 |
 
-**No `NEEDS CLARIFICATION` remain.** Two spec↔contract gaps (R7, R8) are resolved with presentation-only decisions and logged as risks with recommended BFF follow-ups.
+**No `NEEDS CLARIFICATION` remain.** The R7 spec↔contract gap is resolved with a presentation-only decision and logged as a risk with a recommended BFF follow-up; **R8 (sort) is resolved** via server-side `sortBy`/`sortDir` (wave-3 integration).

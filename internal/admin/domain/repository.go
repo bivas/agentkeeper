@@ -22,6 +22,8 @@ type ListClientsQuery struct {
 	Offset    *int
 	Statuses  []ClientStatus
 	NameQuery string
+	SortBy    string
+	SortDir   string
 }
 
 // ClientCursor is an opaque ordering position for keyset pagination.

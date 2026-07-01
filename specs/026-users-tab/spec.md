@@ -166,7 +166,7 @@ After any mutating action anywhere in the tab, the operator sees an immediate su
 ### Functional Requirements
 
 - **FR-001** (FR-030): The Users tab MUST present a paginated client table showing, per client: display name, identifier (truncated with a copy affordance), status, created-at, updated-at, and active-session count.
-- **FR-002** (FR-030): The client table MUST support sorting by its supported columns and MUST support pagination across the full client set.
+- **FR-002** (FR-030): The client table MUST support sorting by its supported columns and MUST support pagination across the full client set. *(R8 resolved: server-side `sortBy`/`sortDir` on `GET /api/users` — see `internal/admin/postgres/client_repo.go`, `users_handler.go`, `web/dashboard/src/features/users/api.ts`.)*
 - **FR-003** (FR-031): The tab MUST provide a free-text client-name search and an exact status filter, which MUST be combinable, and MUST render an explicit empty state when no clients match.
 - **FR-004** (FR-033): Activating a client row MUST navigate to that client's detail page, and identifier copy affordances MUST copy the full identifier to the clipboard with a brief confirmation.
 - **FR-005** (FR-032): The tab MUST provide a register-client dialog accepting a display name and optional metadata key/value pairs; on successful creation it MUST navigate to the new client's detail page.

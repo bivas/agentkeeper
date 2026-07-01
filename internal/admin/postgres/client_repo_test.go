@@ -681,6 +681,150 @@ func TestClientRepository_List_NameSearchWithStatusFilter(t *testing.T) {
 	}
 }
 
+func seedClientsForSort(t *testing.T, repo *adminpg.ClientRepository, pool *pgxpool.Pool) {
+	t.Helper()
+	ctx := context.Background()
+	base := time.Date(2026, 2, 1, 12, 0, 0, 0, time.UTC)
+	clients := []domain.Client{
+		{
+			ID:          uuid.MustParse("00000000-0000-0000-0000-000000000001"),
+			DisplayName: "Zulu",
+			Status:      domain.ClientStatusSuspended,
+			CreatedAt:   base,
+			UpdatedAt:   base.Add(3 * time.Hour),
+		},
+		{
+			ID:          uuid.MustParse("00000000-0000-0000-0000-000000000002"),
+			DisplayName: "Alpha",
+			Status:      domain.ClientStatusActive,
+			CreatedAt:   base.Add(time.Hour),
+			UpdatedAt:   base.Add(time.Hour),
+		},
+		{
+			ID:          uuid.MustParse("00000000-0000-0000-0000-000000000003"),
+			DisplayName: "Mike",
+			Status:      domain.ClientStatusActive,
+			CreatedAt:   base.Add(2 * time.Hour),
+			UpdatedAt:   base.Add(2 * time.Hour),
+		},
+	}
+
+	for i := range clients {
+		metaJSON, err := json.Marshal(clients[i].Metadata)
+		require.NoError(t, err)
+		_, err = pool.Exec(ctx,
+			`INSERT INTO clients (id, display_name, status, metadata, created_at, updated_at)
+			 VALUES ($1, $2, $3, $4, $5, $6)`,
+			clients[i].ID, clients[i].DisplayName, string(clients[i].Status), metaJSON, clients[i].CreatedAt, clients[i].UpdatedAt,
+		)
+		require.NoError(t, err)
+	}
+}
+
+func TestClientRepository_List_SortByDisplayNameAsc(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newClientRepo(t, pool)
+	ctx := context.Background()
+	seedClientsForSort(t, repo, pool)
+
+	page, err := repo.List(ctx, domain.ListClientsQuery{
+		PageSize: 10,
+		SortBy:   "display_name",
+		SortDir:  "asc",
+	})
+	require.NoError(t, err)
+	require.Len(t, page.Clients, 3)
+	assert.Equal(t, "Alpha", page.Clients[0].Client.DisplayName)
+	assert.Equal(t, "Mike", page.Clients[1].Client.DisplayName)
+	assert.Equal(t, "Zulu", page.Clients[2].Client.DisplayName)
+}
+
+func TestClientRepository_List_SortByStatusDesc(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newClientRepo(t, pool)
+	ctx := context.Background()
+	seedClientsForSort(t, repo, pool)
+
+	page, err := repo.List(ctx, domain.ListClientsQuery{
+		PageSize: 10,
+		SortBy:   "status",
+		SortDir:  "desc",
+	})
+	require.NoError(t, err)
+	require.Len(t, page.Clients, 3)
+	assert.Equal(t, domain.ClientStatusSuspended, page.Clients[0].Client.Status)
+}
+
+func TestClientRepository_List_SortByCreatedAtDesc(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newClientRepo(t, pool)
+	ctx := context.Background()
+	seedClientsForSort(t, repo, pool)
+
+	page, err := repo.List(ctx, domain.ListClientsQuery{
+		PageSize: 10,
+		SortBy:   "created_at",
+		SortDir:  "desc",
+	})
+	require.NoError(t, err)
+	require.Len(t, page.Clients, 3)
+	assert.Equal(t, uuid.MustParse("00000000-0000-0000-0000-000000000003"), page.Clients[0].Client.ID)
+}
+
+func TestClientRepository_List_SortByUpdatedAtAsc(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newClientRepo(t, pool)
+	ctx := context.Background()
+	seedClientsForSort(t, repo, pool)
+
+	page, err := repo.List(ctx, domain.ListClientsQuery{
+		PageSize: 10,
+		SortBy:   "updated_at",
+		SortDir:  "asc",
+	})
+	require.NoError(t, err)
+	require.Len(t, page.Clients, 3)
+	assert.Equal(t, uuid.MustParse("00000000-0000-0000-0000-000000000002"), page.Clients[0].Client.ID)
+}
+
+func TestClientRepository_List_InvalidSortByFallsBackToDefaultOrdering(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newClientRepo(t, pool)
+	ctx := context.Background()
+	seedClientsForSort(t, repo, pool)
+
+	page, err := repo.List(ctx, domain.ListClientsQuery{
+		PageSize: 10,
+		SortBy:   "DROP TABLE clients",
+		SortDir:  "desc",
+	})
+	require.NoError(t, err)
+	require.Len(t, page.Clients, 3)
+	assert.Equal(t, uuid.MustParse("00000000-0000-0000-0000-000000000001"), page.Clients[0].Client.ID)
+}
+
+func TestClientRepository_List_CustomSortIgnoresCursor(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newClientRepo(t, pool)
+	ctx := context.Background()
+	seedClientsForSort(t, repo, pool)
+
+	stale := domain.ClientCursor{
+		CreatedAt: time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC),
+		ID:        uuid.New(),
+	}
+
+	page, err := repo.List(ctx, domain.ListClientsQuery{
+		PageSize: 10,
+		Cursor:    &stale,
+		SortBy:    "display_name",
+		SortDir:   "asc",
+	})
+	require.NoError(t, err)
+	require.Len(t, page.Clients, 3)
+	assert.Equal(t, "Alpha", page.Clients[0].Client.DisplayName)
+}
+
 func maxActualRowsFromExplain(t *testing.T, pool *pgxpool.Pool, ctx context.Context, query string, args ...any) int {
 	t.Helper()
 	rows, err := pool.Query(ctx, query, args...)

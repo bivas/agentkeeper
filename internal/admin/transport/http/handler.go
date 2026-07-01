@@ -170,6 +170,15 @@ func (h *Handler) ListClients(w http.ResponseWriter, r *http.Request) {
 		listQuery.NameQuery = name
 	}
 
+	if sortBy := q.Get("sortBy"); sortBy != "" {
+		if _, ok := domain.ParseClientSortBy(sortBy); ok {
+			listQuery.SortBy = sortBy
+		}
+	}
+	if sortDir := q.Get("sortDir"); sortDir != "" {
+		listQuery.SortDir = sortDir
+	}
+
 	page, err := h.clients.List(r.Context(), listQuery)
 	if err != nil {
 		writeServiceError(w, err)

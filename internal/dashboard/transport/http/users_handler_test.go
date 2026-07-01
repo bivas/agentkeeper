@@ -134,6 +134,44 @@ func TestUsersHandler_ListClients_PageSizeAndCursorParsing(t *testing.T) {
 	assert.Equal(t, []string{"active", "suspended"}, captured.Statuses)
 }
 
+func TestUsersHandler_ListClients_SortParamsForwarded(t *testing.T) {
+	var captured domain.ListClientsQuery
+	svc := &mockUsersService{
+		listClientsFn: func(_ context.Context, q domain.ListClientsQuery) (domain.ClientListPage, error) {
+			captured = q
+			return domain.ClientListPage{}, nil
+		},
+	}
+	handler := NewUsersHandler(svc)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/users?sortBy=displayName&sortDir=desc", nil)
+	rr := httptest.NewRecorder()
+	handler.ListClients(rr, req)
+
+	require.Equal(t, http.StatusOK, rr.Code)
+	assert.Equal(t, "displayName", captured.SortBy)
+	assert.Equal(t, "desc", captured.SortDir)
+}
+
+func TestUsersHandler_ListClients_InvalidSortByIgnored(t *testing.T) {
+	var captured domain.ListClientsQuery
+	svc := &mockUsersService{
+		listClientsFn: func(_ context.Context, q domain.ListClientsQuery) (domain.ClientListPage, error) {
+			captured = q
+			return domain.ClientListPage{}, nil
+		},
+	}
+	handler := NewUsersHandler(svc)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/users?sortBy=evil&sortDir=desc", nil)
+	rr := httptest.NewRecorder()
+	handler.ListClients(rr, req)
+
+	require.Equal(t, http.StatusOK, rr.Code)
+	assert.Empty(t, captured.SortBy)
+	assert.Equal(t, "desc", captured.SortDir)
+}
+
 func TestUsersHandler_GetClientDetail_Success(t *testing.T) {
 	clientID := "11111111-1111-1111-1111-111111111111"
 	svc := &mockUsersService{

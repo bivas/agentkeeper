@@ -126,6 +126,8 @@ type ListClientsQuery struct {
 	Offset    *int
 	Statuses  []string
 	NameQuery string
+	SortBy    string
+	SortDir   string
 }
 
 // ClientListPage is a paginated client summary list.

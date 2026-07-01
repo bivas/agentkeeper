@@ -102,6 +102,8 @@ func (r *ClientRepository) GetProfile(ctx context.Context, id uuid.UUID) (*domai
 func (r *ClientRepository) List(ctx context.Context, q domain.ListClientsQuery) (*domain.ClientPage, error) {
 	limit := q.PageSize + 1
 
+	useKeyset := q.Cursor != nil && !q.UsesCustomClientSort()
+
 	var rows []domain.Client
 	err := r.inst.observe(ctx, "SELECT", "clients", func(ctx context.Context) error {
 		var query strings.Builder
@@ -126,7 +128,7 @@ func (r *ClientRepository) List(ctx context.Context, q domain.ListClientsQuery) 
 			argIdx++
 		}
 
-		if q.Cursor != nil {
+		if useKeyset {
 			where = append(where, fmt.Sprintf("(created_at, id) > ($%d, $%d)", argIdx, argIdx+1))
 			args = append(args, q.Cursor.CreatedAt, q.Cursor.ID)
 			argIdx += 2
@@ -138,9 +140,24 @@ func (r *ClientRepository) List(ctx context.Context, q domain.ListClientsQuery) 
 			query.WriteString(" WHERE ")
 			query.WriteString(strings.Join(where, " AND "))
 		}
-		query.WriteString(" ORDER BY created_at ASC, id ASC")
 
-		if q.Cursor != nil {
+		sortBy, sortDir := q.NormalizedClientSort()
+		sortColumn, ok := domain.ClientSortSQLColumn(sortBy)
+		if !ok {
+			sortColumn = "created_at"
+			sortDir = domain.ClientSortDirAsc
+		}
+		dirSQL := "ASC"
+		if sortDir == domain.ClientSortDirDesc {
+			dirSQL = "DESC"
+		}
+		if q.UsesCustomClientSort() {
+			fmt.Fprintf(&query, " ORDER BY %s %s, id %s", sortColumn, dirSQL, dirSQL)
+		} else {
+			query.WriteString(" ORDER BY created_at ASC, id ASC")
+		}
+
+		if useKeyset {
 			fmt.Fprintf(&query, " LIMIT $%d", argIdx)
 			args = append(args, limit)
 		} else {

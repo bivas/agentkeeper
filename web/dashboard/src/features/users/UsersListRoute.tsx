@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { useFilterState } from '../../lib/url/filterState';
-import { useClients } from './api';
+import { CLIENT_LIST_PAGE_SIZE, type ClientListSort, useClients } from './api';
 import { ClientTable } from './components/ClientTable';
 import { RegisterClientDialog } from './components/RegisterClientDialog';
 import {
@@ -23,20 +23,37 @@ function toggleStatus(current: ClientListFilters['status'], status: (typeof STAT
 export function UsersListRoute() {
   const navigate = useNavigate();
   const [filters, setFilters] = useFilterState(ClientListFilterSchema, clientListFilterDefaults);
+  const [sort, setSort] = useState<ClientListSort | null>(null);
   const [cursor, setCursor] = useState('');
   const [cursorStack, setCursorStack] = useState<string[]>(['']);
+  const [offset, setOffset] = useState(0);
+  const [offsetStack, setOffsetStack] = useState<number[]>([0]);
   const [registerOpen, setRegisterOpen] = useState(false);
   const statusKey = filters.status.join('|');
+  const usesOffsetPagination = sort !== null;
 
   useEffect(() => {
     setCursor('');
     setCursorStack(['']);
-  }, [filters.name, statusKey]);
+    setOffset(0);
+    setOffsetStack([0]);
+  }, [filters.name, statusKey, sort?.sortBy, sort?.sortDir]);
 
-  const { data, error, isLoading, mutate } = useClients(filters, cursor);
+  const { data, error, isLoading, mutate } = useClients(
+    filters,
+    usesOffsetPagination ? { mode: 'offset', offset } : { mode: 'cursor', cursor },
+    sort,
+  );
 
   const handleNext = () => {
     if (!data?.nextCursor) {
+      return;
+    }
+
+    if (usesOffsetPagination) {
+      const nextOffset = offset + CLIENT_LIST_PAGE_SIZE;
+      setOffsetStack((current) => [...current, nextOffset]);
+      setOffset(nextOffset);
       return;
     }
 
@@ -45,6 +62,17 @@ export function UsersListRoute() {
   };
 
   const handlePrevious = () => {
+    if (usesOffsetPagination) {
+      if (offsetStack.length <= 1) {
+        return;
+      }
+
+      const nextStack = offsetStack.slice(0, -1);
+      setOffsetStack(nextStack);
+      setOffset(nextStack[nextStack.length - 1] ?? 0);
+      return;
+    }
+
     if (cursorStack.length <= 1) {
       return;
     }
@@ -87,14 +115,16 @@ export function UsersListRoute() {
       <ClientTable
         clients={data?.clients ?? []}
         nextCursor={data?.nextCursor ?? ''}
-        hasPreviousPage={cursorStack.length > 1}
+        hasPreviousPage={usesOffsetPagination ? offsetStack.length > 1 : cursorStack.length > 1}
         loading={isLoading}
         error={error}
+        sort={sort}
         onRetry={() => {
           void mutate();
         }}
         onNext={handleNext}
         onPrevious={handlePrevious}
+        onSortChange={setSort}
         onRowActivate={(clientId) => {
           void navigate(`/users/${clientId}`);
         }}

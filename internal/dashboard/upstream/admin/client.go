@@ -695,6 +695,12 @@ func buildListClientsQuery(q domain.ListClientsQuery) url.Values {
 	if q.NameQuery != "" {
 		values.Set("name", q.NameQuery)
 	}
+	if q.SortBy != "" {
+		values.Set("sortBy", q.SortBy)
+	}
+	if q.SortDir != "" {
+		values.Set("sortDir", q.SortDir)
+	}
 	return values
 }
 

@@ -125,6 +125,15 @@ func parseListClientsQuery(r *http.Request) (domain.ListClientsQuery, error) {
 		listQuery.NameQuery = name
 	}
 
+	if sortBy := q.Get("sortBy"); sortBy != "" {
+		if normalized := domain.NormalizeClientListSortBy(sortBy); normalized != "" {
+			listQuery.SortBy = normalized
+		}
+	}
+	if sortDir := q.Get("sortDir"); sortDir != "" {
+		listQuery.SortDir = domain.NormalizeClientListSortDir(sortDir)
+	}
+
 	return listQuery, nil
 }
 

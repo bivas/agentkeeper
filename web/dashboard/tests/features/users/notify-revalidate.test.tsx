@@ -19,7 +19,7 @@ const EXISTING_KEY_ID = '6ba7b812-9dad-11d1-80b4-00c04fd430c8';
 const NEW_KEY_ID = '6ba7b813-9dad-11d1-80b4-00c04fd430c8';
 const RAW_API_KEY = 'ak_live_notify_revalidate_test_key';
 const DISPLAY_NAME = 'Acme Corp';
-const LIST_KEY = buildClientsUrl(clientListFilterDefaults);
+const LIST_KEY = buildClientsUrl(clientListFilterDefaults, { mode: 'cursor', cursor: '' });
 
 const ROLES_CATALOG = {
   roles: [
