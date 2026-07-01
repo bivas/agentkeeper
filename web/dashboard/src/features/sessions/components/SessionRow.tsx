@@ -16,6 +16,7 @@ import {
 type SessionRowProps = {
   session: SessionItem;
   filters: FilterState;
+  onSessionClick?: (session: SessionItem) => void;
 };
 
 function truncateSessionId(sessionId: string): string {
@@ -59,7 +60,7 @@ function ExpiresCell({ expiresAt, nowMs }: { expiresAt: string; nowMs: number })
   );
 }
 
-export function SessionRow({ session, filters }: SessionRowProps) {
+export function SessionRow({ session, filters, onSessionClick }: SessionRowProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [revokeOpen, setRevokeOpen] = useState(false);
   const { copied, copy } = useClipboard();
@@ -69,7 +70,11 @@ export function SessionRow({ session, filters }: SessionRowProps) {
 
   return (
     <>
-      <Table.Tr aria-label={truncateSessionId(session.sessionId)}>
+      <Table.Tr
+        aria-label={truncateSessionId(session.sessionId)}
+        style={onSessionClick ? { cursor: 'pointer' } : undefined}
+        onClick={() => onSessionClick?.(session)}
+      >
       <Table.Td>
         <Stack gap={4} align="flex-start">
           <Text size="sm" ff="monospace">
@@ -81,7 +86,10 @@ export function SessionRow({ session, filters }: SessionRowProps) {
               size="sm"
               color={copied ? 'teal' : 'gray'}
               aria-label="Copy session id"
-              onClick={() => copy(session.sessionId)}
+              onClick={(event) => {
+                event.stopPropagation();
+                copy(session.sessionId);
+              }}
             >
               {copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
             </ActionIcon>
@@ -117,7 +125,10 @@ export function SessionRow({ session, filters }: SessionRowProps) {
           color="red"
           size="xs"
           aria-label={`Revoke session ${truncateSessionId(session.sessionId)}`}
-          onClick={() => setRevokeOpen(true)}
+          onClick={(event) => {
+            event.stopPropagation();
+            setRevokeOpen(true);
+          }}
         >
           Revoke
         </Button>

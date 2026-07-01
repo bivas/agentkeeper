@@ -2,7 +2,7 @@ import { ActionIcon, Button, Stack, Table, Text } from '@mantine/core';
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
 import { useState } from 'react';
 
-import type { ClientSessionGroup } from '../api/schemas';
+import type { ClientSessionGroup, SessionItem } from '../api/schemas';
 import type { FilterState } from '../filters';
 import { formatAbsolute, formatRelative } from '../lib/time';
 import { ClientSessionList } from './ClientSessionList';
@@ -14,6 +14,7 @@ type GroupRowProps = {
   refreshIntervalMs: number;
   isExpanded: boolean;
   onToggleExpand: () => void;
+  onSessionClick?: (session: SessionItem) => void;
 };
 
 function TimestampCell({ iso }: { iso: string }) {
@@ -33,6 +34,7 @@ export function GroupRow({
   refreshIntervalMs,
   isExpanded,
   onToggleExpand,
+  onSessionClick,
 }: GroupRowProps) {
   const [revokeAllOpen, setRevokeAllOpen] = useState(false);
   const showRotation = group.sessionCount > 1;
@@ -94,6 +96,7 @@ export function GroupRow({
           clientId={group.clientId}
           filters={filters}
           refreshIntervalMs={refreshIntervalMs}
+          onSessionClick={onSessionClick}
         />
       ) : null}
       <RevokeAllModal

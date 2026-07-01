@@ -1,6 +1,7 @@
 import { Table } from '@mantine/core';
 import { useCallback, useState } from 'react';
 
+import type { SessionItem } from '../api/schemas';
 import type { FilterState } from '../filters';
 import { useSessionGroups } from '../api/useSessionGroups';
 import { GroupRow } from './GroupRow';
@@ -11,9 +12,10 @@ import { LoadingState } from './states/LoadingState';
 type GroupTableProps = {
   filters: FilterState;
   refreshIntervalMs: number;
+  onSessionClick?: (session: SessionItem) => void;
 };
 
-export function GroupTable({ filters, refreshIntervalMs }: GroupTableProps) {
+export function GroupTable({ filters, refreshIntervalMs, onSessionClick }: GroupTableProps) {
   const { data, error, isLoading, mutate } = useSessionGroups(filters, refreshIntervalMs);
   const [expandedClientIds, setExpandedClientIds] = useState<Set<string>>(() => new Set());
 
@@ -63,6 +65,7 @@ export function GroupTable({ filters, refreshIntervalMs }: GroupTableProps) {
             refreshIntervalMs={refreshIntervalMs}
             isExpanded={expandedClientIds.has(group.clientId)}
             onToggleExpand={() => toggleExpand(group.clientId)}
+            onSessionClick={onSessionClick}
           />
         ))}
       </Table.Tbody>

@@ -1,5 +1,6 @@
 import { Table } from '@mantine/core';
 
+import type { SessionItem } from '../api/schemas';
 import type { FilterState } from '../filters';
 import { useClientSessions } from '../api/useClientSessions';
 import { SessionRow } from './SessionRow';
@@ -11,12 +12,14 @@ type ClientSessionListProps = {
   clientId: string;
   filters: FilterState;
   refreshIntervalMs: number;
+  onSessionClick?: (session: SessionItem) => void;
 };
 
 export function ClientSessionList({
   clientId,
   filters,
   refreshIntervalMs,
+  onSessionClick,
 }: ClientSessionListProps) {
   const { data, error, isLoading, mutate } = useClientSessions(
     clientId,
@@ -57,7 +60,12 @@ export function ClientSessionList({
   return (
     <>
       {data.sessions.map((session) => (
-        <SessionRow key={session.sessionId} session={session} filters={filters} />
+        <SessionRow
+          key={session.sessionId}
+          session={session}
+          filters={filters}
+          onSessionClick={onSessionClick}
+        />
       ))}
     </>
   );

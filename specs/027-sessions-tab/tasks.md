@@ -182,13 +182,13 @@ Research R2's mitigation, so the feature stays buildable/testable now.
 
 ### Tests for User Story 6 ⚠️ (write first, MUST fail)
 
-- [ ] T038 [P] [US6] Write `web/dashboard/tests/features/sessions/drawer.test.tsx`: clicking a `SessionRow` opens a `Drawer` showing the full `SessionItem` field set plus a Revoke control and a "View audit events" control; activating the latter (inside a `MemoryRouter`) navigates to `/audit?target_id={sessionId}&target_type=session` per contracts/audit-drilldown.md (spec US6-AS1/AS2/AS3; SC-007).
+- [X] T038 [P] [US6] Write `web/dashboard/tests/features/sessions/drawer.test.tsx`: clicking a `SessionRow` opens a `Drawer` showing the full `SessionItem` field set plus a Revoke control and a "View audit events" control; activating the latter (inside a `MemoryRouter`) navigates to `/audit?target_id={sessionId}&target_type=session` per contracts/audit-drilldown.md (spec US6-AS1/AS2/AS3; SC-007).
 
 ### Implementation for User Story 6
 
-- [ ] T039 [US6] Create `web/dashboard/src/features/sessions/components/SessionDrawer.tsx` — Mantine `Drawer` rendering the full `SessionItem` detail; a Revoke control reusing `useRevoke.session` (T024) gated by `RevokeSessionModal` (T025) — this automatically extends US8's notify+revalidate guarantee (T030) to the drawer path; a "View audit events" control using `useNavigate()` to `/audit?target_id={sessionId}&target_type=session`.
-- [ ] T040 [US6] Add `drawerSessionId: string | null` state to `SessionsTab.tsx` (T015); clicking a `SessionRow` (T020) opens `SessionDrawer` (T039) for that session's id.
-- [ ] T041 [US6] Make `drawer.test.tsx` (T038) pass.
+- [X] T039 [US6] Create `web/dashboard/src/features/sessions/components/SessionDrawer.tsx` — Mantine `Drawer` rendering the full `SessionItem` detail; a Revoke control reusing `useRevoke.session` (T024) gated by `RevokeSessionModal` (T025) — this automatically extends US8's notify+revalidate guarantee (T030) to the drawer path; a "View audit events" control using `useNavigate()` to `/audit?target_id={sessionId}&target_type=session`.
+- [X] T040 [US6] Add `drawerSessionId: string | null` state to `SessionsTab.tsx` (T015); clicking a `SessionRow` (T020) opens `SessionDrawer` (T039) for that session's id.
+- [X] T041 [US6] Make `drawer.test.tsx` (T038) pass.
 
 ---
 
