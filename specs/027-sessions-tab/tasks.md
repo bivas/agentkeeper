@@ -35,8 +35,8 @@ Research R2's mitigation, so the feature stays buildable/testable now.
 
 **Purpose**: Confirm the additive feature can be built with zero new dependencies and stand up its folder skeleton inside the existing scaffold.
 
-- [ ] T001 [P] Confirm no new npm dependencies are required: check `web/dashboard/package.json` already lists Mantine v8 (`@mantine/core`, `@mantine/hooks`, `@mantine/notifications`), `@tabler/icons-react`, `swr`, `zod`, `dayjs`, `react-router-dom` (all delivered by `020-frontend-scaffold`); record confirmation in the PR description (plan.md "zero new deps" constraint).
-- [ ] T002 Create the feature folder skeleton: `web/dashboard/src/features/sessions/{api,components,components/states,lib}/` and `web/dashboard/tests/features/sessions/`, per plan.md Project Structure.
+- [X] T001 [P] Confirm no new npm dependencies are required: check `web/dashboard/package.json` already lists Mantine v8 (`@mantine/core`, `@mantine/hooks`, `@mantine/notifications`), `@tabler/icons-react`, `swr`, `zod`, `dayjs`, `react-router-dom` (all delivered by `020-frontend-scaffold`); record confirmation in the PR description (plan.md "zero new deps" constraint).
+- [X] T002 Create the feature folder skeleton: `web/dashboard/src/features/sessions/{api,components,components/states,lib}/` and `web/dashboard/tests/features/sessions/`, per plan.md Project Structure.
 
 ---
 
