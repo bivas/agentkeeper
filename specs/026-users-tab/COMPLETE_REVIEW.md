@@ -260,3 +260,50 @@ Consolidated and prioritized across Step 2 (implementation), Step 3 (complete-re
 | LOW | Trim (not just filter-blank) metadata values in `RegisterClientDialog`'s `buildMetadata`. | §2 | Any contributor — small UX polish. |
 | LOW | (Optional) Address the dashboard-wide Vite chunk-size advisory (main JS bundle 617 kB) via code-splitting/dynamic imports. | §2, §3 | Frontend team, dashboard-wide (not specific to this feature). |
 | LOW | (Process, not code) Consider making T057's manual `quickstart.md` §2 walkthrough a recurring release-checklist item until epic sub-issue #38 ships the automated AC-01 proof, so the informal check doesn't bit-rot. | §9 Gap 2 | Release process owner. |
+
+---
+
+## 11. Post-Review Fix Pass
+
+**Date**: 2026-07-01 | **Worktree**: `agentkeeper--026-users-tab` (branch `026-users-tab`, no push) | **Scope**: address the §10 action items, then converge `/speckit-review-run` to zero new Critical/Important issues.
+
+Each §10 action item was re-derived from the file (not just trusted from a prior hint list) and classified into exactly one bucket: **FIX NOW** (real code/test/doc change, entirely within this worktree), **DEFER — cross-cutting** (needs a different repo/service area or is owned by a different tracked issue), or **SKIP — process only** (no code content).
+
+### 11.1 FIX NOW — implemented in this pass
+
+1. **Lint warning** (`react-hooks/exhaustive-deps` at `UsersListRoute.tsx:33`) — extracted `filters.status.join('|')` into a named `statusKey` variable referenced in the `useEffect` deps array. `npm run lint` now exits 0 with **zero** warnings (previously 1).
+2. **`quickstart.md` doc duplication** — removed the verbatim-duplicated second "## 3. Security spot-checks (SC-003 / SC-007)" heading/section; the document now has one copy, no dangling references.
+3. **Metadata trimming** (`RegisterClientDialog.buildMetadata`) — reordered to `trim()` each key/value *before* filtering blanks (previously filtered on trimmed values but sent the **untrimmed** originals to the API — a real, if minor, data-correctness bug). Added test coverage:
+   - `trims leading/trailing whitespace from metadata keys and values before sending`
+   - `drops metadata rows that are whitespace-only after trimming`
+   - `drops a row whose key is whitespace-only even when its value is not (and vice versa)` (closes a round-1 review gap)
+   - `collapses rows whose keys collide only after trimming, keeping the last value` (closes a round-1 review gap; documents the last-write-wins semantics `Object.fromEntries` already implied)
+4. **Vite chunk-size advisory** (main JS bundle 617 kB, tripping the default 500 kB Rollup warning) — added `build.rollupOptions.output.manualChunks` in `vite.config.ts` splitting stable vendor code into `vendor-react`, `vendor-mantine`, `vendor-icons` chunks. Result: no chunk-size warning; largest chunk is now `vendor-mantine` at 232.65 kB (app chunk 289.10 kB). Pure build-config change — no route-level `Suspense`/lazy-loading was introduced, so no risk to existing synchronous route-render test assertions.
+
+All four validation-gate commands were re-run after these changes and after each review-driven fix: `npm run lint` (0 errors/warnings), `npm run build` (`tsc -b && vite build`, exit 0, no chunk-size warning), `npm run test` (**83/83** passed, up from 79/79 — 4 net new tests), `npm run typecheck:tests` (exit 0).
+
+### 11.2 Step 2 — `/speckit-review-run` outcome
+
+Ran the full default review (`code`, `comments`, `tests`, `errors`, `types`, `simplify` — all enabled per `.specify/extensions/review/review-config.yml`) via parallel sub-agents, using `.specify/extensions/review/scripts/bash/detect-changed-files.sh --json` for changed-file detection (branch `026-users-tab` vs. `main`, merge-base + uncommitted changes — 40+ files, i.e. the whole feature).
+
+**Round 1** (full 6-agent review of the whole feature, with emphasis on the 5 items above):
+- `code`, `comments`, `errors`, `types`: **zero** Critical/Important issues. (`errors` noted 2 pre-existing MEDIUM, non-regression observations in `mutate.ts` — missing debug-log context on JSON-parse failure and on the generic `runMutation` catch — both predate this pass and are below the Critical/Important bar; not actioned.)
+- `tests`: flagged 2 **Important** (6/10 criticality) coverage gaps specific to the new `buildMetadata` trim logic — (a) no test for a row where only one of key/value is whitespace-only, (b) no test for two rows whose keys collide only after trimming. The `types` agent independently flagged the same collision edge case as a low-severity, untested behavior surface.
+- `simplify`: no further simplification opportunities in the 5 changed files.
+
+**Fix**: added the 2 test cases listed in §11.1 item 3 to close both round-1 gaps.
+
+**Round 2** (scoped re-review of the fix: `code`, `tests`, `simplify` against the 2 new test cases and `buildMetadata`): **zero** Critical/Important issues from all three agents. `tests` confirmed both gaps fully closed and found no further hole in the trim-before-filter area (one purely stylistic, non-blocking observation: the asymmetric-whitespace test could be split into two cases for a clearer failure signal — not actioned, matches existing file conventions).
+
+**Verdict: converged after 2 of the allotted 4 rounds**, with zero outstanding Critical/Important issues.
+
+### 11.3 DEFER — cross-cutting (carry forward to a later cross-worktree pass)
+
+1. **FR-001 — active-session count in the client list table.** The list column is (and remains) an em-dash placeholder because the upstream `023-bff-users` `GET /api/users` list projection doesn't carry `activeSessionCount` (only `ClientDetail` does). **Owner: `023-bff-users`** — needs a batch-aggregated backend projection change; the frontend swap (`ClientTable.tsx` + `schemas.ts`) is a same-day follow-up once that field exists. Not touched in this pass.
+2. **AC-01 — authoritative full-stack onboarding-flow proof.** Every constituent step (register → role → path-rule → credential → key) is implemented and integration-tested per-story, but the single contiguous full-stack proof (Testcontainers + two-event paired-audit assertion across services) is out of scope for a frontend-only feature. **Owner: epic sub-issue #38** (plan.md Complexity Tracking C1). Not touched in this pass.
+3. **R8 — `sort` query-param for `GET /api/users`.** Sorting is currently client-side, within-the-loaded-page only, because the BFF list endpoint has no `sort` parameter. **Owner: `023-bff-users`** — needs a backend query-param + contract change; no frontend-side blocker exists today (frontend code already sorts what it has), so there is nothing to do here until the BFF adds the param. Not touched in this pass.
+
+### 11.4 SKIP — process only (no code content, not actioned)
+
+1. "Open a PR for `026-users-tab`" — pure GitHub-workflow step, no code change.
+2. "(Process, not code) Consider making T057's manual `quickstart.md` §2 walkthrough a recurring release-checklist item until #38 ships" — a release-process suggestion with no code/doc change of its own beyond what already exists in `quickstart.md` §4.
