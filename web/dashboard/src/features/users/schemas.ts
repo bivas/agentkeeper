@@ -17,6 +17,22 @@ export const ClientList = z.object({
 
 export type ClientList = z.infer<typeof ClientList>;
 
+export const ClientCore = z.object({
+  id: z.string().uuid(),
+  displayName: z.string(),
+  status: z.enum(['active', 'suspended', 'deleted']),
+  metadata: z.record(z.string(), z.string()).optional().default({}),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  deletedAt: z.string().optional(),
+});
+
+export type ClientCore = z.infer<typeof ClientCore>;
+
+export const ClientCreated = ClientCore;
+
+export type ClientCreated = z.infer<typeof ClientCreated>;
+
 export const ErrorEnvelope = z.object({
   error: z.string(),
   message: z.string(),

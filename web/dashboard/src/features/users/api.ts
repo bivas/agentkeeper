@@ -1,6 +1,7 @@
+import { apiMutate } from '../../lib/api/mutate';
 import { useValidatedSWR } from '../../lib/api/useValidatedSWR';
 import type { ClientListFilters } from './filters';
-import { ClientList } from './schemas';
+import { ClientCreated, ClientList } from './schemas';
 
 export function buildClientsUrl(filters: ClientListFilters, cursor = ''): string {
   const params = new URLSearchParams();
@@ -23,4 +24,17 @@ export function buildClientsUrl(filters: ClientListFilters, cursor = ''): string
 
 export function useClients(filters: ClientListFilters, cursor = '') {
   return useValidatedSWR(buildClientsUrl(filters, cursor), ClientList);
+}
+
+export type RegisterClientBody = {
+  displayName: string;
+  metadata?: Record<string, string>;
+};
+
+export function registerClient(body: RegisterClientBody) {
+  return apiMutate('/api/users', {
+    method: 'POST',
+    body,
+    schema: ClientCreated,
+  });
 }

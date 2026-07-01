@@ -1,10 +1,11 @@
-import { Checkbox, Group, Stack, TextInput, Title } from '@mantine/core';
+import { Button, Checkbox, Group, Stack, TextInput, Title } from '@mantine/core';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { useFilterState } from '../../lib/url/filterState';
 import { useClients } from './api';
 import { ClientTable } from './components/ClientTable';
+import { RegisterClientDialog } from './components/RegisterClientDialog';
 import {
   ClientListFilterSchema,
   clientListFilterDefaults,
@@ -24,6 +25,7 @@ export function UsersListRoute() {
   const [filters, setFilters] = useFilterState(ClientListFilterSchema, clientListFilterDefaults);
   const [cursor, setCursor] = useState('');
   const [cursorStack, setCursorStack] = useState<string[]>(['']);
+  const [registerOpen, setRegisterOpen] = useState(false);
 
   useEffect(() => {
     setCursor('');
@@ -53,7 +55,10 @@ export function UsersListRoute() {
 
   return (
     <Stack gap="md">
-      <Title order={2}>Users</Title>
+      <Group justify="space-between" align="center">
+        <Title order={2}>Users</Title>
+        <Button onClick={() => setRegisterOpen(true)}>Register</Button>
+      </Group>
 
       <Group align="flex-end">
         <TextInput
@@ -92,6 +97,12 @@ export function UsersListRoute() {
         onRowActivate={(clientId) => {
           void navigate(`/users/${clientId}`);
         }}
+      />
+
+      <RegisterClientDialog
+        opened={registerOpen}
+        onClose={() => setRegisterOpen(false)}
+        revalidate={() => mutate()}
       />
     </Stack>
   );

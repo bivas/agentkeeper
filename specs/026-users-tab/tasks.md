@@ -72,14 +72,14 @@
 
 ### Tests for User Story 2 ⚠️ (write first, MUST fail)
 
-- [ ] T015 [P] [US2] Write `web/dashboard/tests/features/users/register.test.tsx`: stub `POST /api/users`; happy path (with and without metadata rows) navigates to `/users/{id}` (FR-005); a `400`/reject response keeps the dialog open, shows the envelope `message`, and preserves the typed display name + metadata rows (FR-006); an empty-key or empty-value metadata row is dropped before the request body is built (data-model.md §2.1).
+- [X] T015 [P] [US2] Write `web/dashboard/tests/features/users/register.test.tsx`: stub `POST /api/users`; happy path (with and without metadata rows) navigates to `/users/{id}` (FR-005); a `400`/reject response keeps the dialog open, shows the envelope `message`, and preserves the typed display name + metadata rows (FR-006); an empty-key or empty-value metadata row is dropped before the request body is built (data-model.md §2.1).
 
 ### Implementation for User Story 2
 
-- [ ] T016 [P] [US2] Add the `ClientCreated` schema to `web/dashboard/src/features/users/schemas.ts` per data-model.md §2.2.
-- [ ] T017 [US2] Add a `registerClient` mutation function to `web/dashboard/src/features/users/api.ts` — `apiMutate(POST /api/users, { schema: ClientCreated })`. Depends on T005, T016.
-- [ ] T018 [US2] Create `web/dashboard/src/features/users/components/RegisterClientDialog.tsx` — display-name field + add/remove metadata KV rows (drop blank rows before send) + submit via `runMutation` (navigate to `/users/{id}` on success; keep dialog open + show message on failure); make T015 pass. Depends on T017.
-- [ ] T019 [US2] Wire a **Register** button + `RegisterClientDialog` into `web/dashboard/src/features/users/UsersListRoute.tsx` (T013). Depends on T018.
+- [X] T016 [P] [US2] Add the `ClientCreated` schema to `web/dashboard/src/features/users/schemas.ts` per data-model.md §2.2.
+- [X] T017 [US2] Add a `registerClient` mutation function to `web/dashboard/src/features/users/api.ts` — `apiMutate(POST /api/users, { schema: ClientCreated })`. Depends on T005, T016.
+- [X] T018 [US2] Create `web/dashboard/src/features/users/components/RegisterClientDialog.tsx` — display-name field + add/remove metadata KV rows (drop blank rows before send) + submit via `runMutation` (navigate to `/users/{id}` on success; keep dialog open + show message on failure); make T015 pass. Depends on T017.
+- [X] T019 [US2] Wire a **Register** button + `RegisterClientDialog` into `web/dashboard/src/features/users/UsersListRoute.tsx` (T013). Depends on T018.
 
 **Checkpoint**: US1 + US2 both work independently.
 
