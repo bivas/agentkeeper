@@ -1,9 +1,14 @@
 import { Badge, Button, Group, Stack, Tabs, Text, Title } from '@mantine/core';
 import dayjs from 'dayjs';
-import { useParams } from 'react-router-dom';
+import { useCallback, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { useSWRConfig } from 'swr';
 
 import { CopyableId } from '../../components/CopyableId';
-import { useClientDetail } from './api';
+import { TypedConfirmationDialog } from '../../components/TypedConfirmationDialog';
+import { HttpError } from '../../lib/api/errors';
+import { runMutation } from '../../lib/api/mutate';
+import { deleteClient, revalidateClientsList, useClientDetail } from './api';
 import { ApiKeysSection } from './components/ApiKeysSection';
 import { CredentialsSection } from './components/CredentialsSection';
 import { OverviewSection } from './components/OverviewSection';
@@ -17,7 +22,36 @@ function formatTimestamp(value: string): string {
 
 export function ClientDetailRoute() {
   const { clientId } = useParams();
+  const navigate = useNavigate();
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const { mutate: boundMutate } = useSWRConfig();
   const { data, error, isLoading, mutate } = useClientDetail(clientId);
+
+  const revalidateList = useCallback(
+    () => revalidateClientsList(boundMutate),
+    [boundMutate],
+  );
+
+  const handleDelete = useCallback(async () => {
+    if (!clientId) {
+      return;
+    }
+
+    const outcome = await runMutation({
+      action: 'delete client',
+      run: () => deleteClient(clientId),
+      revalidate: revalidateList,
+      successMessage: 'Client deleted',
+      onSuccess: () => {
+        setDeleteDialogOpen(false);
+        void navigate('/users');
+      },
+    });
+
+    if (!outcome.ok && outcome.error instanceof HttpError && outcome.error.status === 404) {
+      await revalidateList();
+    }
+  }, [clientId, navigate, revalidateList]);
 
   if (isLoading) {
     return <Text>Loading client…</Text>;
@@ -42,21 +76,36 @@ export function ClientDetailRoute() {
 
   return (
     <Stack gap="md">
-      <Stack gap="xs">
-        <Title order={2}>{client.displayName}</Title>
-        <Group gap="md">
-          <CopyableId value={client.id} />
-          <Badge variant="light">{client.status}</Badge>
-        </Group>
-        <Group gap="lg">
-          <Text size="sm" c="dimmed">
-            Created {formatTimestamp(client.createdAt)}
-          </Text>
-          <Text size="sm" c="dimmed">
-            Updated {formatTimestamp(client.updatedAt)}
-          </Text>
-        </Group>
-      </Stack>
+      <Group justify="space-between" align="flex-start" wrap="nowrap">
+        <Stack gap="xs">
+          <Title order={2}>{client.displayName}</Title>
+          <Group gap="md">
+            <CopyableId value={client.id} />
+            <Badge variant="light">{client.status}</Badge>
+          </Group>
+          <Group gap="lg">
+            <Text size="sm" c="dimmed">
+              Created {formatTimestamp(client.createdAt)}
+            </Text>
+            <Text size="sm" c="dimmed">
+              Updated {formatTimestamp(client.updatedAt)}
+            </Text>
+          </Group>
+        </Stack>
+        <Button color="red" variant="light" onClick={() => setDeleteDialogOpen(true)}>
+          Delete
+        </Button>
+      </Group>
+
+      <TypedConfirmationDialog
+        opened={deleteDialogOpen}
+        title="Delete client"
+        expected={client.displayName}
+        prompt={`Type ${client.displayName} to confirm deletion of this client.`}
+        confirmLabel="Delete client"
+        onConfirm={handleDelete}
+        onClose={() => setDeleteDialogOpen(false)}
+      />
 
       <Tabs defaultValue="overview" keepMounted={false}>
         <Tabs.List>

@@ -186,12 +186,12 @@
 
 ### Tests for User Story 7 ⚠️ (write first, MUST fail)
 
-- [ ] T049 [P] [US7] Write `web/dashboard/tests/features/users/delete.test.tsx`: stub `DELETE /api/users/{id}` (204); assert the `TypedConfirmationDialog` (`expected` = the client's exact `displayName`) stays disabled for a trailing-whitespace or wrong-case typed value; confirming an exact match deletes the client, shows a success notification, revalidates the list, and navigates back to `/users` (FR-018/FR-019, SC-005); a `404` (already-deleted) failure surfaces the envelope message and still revalidates.
+- [X] T049 [P] [US7] Write `web/dashboard/tests/features/users/delete.test.tsx`: stub `DELETE /api/users/{id}` (204); assert the `TypedConfirmationDialog` (`expected` = the client's exact `displayName`) stays disabled for a trailing-whitespace or wrong-case typed value; confirming an exact match deletes the client, shows a success notification, revalidates the list, and navigates back to `/users` (FR-018/FR-019, SC-005); a `404` (already-deleted) failure surfaces the envelope message and still revalidates.
 
 ### Implementation for User Story 7
 
-- [ ] T050 [US7] Add a `deleteClient` mutation function to `web/dashboard/src/features/users/api.ts` — `apiMutate(DELETE /api/users/{id})` (no schema; `204`). Depends on T005.
-- [ ] T051 [US7] Add a **Delete** header action to `web/dashboard/src/features/users/ClientDetailRoute.tsx` opening `TypedConfirmationDialog` (`expected = client.displayName`) → on confirm, `runMutation` → revalidate the T010 list key → navigate back to `/users`; make T049 pass. Depends on T050, T046, T024.
+- [X] T050 [US7] Add a `deleteClient` mutation function to `web/dashboard/src/features/users/api.ts` — `apiMutate(DELETE /api/users/{id})` (no schema; `204`). Depends on T005.
+- [X] T051 [US7] Add a **Delete** header action to `web/dashboard/src/features/users/ClientDetailRoute.tsx` opening `TypedConfirmationDialog` (`expected = client.displayName`) → on confirm, `runMutation` → revalidate the T010 list key → navigate back to `/users`; make T049 pass. Depends on T050, T046, T024.
 
 **Checkpoint**: US1–US5, US7 independently functional (US6 already complete above; see Dependencies note on US8 ordering).
 

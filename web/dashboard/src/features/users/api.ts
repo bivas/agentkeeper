@@ -1,6 +1,8 @@
+import { fetcher } from '../../lib/api/fetcher';
 import { apiMutate } from '../../lib/api/mutate';
 import { useValidatedSWR } from '../../lib/api/useValidatedSWR';
-import type { ClientListFilters } from './filters';
+import type { KeyedMutator } from 'swr';
+import { clientListFilterDefaults, type ClientListFilters } from './filters';
 import {
   ApiKeyCreated,
   ClientCreated,
@@ -119,4 +121,26 @@ export function revokeAllSessions(clientId: string) {
     body: {},
     schema: SessionsRevoked,
   });
+}
+
+export function deleteClient(clientId: string) {
+  return apiMutate(`/api/users/${clientId}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function revalidateClientsList(boundMutate: KeyedMutator<unknown>) {
+  const defaultListUrl = buildClientsUrl(clientListFilterDefaults);
+
+  await boundMutate(
+    (key) => typeof key === 'string' && key.startsWith('/api/users?'),
+    undefined,
+    { revalidate: true },
+  );
+
+  await boundMutate(
+    defaultListUrl,
+    () => fetcher(defaultListUrl, ClientList),
+    { revalidate: false },
+  );
 }
