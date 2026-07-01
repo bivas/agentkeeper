@@ -111,18 +111,42 @@ type BFFConfig struct {
 	ActiveSessionCountMaxPages int           `mapstructure:"active_session_count_max_pages"`
 }
 
-// AuditorConfig holds optional central-auditor HTTP-sink settings. When
-// BaseURL is empty the service keeps the file-only audit path (FR-061
-// preserved). Per audit-http-sink.md §5 (010-kind-up-dev).
+// AuditorConfig holds operator-intent audit WRITE-PATH sink settings.
+//
+// This governs the audit emitter that records operator actions (e.g.
+// session revocations) originating inside this BFF. When BaseURL is empty
+// the service uses the durable file sink only (FR-061 preserved). When
+// non-empty a MultiAuditor[file, http] is wired so events also reach the
+// central client-auditor service. MaxAttempts controls retry behaviour on
+// the HTTP sink; it is meaningful and required here.
+//
+// Default: base_url="" (file-only, opt-in HTTP). Config key: auditor.*
+// Per audit-http-sink.md §5 (010-kind-up-dev).
 type AuditorConfig struct {
 	BaseURL     string        `mapstructure:"base_url"`
 	Timeout     time.Duration `mapstructure:"timeout"`      // default 5s
 	MaxAttempts int           `mapstructure:"max_attempts"` // default 4
 }
 
+// DownstreamAuditorConfig holds audit READ-PATH query/export client settings.
+//
+// This governs the HTTP client used to forward audit-trail queries and
+// streaming exports to the downstream client-auditor service (025-bff-audit).
+// Unlike the write-path AuditorConfig, this client is always-on (it hits a
+// real service URL, not an opt-in sink), and there is no retry concept — a
+// failed query is simply returned as an error to the caller. MaxAttempts is
+// therefore absent from this type.
+//
+// Default: base_url="http://client-auditor:8088" (always-on downstream).
+// Config key: downstreams.auditor.*
+type DownstreamAuditorConfig struct {
+	BaseURL string        `mapstructure:"base_url"`
+	Timeout time.Duration `mapstructure:"timeout"` // default 10s
+}
+
 // DownstreamsConfig holds downstream service dependency settings.
 type DownstreamsConfig struct {
-	Auditor AuditorConfig `mapstructure:"auditor"`
+	Auditor DownstreamAuditorConfig `mapstructure:"auditor"`
 }
 
 // AppConfig is the top-level configuration loaded from YAML + env overrides.

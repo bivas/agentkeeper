@@ -52,11 +52,18 @@ data:
       batch_fsync_interval: 0s
       drain_timeout: 30s
 
+    # auditor — WRITE-PATH operator-intent event sink (pkg/audit MultiAuditor).
+    # base_url="" keeps the durable file sink only (FR-061 / opt-in HTTP).
+    # Set base_url to the client-auditor service URL to also emit over HTTP.
+    # max_attempts governs retry behaviour on the HTTP sink path only.
     auditor:
       base_url: ""
       timeout: 5s
       max_attempts: 4
 
+    # downstreams.auditor — READ-PATH query/export client (025-bff-audit).
+    # Always-on: must point at the running client-auditor service.
+    # No max_attempts — query failures are returned as errors; no retry loop.
     downstreams:
       auditor:
         base_url: http://client-auditor:8088
