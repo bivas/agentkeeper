@@ -20,8 +20,8 @@
 
 **Purpose**: Confirm the existing scaffold is a clean, buildable base and stub the new module's directory layout before any Audit-specific code lands. No new dependencies are added (plan.md — zero new deps); no project re-initialization is needed since the scaffold (`020-frontend-scaffold`) already exists.
 
-- [ ] T001 [P] Create the empty module skeleton directories `web/dashboard/src/features/audit/hooks/`, `web/dashboard/src/features/audit/components/`, and `web/dashboard/tests/features/audit/` (no logic yet) so subsequent tasks have a stable target.
-- [ ] T002 Confirm baseline from `web/dashboard/`: `npm ci && npm run lint && npm run test && npm run build` all exit 0 on the pre-existing scaffold before any Audit tab code is added (regression guard; no code change in this task).
+- [X] T001 [P] Create the empty module skeleton directories `web/dashboard/src/features/audit/hooks/`, `web/dashboard/src/features/audit/components/`, and `web/dashboard/tests/features/audit/` (no logic yet) so subsequent tasks have a stable target.
+- [X] T002 Confirm baseline from `web/dashboard/`: `npm ci && npm run lint && npm run test && npm run build` all exit 0 on the pre-existing scaffold before any Audit tab code is added (regression guard; no code change in this task).
 
 ---
 
