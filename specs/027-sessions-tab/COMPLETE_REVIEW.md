@@ -415,3 +415,18 @@ Ran the review's six lenses (`code`, `comments`, `tests`, `errors`, `types`, `si
 ### SKIP — process only
 
 - "**Coordinate with the #28/`024-bff-sessions` owner**" (§10 item 1): no code content of its own — purely a request to comment on/coordinate with another issue's owner. Not actioned from this worktree; the substantive R2 dependency it refers to is recorded above for the cross-worktree pass.
+
+## 12. Wave-3 Integration Cross-Cutting Fix Pass
+
+**Date**: 2026-07-01 | **Worktree**: `agentkeeper--029-wave3-integration` (branch `029-wave3-integration`, an integration branch combining #34/#35/#36) | **Scope**: resolve the R2 deferral recorded above.
+
+**R2 — individual per-client session list + `apiKeyPrefix`: RESOLVED at the BFF layer.** Commit `f256725`.
+
+- `internal/dashboard/sessions/handler.go`: `GET /api/sessions` now branches — when `client_id` and `group=false` are both present it calls the new `Service.FlatRead` and returns the flat `ClientSessionsPage` shape instead of the grouped aggregate; the existing grouped path is unaffected (verified by test).
+- `internal/dashboard/sessions/service.go`: added `Service.FlatRead`, which resolves/validates the window, status, and client-id filters (mirroring `resolveGroupedRead`) and delegates straight to the existing `sessionListerClient.List` (no aggregation, downstream cursor passed straight through). Emits no audit event, matching the grouped read.
+- `internal/dashboard/sessions/types.go`: added `ClientSessionItem`/`ClientSessionsPage` (the flat wire shape from `contracts/sessions-consumption.md` §2) and a nullable `ApiKeyPrefix` field on `DownstreamSession`.
+- **`apiKeyPrefix` sourcing (verified, not fabricated)**: traced session-manager's actual `GET /v1/sessions` handler (`internal/session/transport/http/session_list_handler.go`) and its `domain.Session` model — sessions are keyed by a random session token and have **no** stored linkage to an `api_keys` row (unlike `CreateAPIKey`'s `KeyPrefix`, which comes straight from the `api_keys` table). Since there is genuinely no join available today, `ApiKeyPrefix` always decodes to `nil` and is surfaced as JSON `null`, honoring the contract's "blank when absent" rule instead of guessing a value. The field is otherwise real (not stubbed) and will populate automatically once session-manager starts returning it.
+- Frontend: `web/dashboard/src/features/sessions/api/keys.ts`'s `clientSessionsKey` **already built the exact real route** (`/api/sessions?...&client_id=...&group=false`) and `schemas.ts`'s `ClientSessionsPageSchema` already matched the delivered response shape (including `apiKeyPrefix` as nullish) — this was speculatively pinned correctly per Risk R2 and required no functional change. Only refreshed the now-stale "assumed/future BFF route" docstring in `useClientSessions.ts` to note the route is delivered.
+- Backend tests added in `service_test.go` (`TestFlatRead_*`, plus a grouped-mode-unaffected regression test). Verified green: `go build ./... && go test ./internal/dashboard/...` and the `web/dashboard` gate (`lint`, `build`, `test` 175/175, `typecheck:tests` — same pre-existing unrelated `audit/export.test.ts` failure as noted for FR-001, confirmed present before this change too).
+
+Items F1–F5 and the `sort`/AC-01/C1 deferrals from earlier sections remain out of scope for this pass, per the operator's explicit instruction not to touch AC-01/C1/R8/F5.

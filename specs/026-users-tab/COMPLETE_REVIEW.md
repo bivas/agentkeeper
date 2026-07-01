@@ -307,3 +307,18 @@ Ran the full default review (`code`, `comments`, `tests`, `errors`, `types`, `si
 
 1. "Open a PR for `026-users-tab`" — pure GitHub-workflow step, no code change.
 2. "(Process, not code) Consider making T057's manual `quickstart.md` §2 walkthrough a recurring release-checklist item until #38 ships" — a release-process suggestion with no code/doc change of its own beyond what already exists in `quickstart.md` §4.
+
+## 12. Wave-3 Integration Cross-Cutting Fix Pass
+
+**Date**: 2026-07-01 | **Worktree**: `agentkeeper--029-wave3-integration` (branch `029-wave3-integration`, an integration branch combining #34/#35/#36) | **Scope**: resolve the §11.3 deferral item 1 (FR-001).
+
+**FR-001 — active-session count in the client list table: RESOLVED.** Commit `a20d760`.
+
+- `internal/dashboard/domain/users.go`: added `ActiveSessionCount`/`ActiveSessionCountCapped` to `ClientSummary`.
+- `internal/dashboard/service/users_service.go`: `UsersService.ListClients` now fans out `session.CountActiveSessions` per row (via `errgroup`, bounded by page size) after fetching the page from `client-admin`, mirroring the existing `GetClientDetail` pattern, and populates the new fields via `projectClientSummary`.
+- `web/dashboard/src/features/users/schemas.ts`: `ClientSummary` (list schema) now requires `activeSessionCount`/`activeSessionCountCapped`.
+- `web/dashboard/src/features/users/components/ClientTable.tsx`: the "Sessions" column's em-dash/tooltip placeholder was replaced with a live "Active sessions" column rendering the count (`${count}+` when capped), matching the existing detail-page convention.
+- Backend tests extended in `users_service_test.go`/`users_handler_test.go` (including the capped-count edge case and an error-propagation case); frontend test extended in `tests/features/users/list.test.tsx` (plus fixture fixes in `delete.test.tsx` for the now-required fields).
+- Verified green: `go build ./... && go test ./internal/dashboard/...` and the `web/dashboard` gate (`lint`, `build`, `test` 175/175, `typecheck:tests` — one pre-existing, unrelated failure in `tests/features/audit/export.test.ts` confirmed present before this change too).
+
+The companion **R8** (`sort` query-param) deferral remains open and out of scope for this pass.
