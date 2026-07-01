@@ -38,21 +38,24 @@ func testMain(m *testing.M) int {
 		return m.Run()
 	}
 
-	// Try to start background port-forwards for the live agentkeeper cluster.
+	// Stop any stale port-forwards first (idempotent) so that a stale
+	// PIDS file from a previous crashed run does not cause the bg start
+	// to exit 2 (already-running guard) while the actual processes are
+	// dead and the ports are unbound.
+	stopFirst := exec.Command("make", "kind-port-forward-stop")
+	stopFirst.Dir = root
+	_, _ = stopFirst.CombinedOutput()
+
+	// Start background port-forwards for the live agentkeeper cluster.
 	pfCmd := exec.Command("make", "kind-port-forward-bg")
 	pfCmd.Dir = root
 	pfOut, pfErr := pfCmd.CombinedOutput()
 	startedByUs := pfErr == nil
 
 	if pfErr != nil {
-		if exitErr, ok := pfErr.(*exec.ExitError); ok && exitErr.ExitCode() == 2 {
-			// Exit 2 = already running — treat as success, don't stop on exit.
-			startedByUs = false
-		} else {
-			fmt.Fprintf(os.Stderr,
-				"kind/TestMain: WARNING: kind-port-forward-bg failed (%v); US-1 tests may be skipped:\n%s\n",
-				pfErr, pfOut)
-		}
+		fmt.Fprintf(os.Stderr,
+			"kind/TestMain: WARNING: kind-port-forward-bg failed (%v); US-1 tests may be skipped:\n%s\n",
+			pfErr, pfOut)
 	}
 
 	code := m.Run()
