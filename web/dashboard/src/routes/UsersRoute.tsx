@@ -1,3 +1,1 @@
-export default function UsersRoute() {
-  return <div>Users</div>;
-}
+export { UsersListRoute as default } from '../features/users/UsersListRoute';

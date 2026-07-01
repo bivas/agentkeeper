@@ -47,18 +47,18 @@
 
 ### Tests for User Story 1 ⚠️ (write first, MUST fail)
 
-- [ ] T006 [P] [US1] Write `web/dashboard/tests/features/users/list.test.tsx`: stub `GET /api/users` to assert the table renders `displayName`/id(+copy)/status/created-at/updated-at/session-count-placeholder columns (FR-001), that a column-header click toggles client-side sort and Next/Prev walk the cursor stack (FR-002, R6/R8), that a name search + a status filter each narrow results and combine (FR-003), that a no-match response renders an explicit empty state (not an error), that a failed fetch renders an error state with a Retry control that re-issues the identical request (FR-022, SC-008; contracts/ui-patterns.md §E), and that activating a row calls `navigate('/users/{id}')` inside a `MemoryRouter` (FR-004).
-- [ ] T007 [P] [US1] Write `web/dashboard/tests/components/copyable-id.test.tsx` per contracts/ui-patterns.md §D: mock clipboard; assert `truncate` renders a shortened id while both truncated and full variants copy the **full** value and show a brief "copied" confirmation.
+- [X] T006 [P] [US1] Write `web/dashboard/tests/features/users/list.test.tsx`: stub `GET /api/users` to assert the table renders `displayName`/id(+copy)/status/created-at/updated-at/session-count-placeholder columns (FR-001), that a column-header click toggles client-side sort and Next/Prev walk the cursor stack (FR-002, R6/R8), that a name search + a status filter each narrow results and combine (FR-003), that a no-match response renders an explicit empty state (not an error), that a failed fetch renders an error state with a Retry control that re-issues the identical request (FR-022, SC-008; contracts/ui-patterns.md §E), and that activating a row calls `navigate('/users/{id}')` inside a `MemoryRouter` (FR-004).
+- [X] T007 [P] [US1] Write `web/dashboard/tests/components/copyable-id.test.tsx` per contracts/ui-patterns.md §D: mock clipboard; assert `truncate` renders a shortened id while both truncated and full variants copy the **full** value and show a brief "copied" confirmation.
 
 ### Implementation for User Story 1
 
-- [ ] T008 [P] [US1] Add `ClientSummary`/`ClientList` schemas to `web/dashboard/src/features/users/schemas.ts` per data-model.md §1.1.
-- [ ] T009 [P] [US1] Create `web/dashboard/src/features/users/filters.ts` — `{ name: string; status: string[] }` Zod schema + `{ name: '', status: [] }` defaults, consumed via the scaffold's `useFilterState` (research R5).
-- [ ] T010 [US1] Add a `useClients` read hook to `web/dashboard/src/features/users/api.ts` — `useValidatedSWR` over `GET /api/users?pageSize=50&cursor=&name=&status=` built from the T009 filter state, validated with T008's `ClientList`. Depends on T008, T009.
-- [ ] T011 [P] [US1] Create `web/dashboard/src/components/CopyableId.tsx` per contracts/ui-patterns.md §D (`@mantine/hooks` `useClipboard`, truncate/full variants); make T007 pass.
-- [ ] T012 [US1] Create `web/dashboard/src/features/users/components/ClientTable.tsx` — columns incl. `CopyableId` (truncated) and an em-dash session-count placeholder with a tooltip (research R7 gap), client-side column sort (R8), cursor-stack pagination (R6), and loading/empty/error states. Depends on T010, T011.
-- [ ] T013 [US1] Create `web/dashboard/src/features/users/UsersListRoute.tsx` wiring `useFilterState(filters.ts)` + `useClients` + `ClientTable` + a name-search input + a status-filter control + row-activate `navigate('/users/{id}')`; make T006 pass. Depends on T012.
-- [ ] T014 [US1] Replace the placeholder body of `web/dashboard/src/routes/UsersRoute.tsx` with a re-export of `UsersListRoute` (plan.md note — keeps the existing `app/routes.tsx` import path stable, smaller diff). Depends on T013.
+- [X] T008 [P] [US1] Add `ClientSummary`/`ClientList` schemas to `web/dashboard/src/features/users/schemas.ts` per data-model.md §1.1.
+- [X] T009 [P] [US1] Create `web/dashboard/src/features/users/filters.ts` — `{ name: string; status: string[] }` Zod schema + `{ name: '', status: [] }` defaults, consumed via the scaffold's `useFilterState` (research R5).
+- [X] T010 [US1] Add a `useClients` read hook to `web/dashboard/src/features/users/api.ts` — `useValidatedSWR` over `GET /api/users?pageSize=50&cursor=&name=&status=` built from the T009 filter state, validated with T008's `ClientList`. Depends on T008, T009.
+- [X] T011 [P] [US1] Create `web/dashboard/src/components/CopyableId.tsx` per contracts/ui-patterns.md §D (`@mantine/hooks` `useClipboard`, truncate/full variants); make T007 pass.
+- [X] T012 [US1] Create `web/dashboard/src/features/users/components/ClientTable.tsx` — columns incl. `CopyableId` (truncated) and an em-dash session-count placeholder with a tooltip (research R7 gap), client-side column sort (R8), cursor-stack pagination (R6), and loading/empty/error states. Depends on T010, T011.
+- [X] T013 [US1] Create `web/dashboard/src/features/users/UsersListRoute.tsx` wiring `useFilterState(filters.ts)` + `useClients` + `ClientTable` + a name-search input + a status-filter control + row-activate `navigate('/users/{id}')`; make T006 pass. Depends on T012.
+- [X] T014 [US1] Replace the placeholder body of `web/dashboard/src/routes/UsersRoute.tsx` with a re-export of `UsersListRoute` (plan.md note — keeps the existing `app/routes.tsx` import path stable, smaller diff). Depends on T013.
 
 **Checkpoint**: US1 fully functional and independently testable — this is the MVP.
 
