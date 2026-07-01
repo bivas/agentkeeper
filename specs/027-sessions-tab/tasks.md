@@ -112,15 +112,15 @@ Research R2's mitigation, so the feature stays buildable/testable now.
 
 ### Tests for User Story 3 ⚠️ (write first, MUST fail)
 
-- [ ] T023 [P] [US3] Write `web/dashboard/tests/features/sessions/revoke.test.tsx` (happy-path section): stub `DELETE /api/sessions/{id}` and `POST /api/users/{clientId}/sessions/revoke-all` returning 200; assert single-session revoke requires an explicit confirm before the request fires (FR-011, FR-014 — **AC-09**); assert the per-client "Revoke all" confirm button stays disabled until the typed text exactly equals the client's display name (case/whitespace-sensitive — trailing space or wrong case keeps it disabled), then confirming fires the request and shows a "Revoked N sessions" notification with `N = revokedCount` (spec US3-AS1/AS2/AS3; SC-003, SC-004).
+- [X] T023 [P] [US3] Write `web/dashboard/tests/features/sessions/revoke.test.tsx` (happy-path section): stub `DELETE /api/sessions/{id}` and `POST /api/users/{clientId}/sessions/revoke-all` returning 200; assert single-session revoke requires an explicit confirm before the request fires (FR-011, FR-014 — **AC-09**); assert the per-client "Revoke all" confirm button stays disabled until the typed text exactly equals the client's display name (case/whitespace-sensitive — trailing space or wrong case keeps it disabled), then confirming fires the request and shows a "Revoked N sessions" notification with `N = revokedCount` (spec US3-AS1/AS2/AS3; SC-003, SC-004).
 
 ### Implementation for User Story 3
 
-- [ ] T024 [US3] Create `web/dashboard/src/features/sessions/api/useRevoke.ts` — `useRevoke.session(sessionId)` → `apiMutate('/api/sessions/{id}', { method: 'DELETE' }, RevokeSessionResultSchema)`; `useRevoke.client(clientId)` → `apiMutate('/api/users/{clientId}/sessions/revoke-all', { method: 'POST' }, RevokeAllResultSchema)`; both call SWR `mutate()` on the affected read key(s) and raise a Mantine success notification on success (revoke-all message includes `revokedCount`) per contracts/mutation-boundary.md (depends on T003, T005, T007).
-- [ ] T025 [US3] Create `web/dashboard/src/features/sessions/components/RevokeSessionModal.tsx` — Mantine `Modal` with an explicit confirm step for single-session revoke (FR-011, FR-014).
-- [ ] T026 [US3] Create `web/dashboard/src/features/sessions/components/RevokeAllModal.tsx` — Mantine `Modal` with a text input; confirm button disabled unless `typed === clientName` exactly (no trim/normalize — research R7, FR-012).
-- [ ] T027 [US3] Wire a "Revoke" action into `SessionRow.tsx` (T020, opens `RevokeSessionModal` → `useRevoke.session`) and a "Revoke all" action into `GroupRow.tsx` (T013, opens `RevokeAllModal` → `useRevoke.client`).
-- [ ] T028 [US3] Make the happy-path assertions in `revoke.test.tsx` (T023) pass.
+- [X] T024 [US3] Create `web/dashboard/src/features/sessions/api/useRevoke.ts` — `useRevoke.session(sessionId)` → `apiMutate('/api/sessions/{id}', { method: 'DELETE' }, RevokeSessionResultSchema)`; `useRevoke.client(clientId)` → `apiMutate('/api/users/{clientId}/sessions/revoke-all', { method: 'POST' }, RevokeAllResultSchema)`; both call SWR `mutate()` on the affected read key(s) and raise a Mantine success notification on success (revoke-all message includes `revokedCount`) per contracts/mutation-boundary.md (depends on T003, T005, T007).
+- [X] T025 [US3] Create `web/dashboard/src/features/sessions/components/RevokeSessionModal.tsx` — Mantine `Modal` with an explicit confirm step for single-session revoke (FR-011, FR-014).
+- [X] T026 [US3] Create `web/dashboard/src/features/sessions/components/RevokeAllModal.tsx` — Mantine `Modal` with a text input; confirm button disabled unless `typed === clientName` exactly (no trim/normalize — research R7, FR-012).
+- [X] T027 [US3] Wire a "Revoke" action into `SessionRow.tsx` (T020, opens `RevokeSessionModal` → `useRevoke.session`) and a "Revoke all" action into `GroupRow.tsx` (T013, opens `RevokeAllModal` → `useRevoke.client`).
+- [X] T028 [US3] Make the happy-path assertions in `revoke.test.tsx` (T023) pass.
 
 **Checkpoint**: US1 + US2 + US3 independently functional — per-session and per-client revoke work end to end with confirmation and count reporting (AC-09 satisfied).
 

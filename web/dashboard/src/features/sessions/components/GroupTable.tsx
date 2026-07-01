@@ -50,6 +50,7 @@ export function GroupTable({ filters }: GroupTableProps) {
           <Table.Th>Latest Expires</Table.Th>
           <Table.Th>Latest Activity</Table.Th>
           <Table.Th>Latest Rotation</Table.Th>
+          <Table.Th>Actions</Table.Th>
         </Table.Tr>
       </Table.Thead>
       <Table.Tbody>

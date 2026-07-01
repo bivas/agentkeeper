@@ -1,10 +1,12 @@
-import { ActionIcon, Stack, Table, Text } from '@mantine/core';
+import { ActionIcon, Button, Stack, Table, Text } from '@mantine/core';
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
+import { useState } from 'react';
 
 import type { ClientSessionGroup } from '../api/schemas';
 import type { FilterState } from '../filters';
 import { formatAbsolute, formatRelative } from '../lib/time';
 import { ClientSessionList } from './ClientSessionList';
+import { RevokeAllModal } from './RevokeAllModal';
 
 type GroupRowProps = {
   group: ClientSessionGroup;
@@ -25,6 +27,7 @@ function TimestampCell({ iso }: { iso: string }) {
 }
 
 export function GroupRow({ group, filters, isExpanded, onToggleExpand }: GroupRowProps) {
+  const [revokeAllOpen, setRevokeAllOpen] = useState(false);
   const showRotation = group.sessionCount > 1;
   const expandLabel = isExpanded ? `Collapse ${group.clientName}` : `Expand ${group.clientName}`;
 
@@ -67,8 +70,26 @@ export function GroupRow({ group, filters, isExpanded, onToggleExpand }: GroupRo
         <Table.Td>
           {showRotation ? <TimestampCell iso={group.latestRotationAt} /> : null}
         </Table.Td>
+        <Table.Td>
+          <Button
+            variant="subtle"
+            color="red"
+            size="xs"
+            aria-label={`Revoke all sessions for ${group.clientName}`}
+            onClick={() => setRevokeAllOpen(true)}
+          >
+            Revoke all
+          </Button>
+        </Table.Td>
       </Table.Tr>
       {isExpanded ? <ClientSessionList clientId={group.clientId} filters={filters} /> : null}
+      <RevokeAllModal
+        opened={revokeAllOpen}
+        onClose={() => setRevokeAllOpen(false)}
+        clientId={group.clientId}
+        clientName={group.clientName}
+        filters={filters}
+      />
     </>
   );
 }

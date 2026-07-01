@@ -1,9 +1,11 @@
-import { ActionIcon, Badge, Stack, Table, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Badge, Button, Stack, Table, Text, Tooltip } from '@mantine/core';
 import { useClipboard, useInterval } from '@mantine/hooks';
 import { IconCheck, IconCopy } from '@tabler/icons-react';
 import { useState } from 'react';
 
 import type { SessionItem, SessionStatus } from '../api/schemas';
+import type { FilterState } from '../filters';
+import { RevokeSessionModal } from './RevokeSessionModal';
 import {
   expiryCountdown,
   formatAbsolute,
@@ -13,6 +15,7 @@ import {
 
 type SessionRowProps = {
   session: SessionItem;
+  filters: FilterState;
 };
 
 function truncateSessionId(sessionId: string): string {
@@ -56,15 +59,17 @@ function ExpiresCell({ expiresAt, nowMs }: { expiresAt: string; nowMs: number })
   );
 }
 
-export function SessionRow({ session }: SessionRowProps) {
+export function SessionRow({ session, filters }: SessionRowProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [revokeOpen, setRevokeOpen] = useState(false);
   const { copied, copy } = useClipboard();
   useInterval(() => setNowMs(Date.now()), LIVE_TICK_MS);
 
   const apiKeyPrefix = session.apiKeyPrefix ?? '';
 
   return (
-    <Table.Tr aria-label={truncateSessionId(session.sessionId)}>
+    <>
+      <Table.Tr aria-label={truncateSessionId(session.sessionId)}>
       <Table.Td>
         <Stack gap={4} align="flex-start">
           <Text size="sm" ff="monospace">
@@ -102,6 +107,25 @@ export function SessionRow({ session }: SessionRowProps) {
           {apiKeyPrefix}
         </Text>
       </Table.Td>
+      <Table.Td>
+        <Button
+          variant="subtle"
+          color="red"
+          size="xs"
+          aria-label={`Revoke session ${truncateSessionId(session.sessionId)}`}
+          onClick={() => setRevokeOpen(true)}
+        >
+          Revoke
+        </Button>
+      </Table.Td>
     </Table.Tr>
+    <RevokeSessionModal
+      opened={revokeOpen}
+      onClose={() => setRevokeOpen(false)}
+      sessionId={session.sessionId}
+      clientId={session.clientId}
+      filters={filters}
+    />
+    </>
   );
 }

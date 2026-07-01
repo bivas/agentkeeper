@@ -18,7 +18,7 @@ export function ClientSessionList({ clientId, filters }: ClientSessionListProps)
   if (isLoading) {
     return (
       <Table.Tr>
-        <Table.Td colSpan={6}>
+        <Table.Td colSpan={7}>
           <LoadingState />
         </Table.Td>
       </Table.Tr>
@@ -28,7 +28,7 @@ export function ClientSessionList({ clientId, filters }: ClientSessionListProps)
   if (error) {
     return (
       <Table.Tr>
-        <Table.Td colSpan={6}>
+        <Table.Td colSpan={7}>
           <ErrorState onRetry={() => void mutate()} />
         </Table.Td>
       </Table.Tr>
@@ -38,7 +38,7 @@ export function ClientSessionList({ clientId, filters }: ClientSessionListProps)
   if (!data || data.sessions.length === 0) {
     return (
       <Table.Tr>
-        <Table.Td colSpan={6}>
+        <Table.Td colSpan={7}>
           <EmptyState />
         </Table.Td>
       </Table.Tr>
@@ -48,7 +48,7 @@ export function ClientSessionList({ clientId, filters }: ClientSessionListProps)
   return (
     <>
       {data.sessions.map((session) => (
-        <SessionRow key={session.sessionId} session={session} />
+        <SessionRow key={session.sessionId} session={session} filters={filters} />
       ))}
     </>
   );
