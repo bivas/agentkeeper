@@ -404,3 +404,91 @@ Consolidated from §6 and §9, prioritized. **There are no BLOCKER or HIGH items
   rather than a server-side grand total — an accepted, documented design
   decision (research R3), not a defect; call out only if product expectations
   around "count" ever change.
+
+---
+
+## 11. Post-Review Fix Pass
+
+Follow-up pass (2026-07-01, same day) addressing the §10 Action Items and
+converging `/speckit-review-run` to zero Critical/Important issues, per the
+project's post-review remediation workflow (precedent: 020/025).
+
+### Step 1 — Action-item fixes (from §10)
+
+| # | Action item | Bucket | Outcome |
+|---|--------------|--------|---------|
+| 1 | `useOperator` hardcodes `/api/me` | FIX NOW | Fixed — `hooks/useOperator.ts` now builds `ME_URL` as `` `${apiBasePath}/me` `` (imported from `config/runtime.ts`), matching the pattern already used in `api.ts`. |
+| 2 | No-op `onSelectRow={() => {}}` prop threaded `AuditPage` → `AuditTable` | FIX NOW | Fixed — the prop, its type-signature field, and the `handleSelectRow` wrapper were removed entirely; the row's `onClick` now calls `setSelectedEvent(event)` directly (selection was already owned internally by `AuditTable`). |
+| 3 | Full-stack dashboard↔live-BFF Testcontainers e2e (constitution C1) | **DEFER — cross-cutting** | Not attempted here — see the itemized list below. Owned by epic integration issue **#38**. |
+
+Both FIX NOW items were verified with `npm run lint`, `npm run test`, and
+`npm run build` (all exit 0) immediately after the change.
+
+### Step 2 — `/speckit-review-run` outcome
+
+Ran the full default review (`code`, `comments`, `tests`, `errors`, `types`,
+`simplify` — all six enabled in `review-config.yml`) against the branch diff,
+via parallel review sub-agents per aspect.
+
+**Round 1** (reviewing the Step 1 fixes above): `code`, `comments`, `types`,
+and `simplify` reported no Critical/Important issues. `tests` reported no
+critical gaps (only non-blocking improvement notes). `errors` independently
+surfaced two issues **not related to the Step 1 fixes** — pre-existing gaps
+the deeper re-audit caught that the original review's checklist hadn't:
+- **HIGH** — `components/AuditFilters.tsx`'s dynamic `import('@mantine/dates')`
+  had no `.catch()`, silently leaving the custom-range UI in a permanent
+  read-only fallback with zero user/console feedback on a chunk-load failure.
+- **MEDIUM** — `hooks/useOperator.ts`'s SWR `error` was discarded by
+  `AuditPage.tsx`, so a failed identity lookup silently and permanently
+  fell back to `'anonymous'` operator scope (affecting Saved Views'
+  storage-key partitioning) with no user-facing indication.
+
+Both were fixed immediately (added a `.catch()` with logging + a red
+notification + an inline field error to `AuditFilters.tsx`; surfaced
+`useOperator`'s typed error via a yellow `Alert` in `AuditPage.tsx`), plus new
+regression tests were added (`tests/features/audit/useOperator.test.tsx`,
+`tests/features/audit/auditFilters.test.tsx`, and one new case in
+`auditEvents.test.tsx`). Re-verified with lint/test/build (all exit 0).
+
+**Round 2** (reviewing the error-handling fixes above): all six aspects
+reported **zero Critical/Important issues**. `errors` confirmed both Round 1
+findings resolved with no new CRITICAL/HIGH introduced (two LOW-severity,
+non-blocking nitpicks noted for completeness only). `simplify` suggested one
+easy, safe DRY cleanup (hoisting a duplicated fallback-error string in
+`AuditFilters.tsx`), which was applied. `tests` flagged — as a non-blocking
+"Important Improvement," explicitly not a blocking Critical gap — that the
+custom-range picker's happy path had no dedicated test; closed proactively by
+adding `tests/features/audit/auditFilters.test.tsx` (4 tests covering the
+resolved-import render, the ISO conversion on picker change/clear, and the
+non-custom-preset no-render case).
+
+**Verdict: CONVERGED after 2 rounds** (of a maximum 4) — Round 2 came back
+clean on all six aspects. Final gate: `npm run lint` (0 issues), `npm run
+test` (71/71 passing, 13 files, up from the pre-fix-pass 61/11), `npm run
+build` (tsc + vite, exit 0).
+
+### DEFER — cross-cutting (itemized, for the later cross-worktree pass)
+
+- **Item**: Full-stack dashboard↔live-BFF Testcontainers e2e suite exercising
+  all five Audit-tab user stories (US1–US5) against a live BFF, closing the
+  constitution Principle I bounded deviation **C1** documented in §1/§6/§9.
+  **Owning issue**: epic integration effort **#38** (same precedent as
+  features `020` and `025`, per §1/§9/§10 above). **Why deferred**: no server
+  process ships in this feature (`web/dashboard/` is a pure frontend
+  consuming an external BFF); the runtime dependency itself is covered by
+  `025`'s Go system tests, and a genuine dashboard↔BFF integration harness is
+  an epic-level concern spanning multiple chunks, not something this
+  worktree's frontend-only scope can satisfy in isolation.
+
+No other items were deferred as cross-cutting — every other §10 action item
+was either fixed directly in this worktree (Step 1 above, plus the two
+error-handling findings surfaced in Round 1 of Step 2) or was process-only
+(see below).
+
+### SKIP — process-only
+
+- §10 item "mark task complete" / "open a PR" type items: none were
+  explicitly listed as separate action items in §10 beyond the three already
+  bucketed above; the two Informational notes (chunk-size advisory, FR-006
+  count semantics) explicitly state "no action required" and were treated as
+  such — skipped.
