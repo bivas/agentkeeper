@@ -1,0 +1,72 @@
+import { z } from 'zod';
+
+export const AuditActorSchema = z.object({
+  id: z.string(),
+  type: z.string(),
+  name: z.string(),
+  roles: z.array(z.string()).optional(),
+});
+
+export const AuditTargetSchema = z
+  .object({
+    id: z.string(),
+    type: z.string(),
+    name: z.string(),
+  })
+  .partial()
+  .optional();
+
+export const AuditResultSchema = z.object({
+  status: z.string(),
+  reason: z.string().optional(),
+});
+
+export const AuditSourceSchema = z.object({
+  service: z.string(),
+  instance: z.string().optional(),
+});
+
+export const AuditEventSchema = z.object({
+  id: z.string(),
+  timestamp: z.string(),
+  schemaVersion: z.string(),
+  action: z.string(),
+  actor: AuditActorSchema,
+  target: AuditTargetSchema,
+  result: AuditResultSchema,
+  source: AuditSourceSchema,
+  correlationId: z.string(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
+});
+
+export type AuditEvent = z.infer<typeof AuditEventSchema>;
+
+export const AuditEventsResponseSchema = z.object({
+  items: z.array(AuditEventSchema),
+  next_cursor: z.string(),
+  elapsed_ms: z.number(),
+});
+
+export type AuditEventsResponse = z.infer<typeof AuditEventsResponseSchema>;
+
+export const RangePresetSchema = z.enum(['1h', '6h', '24h', '7d', 'custom']);
+
+export type RangePreset = z.infer<typeof RangePresetSchema>;
+
+export const AuditFilterSchema = z.object({
+  actor_type: z.string(),
+  actor_id: z.string(),
+  actor_name: z.string(),
+  action: z.string(),
+  target_type: z.string(),
+  target_id: z.string(),
+  target_name: z.string(),
+  result_status: z.string(),
+  correlation_id: z.string(),
+  source_service: z.string(),
+  range: RangePresetSchema,
+  start: z.string(),
+  end: z.string(),
+});
+
+export type AuditFilter = z.infer<typeof AuditFilterSchema>;
