@@ -1,4 +1,5 @@
 import { Table } from '@mantine/core';
+import { useCallback, useState } from 'react';
 
 import type { FilterState } from '../filters';
 import { useSessionGroups } from '../api/useSessionGroups';
@@ -13,6 +14,19 @@ type GroupTableProps = {
 
 export function GroupTable({ filters }: GroupTableProps) {
   const { data, error, isLoading, mutate } = useSessionGroups(filters);
+  const [expandedClientIds, setExpandedClientIds] = useState<Set<string>>(() => new Set());
+
+  const toggleExpand = useCallback((clientId: string) => {
+    setExpandedClientIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(clientId)) {
+        next.delete(clientId);
+      } else {
+        next.add(clientId);
+      }
+      return next;
+    });
+  }, []);
 
   if (isLoading) {
     return <LoadingState />;
@@ -40,7 +54,13 @@ export function GroupTable({ filters }: GroupTableProps) {
       </Table.Thead>
       <Table.Tbody>
         {data.groups.map((group) => (
-          <GroupRow key={group.clientId} group={group} />
+          <GroupRow
+            key={group.clientId}
+            group={group}
+            filters={filters}
+            isExpanded={expandedClientIds.has(group.clientId)}
+            onToggleExpand={() => toggleExpand(group.clientId)}
+          />
         ))}
       </Table.Tbody>
     </Table>

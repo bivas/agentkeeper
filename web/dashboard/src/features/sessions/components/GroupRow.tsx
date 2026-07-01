@@ -1,10 +1,16 @@
-import { Stack, Table, Text } from '@mantine/core';
+import { ActionIcon, Stack, Table, Text } from '@mantine/core';
+import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
 
 import type { ClientSessionGroup } from '../api/schemas';
+import type { FilterState } from '../filters';
 import { formatAbsolute, formatRelative } from '../lib/time';
+import { ClientSessionList } from './ClientSessionList';
 
 type GroupRowProps = {
   group: ClientSessionGroup;
+  filters: FilterState;
+  isExpanded: boolean;
+  onToggleExpand: () => void;
 };
 
 function TimestampCell({ iso }: { iso: string }) {
@@ -18,36 +24,51 @@ function TimestampCell({ iso }: { iso: string }) {
   );
 }
 
-export function GroupRow({ group }: GroupRowProps) {
+export function GroupRow({ group, filters, isExpanded, onToggleExpand }: GroupRowProps) {
   const showRotation = group.sessionCount > 1;
+  const expandLabel = isExpanded ? `Collapse ${group.clientName}` : `Expand ${group.clientName}`;
 
   return (
-    <Table.Tr aria-label={group.clientName}>
-      <Table.Td>
-        <Stack gap={0}>
-          <Text size="sm" fw={500}>
-            {group.clientName}
-          </Text>
-          <Text size="xs" c="dimmed">
-            {group.clientId}
-          </Text>
-        </Stack>
-      </Table.Td>
-      <Table.Td>
-        <Text size="sm">{group.sessionCount}</Text>
-      </Table.Td>
-      <Table.Td>
-        <TimestampCell iso={group.earliestCreatedAt} />
-      </Table.Td>
-      <Table.Td>
-        <TimestampCell iso={group.latestExpiresAt} />
-      </Table.Td>
-      <Table.Td>
-        <TimestampCell iso={group.latestActivityAt} />
-      </Table.Td>
-      <Table.Td>
-        {showRotation ? <TimestampCell iso={group.latestRotationAt} /> : null}
-      </Table.Td>
-    </Table.Tr>
+    <>
+      <Table.Tr aria-label={group.clientName}>
+        <Table.Td>
+          <Stack gap={4} align="flex-start">
+            <ActionIcon
+              variant="subtle"
+              size="sm"
+              aria-label={expandLabel}
+              aria-expanded={isExpanded}
+              onClick={onToggleExpand}
+            >
+              {isExpanded ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
+            </ActionIcon>
+            <Stack gap={0}>
+              <Text size="sm" fw={500}>
+                {group.clientName}
+              </Text>
+              <Text size="xs" c="dimmed">
+                {group.clientId}
+              </Text>
+            </Stack>
+          </Stack>
+        </Table.Td>
+        <Table.Td>
+          <Text size="sm">{group.sessionCount}</Text>
+        </Table.Td>
+        <Table.Td>
+          <TimestampCell iso={group.earliestCreatedAt} />
+        </Table.Td>
+        <Table.Td>
+          <TimestampCell iso={group.latestExpiresAt} />
+        </Table.Td>
+        <Table.Td>
+          <TimestampCell iso={group.latestActivityAt} />
+        </Table.Td>
+        <Table.Td>
+          {showRotation ? <TimestampCell iso={group.latestRotationAt} /> : null}
+        </Table.Td>
+      </Table.Tr>
+      {isExpanded ? <ClientSessionList clientId={group.clientId} filters={filters} /> : null}
+    </>
   );
 }
