@@ -115,19 +115,19 @@
 
 ### Tests for User Story 4 ⚠️ (write first, MUST fail)
 
-- [ ] T026 [P] [US4] Write `web/dashboard/tests/components/one-time-secret.test.tsx` per contracts/ui-patterns.md §B: render with a secret → visible once, Done disabled; check the ack box → Done enabled → click → `onDone` called; assert `Escape`/backdrop do **not** close while unacknowledged; assert the copy button copies the raw value without logging it.
-- [ ] T027 [P] [US4] Write `web/dashboard/tests/components/confirm-dialog.test.tsx` per contracts/ui-patterns.md §C: confirm triggers `onConfirm` once; close triggers `onClose` with no action.
-- [ ] T028 [P] [US4] Write `web/dashboard/tests/features/users/secrets.test.tsx`: stub `POST .../api-keys` and `POST .../credentials` (sensitive responses) + `DELETE .../api-keys/{id}`; assert creating a key opens the one-time dialog with the raw value, and that after Done the value is absent from the SWR cache, `localStorage`, and any `console` call, and absent from the (re-fetched) API Keys list, which shows metadata only (FR-011–015, FR-023, SC-003/SC-007); assert revoking a key removes its row.
+- [X] T026 [P] [US4] Write `web/dashboard/tests/components/one-time-secret.test.tsx` per contracts/ui-patterns.md §B: render with a secret → visible once, Done disabled; check the ack box → Done enabled → click → `onDone` called; assert `Escape`/backdrop do **not** close while unacknowledged; assert the copy button copies the raw value without logging it.
+- [X] T027 [P] [US4] Write `web/dashboard/tests/components/confirm-dialog.test.tsx` per contracts/ui-patterns.md §C: confirm triggers `onConfirm` once; close triggers `onClose` with no action.
+- [X] T028 [P] [US4] Write `web/dashboard/tests/features/users/secrets.test.tsx`: stub `POST .../api-keys` and `POST .../credentials` (sensitive responses) + `DELETE .../api-keys/{id}`; assert creating a key opens the one-time dialog with the raw value, and that after Done the value is absent from the SWR cache, `localStorage`, and any `console` call, and absent from the (re-fetched) API Keys list, which shows metadata only (FR-011–015, FR-023, SC-003/SC-007); assert revoking a key removes its row.
 
 ### Implementation for User Story 4
 
-- [ ] T029 [P] [US4] Add `ApiKeyCreated` and `CredentialCreated` (both **sensitive**) schemas to `web/dashboard/src/features/users/schemas.ts` per data-model.md §2.2.
-- [ ] T030 [US4] Add `createApiKey`, `revokeApiKey`, `createCredential` mutation functions to `web/dashboard/src/features/users/api.ts` — the two creates call `apiMutate(..., { sensitive: true })`. Depends on T005, T029.
-- [ ] T031 [P] [US4] Create `web/dashboard/src/components/OneTimeSecretDialog.tsx` per contracts/ui-patterns.md §B (ack-gated Done, `closeOnEscape/closeOnClickOutside={false}` until acknowledged, no internal persistence); make T026 pass.
-- [ ] T032 [P] [US4] Create `web/dashboard/src/components/ConfirmDialog.tsx` per contracts/ui-patterns.md §C; make T027 pass.
-- [ ] T033 [P] [US4] Create `web/dashboard/src/features/users/components/ApiKeysSection.tsx` — metadata-only list (id/prefix/status/timestamps) + Create button opening `OneTimeSecretDialog` + per-row Revoke via `ConfirmDialog`, both through `runMutation` revalidating the T022 detail key. Depends on T030, T031, T032.
-- [ ] T034 [P] [US4] Create `web/dashboard/src/features/users/components/CredentialsSection.tsx` — Create button opening the identical `OneTimeSecretDialog` flow (no listing beyond the one-time reveal, per FR-015); make T028 pass. Depends on T030, T031.
-- [ ] T035 [US4] Wire `ApiKeysSection` and `CredentialsSection` into `web/dashboard/src/features/users/ClientDetailRoute.tsx`, replacing their T024 placeholders. Depends on T033, T034, T024.
+- [X] T029 [P] [US4] Add `ApiKeyCreated` and `CredentialCreated` (both **sensitive**) schemas to `web/dashboard/src/features/users/schemas.ts` per data-model.md §2.2.
+- [X] T030 [US4] Add `createApiKey`, `revokeApiKey`, `createCredential` mutation functions to `web/dashboard/src/features/users/api.ts` — the two creates call `apiMutate(..., { sensitive: true })`. Depends on T005, T029.
+- [X] T031 [P] [US4] Create `web/dashboard/src/components/OneTimeSecretDialog.tsx` per contracts/ui-patterns.md §B (ack-gated Done, `closeOnEscape/closeOnClickOutside={false}` until acknowledged, no internal persistence); make T026 pass.
+- [X] T032 [P] [US4] Create `web/dashboard/src/components/ConfirmDialog.tsx` per contracts/ui-patterns.md §C; make T027 pass.
+- [X] T033 [P] [US4] Create `web/dashboard/src/features/users/components/ApiKeysSection.tsx` — metadata-only list (id/prefix/status/timestamps) + Create button opening `OneTimeSecretDialog` + per-row Revoke via `ConfirmDialog`, both through `runMutation` revalidating the T022 detail key. Depends on T030, T031, T032.
+- [X] T034 [P] [US4] Create `web/dashboard/src/features/users/components/CredentialsSection.tsx` — Create button opening the identical `OneTimeSecretDialog` flow (no listing beyond the one-time reveal, per FR-015); make T028 pass. Depends on T030, T031.
+- [X] T035 [US4] Wire `ApiKeysSection` and `CredentialsSection` into `web/dashboard/src/features/users/ClientDetailRoute.tsx`, replacing their T024 placeholders. Depends on T033, T034, T024.
 
 **Checkpoint**: US1–US4 independently functional.
 

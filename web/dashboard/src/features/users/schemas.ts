@@ -64,6 +64,27 @@ export const ApiKeySummary = z.object({
 
 export type ApiKeySummary = z.infer<typeof ApiKeySummary>;
 
+export const ApiKeyCreated = z.object({
+  id: z.string().uuid(),
+  clientId: z.string().uuid(),
+  key: z.string(),
+  keyPrefix: z.string(),
+  status: z.string(),
+  createdAt: z.string(),
+  expiresAt: z.string().nullable().optional(),
+});
+
+export type ApiKeyCreated = z.infer<typeof ApiKeyCreated>;
+
+export const CredentialCreated = z.object({
+  credentialId: z.string().uuid(),
+  clientId: z.string().uuid(),
+  secret: z.string(),
+  createdAt: z.string(),
+});
+
+export type CredentialCreated = z.infer<typeof CredentialCreated>;
+
 export const ClientDetail = z.object({
   client: ClientCore,
   roles: z.array(RoleRef),

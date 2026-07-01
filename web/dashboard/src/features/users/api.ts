@@ -1,7 +1,13 @@
 import { apiMutate } from '../../lib/api/mutate';
 import { useValidatedSWR } from '../../lib/api/useValidatedSWR';
 import type { ClientListFilters } from './filters';
-import { ClientCreated, ClientDetail, ClientList } from './schemas';
+import {
+  ApiKeyCreated,
+  ClientCreated,
+  ClientDetail,
+  ClientList,
+  CredentialCreated,
+} from './schemas';
 
 export function buildClientsUrl(filters: ClientListFilters, cursor = ''): string {
   const params = new URLSearchParams();
@@ -41,4 +47,32 @@ export function registerClient(body: RegisterClientBody) {
 
 export function useClientDetail(clientId: string | undefined) {
   return useValidatedSWR(clientId ? `/api/users/${clientId}` : null, ClientDetail);
+}
+
+export type CreateApiKeyBody = {
+  expiresAt?: string;
+};
+
+export function createApiKey(clientId: string, body: CreateApiKeyBody = {}) {
+  return apiMutate(`/api/users/${clientId}/api-keys`, {
+    method: 'POST',
+    body,
+    schema: ApiKeyCreated,
+    sensitive: true,
+  });
+}
+
+export function revokeApiKey(clientId: string, keyId: string) {
+  return apiMutate(`/api/users/${clientId}/api-keys/${keyId}`, {
+    method: 'DELETE',
+  });
+}
+
+export function createCredential(clientId: string) {
+  return apiMutate(`/api/users/${clientId}/credentials`, {
+    method: 'POST',
+    body: {},
+    schema: CredentialCreated,
+    sensitive: true,
+  });
 }

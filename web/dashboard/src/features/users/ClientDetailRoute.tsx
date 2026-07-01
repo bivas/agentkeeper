@@ -4,6 +4,8 @@ import { useParams } from 'react-router-dom';
 
 import { CopyableId } from '../../components/CopyableId';
 import { useClientDetail } from './api';
+import { ApiKeysSection } from './components/ApiKeysSection';
+import { CredentialsSection } from './components/CredentialsSection';
 import { OverviewSection } from './components/OverviewSection';
 
 function formatTimestamp(value: string): string {
@@ -99,18 +101,11 @@ export function ClientDetailRoute() {
         </Tabs.Panel>
 
         <Tabs.Panel value="api-keys" pt="md">
-          {apiKeys.length > 0 ? (
-            <Text>{apiKeys.length} API key(s)</Text>
-          ) : (
-            <SectionEmptyState testId="api-keys-empty-state" message="No API keys for this client." />
-          )}
+          <ApiKeysSection clientId={client.id} apiKeys={apiKeys} revalidate={mutate} />
         </Tabs.Panel>
 
         <Tabs.Panel value="credentials" pt="md">
-          <SectionEmptyState
-            testId="credentials-empty-state"
-            message="No credentials for this client."
-          />
+          <CredentialsSection clientId={client.id} revalidate={mutate} />
         </Tabs.Panel>
 
         <Tabs.Panel value="sessions" pt="md">
