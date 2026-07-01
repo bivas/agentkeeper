@@ -147,13 +147,13 @@ Research R2's mitigation, so the feature stays buildable/testable now.
 
 ### Tests for User Story 4 ⚠️ (write first, MUST fail)
 
-- [ ] T031 [P] [US4] Write `web/dashboard/tests/features/sessions/viewToggle.test.tsx`: assert the default view is active-only and its read key sends `status=active`; switching to recent-24h sends `status=active,expired,revoked&start=<now-24h>&end=<now>` and renders expired/revoked rows with a visible status; switching back restores the active-only query and result set (spec US4-AS1/AS2/AS3; SC-006).
+- [X] T031 [P] [US4] Write `web/dashboard/tests/features/sessions/viewToggle.test.tsx`: assert the default view is active-only and its read key sends `status=active`; switching to recent-24h sends `status=active,expired,revoked&start=<now-24h>&end=<now>` and renders expired/revoked rows with a visible status; switching back restores the active-only query and result set (spec US4-AS1/AS2/AS3; SC-006).
 
 ### Implementation for User Story 4
 
-- [ ] T032 [US4] Create `web/dashboard/src/features/sessions/components/SessionsToolbar.tsx` — Mantine `SegmentedControl` ("Active only" / "Recent (24h)") bound to `FilterState.view` (T004) via the scaffold's `useFilterState`.
-- [ ] T033 [US4] Wire `SessionsToolbar` (T032) into `SessionsTab.tsx` (T015); ensure `GroupRow`/`SessionRow` (T013/T020) render a visible status column/`Badge` when `view === 'recent24h'`.
-- [ ] T034 [US4] Make `viewToggle.test.tsx` (T031) pass.
+- [X] T032 [US4] Create `web/dashboard/src/features/sessions/components/SessionsToolbar.tsx` — Mantine `SegmentedControl` ("Active only" / "Recent (24h)") bound to `FilterState.view` (T004) via the scaffold's `useFilterState`.
+- [X] T033 [US4] Wire `SessionsToolbar` (T032) into `SessionsTab.tsx` (T015); ensure `GroupRow`/`SessionRow` (T013/T020) render a visible status column/`Badge` when `view === 'recent24h'`.
+- [X] T034 [US4] Make `viewToggle.test.tsx` (T031) pass.
 
 ---
 

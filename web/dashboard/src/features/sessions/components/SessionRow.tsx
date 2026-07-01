@@ -89,7 +89,11 @@ export function SessionRow({ session, filters }: SessionRowProps) {
         </Stack>
       </Table.Td>
       <Table.Td>
-        <Badge color={statusColor(session.status)} variant="light">
+        <Badge
+          color={statusColor(session.status)}
+          variant="light"
+          data-testid="session-status-badge"
+        >
           {session.status}
         </Badge>
       </Table.Td>
