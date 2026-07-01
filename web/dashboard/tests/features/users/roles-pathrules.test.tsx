@@ -4,7 +4,7 @@ import { Notifications } from '@mantine/notifications';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
-import { SWRConfig } from 'swr';
+import { SWRConfig, type Cache } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ClientDetailRoute } from '../../../src/features/users/ClientDetailRoute';
@@ -73,7 +73,7 @@ function noBodyResponse(status: number): Response {
   } as Response;
 }
 
-function renderDetail(cache: Map<unknown, unknown>, initialEntry = `/users/${CLIENT_ID}`) {
+function renderDetail(cache: Cache, initialEntry = `/users/${CLIENT_ID}`) {
   const router = createMemoryRouter(
     [{ path: '/users/:clientId', element: <ClientDetailRoute /> }],
     { initialEntries: [initialEntry] },
@@ -102,7 +102,7 @@ describe('Roles and path-rules (US5)', () => {
 
   it('populates the assign picker from the roles catalog, not the client assigned roles', async () => {
     const user = userEvent.setup();
-    const cache = new Map<unknown, unknown>();
+    const cache = new Map() as Cache;
 
     vi.mocked(fetch).mockImplementation(async (input) => {
       const url = String(input);
@@ -136,7 +136,7 @@ describe('Roles and path-rules (US5)', () => {
 
   it('assigns a role and appends it to the list', async () => {
     const user = userEvent.setup();
-    const cache = new Map<unknown, unknown>();
+    const cache = new Map() as Cache;
     let clientHasViewer = false;
 
     const fetchMock = vi.mocked(fetch);
@@ -195,7 +195,7 @@ describe('Roles and path-rules (US5)', () => {
 
   it('revokes a role via ConfirmDialog and removes the row', async () => {
     const user = userEvent.setup();
-    const cache = new Map<unknown, unknown>();
+    const cache = new Map() as Cache;
     let clientHasAdmin = true;
 
     const fetchMock = vi.mocked(fetch);
@@ -252,7 +252,7 @@ describe('Roles and path-rules (US5)', () => {
 
   it('grants a path-rule by pattern and revokes it via ConfirmDialog', async () => {
     const user = userEvent.setup();
-    const cache = new Map<unknown, unknown>();
+    const cache = new Map() as Cache;
     let pathRules = [...CLIENT_DETAIL_WITH_ADMIN.pathRules];
 
     const fetchMock = vi.mocked(fetch);
@@ -336,7 +336,7 @@ describe('Roles and path-rules (US5)', () => {
 
   it('renders an error state with Retry when GET /api/roles fails', async () => {
     const user = userEvent.setup();
-    const cache = new Map<unknown, unknown>();
+    const cache = new Map() as Cache;
     const fetchMock = vi.mocked(fetch);
     let rolesCallCount = 0;
 

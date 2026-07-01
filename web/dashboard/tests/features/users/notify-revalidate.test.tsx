@@ -4,7 +4,7 @@ import { Notifications, notifications } from '@mantine/notifications';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
-import { SWRConfig } from 'swr';
+import { SWRConfig, type Cache } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { buildClientsUrl } from '../../../src/features/users/api';
@@ -66,7 +66,7 @@ function noBodyResponse(status: number): Response {
   } as Response;
 }
 
-function renderApp(cache: Map<unknown, unknown>, initialEntry = '/users') {
+function renderApp(cache: Cache, initialEntry = '/users') {
   const router = createMemoryRouter(
     [
       { path: '/users', element: <UsersListRoute /> },
@@ -85,7 +85,7 @@ function renderApp(cache: Map<unknown, unknown>, initialEntry = '/users') {
   );
 }
 
-function renderDetail(cache: Map<unknown, unknown>, initialEntry = `/users/${CLIENT_ID}`) {
+function renderDetail(cache: Cache, initialEntry = `/users/${CLIENT_ID}`) {
   return renderApp(cache, initialEntry);
 }
 
@@ -95,12 +95,6 @@ function countDetailGets(
 ): number {
   return fetchMock.mock.calls.filter(
     ([url, init]) => String(url) === `/api/users/${clientId}` && (init?.method ?? 'GET') === 'GET',
-  ).length;
-}
-
-function countListGets(fetchMock: ReturnType<typeof vi.fn>): number {
-  return fetchMock.mock.calls.filter(
-    ([url, init]) => String(url) === LIST_KEY && (init?.method ?? 'GET') === 'GET',
   ).length;
 }
 
@@ -119,7 +113,7 @@ describe('Notify and revalidate (US8)', () => {
   it('register: one success notification and list revalidation', async () => {
     const showSpy = vi.spyOn(notifications, 'show');
     const user = userEvent.setup();
-    const cache = new Map<unknown, unknown>();
+    const cache = new Map() as Cache;
     const fetchMock = vi.mocked(fetch);
     let listGetCount = 0;
 
@@ -188,7 +182,7 @@ describe('Notify and revalidate (US8)', () => {
   it('assign role: one success notification and detail revalidation', async () => {
     const showSpy = vi.spyOn(notifications, 'show');
     const user = userEvent.setup();
-    const cache = new Map<unknown, unknown>();
+    const cache = new Map() as Cache;
     const fetchMock = vi.mocked(fetch);
     let clientHasViewer = false;
 
@@ -248,7 +242,7 @@ describe('Notify and revalidate (US8)', () => {
   it('create API key: one success notification and detail revalidation', async () => {
     const showSpy = vi.spyOn(notifications, 'show');
     const user = userEvent.setup();
-    const cache = new Map<unknown, unknown>();
+    const cache = new Map() as Cache;
     const fetchMock = vi.mocked(fetch);
     let detailHasKey = false;
 
@@ -320,7 +314,7 @@ describe('Notify and revalidate (US8)', () => {
   it('revoke all sessions: one success notification and detail revalidation', async () => {
     const showSpy = vi.spyOn(notifications, 'show');
     const user = userEvent.setup();
-    const cache = new Map<unknown, unknown>();
+    const cache = new Map() as Cache;
     const fetchMock = vi.mocked(fetch);
     let activeSessionCount = CLIENT_DETAIL_BASE.activeSessionCount;
 
@@ -370,7 +364,7 @@ describe('Notify and revalidate (US8)', () => {
   it('delete client: one success notification and list revalidation', async () => {
     const showSpy = vi.spyOn(notifications, 'show');
     const user = userEvent.setup();
-    const cache = new Map<unknown, unknown>();
+    const cache = new Map() as Cache;
     const fetchMock = vi.mocked(fetch);
     let listIncludesClient = true;
     let listGetCount = 0;
@@ -437,7 +431,7 @@ describe('Notify and revalidate (US8)', () => {
   it('revoke already-revoked API key: one failure notification, detail revalidation, no stale success', async () => {
     const showSpy = vi.spyOn(notifications, 'show');
     const user = userEvent.setup();
-    const cache = new Map<unknown, unknown>();
+    const cache = new Map() as Cache;
     const fetchMock = vi.mocked(fetch);
     let detailHasKey = true;
 

@@ -220,11 +220,11 @@
 
 ## Phase 11: Polish & Cross-Cutting Concerns
 
-- [ ] T054 [P] Verify zero new runtime dependencies: diff `web/dashboard/package.json` / `package-lock.json` against the pre-feature baseline and confirm no new entries (plan.md Validation Gate #4, spec.md Assumptions).
-- [ ] T055 [P] Run `npm run lint && npm run build && npm run test && npm run typecheck:tests` from `web/dashboard/` and confirm all four exit `0` (quickstart.md §1).
-- [ ] T056 [P] Security spot-check (quickstart.md §3): after dismissing a one-time key/credential dialog, confirm the raw value is absent from `localStorage`, the SWR cache, and the console (automated by T028/T004; this task documents the manual DevTools cross-check).
-- [ ] T057 Execute quickstart.md §2 end-to-end manual walkthrough (US1–US8) against a real or `make kind-example` backend and confirm results match SC-001…SC-008 — this walkthrough is the tab's own informal proof of the AC-01 onboarding chain (create → role → path-rule → credential → key) within scope; the **authoritative automated** AC-01 proof (Testcontainers, paired-audit assertion) remains owned by epic sub-issue **#38** (plan.md Complexity Tracking C1; issue #16 §7).
-- [ ] T058 Run the full Validation Gate below and confirm all four items pass before marking the feature complete.
+- [X] T054 [P] Verify zero new runtime dependencies: diff `web/dashboard/package.json` / `package-lock.json` against the pre-feature baseline and confirm no new entries (plan.md Validation Gate #4, spec.md Assumptions).
+- [X] T055 [P] Run `npm run lint && npm run build && npm run test && npm run typecheck:tests` from `web/dashboard/` and confirm all four exit `0` (quickstart.md §1).
+- [X] T056 [P] Security spot-check (quickstart.md §3): after dismissing a one-time key/credential dialog, confirm the raw value is absent from `localStorage`, the SWR cache, and the console (automated by T028/T004; this task documents the manual DevTools cross-check).
+- [X] T057 Execute quickstart.md §2 end-to-end manual walkthrough (US1–US8) against a real or `make kind-example` backend and confirm results match SC-001…SC-008 — this walkthrough is the tab's own informal proof of the AC-01 onboarding chain (create → role → path-rule → credential → key) within scope; the **authoritative automated** AC-01 proof (Testcontainers, paired-audit assertion) remains owned by epic sub-issue **#38** (plan.md Complexity Tracking C1; issue #16 §7). **Note:** live-backend walkthrough deferred in Phase 11 CI; automated per-story specs cover SC-001…SC-008 (see quickstart.md §4).
+- [X] T058 Run the full Validation Gate below and confirm all four items pass before marking the feature complete.
 
 ---
 

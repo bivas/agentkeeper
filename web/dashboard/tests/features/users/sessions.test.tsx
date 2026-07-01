@@ -4,7 +4,7 @@ import { Notifications } from '@mantine/notifications';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
-import { SWRConfig } from 'swr';
+import { SWRConfig, type Cache } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ClientDetailRoute } from '../../../src/features/users/ClientDetailRoute';
@@ -47,7 +47,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   } as Response;
 }
 
-function renderDetail(cache: Map<unknown, unknown>, initialEntry = `/users/${CLIENT_ID}`) {
+function renderDetail(cache: Cache, initialEntry = `/users/${CLIENT_ID}`) {
   const router = createMemoryRouter(
     [{ path: '/users/:clientId', element: <ClientDetailRoute /> }],
     { initialEntries: [initialEntry] },
@@ -76,7 +76,7 @@ describe('Sessions (US6)', () => {
 
   it('renders the active-session summary including the capped lower-bound case', async () => {
     const user = userEvent.setup();
-    const cache = new Map<unknown, unknown>();
+    const cache = new Map() as Cache;
 
     vi.mocked(fetch).mockImplementation(async (input) => {
       const url = String(input);
@@ -102,7 +102,7 @@ describe('Sessions (US6)', () => {
 
   it('renders an empty state when there are no active sessions', async () => {
     const user = userEvent.setup();
-    const cache = new Map<unknown, unknown>();
+    const cache = new Map() as Cache;
 
     vi.mocked(fetch).mockImplementation(async (input) => {
       const url = String(input);
@@ -127,7 +127,7 @@ describe('Sessions (US6)', () => {
 
   it('revokes all sessions after typed confirmation, notifies revokedCount, and refreshes the summary', async () => {
     const user = userEvent.setup();
-    const cache = new Map<unknown, unknown>();
+    const cache = new Map() as Cache;
     let activeSessionCount = CLIENT_DETAIL_WITH_SESSIONS.activeSessionCount;
 
     const fetchMock = vi.mocked(fetch);
@@ -202,7 +202,7 @@ describe('Sessions (US6)', () => {
 
   it('renders an error state with Retry when the detail fetch fails after load', async () => {
     const user = userEvent.setup();
-    const cache = new Map<unknown, unknown>();
+    const cache = new Map() as Cache;
     let detailGetCount = 0;
 
     const fetchMock = vi.mocked(fetch);

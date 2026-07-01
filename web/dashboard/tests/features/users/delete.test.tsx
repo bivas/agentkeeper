@@ -4,8 +4,8 @@ import { Notifications } from '@mantine/notifications';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
-import { SWRConfig } from 'swr';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SWRConfig, type Cache } from 'swr';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { buildClientsUrl } from '../../../src/features/users/api';
 import { clientListFilterDefaults } from '../../../src/features/users/filters';
@@ -57,7 +57,7 @@ function noBodyResponse(status: number): Response {
   } as Response;
 }
 
-function renderApp(cache: Map<unknown, unknown>, initialEntry = `/users/${CLIENT_ID}`) {
+function renderApp(cache: Cache, initialEntry = `/users/${CLIENT_ID}`) {
   const router = createMemoryRouter(
     [
       { path: '/users', element: <UsersListRoute /> },
@@ -86,7 +86,7 @@ describe('Delete client (US7)', () => {
 
   it('keeps delete confirm disabled for wrong-case and trailing-space typed values', async () => {
     const user = userEvent.setup();
-    const cache = new Map<unknown, unknown>();
+    const cache = new Map() as Cache;
 
     vi.stubGlobal(
       'fetch',
@@ -129,7 +129,7 @@ describe('Delete client (US7)', () => {
 
   it('deletes the client on exact display-name match, notifies, revalidates the list, and navigates to /users', async () => {
     const user = userEvent.setup();
-    const cache = new Map<unknown, unknown>();
+    const cache = new Map() as Cache;
     let listIncludesDeletedClient = true;
     let listGetCount = 0;
     let deleteCalled = false;
@@ -208,7 +208,7 @@ describe('Delete client (US7)', () => {
 
   it('surfaces a 404 envelope message on already-deleted failure and still revalidates the list', async () => {
     const user = userEvent.setup();
-    const cache = new Map<unknown, unknown>();
+    const cache = new Map() as Cache;
     let listGetCount = 0;
 
     const installFetchMock = () => {

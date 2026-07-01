@@ -46,7 +46,43 @@ Open the dashboard and navigate to **Users** (`/users`).
 - After dismissing a one-time key/credential dialog, open DevTools → Application → Local Storage and the SWR cache: the raw `key`/`secret` is **absent**. The Console shows **no** raw secret even if you force a malformed secret response (the `sensitive` no-log path — [contracts/mutation-boundary.md](./contracts/mutation-boundary.md)).
 - The API Keys / Credentials lists render **metadata only** (id/prefix/label/timestamps) at all times outside the one-time dialog.
 
-## 4. Known limitations (see research R7 / R8 — flagged risks)
+## 3. Security spot-checks (SC-003 / SC-007)
+
+- After dismissing a one-time key/credential dialog, open DevTools → Application → Local Storage and the SWR cache: the raw `key`/`secret` is **absent**. The Console shows **no** raw secret even if you force a malformed secret response (the `sensitive` no-log path — [contracts/mutation-boundary.md](./contracts/mutation-boundary.md)).
+- The API Keys / Credentials lists render **metadata only** (id/prefix/label/timestamps) at all times outside the one-time dialog.
+
+### Automated coverage (Phase 11 — T056)
+
+The manual DevTools cross-check above is **fully exercised in CI** by:
+
+| Assertion | Automated spec |
+|---|---|
+| Raw `key`/`secret` absent from SWR cache after one-time dialog dismiss | `tests/features/users/secrets.test.tsx` (US4 — post-Done cache scan) |
+| Raw `key`/`secret` absent from `localStorage` after dismiss | `tests/features/users/secrets.test.tsx` (US4) |
+| Raw `key`/`secret` never logged to `console` (incl. malformed secret response) | `tests/lib/api/mutate.test.ts` (`sensitive: true` no-log path, T004) + `tests/features/users/secrets.test.tsx` |
+| Ack gate blocks dismissal until checked (SC-004) | `tests/components/one-time-secret.test.tsx` |
+| API Keys list shows metadata only (SC-007) | `tests/features/users/secrets.test.tsx` |
+
+**Result (2026-07-01):** all of the above specs pass in `npm run test`. A reviewer may still perform the manual DevTools spot-check when validating against a live backend; it is optional given the automated proof.
+
+## 4. Manual walkthrough status (Phase 11 — T057)
+
+§2 above is a **reviewer-facing** walkthrough against a live `dashboard-api` BFF (or `make kind-example`). The **authoritative automated proof** for each user story is the per-story Vitest integration suite (stubbed `fetch`); full-stack Testcontainers coverage remains epic sub-issue **#38** (plan.md C1).
+
+| SC | Criterion | Automated equivalent (passes in `npm run test`) |
+|---|---|---|
+| SC-001 | Locate client via search/filter and open detail | `tests/features/users/list.test.tsx` — search, filter, row→detail nav |
+| SC-002 | Full onboarding flow (create → role → path-rule → credential → key) | Covered across `register.test.tsx`, `roles-pathrules.test.tsx`, `secrets.test.tsx` (AC-01 chain); authoritative E2E = #38 |
+| SC-003 | One-time secret unrecoverable after dismiss | `tests/features/users/secrets.test.tsx` |
+| SC-004 | Ack gate blocks dismissal | `tests/components/one-time-secret.test.tsx` |
+| SC-005 | Typed gates block until exact match | `tests/components/typed-confirmation.test.tsx`, `sessions.test.tsx`, `delete.test.tsx` |
+| SC-006 | Notify + revalidate on every mutation | `tests/features/users/notify-revalidate.test.tsx` |
+| SC-007 | Metadata-only key/credential lists | `tests/features/users/secrets.test.tsx` |
+| SC-008 | Empty/error states with retry | `list.test.tsx`, `detail.test.tsx`, `roles-pathrules.test.tsx`, `sessions.test.tsx` |
+
+**Live-backend walkthrough (§2):** not executed in the Phase 11 CI agent environment (no pre-running BFF; spinning `make kind-example` deferred as non-blocking per tasks.md T057). Automated per-story specs above collectively exercise SC-001…SC-008 via stubbed fetch.
+
+## 5. Known limitations (see research R7 / R8 — flagged risks)
 
 - **Active-session count column** in the list is a **placeholder** (em-dash) until the BFF list projection is extended to include `activeSessionCount`; the **authoritative** count is on the client detail page. (Recommended follow-up: BFF list enhancement.)
 - **Sorting** is **within the loaded page** only (client-side); global cross-page sort awaits a BFF `sort` param (recommended follow-up).

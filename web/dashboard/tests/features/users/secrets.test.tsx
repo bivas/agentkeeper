@@ -4,7 +4,7 @@ import { Notifications } from '@mantine/notifications';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
-import { SWRConfig } from 'swr';
+import { SWRConfig, type Cache } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ClientDetailRoute } from '../../../src/features/users/ClientDetailRoute';
@@ -60,8 +60,9 @@ function noBodyResponse(status: number): Response {
   } as Response;
 }
 
-function cacheContainsSecret(cache: Map<unknown, unknown>, secret: string): boolean {
-  for (const value of cache.values()) {
+function cacheContainsSecret(cache: Cache, secret: string): boolean {
+  for (const key of cache.keys()) {
+    const value = cache.get(key);
     if (JSON.stringify(value).includes(secret)) {
       return true;
     }
@@ -93,7 +94,7 @@ function consoleCallsContainSecret(
   return calls.some((call) => JSON.stringify(call).includes(secret));
 }
 
-function renderDetail(cache: Map<unknown, unknown>, initialEntry = `/users/${CLIENT_ID}`) {
+function renderDetail(cache: Cache, initialEntry = `/users/${CLIENT_ID}`) {
   const router = createMemoryRouter(
     [{ path: '/users/:clientId', element: <ClientDetailRoute /> }],
     { initialEntries: [initialEntry] },
@@ -123,7 +124,7 @@ describe('Secrets (US4)', () => {
 
   it('creates an API key, reveals it once, then clears it from cache, storage, and console', async () => {
     const user = userEvent.setup();
-    const cache = new Map<unknown, unknown>();
+    const cache = new Map() as Cache;
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
 
@@ -194,7 +195,7 @@ describe('Secrets (US4)', () => {
 
   it('creates a credential with the same one-time reveal flow', async () => {
     const user = userEvent.setup();
-    const cache = new Map<unknown, unknown>();
+    const cache = new Map() as Cache;
 
     vi.mocked(fetch).mockImplementation(async (input, init) => {
       const url = String(input);
@@ -245,7 +246,7 @@ describe('Secrets (US4)', () => {
 
   it('revokes an API key and removes its row', async () => {
     const user = userEvent.setup();
-    const cache = new Map<unknown, unknown>();
+    const cache = new Map() as Cache;
 
     const fetchMock = vi.mocked(fetch);
     let detailHasKey = true;

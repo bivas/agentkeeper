@@ -190,10 +190,18 @@ describe('Users list (US1)', () => {
       expect(screen.getByText(CLIENT_A.displayName)).toBeInTheDocument();
     });
 
-    const requestedCursors = fetchMock.mock.calls.map(([input]) =>
-      parseUsersUrl(String(input)).get('cursor'),
-    );
-    expect(requestedCursors).toEqual([null, 'cursor-page-2', 'cursor-page-3', 'cursor-page-2', null]);
+    await waitFor(() => {
+      const requestedCursors = fetchMock.mock.calls.map(([input]) =>
+        parseUsersUrl(String(input)).get('cursor'),
+      );
+      expect(requestedCursors).toEqual([
+        null,
+        'cursor-page-2',
+        'cursor-page-3',
+        'cursor-page-2',
+        null,
+      ]);
+    });
   });
 
   it('narrows results with name search and status filter, including when combined', async () => {

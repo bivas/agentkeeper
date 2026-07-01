@@ -1,7 +1,7 @@
 import { fetcher } from '../../lib/api/fetcher';
 import { apiMutate } from '../../lib/api/mutate';
 import { useValidatedSWR } from '../../lib/api/useValidatedSWR';
-import type { KeyedMutator } from 'swr';
+import type { Arguments, ScopedMutator } from 'swr';
 import { clientListFilterDefaults, type ClientListFilters } from './filters';
 import {
   ApiKeyCreated,
@@ -129,11 +129,11 @@ export function deleteClient(clientId: string) {
   });
 }
 
-export async function revalidateClientsList(boundMutate: KeyedMutator<unknown>) {
+export async function revalidateClientsList(boundMutate: ScopedMutator) {
   const defaultListUrl = buildClientsUrl(clientListFilterDefaults);
 
   await boundMutate(
-    (key) => typeof key === 'string' && key.startsWith('/api/users?'),
+    (key?: Arguments) => typeof key === 'string' && key.startsWith('/api/users?'),
     undefined,
     { revalidate: true },
   );
