@@ -30,7 +30,7 @@ Multi-service Go monorepo, single module at repo root (plan.md "Project Structur
 
 **Purpose**: Confirm the additive, no-new-dependency constraint before touching code (plan Technical Context: "No new external dependencies").
 
-- [ ] T001 Confirm no new dependencies are required: review `go.mod` against plan.md's Primary Dependencies list (chi, viper, zap, OTel SDK, cobra, google/uuid, pgx/v5, golang-migrate/v4, pkg/audit, testify, Testcontainers-go — all pre-existing) and run `go mod tidy` at the repo root to confirm zero `go.mod`/`go.sum` delta.
+- [X] T001 Confirm no new dependencies are required: review `go.mod` against plan.md's Primary Dependencies list (chi, viper, zap, OTel SDK, cobra, google/uuid, pgx/v5, golang-migrate/v4, pkg/audit, testify, Testcontainers-go — all pre-existing) and run `go mod tidy` at the repo root to confirm zero `go.mod`/`go.sum` delta.
 
 ---
 
