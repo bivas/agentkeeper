@@ -83,6 +83,7 @@
 
 - [ ] T017 [US2] Add a `configMapGenerator` merge patch in `deploy/kustomize/e2e/file/` enabling the dashboard-api dev-operator identity (`operator.dev.enabled=true`, `operator.dev.name=<dev-operator>`) so the BFF resolves an acting operator for the smoke. Depends on T011. **Interface assumption to re-verify against #37** (research §7) once the dashboard base lands.
 - [ ] T018 [US2] Create `kind/scripts/e2e/smoke.sh` implementing `e2e-smoke-contract.md` steps S1–S4: S1 register client via dashboard BFF (`POST /api/users`, `X-Agentkeeper-Operator-Name/-Email`); S2 create API key via BFF (`POST /api/users/{id}/api-keys`, secret stored via secret-broker into the active provider); S3 resolve the secret via the broker (`POST /v1/secrets/access`); S4 query `client-auditor` (`GET /v1/events`) and assert the paired operator+service events share one `correlation_id`. Reuses `kind/scripts/example.sh`'s `curl_json`/step-emitter conventions; never logs tokens/secrets (contract Security clause). Depends on T017.
+  - **Conditional (Constitution I)**: if `smoke.sh`'s logic requires a Go helper instead of pure bash, author `*_test.go` unit tests first per Constitution Principle I ("Test-First Delivery") before implementing the helper.
 - [ ] T019 [P] [US2] Wire `make e2e-smoke` in `Makefile` invoking `kind/scripts/e2e/smoke.sh` (exit `0` success / `1` step-or-assertion failure / `2` preflight / `124` wall-clock budget exceeded). Depends on T006, T018.
 - [ ] T020 [P] [US2] Document Scenario A4 (live-data smoke on file default) in `docs/e2e.md`.
 
@@ -105,13 +106,14 @@
 
 ### Implementation for User Story 3 — OpenBao server base (`deploy/kustomize/openbao/base/`)
 
-- [ ] T023 [US3] Create the OpenBao server workload in `deploy/kustomize/openbao/base/`: `statefulset.yaml` (single replica, PVC-backed, image `ghcr.io/openbao/openbao:latest`), `service.yaml` (`openbao:8200`), `pvc.yaml`, `config.yaml` (file storage + TLS listener), and `kustomization.yaml` listing all four (per `openbao-server-contract.md` Server table).
-- [ ] T024 [P] [US3] Create `deploy/kustomize/openbao/base/networkpolicy.yaml` (ingress from `app: secret-broker` on `8200`; DNS egress) and add it to `deploy/kustomize/openbao/base/kustomization.yaml` (depends on T023 for the kustomization file to patch).
-- [ ] T025 [US3] Create `deploy/kustomize/openbao/base/init-job.yaml` (`openbao-init` Job, `component: openbao-init`) implementing `openbao-server-contract.md` steps 1–7: `operator init` (1 share/1 threshold) → `operator unseal` → enable KV v2 at `secret` → enable JWT auth at `jwt` → configure `auth/jwt/config.jwt_validation_pubkeys` from the `broker-jwt-signing-key` Secret's `tls.crt` → write the `secret-reader` policy → create role `broker` (`role_type=jwt`, `bound_audiences=[openbao]`, `bound_issuer=agentkeeper-broker`, `user_claim=sub`, `token_policies=[secret-reader]`); idempotent re-run behavior; add to `kustomization.yaml`. **Depends on T023** — the server StatefulSet/Service must exist before the init Job can target it.
+- [ ] T023a [US3] Create the OpenBao server StatefulSet + kustomization skeleton in `deploy/kustomize/openbao/base/`: `statefulset.yaml` (single replica, PVC-backed, image `ghcr.io/openbao/openbao:latest`) and `kustomization.yaml` listing it (per `openbao-server-contract.md` Server table).
+- [ ] T023b [US3] Add the remaining OpenBao server workload files to `deploy/kustomize/openbao/base/`: `service.yaml` (`openbao:8200`), `pvc.yaml`, `config.yaml` (file storage + TLS listener); add all three to `kustomization.yaml` (per `openbao-server-contract.md` Server table). Depends on T023a (kustomization skeleton to extend).
+- [ ] T024 [P] [US3] Create `deploy/kustomize/openbao/base/networkpolicy.yaml` (ingress from `app: secret-broker` on `8200`; DNS egress) and add it to `deploy/kustomize/openbao/base/kustomization.yaml` (depends on T023a for the kustomization file to patch).
+- [ ] T025 [US3] Create `deploy/kustomize/openbao/base/init-job.yaml` (`openbao-init` Job, `component: openbao-init`) implementing `openbao-server-contract.md` steps 1–7: `operator init` (1 share/1 threshold) → `operator unseal` → enable KV v2 at `secret` → enable JWT auth at `jwt` → configure `auth/jwt/config.jwt_validation_pubkeys` from the `broker-jwt-signing-key` Secret's `tls.crt` → write the `secret-reader` policy → create role `broker` (`role_type=jwt`, `bound_audiences=[openbao]`, `bound_issuer=agentkeeper-broker`, `user_claim=sub`, `token_policies=[secret-reader]`); idempotent re-run behavior; add to `kustomization.yaml`. **Depends on T023a, T023b** — the server StatefulSet and Service must exist before the init Job can target it.
 
 ### Implementation for User Story 3 — `e2e/openbao` aggregation overlay
 
-- [ ] T026 [US3] Create `deploy/kustomize/e2e/openbao/kustomization.yaml` composing `postgres/base`, `client-admin/base`, `session-manager/base`, `client-auditor/base`, `secret-broker/overlays/openbao`, `../../dashboard/base` (#37), `../db-secrets/base`, `../../openbao/base` (T023–T025), and the seed-job/seeds, in namespace `agentkeeper`. **Depends on T002 passing** (external #37 blocker) and on T023–T025.
+- [ ] T026 [US3] Create `deploy/kustomize/e2e/openbao/kustomization.yaml` composing `postgres/base`, `client-admin/base`, `session-manager/base`, `client-auditor/base`, `secret-broker/overlays/openbao`, `../../dashboard/base` (#37), `../db-secrets/base`, `../../openbao/base` (T023a, T023b, T024, T025), and the seed-job/seeds, in namespace `agentkeeper`. **Depends on T002 passing** (external #37 blocker) and on T023a, T023b, T024, T025.
 - [ ] T027 [P] [US3] Create `deploy/kustomize/e2e/openbao/configs/` ConfigMap merge files injecting `auditor.base_url` into the three calling services (client-admin, session-manager, secret-broker), mirroring `deploy/kustomize/dev/kind/configs/`. Depends on T026 (kustomization file to reference from).
 - [ ] T028 [P] [US3] Create `deploy/kustomize/e2e/openbao/clusterissuer.yaml` (self-signed `agentkeeper-ca` `ClusterIssuer`, DEV-only; applied by orchestration, not vendored into the broker overlay).
 - [ ] T029 [P] [US3] Create `deploy/kustomize/e2e/openbao/openbao-server-cert.yaml` (cert-manager `Certificate` `openbao-server`, SANs `openbao`, `openbao.agentkeeper.svc`, `openbao.agentkeeper.svc.cluster.local`, issued by `agentkeeper-ca` from T028).
@@ -138,7 +140,7 @@
 
 ### Implementation for User Story 4
 
-- [ ] T034 [US4] Resolve the dashboard-api→session-manager egress composition gap identified in research.md §8 finding 2: add a `session-manager` `TCP:8082` egress rule to `deploy/kustomize/dashboard-api/base/networkpolicy.yaml` (this base is in-repo today, not owned by the in-flight #37) so the BFF's `api-key.create → session-manager` call path is policy-permitted rather than incidentally working only because `session-manager` is currently default-allow on ingress.
+- [ ] T034 [US4] Resolve the dashboard-api→session-manager egress composition gap identified in research.md §8 finding 2 with an **overlay-level** NetworkPolicy patch, **not** by editing `deploy/kustomize/dashboard-api/base/networkpolicy.yaml` in place — that base is owned by a prior feature (`022-bff-meta-identity`), and this feature's own spec.md "Out of Scope" section restricts scope to *composing* existing bases, not re-authoring them ("Authoring the dashboard base, the service bases, the Postgres base, or the `secret-broker/overlays/openbao` overlay (owned by #37, #27–#36, and prior features); this feature only composes them"). Add a small additive `networkpolicy-patch.yaml` under `deploy/kustomize/e2e/file/` and `deploy/kustomize/e2e/openbao/` that adds a `session-manager` `TCP:8082` egress rule to the `dashboard-api` NetworkPolicy, merged via kustomize `patches:` (targeting the existing `dashboard-api` NetworkPolicy by name), so the BFF's `api-key.create → session-manager` call path is policy-permitted from within this feature's own overlay sandbox rather than incidentally working only because `session-manager` is currently default-allow on ingress. Depends on T011 (e2e/file kustomization) and T026 (e2e/openbao kustomization) existing.
 - [ ] T035 [P] [US4] Document the composed NetworkPolicy required/denied connection matrix (`data-model.md` E6) and the two documented, out-of-scope-to-fix gaps (default-allow `postgres`/`client-admin`/`session-manager`; the `dashboard-api` config's `session_manager.base_url` port-8083-vs-8082 inconsistency flagged in research.md §8 finding 3) in `docs/e2e.md` Scenario C.
 - [ ] T036 [P] [US4] Verify (do not re-author) that the broker→openbao path — `secret-broker`'s existing `secret-broker-openbao-egress` NetworkPolicy plus `deploy/kustomize/openbao/base/networkpolicy.yaml` (T024) — composes into one complete, non-over-permissive path on the openbao variant; record the verification result in `docs/e2e.md` Scenario C.
 
@@ -158,7 +160,7 @@
 
 ### Implementation for User Story 5
 
-- [ ] T038 [US5] Verify/finalize the `--dev-operator=<name>` / `operator.dev.{enabled,name,email}` wiring in `deploy/kustomize/e2e/file/` (T017) and `deploy/kustomize/e2e/openbao/` against the landed #37 dashboard base's nginx configuration; re-verify the research.md §7 interface assumption now that #37 is available (post-T002). Depends on T017.
+- [ ] T038 [US5] Verify/finalize the `--dev-operator=<name>` / `operator.dev.{enabled,name,email}` wiring in `deploy/kustomize/e2e/file/` (T017) and `deploy/kustomize/e2e/openbao/` against the landed #37 dashboard base's nginx configuration; re-verify the research.md §7 interface assumption now that #37 is available (post-T002). Also explicitly resolve the `E2E_PORT_DASHBOARD` `TBD` placeholder in `contracts/make-e2e-target-contract.md`'s Shared variables table — set it to the concrete host port-forward port for the dashboard entrypoint once #37's nginx Service/Ingress port is known, and update the `Makefile` default accordingly. Depends on T017.
 - [ ] T039 [P] [US5] Document the `oauth2-proxy` production reference for supplying a real `X-Forwarded-User` in `docs/e2e.md` (FR-010 — documented only, not deployed in this version).
 - [ ] T040 [P] [US5] Verify nginx (per the #37 dashboard base) preserves `X-Forwarded-*` headers unchanged from entrypoint through to the BFF; fold the assertion into T037's system test rather than a separate manual check.
 
@@ -198,7 +200,7 @@
 ### Within Each User Story
 
 - Tests are written first and MUST fail before their corresponding implementation task lands.
-- OpenBao server base (T023–T025) before the aggregation overlay that composes it (T026).
+- OpenBao server base (T023a, T023b, T024, T025) before the aggregation overlay that composes it (T026).
 - The aggregation overlay (T011, T026) before the orchestration script that applies it (T013, T031).
 - The orchestration script before the Makefile target that wires it (T014, T019, T031→T014-extension).
 - `openbao-init` (T025) must reach `Complete` — gated by T031's `kubectl wait` — before any smoke run against the openbao variant (T021).
@@ -208,7 +210,7 @@
 - All Setup `[P]` tasks (T003, T004) run in parallel once T001/T002 are triaged.
 - All Foundational `[P]` tasks (T006, T007, T008) run in parallel once T005 lands.
 - Test-writing tasks marked `[P]` within a story (e.g., T009/T010; T021/T022) run in parallel with each other.
-- T024 (openbao NetworkPolicy), T027–T029 (e2e/openbao configs/clusterissuer/cert) can proceed in parallel once their respective prerequisite files exist.
+- T023b (openbao Service/PVC/config), T024 (openbao NetworkPolicy) can proceed in parallel once T023a lands; T027–T029 (e2e/openbao configs/clusterissuer/cert) can proceed in parallel once their respective prerequisite files exist.
 - Documentation tasks (T015, T020, T032, T035, T039) are `[P]` and can trail their story's implementation without blocking the next story.
 
 ---
@@ -220,8 +222,10 @@
 Task: "Write kind system test tests/system/kind/us3_e2e_openbao_up_test.go"
 Task: "Extend kind/scripts/e2e/render-check.sh with RC-5..RC-8 for deploy/kustomize/e2e/openbao"
 
-# Once T023 (openbao server workload) exists:
+# Once T023a (openbao server StatefulSet + kustomization skeleton) exists:
 Task: "Create deploy/kustomize/openbao/base/networkpolicy.yaml"
+
+# Once T023a and T023b (full openbao server workload) exist:
 Task: "Create deploy/kustomize/openbao/base/init-job.yaml"
 
 # Once T026 (e2e/openbao kustomization) exists:

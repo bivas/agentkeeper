@@ -100,9 +100,9 @@ deploy/kustomize/
 kind/
 ├── scripts/
 │   ├── lib.sh                    # (reused)
-│   ├── wait.sh                   # (reused / extended for dashboard + openbao-init ordering)
+│   ├── wait.sh                   # (reused UNCHANGED — NOT modified/extended; frozen by the 010-kind-up-dev contract, TOTAL_STEPS=6 asserted by its golden/system tests)
 │   └── e2e/                      # NEW — e2e orchestration (own provider gate; does NOT reuse 010 assert_provider)
-│       ├── up.sh                 # make e2e-up
+│       ├── up.sh                 # make e2e-up — owns dashboard + openbao-init readiness-ordering, calling wait.sh's existing helper functions (does not edit wait.sh itself)
 │       ├── smoke.sh              # make e2e-smoke (BFF-path round trip + correlated audit pair)
 │       └── openbao-bootstrap.sh  # cert-manager install + ClusterIssuer + wait for openbao-init (openbao path)
 

@@ -39,13 +39,15 @@ The source-of-truth deployment artifact for one provider path.
 | `secret-broker` | Deployment | `app: secret-broker`, `role: broker-client`, `agentkeeper.io/role: internal-service` | 8080 | both (file config vs. openbao config) |
 | `dashboard-api` | Deployment | `app: dashboard-api`, `role: dashboard-bff`, `agentkeeper.io/role: internal-service` | 8084 | both (via #37 base) |
 | dashboard entrypoint (nginx) | Deployment + Service/Ingress | (owned by #37) | (#37) | both (via #37 base) |
-| `secret-seeder` | Job | `component: seed-job` | — | file (and openbao if file-seeding retained) |
+| `secret-seeder` | Job | `component: seed-job` | — | **file only** (see note below) |
 | `openbao` | StatefulSet | `app: openbao`, `dev-only` | 8200 | **openbao only** |
 | `openbao-init` | Job | `component: openbao-init` | — | **openbao only** |
 
 **Validation rules**
 - **VR-5**: every workload reaches Ready as a single replica within `KIND_TIMEOUT` (FR-004/FR-005/SC-002).
 - **VR-6 (openbao ordering)**: `openbao-init` MUST reach `Complete` **before** the readiness gate passes and before **E4 smoke** runs (edge case "OpenBao not initialized/unsealed").
+
+**Note on `secret-seeder` scope (resolves prior U1 ambiguity)**: `cmd/secret-seeder/main.go` is **not** provider-agnostic — it constructs a `secret.NewFileProvider` (`pkg/secret`) directly and writes pre-seeded entries straight into the file provider's on-disk encrypted store mounted from the `secret-broker-secrets` PVC (`deploy/kustomize/dev/kind/seed-job.yaml`). It does **not** go through the secret-broker's HTTP API, which is read-only in any case (`internal/broker/domain/service.go`'s `BrokerService` interface exposes only `Access`/`Health`; the only route registered in `internal/broker/transport/http/routes.go` is `POST /v1/secrets/access`, a retrieval endpoint — there is no broker write API). Consequently `secret-seeder`, as implemented today, is usable only on the **file** variant; it cannot pre-seed the OpenBao variant's KV store. Task T026 (`tasks.md`) composing "the seed-job/seeds" into `deploy/kustomize/e2e/openbao/` therefore needs re-verification at implementation time — either the openbao variant runs without pre-seeded demo secrets (relying solely on the live **E4 smoke** round trip, which creates its own secret via the BFF), or a net-new OpenBao-specific seeding mechanism is required. That mechanism is out of scope for this documentation pass.
 
 ---
 
