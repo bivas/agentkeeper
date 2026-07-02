@@ -1,6 +1,6 @@
 # Feature Specification: End-to-End Kubernetes Aggregation Overlay — Dashboard + 4 Services + Postgres, File (default) or OpenBao Secret Provider
 
-**Feature Branch**: `029-e2e-aggregation-overlay`
+**Feature Branch**: `030-e2e-aggregation-overlay`
 
 **Created**: 2026-07-02
 
