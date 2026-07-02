@@ -244,14 +244,14 @@ through the entrypoint and confirm the BFF receives them unchanged.
 
 ### Tests for User Story 2 ⚠️
 
-- [ ] T015 [P] [US2] Add failing structural test `tests/system/us2_dashboard_wiring_test.go`
+- [X] T015 [P] [US2] Add failing structural test `tests/system/us2_dashboard_wiring_test.go`
   (`//go:build system`, reuse the shared helpers) —
   `TestDashboardUS2_NginxProxyTargetWired`: the rendered `dashboard-web` Deployment's
   container `env` includes `DASHBOARD_API_URL=http://dashboard-api:8084` (D4);
   `TestDashboardUS2_BFFProbesWired`: the rendered `dashboard-api` Deployment's container
   has `livenessProbe.httpGet.path == "/healthz"` and
   `readinessProbe.httpGet.path == "/readyz"`, both on port `http` (FR-010).
-- [ ] T016 [P] [US2] Add failing kind-tagged test
+- [X] T016 [P] [US2] Add failing kind-tagged test
   `tests/system/kind/us2_dashboard_entrypoint_test.go` (`//go:build kind`, builds on the
   US1 kind fixture — backends + dashboard base already applied):
   `TestDashboardUS2_SPAServedAndProxied` — GET the `dashboard-web` Service root `/`,
@@ -266,7 +266,7 @@ through the entrypoint and confirm the BFF receives them unchanged.
 
 ### Implementation for User Story 2
 
-- [ ] T017 [US2] Run T015/T016 against the manifests already shipped in Phase 3
+- [X] T017 [US2] Run T015/T016 against the manifests already shipped in Phase 3
   (T005/T006/T011). Per research.md D5, no deploy-layer nginx config change is expected —
   the `web/dashboard/nginx.conf` header pass-through and `DASHBOARD_API_URL` proxy_pass
   are owned by the #33 image. If either test reveals a gap (wrong env value, missing
