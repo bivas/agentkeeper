@@ -372,7 +372,7 @@ and customizes at least one value relative to the base.
 
 ### Tests for User Story 5 ⚠️
 
-- [ ] T024 [P] [US5] Add failing structural test `tests/system/us5_dashboard_overlay_test.go`
+- [X] T024 [P] [US5] Add failing structural test `tests/system/us5_dashboard_overlay_test.go`
   (`//go:build system`) — `TestDashboardUS5_OverlayRendersOnBase`: `kustomize build
   deploy/kustomize/dashboard/overlays/example` exits 0. `TestDashboardUS5_OverlayReusesBase`:
   the overlay's `kustomization.yaml` `resources:` list is exactly `["../../base"]` (no
@@ -382,12 +382,12 @@ and customizes at least one value relative to the base.
 
 ### Implementation for User Story 5
 
-- [ ] T025 [US5] Create `deploy/kustomize/dashboard/overlays/example/kustomization.yaml`
+- [X] T025 [US5] Create `deploy/kustomize/dashboard/overlays/example/kustomization.yaml`
   — `resources: [../../base]` plus a `patches:` entry (strategic-merge or JSON6902)
   targeting `Ingress/dashboard` that overrides `spec.rules[0].host` to an example value
   (e.g. `dashboard.example.com`) and adds one illustrative ingress annotation (FR-012;
   research.md D8/D9).
-- [ ] T026 [US5] Run `make kustomize-check` and confirm it still exits 0 — this feature's
+- [X] T026 [US5] Run `make kustomize-check` and confirm it still exits 0 — this feature's
   new `dashboard` base/overlay is independent of the OpenBao golden the check renders, so
   it MUST stay green untouched (FR-014's "leave the existing kustomize verification
   green" clause; SC-006).
