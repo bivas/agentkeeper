@@ -91,7 +91,7 @@ Phase 3 executes.
 **⚠️ CRITICAL**: T002 MUST complete (and its zero-hit result confirmed) before T012
 (directory removal) runs in Phase 3.
 
-- [ ] T002 Run `rg -n "kustomize/dashboard-api" deploy/ Makefile docs/ tests/` from the
+- [X] T002 Run `rg -n "kustomize/dashboard-api" deploy/ Makefile docs/ tests/` from the
   repo root and confirm the **only** hits are files physically inside
   `deploy/kustomize/dashboard-api/base/` itself (i.e., zero hits in `dev/kind/`, any
   overlay, any `tests/system/kind` fixture, or the `Makefile`). This re-confirms
