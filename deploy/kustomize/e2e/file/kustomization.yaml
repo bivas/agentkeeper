@@ -1,0 +1,11 @@
+# End-to-end file-default aggregation overlay (030-e2e-aggregation-overlay).
+# Composes the proven dev/kind stack (four services + Postgres + seed-job)
+# with the dashboard base (#37). No OpenBao server or cert-manager.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: agentkeeper
+
+resources:
+  - ../../dev/kind
+  - ../../dashboard/base

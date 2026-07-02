@@ -426,3 +426,8 @@ E2E_ENV := \
 # e2e-down — alias to kind-down (same cluster name). Idempotent; exit 0 when
 # the cluster is absent. Used for provider-switch hygiene and general teardown.
 e2e-down: kind-down
+
+# e2e-up — full platform bring-up (dashboard + four services + Postgres).
+# Exit 0 success; 64 unknown PROVIDER; non-zero on apply/readiness failure.
+e2e-up:
+	@$(E2E_ENV) bash kind/scripts/e2e/up.sh
