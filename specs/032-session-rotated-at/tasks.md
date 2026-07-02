@@ -116,7 +116,7 @@ Multi-service Go monorepo, single module at repo root (plan.md "Project Structur
 
 ### Tests for User Story 3 ⚠️ (unit test T017 already written in Phase 4 — see the shared-implementation note there)
 
-- [ ] T021 [US3] [dashboard-api] System test `tests/system/us3_bff_never_rotated_test.go` (`//go:build system`): stand up the same BFF + session-manager + client-admin + client-auditor stack; seed a client whose sessions were all created without `rotatesFromSessionId`; call `GET /api/sessions` and assert that group's `latestRotationAt == ""` (field present, not the activity proxy); seed a second client with a mix of rotated/never-rotated sessions and assert `latestRotationAt == max(rotatedAt over the rotated ones)` (FR-009, FR-010; SC-005; quickstart.md Scenario 3).
+- [X] T021 [US3] [dashboard-api] System test `tests/system/us3_bff_never_rotated_test.go` (`//go:build system`): stand up the same BFF + session-manager + client-admin + client-auditor stack; seed a client whose sessions were all created without `rotatesFromSessionId`; call `GET /api/sessions` and assert that group's `latestRotationAt == ""` (field present, not the activity proxy); seed a second client with a mix of rotated/never-rotated sessions and assert `latestRotationAt == max(rotatedAt over the rotated ones)` (FR-009, FR-010; SC-005; quickstart.md Scenario 3).
 
 ### Implementation for User Story 3
 
