@@ -37,10 +37,10 @@
 
 **⚠️ CRITICAL**: No user-story implementation task may begin until this phase is complete (in addition to the Phase 1 upstream-dependency check for stories that touch the dashboard base)
 
-- [ ] T005 Add an e2e-specific provider gate to `kind/scripts/e2e/lib.sh` (new file) validating `PROVIDER ∈ {file, openbao}`, exiting `64` (`EX_USAGE`) with the accepted set on any other value. Per research.md §5, this is a **distinct** gate from `kind/scripts/lib.sh`'s `assert_provider` (which intentionally rejects `openbao` for the frozen `010-kind-up-dev` contract) — it MUST NOT call or modify `assert_provider`. Blocks T013/T014 (US1) and T031 (US3).
-- [ ] T006 [P] Add shared `make e2e-*` variables (`PROVIDER ?= file`, `E2E_PORT_DASHBOARD`, `CERT_MANAGER_VERSION ?= v1.13.5`) and `.PHONY: e2e-up e2e-smoke e2e-down` to `Makefile`, kept out of `make all`'s critical path (mirrors how `test-kind` is opt-in). Blocks T014 (US1), T019 (US2), T031 (US3).
-- [ ] T007 [P] Add `make e2e-down` target to `Makefile` (alias to `make kind-down` with the same `KIND_CLUSTER_NAME`; idempotent, exit 0 when the cluster is absent). Used by Scenario B4 (provider-switch hygiene) and general teardown across all stories.
-- [ ] T008 [P] Create `docs/e2e.md` skeleton (mirrors `docs/kind.md` section structure: Prerequisites, `make e2e-up`, `make e2e-smoke`, provider switch, teardown) with a table of contents; body sections are filled in by T015, T020, T032, T035, T039 as each story lands.
+- [X] T005 Add an e2e-specific provider gate to `kind/scripts/e2e/lib.sh` (new file) validating `PROVIDER ∈ {file, openbao}`, exiting `64` (`EX_USAGE`) with the accepted set on any other value. Per research.md §5, this is a **distinct** gate from `kind/scripts/lib.sh`'s `assert_provider` (which intentionally rejects `openbao` for the frozen `010-kind-up-dev` contract) — it MUST NOT call or modify `assert_provider`. Blocks T013/T014 (US1) and T031 (US3).
+- [X] T006 [P] Add shared `make e2e-*` variables (`PROVIDER ?= file`, `E2E_PORT_DASHBOARD`, `CERT_MANAGER_VERSION ?= v1.13.5`) and `.PHONY: e2e-up e2e-smoke e2e-down` to `Makefile`, kept out of `make all`'s critical path (mirrors how `test-kind` is opt-in). Blocks T014 (US1), T019 (US2), T031 (US3).
+- [X] T007 [P] Add `make e2e-down` target to `Makefile` (alias to `make kind-down` with the same `KIND_CLUSTER_NAME`; idempotent, exit 0 when the cluster is absent). Used by Scenario B4 (provider-switch hygiene) and general teardown across all stories.
+- [X] T008 [P] Create `docs/e2e.md` skeleton (mirrors `docs/kind.md` section structure: Prerequisites, `make e2e-up`, `make e2e-smoke`, provider switch, teardown) with a table of contents; body sections are filled in by T015, T020, T032, T035, T039 as each story lands.
 
 **Checkpoint**: Foundational scaffolding ready — user story implementation may begin (subject to the Phase 1 T002 upstream-dependency gate for dashboard-composing tasks).
 

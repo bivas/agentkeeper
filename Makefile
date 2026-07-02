@@ -31,7 +31,8 @@ LDFLAGS := -s -w
         kind-create kind-build kind-load kind-load-infra kind-deploy-platform \
         kind-deploy-stack kind-up-kustomize kind-wait kind-up kind-down \
         kind-status kind-port-forward kind-example \
-        kind-port-forward-bg kind-port-forward-stop
+        kind-port-forward-bg kind-port-forward-stop \
+        e2e-up e2e-smoke e2e-down
 
 # --- Pinned dev tools (R4 / T126 — workspace-local self-bootstrap) -------
 # Pinned so every reviewer / CI runtime resolves the identical binary.
@@ -400,3 +401,28 @@ kind-example:
 # bring-up scenario (US-4 / US-5 reuse the same cluster footprint).
 test-kind: $(TOOL_SENTINEL)
 	$(GO) test $(GOFLAGS) -count=1 -tags=kind -timeout=40m ./tests/system/kind/...
+
+# --- End-to-end aggregation surface (030-e2e-aggregation-overlay) -----------
+# e2e-* targets bring up the full platform (dashboard + four services +
+# Postgres) with a provider switch (file default, openbao opt-in). Contract:
+# specs/030-e2e-aggregation-overlay/contracts/make-e2e-target-contract.md.
+# NOT wired into `make all` — opt-in like `test-kind`.
+E2E_PORT_DASHBOARD   ?= 8090
+CERT_MANAGER_VERSION ?= v1.13.5
+
+E2E_ENV := \
+    KIND_CLUSTER_NAME=$(KIND_CLUSTER_NAME) \
+    KIND_CLUSTER_CONFIG=$(KIND_CLUSTER_CONFIG) \
+    KB_NAMESPACE=$(KB_NAMESPACE) \
+    PROVIDER=$(PROVIDER) \
+    KIND_TIMEOUT=$(KIND_TIMEOUT) \
+    KIND_PORT_BROKER=$(KIND_PORT_BROKER) \
+    KIND_PORT_ADMIN=$(KIND_PORT_ADMIN) \
+    KIND_PORT_SESSION=$(KIND_PORT_SESSION) \
+    KIND_PORT_AUDITOR=$(KIND_PORT_AUDITOR) \
+    E2E_PORT_DASHBOARD=$(E2E_PORT_DASHBOARD) \
+    CERT_MANAGER_VERSION=$(CERT_MANAGER_VERSION)
+
+# e2e-down — alias to kind-down (same cluster name). Idempotent; exit 0 when
+# the cluster is absent. Used for provider-switch hygiene and general teardown.
+e2e-down: kind-down
