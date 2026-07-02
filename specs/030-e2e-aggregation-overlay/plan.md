@@ -44,6 +44,16 @@ Deliver the first overlay that brings the **whole agentkeeper platform up togeth
 
 **Technical Standards**: Go latest / `make` build system / Kustomize pinned — honoured; new targets added to `.PHONY`, kept out of `make all`'s critical path (they need a live cluster, like `test-kind`). Runtime is Kubernetes-native by construction. Existing `make kustomize-check` golden gate stays green (broker openbao golden unchanged; new e2e overlays get their own render assertions). **No gate violations. Complexity Tracking is empty.**
 
+### Post-Design Re-Check (after Phase 1)
+
+Re-evaluated after `research.md`, `data-model.md`, `contracts/`, and `quickstart.md`. The Phase 1 design **introduces no new violations**:
+- Design stayed within **reuse-existing-bases** (file = `dev/kind` + `dashboard/base`; broker openbao overlay reused verbatim) — no re-authoring (II, FR-016).
+- The only net-new artifacts are the OpenBao **server** base + `openbao-init` Job + a dev CA/issuer — each the minimum to satisfy FR-006/FR-007, each render- and system-test-gated (I, V).
+- Contracts pin loud-failure semantics (unknown `PROVIDER` → 64; missing images/bases → non-zero; `openbao-init` must Complete before smoke), satisfying the "no silent failure" mandate (V).
+- No new Go domain code, interfaces, or persistent data model emerged in design ⇒ III/IV remain N/A and I's test shape (render gate + system-test-per-story) is unchanged.
+
+**Verdict: all gates PASS post-design. Complexity Tracking remains empty.**
+
 ## Project Structure
 
 ### Documentation (this feature)
