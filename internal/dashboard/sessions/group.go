@@ -57,6 +57,8 @@ type groupAccumulator struct {
 	earliestCreated time.Time
 	latestExpires   time.Time
 	latestActivity  time.Time
+	latestRotation  time.Time
+	seenRotation    bool
 	initialized     bool
 }
 
@@ -94,6 +96,16 @@ func (a *groupAccumulator) add(s DownstreamSession) error {
 			a.latestActivity = activity
 		}
 	}
+	if s.RotatedAt != nil && *s.RotatedAt != "" {
+		rotated, err := time.Parse(time.RFC3339, *s.RotatedAt)
+		if err != nil {
+			return fmt.Errorf("parse rotatedAt: %w", err)
+		}
+		if !a.seenRotation || rotated.After(a.latestRotation) {
+			a.latestRotation = rotated
+			a.seenRotation = true
+		}
+	}
 	a.count++
 	return nil
 }
@@ -102,12 +114,16 @@ func (a *groupAccumulator) finalize() (ClientSessionGroup, error) {
 	if !a.initialized || a.count == 0 {
 		return ClientSessionGroup{}, fmt.Errorf("empty group")
 	}
+	latestRotationAt := ""
+	if a.seenRotation {
+		latestRotationAt = a.latestRotation.UTC().Format(time.RFC3339)
+	}
 	return ClientSessionGroup{
 		ClientID:          a.clientID,
 		SessionCount:      a.count,
 		EarliestCreatedAt: a.earliestCreated.UTC().Format(time.RFC3339),
 		LatestExpiresAt:   a.latestExpires.UTC().Format(time.RFC3339),
 		LatestActivityAt:  a.latestActivity.UTC().Format(time.RFC3339),
-		LatestRotationAt:  a.latestActivity.UTC().Format(time.RFC3339),
+		LatestRotationAt:  latestRotationAt,
 	}, nil
 }

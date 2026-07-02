@@ -15,6 +15,7 @@ type DownstreamSession struct {
 	CreatedAt      string  `json:"createdAt"`
 	ExpiresAt      string  `json:"expiresAt"`
 	LastActivityAt string  `json:"lastActivityAt"`
+	RotatedAt      *string `json:"rotatedAt"`
 	RevokedAt      *string `json:"revokedAt"`
 	APIKeyPrefix   *string `json:"apiKeyPrefix"`
 }
