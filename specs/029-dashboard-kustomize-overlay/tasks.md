@@ -12,8 +12,16 @@ least one system test that exercises the story end-to-end") and per `plan.md`'s 
 section: `kustomize build` structural assertions (no cluster, `//go:build system`, land in
 the default `make test-system` gate) for the build-time properties, plus
 `//go:build kind` system tests (opt-in `make test-kind` gate) for the runtime properties
-that need a live cluster. Each user story below owns its **own** test file(s) — no story
-appends to another story's test file — so stories stay independently addable/removable.
+that need a live cluster. This is a documented Testcontainers-substitution, not a gap:
+`specs/010-kind-up-dev/tasks.md` (Constitution Principle I row) established the same
+pattern in this repo for US-1/US-3/US-4/US-5 — a stored host-Kind Go test substitutes for
+Testcontainers when the property under test is Kubernetes-native and cannot be modeled by
+a single-container Docker fixture. US1–US4 here qualify for the identical substitution:
+NetworkPolicy allow/deny enforcement (US3), Ingress/Service routing (US1/US2), and
+Deployment rollout-readiness (US1) are scheduler/CNI-level properties that only a real
+(or Kind) cluster can exercise. Each user story below owns its **own** test file(s) — no
+story appends to another story's test file — so stories stay independently
+addable/removable.
 
 **Organization**: Tasks are grouped by user story (P1 → P1 → P2 → P2 → P3, per spec.md
 priorities) so each phase is an independently testable increment. This is a
@@ -71,6 +79,12 @@ Multi-service Go monorepo; paths are repository-root-relative:
 
 ## Phase 2: Foundational (Blocking Prerequisites)
 
+**Note on scope**: Unlike the template's usual "Foundational blocks all user stories"
+semantics, this phase's single task (T002) gates **only** T012 (Phase 3's
+`dashboard-api/base` directory removal) — it does not block the rest of Phase 3 or any of
+Phases 4–7. This is a deliberate, documented deviation (see Dependencies & Execution Order
+below for the full breakdown), not an oversight.
+
 **Purpose**: Gate the safety of the FR-014 reconciliation before any move/removal task in
 Phase 3 executes.
 
@@ -115,7 +129,10 @@ services present, `dashboard-web` and `dashboard-api` Deployments both report
     `Deployment`×2 (`dashboard-web`, `dashboard-api`), `Service`×2 (`dashboard-web`,
     `dashboard-api`), `ConfigMap` (`dashboard-api-config`), `NetworkPolicy`
     (`dashboard-api`), `Ingress` (`dashboard`) — no missing, no extra (FR-001/FR-002;
-    SC-001).
+    SC-001); additionally assert **no** rendered resource is named `client-admin`,
+    `session-manager`, `client-auditor`, `secret-broker`, or `postgres` (or carries a
+    `postgres`-prefixed name), proving the base does not bundle the backend
+    services/secret provider/Postgres it is explicitly scoped to exclude (FR-013).
   - `TestDashboardUS1_DeploymentsAreSingleReplicaAndNamespaced` — both Deployments have
     `spec.replicas == 1` and `metadata.namespace == "agentkeeper"` (FR-003; assumption
     "Namespace convention").
@@ -123,6 +140,15 @@ services present, `dashboard-web` and `dashboard-api` Deployments both report
     carries `app: dashboard-web`; `dashboard-api`'s pod template carries `app:
     dashboard-api`, `role: dashboard-bff`, `agentkeeper.io/role: internal-service`
     (FR-008; data-model.md label contract).
+  - `TestDashboardUS1_ContainerSecurityContexts` — mirroring
+    `TestUS8_DeploymentSecuritySettings` in `tests/system/us8_broker_deploy_test.go`:
+    `dashboard-web`'s container `securityContext` has `runAsNonRoot: true`,
+    `allowPrivilegeEscalation: false`, `capabilities.drop` containing `ALL`, and
+    `readOnlyRootFilesystem: false`; `dashboard-api`'s container `securityContext` has
+    `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem:
+    true`, `capabilities.drop` containing `ALL`, and its pod-level `securityContext` has
+    `runAsUser`/`runAsGroup`/`fsGroup` all `65534` (data-model.md "D6" security-context
+    values).
   - `TestDashboardUS1_KustomizationListsEveryOnDiskFile` — `os.ReadDir` the base
     directory, exclude `kustomization.yaml`, parse the `resources:` array out of
     `kustomization.yaml`, and assert the two file-name sets are exactly equal (FR-002 /
@@ -184,7 +210,7 @@ services present, `dashboard-web` and `dashboard-api` Deployments both report
   T009/T010). **Depends on**: T002 (safety check confirmed) AND T006 + T008 + T009 + T010
   (all four files moved) completing first (FR-014; research.md D1).
 - [ ] T013 [US1] Run `kubectl kustomize deploy/kustomize/dashboard/base` (or
-  `.cache/tools/bin/kustomize build ...`) locally; confirm T003's four test functions now
+  `.cache/tools/bin/kustomize build ...`) locally; confirm T003's five test functions now
   PASS (red → green per Constitution Principle I). Fix any mismatch between T004–T011's
   manifests and T003's assertions before proceeding — do not edit the test to fit a wrong
   manifest.
@@ -397,7 +423,12 @@ references remain, and run the full validation gate matrix across all five stori
 - [ ] T031 [P] Walk `quickstart.md` Scenarios A–F end-to-end and record pass/fail against
   its "Pass/fail summary" table; note any scenario that cannot be fully exercised in the
   available environment (e.g., no policy-enforcing CNI available) as a follow-up rather
-  than silently skipping it.
+  than silently skipping it. Also record, as an accepted environment limitation (inherited
+  from research.md D7/D9 and quickstart.md, not a task-authoring gap), that the
+  `Ingress/dashboard` resource's live routing is never exercised end-to-end by this
+  feature's tests: T016 reaches `dashboard-web` by port-forwarding its Service directly,
+  because the kind cluster used for `//go:build kind` tests has no default ingress
+  controller installed.
 
 ---
 
