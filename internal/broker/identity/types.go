@@ -29,9 +29,10 @@ type SessionResult struct {
 // SessionClient is the interface for the session-manager HTTP client methods
 // required by the identity source: key resolution and session creation.
 // A zero ttl in CreateSession means "use server default".
+// An empty rotatesFromSessionID means this is an initial create, not a rotation successor.
 type SessionClient interface {
 	ResolveKey(ctx context.Context, rawKey string) (*ResolvedKeyResult, error)
-	CreateSession(ctx context.Context, clientID, secret string, ttl time.Duration) (*SessionResult, error)
+	CreateSession(ctx context.Context, clientID, secret string, ttl time.Duration, rotatesFromSessionID string) (*SessionResult, error)
 }
 
 // Config holds configuration for the caller identity source.

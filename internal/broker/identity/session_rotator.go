@@ -157,7 +157,11 @@ func (r *sessionRotator) rotate(ctx context.Context) {
 	)
 	defer span.End()
 
-	newSess, err := r.client.CreateSession(ctx, r.clientID, r.credentialSecret, r.cfg.SessionTTL)
+	r.mu.RLock()
+	oldID := r.session.SessionID
+	r.mu.RUnlock()
+
+	newSess, err := r.client.CreateSession(ctx, r.clientID, r.credentialSecret, r.cfg.SessionTTL, oldID)
 
 	if r.rotationTotal != nil {
 		result := "success"
@@ -189,7 +193,6 @@ func (r *sessionRotator) rotate(ctx context.Context) {
 		return
 	}
 
-	oldID := r.session.SessionID
 	r.session = newSess
 
 	if r.degraded {
