@@ -71,9 +71,12 @@ touches session-manager (`internal/session/**`), dashboard-api BFF
 (`internal/dashboard/sessions/**`), and — for the live rotation path — the
 secret-broker session client/rotator (`internal/broker/**`).
 
-**Performance Goals**: Negligible. One nullable column adds no measurable cost to
-existing keyset-paginated scans; aggregation is the same O(n) min/max pass the
-BFF already performs (one extra max over `rotatedAt`). No new SLO.
+**Performance Goals**: Negligible — no p99 latency regression on `GET
+/v1/sessions` (or the BFF's `GET /api/sessions`) versus the existing load-test
+baseline. One nullable column adds no measurable cost to existing
+keyset-paginated scans; aggregation is the same O(n) min/max pass the BFF
+already performs (one extra max over `rotatedAt`). No new SLO beyond that
+existing baseline.
 
 **Constraints**: Strictly **additive** — all existing session fields and both
 response shapes (session-manager list/get and BFF grouped) are unchanged apart

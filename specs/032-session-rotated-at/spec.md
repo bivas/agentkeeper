@@ -166,9 +166,8 @@ response shape remains unchanged.
   rotation timestamp (`rotatedAt`) that reflects when that session was last
   rotated as part of the ephemeral session rotation flow (the atomic swap of an
   old session for a new one).
-- **FR-002**: The rotation timestamp MUST be updated whenever a rotation
-  affecting that session completes, so it always reflects the most recent
-  rotation.
+- **FR-002**: The rotation timestamp MUST reflect the most recent rotation
+  event, established at the time the rotation's successor session is created.
 - **FR-003**: The session list read (`GET /v1/sessions`) MUST include the
   per-session `rotatedAt` timestamp for each session it returns.
 - **FR-004**: Single-session retrieval (`GET /v1/sessions/{sessionId}`) MUST
