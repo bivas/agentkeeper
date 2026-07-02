@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -48,6 +49,10 @@ func TestUS1_RevokeByID_UnknownID(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, resp.StatusCode)
 	body := decodeSessionBody[sessionErrorResp](t, resp)
 	assert.Equal(t, "not_found", body.Error)
+
+	time.Sleep(200 * time.Millisecond)
+	events := env.sessionAuditEvents(t)
+	assert.Nil(t, findSessionAuditEvent(events, "session.revoke"), "unknown-id revoke must not emit session.revoke audit event")
 }
 
 func TestUS1_RevokeByID_Idempotent(t *testing.T) {
@@ -59,14 +64,50 @@ func TestUS1_RevokeByID_Idempotent(t *testing.T) {
 
 	created := env.createSession(t, clientID, secret)
 
-	first := env.deleteHTTP(t, fmt.Sprintf("/v1/sessions/%s", created.SessionID))
+	const requestID = "revoke-idem-corr-001"
+	path := fmt.Sprintf("/v1/sessions/%s", created.SessionID)
+	headers := map[string]string{"X-Request-Id": requestID}
+
+	first := env.deleteHTTPWithHeaders(t, path, headers)
 	require.Equal(t, http.StatusOK, first.StatusCode)
 	firstBody := decodeSessionBody[sessionRevokeByIDResp](t, first)
 	assert.Equal(t, "revoked", firstBody.Status)
 
-	second := env.deleteHTTP(t, fmt.Sprintf("/v1/sessions/%s", created.SessionID))
+	second := env.deleteHTTPWithHeaders(t, path, headers)
 	require.Equal(t, http.StatusOK, second.StatusCode)
 	secondBody := decodeSessionBody[sessionRevokeByIDResp](t, second)
 	assert.Equal(t, created.SessionID, secondBody.SessionID)
 	assert.Equal(t, "revoked", secondBody.Status)
+
+	time.Sleep(200 * time.Millisecond)
+	events := env.sessionAuditEvents(t)
+	revokeEvts := findAllSessionAuditEvents(events, "session.revoke")
+	require.Len(t, revokeEvts, 2, "idempotent revoke emits audit event on each call")
+	for _, evt := range revokeEvts {
+		assert.Equal(t, requestID, evt.CorrelationID)
+	}
+}
+
+func TestUS1_RevokeByID_StampsPropagatedCorrelationID(t *testing.T) {
+	env := setupSessionTestEnv(t)
+	clientID := uuid.New().String()
+
+	env.setMockAdminActiveClient([]string{"reader"})
+	secret := env.provisionCredential(t, clientID)
+
+	created := env.createSession(t, clientID, secret)
+
+	const requestID = "revoke-corr-prop-001"
+	resp := env.deleteHTTPWithHeaders(t, fmt.Sprintf("/v1/sessions/%s", created.SessionID), map[string]string{
+		"X-Request-Id": requestID,
+	})
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	resp.Body.Close()
+
+	time.Sleep(200 * time.Millisecond)
+
+	events := env.sessionAuditEvents(t)
+	evt := findSessionAuditEvent(events, "session.revoke")
+	require.NotNil(t, evt, "expected session.revoke audit event")
+	assert.Equal(t, requestID, evt.CorrelationID, "FR-001/FR-002: Event B must adopt propagated correlation id")
 }

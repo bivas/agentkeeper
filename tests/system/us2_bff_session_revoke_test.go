@@ -310,9 +310,16 @@ func TestUS2_BFFSessionRevoke(t *testing.T) {
 
 	assert.Equal(t, audit.ActorTypeOperator, eventB.Actor.Type)
 	assert.Equal(t, operatorName, eventB.Actor.ID, "SC-004: operator identity threaded downstream")
-	if eventB.CorrelationID != "" {
-		assert.Equal(t, requestID, eventB.CorrelationID, "shared correlation surface when downstream stamps it")
-	}
+	assert.Equal(t, requestID, eventB.CorrelationID, "SC-001: Event B must adopt the propagated correlation id")
+	assert.Equal(t, eventA.CorrelationID, eventB.CorrelationID, "SC-003: Event A and Event B must share one join key")
+
+	assert.Equal(t, "session.revoke", eventB.Action)
+	assert.Equal(t, operatorName, eventB.Actor.Name)
+	assert.Equal(t, audit.TargetTypeSession, eventB.Target.Type)
+	assert.Equal(t, sessionID.String(), eventB.Target.ID)
+	assert.Equal(t, audit.ResultStatusSuccess, eventB.Result.Status)
+	assert.Equal(t, "session-manager", eventB.Source.Service)
+	assert.Equal(t, map[string]string{"client_id": clientID.String()}, eventB.Metadata)
 }
 
 func TestUS2_BFFSessionRevoke_DownstreamFailure(t *testing.T) {

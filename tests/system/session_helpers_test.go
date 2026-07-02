@@ -508,6 +508,18 @@ func (e *sessionTestEnv) deleteHTTP(t *testing.T, path string) *http.Response {
 	return resp
 }
 
+func (e *sessionTestEnv) deleteHTTPWithHeaders(t *testing.T, path string, headers map[string]string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodDelete, e.baseURL+path, nil)
+	require.NoError(t, err)
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	return resp
+}
+
 type sessionRevokeResp struct {
 	ClientID     string `json:"clientId"`
 	RevokedCount int    `json:"revokedCount"`
