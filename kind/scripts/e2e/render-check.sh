@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # kind/scripts/e2e/render-check.sh — offline render gate for e2e overlays
-# (overlay-render-contract.md RC-1..RC-4 for file; RC-5..RC-8 for openbao).
+# (overlay-render-contract.md RC-1..RC-4 for file; RC-5..RC-8 for openbao;
+# RC-9 resource-list drift for e2e/{file,openbao} and openbao/base).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -17,6 +18,83 @@ if [[ ! -d "${OVERLAY}" ]]; then
     echo "render-check: missing overlay at ${OVERLAY}" >&2
     exit 1
 fi
+
+# RC-9: every on-disk resource file is listed in kustomization.yaml and vice versa.
+check_resource_list_drift() {
+    local dir="$1"
+    local label="$2"
+    local drift
+    drift="$(python3 - "${dir}" <<'PY'
+import os
+import re
+import sys
+
+overlay_dir = sys.argv[1]
+kust_path = os.path.join(overlay_dir, "kustomization.yaml")
+if not os.path.isfile(kust_path):
+    print(f"missing kustomization.yaml in {overlay_dir}", file=sys.stderr)
+    sys.exit(1)
+
+with open(kust_path, encoding="utf-8") as fh:
+    content = fh.read()
+
+def is_local_ref(path: str) -> bool:
+    return not (path.startswith("../") or path.startswith("../../"))
+
+listed = set()
+for raw in content.splitlines():
+    line = raw.split("#", 1)[0].rstrip()
+    if not line.strip():
+        continue
+    stripped = line.strip()
+
+    m = re.match(r"^- path:\s*(.+)$", stripped)
+    if m:
+        listed.add(m.group(1).strip().strip("'\""))
+        continue
+
+    m = re.match(r"^- config\.yaml=(.+)$", stripped)
+    if m:
+        listed.add(m.group(1).strip().strip("'\""))
+        continue
+
+    m = re.match(r"^- ([^:]+)$", stripped)
+    if m:
+        ref = m.group(1).strip().strip("'\"")
+        if is_local_ref(ref) and ref.endswith((".yaml", ".yml")):
+            listed.add(ref)
+
+on_disk = set()
+for root, _, filenames in os.walk(overlay_dir):
+    for filename in filenames:
+        if filename == "kustomization.yaml":
+            continue
+        rel = os.path.relpath(os.path.join(root, filename), overlay_dir)
+        on_disk.add(rel)
+
+missing_from_kust = sorted(on_disk - listed)
+unreferenced_on_disk = sorted(listed - on_disk)
+errors = []
+if missing_from_kust:
+    errors.append("on disk but not listed: " + ", ".join(missing_from_kust))
+if unreferenced_on_disk:
+    errors.append("listed but absent on disk: " + ", ".join(unreferenced_on_disk))
+if errors:
+    print("; ".join(errors))
+    sys.exit(1)
+PY
+)" || {
+        echo "render-check: RC-9 failed for ${label} — ${drift}" >&2
+        exit 1
+    }
+}
+
+for drift_dir in \
+    "${REPO_ROOT}/deploy/kustomize/e2e/file" \
+    "${REPO_ROOT}/deploy/kustomize/e2e/openbao" \
+    "${REPO_ROOT}/deploy/kustomize/openbao/base"; do
+    check_resource_list_drift "${drift_dir}" "${drift_dir#${REPO_ROOT}/}"
+done
 
 # RC-1 / RC-5: kustomize build exits 0
 rendered="$("${KUSTOMIZE}" build "${OVERLAY}")"
@@ -104,7 +182,7 @@ if [[ "${VARIANT}" == "file" ]]; then
     # RC-4: every Deployment/StatefulSet has replicas: 1
     check_replicas_one "RC-4"
 
-    echo "render-check: deploy/kustomize/e2e/${VARIANT} OK (RC-1..RC-4)"
+    echo "render-check: deploy/kustomize/e2e/${VARIANT} OK (RC-1..RC-9)"
     exit 0
 fi
 
@@ -171,7 +249,7 @@ if [[ "${VARIANT}" == "openbao" ]]; then
     # RC-4 applies to openbao variant too (FR-004)
     check_replicas_one "RC-4"
 
-    echo "render-check: deploy/kustomize/e2e/${VARIANT} OK (RC-5..RC-8)"
+    echo "render-check: deploy/kustomize/e2e/${VARIANT} OK (RC-5..RC-9)"
     exit 0
 fi
 
