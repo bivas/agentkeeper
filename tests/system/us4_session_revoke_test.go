@@ -140,3 +140,31 @@ func TestUS4_RevokeByClient_BlankCorrelationIDTreatedAsAbsent(t *testing.T) {
 		assert.NoError(t, err, "blank correlation value must fall back to self-generated UUID")
 	}
 }
+
+func TestUS4_RevokeByClient_StampsPropagatedCorrelationID(t *testing.T) {
+	env := setupSessionTestEnv(t)
+	clientID := uuid.New().String()
+
+	env.setMockAdminActiveClient([]string{"reader"})
+	secret := env.provisionCredential(t, clientID)
+
+	env.createSession(t, clientID, secret)
+	env.createSession(t, clientID, secret)
+
+	const requestID = "revoke-by-client-corr-prop-001"
+	resp := env.deleteHTTPWithHeaders(t, fmt.Sprintf("/v1/sessions/by-client/%s", clientID), map[string]string{
+		"X-Request-Id": requestID,
+	})
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	body := decodeSessionBody[sessionRevokeResp](t, resp)
+	resp.Body.Close()
+
+	time.Sleep(200 * time.Millisecond)
+
+	events := env.sessionAuditEvents(t)
+	revokeEvts := findAllSessionAuditEvents(events, "session.revoke")
+	require.Len(t, revokeEvts, body.RevokedCount, "one audit event per revoked session")
+	for _, evt := range revokeEvts {
+		assert.Equal(t, requestID, evt.CorrelationID, "FR-007: every session.revoke Event B must adopt propagated correlation id")
+	}
+}
