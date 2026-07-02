@@ -816,9 +816,9 @@ func TestClientRepository_List_CustomSortIgnoresCursor(t *testing.T) {
 
 	page, err := repo.List(ctx, domain.ListClientsQuery{
 		PageSize: 10,
-		Cursor:    &stale,
-		SortBy:    "display_name",
-		SortDir:   "asc",
+		Cursor:   &stale,
+		SortBy:   "display_name",
+		SortDir:  "asc",
 	})
 	require.NoError(t, err)
 	require.Len(t, page.Clients, 3)

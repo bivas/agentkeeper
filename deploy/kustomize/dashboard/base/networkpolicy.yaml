@@ -7,7 +7,16 @@ spec:
     matchLabels:
       app: dashboard-api
   policyTypes:
+    - Ingress
     - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: dashboard-web
+      ports:
+        - protocol: TCP
+          port: 8084
   egress:
     - to:
         - podSelector:
@@ -16,6 +25,13 @@ spec:
       ports:
         - protocol: TCP
           port: 8081
+    - to:
+        - podSelector:
+            matchLabels:
+              app: session-manager
+      ports:
+        - protocol: TCP
+          port: 8082
     - to:
         - podSelector:
             matchLabels:

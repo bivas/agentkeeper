@@ -29,7 +29,7 @@ data:
         base_url: http://client-admin:8081
         timeout: 5s
       session_manager:
-        base_url: http://session-manager:8083
+        base_url: http://session-manager:8082
         timeout: 5s
 
     bff:

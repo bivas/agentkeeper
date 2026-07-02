@@ -28,6 +28,7 @@ spec:
           command: ["dashboard-api"]
           args: ["--config", "/etc/agentkeeper/config.yaml"]
           securityContext:
+            runAsNonRoot: true
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
@@ -60,7 +61,11 @@ spec:
             - name: config
               mountPath: /etc/agentkeeper
               readOnly: true
+            - name: audit
+              mountPath: /var/lib/agentkeeper/audit
       volumes:
         - name: config
           configMap:
             name: dashboard-api-config
+        - name: audit
+          emptyDir: {}

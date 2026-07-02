@@ -3,7 +3,10 @@ kind: Kustomization
 namespace: agentkeeper
 
 resources:
-  - deployment.yaml
-  - service.yaml
+  - deployment-web.yaml
+  - deployment-api.yaml
+  - service-web.yaml
+  - service-api.yaml
   - configmap.yaml
   - networkpolicy.yaml
+  - ingress.yaml
