@@ -290,7 +290,7 @@ egress elsewhere fails; ingress from nginx succeeds, ingress from anywhere else 
 
 ### Tests for User Story 3 ⚠️
 
-- [ ] T018 [P] [US3] Add failing structural test
+- [X] T018 [P] [US3] Add failing structural test
   `tests/system/us3_dashboard_networkpolicy_test.go` (`//go:build system`) —
   `TestDashboardUS3_NetworkPolicyShape`, mirroring `TestUS8_NetworkPolicyRestrictions` in
   `tests/system/us8_broker_deploy_test.go`: `podSelector == {app: dashboard-api}`;
@@ -299,7 +299,7 @@ egress elsewhere fails; ingress from nginx succeeds, ingress from anywhere else 
   DNS rule targets `namespaceSelector: kube-system` + `podSelector: k8s-app=kube-dns`;
   exactly 1 ingress rule with `from: [{podSelector: {app: dashboard-web}}]` and port 8084
   (FR-006/FR-007/FR-008).
-- [ ] T019 [P] [US3] Add failing kind-tagged test
+- [X] T019 [P] [US3] Add failing kind-tagged test
   `tests/system/kind/us3_dashboard_networkpolicy_test.go` (`//go:build kind`, requires a
   policy-enforcing CNI; builds on the US1 kind fixture) implementing quickstart.md
   Scenario E's full allow+deny matrix as 4 sub-tests: (a) egress allow — `dashboard-api`
@@ -310,7 +310,7 @@ egress elsewhere fails; ingress from nginx succeeds, ingress from anywhere else 
 
 ### Implementation for User Story 3
 
-- [ ] T020 [US3] Run T018/T019 against the NetworkPolicy shipped in Phase 3 (T010). If
+- [X] T020 [US3] Run T018/T019 against the NetworkPolicy shipped in Phase 3 (T010). If
   either test fails (e.g., a selector/label mismatch), fix
   `deploy/kustomize/dashboard/base/networkpolicy.yaml` and/or the pod labels in
   `deploy/kustomize/dashboard/base/deployment-web.yaml` /
