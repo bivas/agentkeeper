@@ -105,8 +105,8 @@
 
 **Purpose**: Final validation across all stories.
 
-- [ ] T012 [P] Run through `quickstart.md` Scenarios 1–3 (joined trail, no-regression, consistency) end-to-end and confirm each "Then" holds
-- [ ] T013 (depends on T005, T009, T011, T012) Run the full delivery gate: `make fmt && make lint && make test && make test-system && make vulncheck` (constitution §Delivery Workflow & Quality Gates)
+- [X] T012 [P] Run through `quickstart.md` Scenarios 1–3 (joined trail, no-regression, consistency) end-to-end and confirm each "Then" holds
+- [X] T013 (depends on T005, T009, T011, T012) Run the full delivery gate: `make fmt && make lint && make test && make test-system && make vulncheck` (constitution §Delivery Workflow & Quality Gates)
 
 ---
 
