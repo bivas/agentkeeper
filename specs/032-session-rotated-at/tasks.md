@@ -155,10 +155,10 @@ Multi-service Go monorepo, single module at repo root (plan.md "Project Structur
 
 **Purpose**: Formatting, linting, full quickstart validation, and the constitution's mandatory gates.
 
-- [ ] T029 [P] Run `make fmt` and `make lint` across all touched packages (`internal/session/**`, `internal/dashboard/sessions/**`, `internal/broker/**`, `tests/system/**`).
-- [ ] T030 Manually run quickstart.md Scenarios 1, 2, and 3 end-to-end against a running stack (session-manager + PostgreSQL + dashboard-api + client-admin + client-auditor) and confirm every "Pass" criterion.
-- [ ] T031 [P] Confirm whether `README.md`'s "Ephemeral Session Rotation" section (mermaid sequence diagram) depicts the rotation swap without mentioning the new `rotatesFromSessionId` stamping mechanism; if it does, update it to reflect the new stamping mechanism; document the outcome (updated, or confirmed no change needed) either way.
-- [ ] T032 Run the full constitution gate suite from the repo root: `make fmt`, `make lint`, `make test-unit`, `make test-system`, `make vulncheck`, `make build` (constitution §Delivery Workflow & Quality Gates; quickstart.md "Automated gates").
+- [X] T029 [P] Run `make fmt` and `make lint` across all touched packages (`internal/session/**`, `internal/dashboard/sessions/**`, `internal/broker/**`, `tests/system/**`).
+- [X] T030 Manually run quickstart.md Scenarios 1, 2, and 3 end-to-end against a running stack (session-manager + PostgreSQL + dashboard-api + client-admin + client-auditor) and confirm every "Pass" criterion.
+- [X] T031 [P] Confirm whether `README.md`'s "Ephemeral Session Rotation" section (mermaid sequence diagram) depicts the rotation swap without mentioning the new `rotatesFromSessionId` stamping mechanism; if it does, update it to reflect the new stamping mechanism; document the outcome (updated, or confirmed no change needed) either way.
+- [X] T032 Run the full constitution gate suite from the repo root: `make fmt`, `make lint`, `make test-unit`, `make test-system`, `make vulncheck`, `make build` (constitution §Delivery Workflow & Quality Gates; quickstart.md "Automated gates").
 
 ---
 
