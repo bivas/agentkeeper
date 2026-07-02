@@ -43,8 +43,15 @@
 > Write/tighten these first; the tightened assertion in T002 is the concrete fails-first anchor (research.md R3) — it must be capable of catching a regression of the join guarantee.
 
 - [ ] T002 [P] [US1] Tighten `tests/system/us2_bff_session_revoke_test.go`: in `TestUS2_BFFSessionRevoke_HappyPath`, replace the tolerant `if eventB.CorrelationID != "" { assert.Equal(t, requestID, eventB.CorrelationID, ...) }` (current lines ~313-315) with an **unconditional** `assert.Equal(t, requestID, eventB.CorrelationID, "SC-001: Event B must adopt the propagated correlation id")` plus `assert.Equal(t, eventA.CorrelationID, eventB.CorrelationID, "SC-003: Event A and Event B must share one join key")`
+
+  > **Note (A1 — clarifying, non-blocking)**: SC-003 ("an operator can retrieve both paired records … using one shared correlation id") is satisfied here by the field-equality assertion above (T002) plus the full-field guard in T014 — a live search/query capability over the audit trail is explicitly out of this feature's scope (spec.md §Assumptions "Scope boundary"). No task in this file exercises an actual search/query mechanism, by design.
+
 - [ ] T003 [P] [US1] Add a header-capable DELETE helper (e.g. `deleteHTTPWithHeaders(t *testing.T, path string, headers map[string]string) *http.Response`) to `tests/system/session_helpers_test.go`, alongside the existing `deleteHTTP` (line ~502), so single-session revoke tests can set `X-Request-Id`
 - [ ] T004 [US1] (depends on T003) Extend `tests/system/us1_session_revoke_by_id_test.go`: add `TestUS1_RevokeByID_StampsPropagatedCorrelationID` — `DELETE /v1/sessions/{id}` carrying `X-Request-Id: <id>` via the T003 helper returns 200 and the resulting `session.revoke` Event B (via `env.sessionAuditEvents`/`findSessionAuditEvent`) has `CorrelationID == <id>` (FR-001/FR-002)
+- [ ] T014 [US1] (depends on T002 — same test, sequential edit) Extend `tests/system/us2_bff_session_revoke_test.go`'s `TestUS2_BFFSessionRevoke_HappyPath` (tightened by T002): capture Event B's non-correlation fields (`Action`, `Actor.ID`, `Actor.Type`, `Actor.Name`, `Target.ID`, `Target.Type`, `Result.Status`, `Source.Service`, `Metadata`) and assert each equals its expected pre-feature value with `assert.Equal`, proving the correlation-sourcing change alters only `CorrelationID` and leaves every other field byte-for-byte unchanged (FR-005; closes analysis gap G1)
+- [ ] T015 [P] [US1] Add `TestSessionService_Revoke_AuditWriteFailure_StillSucceeds` to `internal/session/service/session_service_test.go`: wire a real `NewAuditEmitter` (see `audit_emitter.go`) around a `mockAuditor` (per `audit_emitter_test.go`) whose `writeFn` always returns an error, inject that emitter into `NewSessionService`, call `svc.Revoke(ctx, sessionID)` on an active session, and assert it returns `(session, nil)` with `session.Status == domain.SessionStatusRevoked` — proves FR-006/SC-004 (audit-write failure never fails the revoke) on the actual revoke path, beyond the existing generic non-revoke-path coverage in `TestAuditEmitter_FailureWithBestEffort`. A targeted unit test is used instead of a filesystem-permission fault injection in a system test because root-in-container CI environments can bypass directory-permission checks, which would make that approach non-deterministic (closes analysis gap G2)
+- [ ] T016 [US1] (depends on T003, T004 — same file, sequential edit) Extend `tests/system/us1_session_revoke_by_id_test.go`'s `TestUS1_RevokeByID_Idempotent`: issue both the first and second `DELETE /v1/sessions/{id}` calls via the T003 `deleteHTTPWithHeaders` helper carrying the same `X-Request-Id: <id>`, then read `env.sessionAuditEvents(t)` / `findAllSessionAuditEvents(events, "session.revoke")` and assert **both** the first-revoke event and the idempotent (second) event have `CorrelationID == <id>` — closes research.md R5 / spec.md Edge Cases' idempotent-revoke correlation guarantee (closes analysis gap G5)
+- [ ] T017 [US1] (depends on T004, T016 — same file, sequential edit) Extend `tests/system/us1_session_revoke_by_id_test.go`'s `TestUS1_RevokeByID_UnknownID`: after asserting the 404 response, call `env.sessionAuditEvents(t)` and assert `findSessionAuditEvent(events, "session.revoke")` returns `nil` — confirms no `session.revoke` audit event is emitted for an unknown-id revoke attempt (spec.md Edge Cases "Unknown session id"; research.md R5). Optional (LOW; closes analysis gap G6)
 
 ### Implementation for User Story 1
 
@@ -65,6 +72,8 @@
 - [ ] T006 [P] [US2] Extend `tests/system/us1_session_revoke_by_id_test.go`: add `TestUS1_RevokeByID_NoCorrelationID` — `DELETE /v1/sessions/{id}` with **no** `X-Request-Id` (plain `env.deleteHTTP`) returns 200 and Event B's `CorrelationID` is non-empty and NOT derived from any caller-supplied value
 - [ ] T007 [P] [US2] (depends on T003) Extend `tests/system/us4_session_revoke_test.go`: add a blank/whitespace-only `X-Request-Id` case (e.g. `TestUS4_RevokeByClient_BlankCorrelationIDTreatedAsAbsent`, using the T003 header helper) asserting the value is treated as absent and Event B(s) carry a self-generated fallback id, not the blank string
 - [ ] T008 [P] [US2] Extend `pkg/httpmw/correlation_test.go`: add `TestCorrelationID_BlankValueFallsBack` asserting a whitespace-only `X-Correlation-Id` (and separately `X-Request-Id`) header resolves to a freshly generated UUID, not the blank value (explicit edge-case coverage per research.md R4/R5, spec.md Edge Cases)
+- [ ] T018 [US2] (depends on T003; same-file sequencing with T004/T016/T017 in `tests/system/us1_session_revoke_by_id_test.go` — see note below) Extend `tests/system/us1_session_revoke_by_id_test.go`: add `TestUS1_RevokeByID_OversizedRequestIDFallsBack` — `DELETE /v1/sessions/{id}` carrying an `X-Request-Id` header longer than the 128-byte `SanitizeOperatorValue` bound (e.g. 200 bytes) via the T003 helper returns 200 and Event B's `CorrelationID` is a freshly generated value distinct from the oversized header — a revoke-path-specific companion to the generic `TestCorrelationID_RegeneratesWhenInvalid` coverage in `pkg/httpmw/correlation_test.go` (spec.md Edge Cases "Malformed or oversized correlation value"). Optional (LOW; closes analysis gap G3)
+- [ ] T019 [US2] (depends on T003, T018 — same file, sequential edit) Extend `tests/system/us1_session_revoke_by_id_test.go`: add `TestUS1_RevokeByID_DuplicateRequestIDUsesFirstValue` — issue `DELETE /v1/sessions/{id}` with **two** `X-Request-Id` header values set on the same request (construct the request directly with `req.Header.Add("X-Request-Id", ...)` called twice, since the T003 helper's `map[string]string` only carries one value per key) and assert the response is 200 and Event B's `CorrelationID` equals the **first** header value, per Go's `http.Header.Get` deterministic first-value behavior (spec.md Edge Cases "Duplicate/multiple correlation values"). Optional (LOW; closes analysis gap G4)
 
 ### Implementation for User Story 2
 
@@ -108,13 +117,19 @@
 - **Setup (Phase 1)**: No dependencies — run first.
 - **Foundational (Phase 2)**: None (no tasks) — user stories start right after Setup.
 - **User Story 1 (Phase 3)**: Depends on Phase 1 only. No dependency on US2/US3.
-- **User Story 2 (Phase 4)**: Depends on Phase 1 only. Shares the T003 helper with US1/US3 but does not depend on US1's or US3's test *content*.
+- **User Story 2 (Phase 4)**: Depends on Phase 1 only. Shares the T003 helper with US1/US3 but does not depend on US1's or US3's test *content*. **Exception**: T018 and T019 (added by speckit-analyze coverage-gap fixes G3/G4) land in the US1 file `tests/system/us1_session_revoke_by_id_test.go` and must run after T004/T016/T017 land there — see the Same-File Sequencing Note below.
 - **User Story 3 (Phase 5)**: Depends on Phase 1 and on **T003** (helper) and **T007** (same-file sequencing in `us4_session_revoke_test.go` — see note below). Not depend on US1's content.
-- **Polish (Phase 6)**: Depends on all three stories' implementation/verification tasks (T005, T009, T011).
+- **Polish (Phase 6)**: Depends on all three stories' implementation/verification tasks (T005, T009, T011). T014–T019 (speckit-analyze coverage-gap fixes) are plain test additions with no dedicated verification task of their own — `make test` / `make test-system` in T013 exercises them directly, so T013 also implicitly depends on T014–T019 being in place and green.
 
 ### Cross-Story File-Sharing Note
 
 `tests/system/us4_session_revoke_test.go` is touched by **both** T007 (US2) and T010 (US3), per plan.md's own file mapping (`# US2/US3 — no-regression (absent id) + revoke-by-client consistency`). These two tasks cannot be run fully in parallel against each other — T010 should start only after T007 is committed to avoid an edit conflict on the same file, even though US2 and US3 are otherwise independent stories.
+
+### Same-File Sequencing Note (T014–T019, added by speckit-analyze coverage-gap fixes)
+
+- `tests/system/us2_bff_session_revoke_test.go` is touched by **both** T002 and T014 (same test function, `TestUS2_BFFSessionRevoke_HappyPath`) — T014 starts only after T002 is committed.
+- `tests/system/us1_session_revoke_by_id_test.go` is touched by **T004, T016, T017, T018, and T019** in that order (each adds or extends a distinct test function in the same file) — these five tasks run sequentially against each other to avoid edit conflicts, even though T016/T017/T018/T019 have no logical dependency on each other's assertions.
+- `internal/session/service/session_service_test.go` gains **T015** as a new, independent test function; it has no ordering dependency on any other task beyond Phase 1 and may run in parallel with all of the above.
 
 ### Within Each User Story
 
@@ -126,6 +141,7 @@
 - T002 and T003 (US1) — different files, no shared dependency.
 - T006, T007, T008 (US2) — different files (`us1_session_revoke_by_id_test.go`, `us4_session_revoke_test.go`, `pkg/httpmw/correlation_test.go`); T007 still has its own dependency on T003.
 - T012 (Polish) can run alongside the last story's implementation task since it only reads/validates.
+- T015 (US1) — a fully independent unit test in `internal/session/service/session_service_test.go`; can run in parallel with every other task in this file once Phase 1 is green.
 
 ---
 
@@ -163,4 +179,5 @@ Task: "Add deleteHTTPWithHeaders helper to tests/system/session_helpers_test.go"
 
 - No production code change is expected by default (plan.md: mechanism already exists). Every "Implementation" task is a **verification-first** step; a production edit happens only when a tightened/new test fails, and must stay minimal and additive (Constitution Principle II).
 - [P] tasks touch different files; the one deliberate cross-story same-file coupling (T007 → T010 in `us4_session_revoke_test.go`) is called out explicitly above rather than marked [P].
+- T014–T019 close the coverage gaps (G1–G6) and clarification (A1) found by a `/speckit-analyze` pass over this feature's spec/plan/tasks; T015 (G2) is likewise verification-first and, like every other task in this file, expects no production change unless it exposes a real gap. G3/G4/G6 (T018, T019, T017) are optional (LOW severity) but included per this fix pass since they extend existing test files/helpers without inventing new test infrastructure.
 - Commit after each task or logical group, consistent with the rest of this branch's history.
