@@ -91,11 +91,11 @@
 
 ### Tests for User Story 3 ⚠️
 
-- [ ] T010 [US3] (depends on T003, and on T007 completing first — same file, sequential edit) Extend `tests/system/us4_session_revoke_test.go`: add `TestUS4_RevokeByClient_StampsPropagatedCorrelationID` — `DELETE /v1/sessions/by-client/{clientId}` carrying `X-Request-Id: <id>` stamps that id on every resulting `session.revoke` Event B (use `findAllSessionAuditEvents`)
+- [X] T010 [US3] (depends on T003, and on T007 completing first — same file, sequential edit) Extend `tests/system/us4_session_revoke_test.go`: add `TestUS4_RevokeByClient_StampsPropagatedCorrelationID` — `DELETE /v1/sessions/by-client/{clientId}` carrying `X-Request-Id: <id>` stamps that id on every resulting `session.revoke` Event B (use `findAllSessionAuditEvents`)
 
 ### Implementation for User Story 3
 
-- [ ] T011 [US3] (depends on T010) Run `go test -tags system ./tests/system/ -run TestUS4_RevokeByClient_StampsPropagatedCorrelationID`; confirm the shared context path already covers `RevokeByClient` (and, by the same mechanism, `Create`/`Refresh`/sweep per research.md R6) with no production change
+- [X] T011 [US3] (depends on T010) Run `go test -tags system ./tests/system/ -run TestUS4_RevokeByClient_StampsPropagatedCorrelationID`; confirm the shared context path already covers `RevokeByClient` (and, by the same mechanism, `Create`/`Refresh`/sweep per research.md R6) with no production change
 
 **Checkpoint**: All three user stories are independently verified.
 
