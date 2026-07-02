@@ -6,7 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/bivas/agentkeeper/pkg/operator"
 )
@@ -92,4 +94,44 @@ func TestCorrelationID_RegeneratesWhenInvalid(t *testing.T) {
 
 	assert.NotEqual(t, invalid, ctxID, "an over-long header value must not be trusted verbatim")
 	assert.NotEmpty(t, ctxID)
+}
+
+func TestCorrelationID_BlankValueFallsBack(t *testing.T) {
+	t.Run("X-Correlation-Id whitespace only", func(t *testing.T) {
+		const blank = "   "
+		var ctxID string
+		handler := CorrelationID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctxID = operator.CorrelationIDFromContext(r.Context())
+			w.WriteHeader(http.StatusOK)
+		}))
+
+		req := httptest.NewRequest(http.MethodPost, "/v1/clients", nil)
+		req.Header.Set(DefaultCorrelationIDHeader, blank)
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		assert.NotEqual(t, blank, ctxID, "whitespace-only X-Correlation-Id must not be trusted verbatim")
+		assert.NotEmpty(t, ctxID)
+		_, err := uuid.Parse(ctxID)
+		require.NoError(t, err, "whitespace-only X-Correlation-Id must fall back to a freshly generated UUID")
+	})
+
+	t.Run("X-Request-Id whitespace only", func(t *testing.T) {
+		const blank = "   "
+		var ctxID string
+		handler := CorrelationID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctxID = operator.CorrelationIDFromContext(r.Context())
+			w.WriteHeader(http.StatusOK)
+		}))
+
+		req := httptest.NewRequest(http.MethodPost, "/v1/sessions/abc", nil)
+		req.Header.Set("X-Request-Id", blank)
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		assert.NotEqual(t, blank, ctxID, "whitespace-only X-Request-Id must not be trusted verbatim")
+		assert.NotEmpty(t, ctxID)
+		_, err := uuid.Parse(ctxID)
+		require.NoError(t, err, "whitespace-only X-Request-Id must fall back to a freshly generated UUID")
+	})
 }

@@ -5,6 +5,7 @@ package system
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -110,4 +111,83 @@ func TestUS1_RevokeByID_StampsPropagatedCorrelationID(t *testing.T) {
 	evt := findSessionAuditEvent(events, "session.revoke")
 	require.NotNil(t, evt, "expected session.revoke audit event")
 	assert.Equal(t, requestID, evt.CorrelationID, "FR-001/FR-002: Event B must adopt propagated correlation id")
+}
+
+func TestUS1_RevokeByID_NoCorrelationID(t *testing.T) {
+	env := setupSessionTestEnv(t)
+	clientID := uuid.New().String()
+
+	env.setMockAdminActiveClient([]string{"reader"})
+	secret := env.provisionCredential(t, clientID)
+
+	created := env.createSession(t, clientID, secret)
+
+	resp := env.deleteHTTP(t, fmt.Sprintf("/v1/sessions/%s", created.SessionID))
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	resp.Body.Close()
+
+	time.Sleep(200 * time.Millisecond)
+
+	events := env.sessionAuditEvents(t)
+	evt := findSessionAuditEvent(events, "session.revoke")
+	require.NotNil(t, evt, "expected session.revoke audit event")
+	assert.NotEmpty(t, evt.CorrelationID, "SC-002/FR-004: absent correlation id must yield self-generated value")
+	_, err := uuid.Parse(evt.CorrelationID)
+	assert.NoError(t, err, "self-generated correlation id should be a valid UUID")
+}
+
+func TestUS1_RevokeByID_OversizedRequestIDFallsBack(t *testing.T) {
+	env := setupSessionTestEnv(t)
+	clientID := uuid.New().String()
+
+	env.setMockAdminActiveClient([]string{"reader"})
+	secret := env.provisionCredential(t, clientID)
+
+	created := env.createSession(t, clientID, secret)
+
+	oversized := strings.Repeat("x", 200)
+	resp := env.deleteHTTPWithHeaders(t, fmt.Sprintf("/v1/sessions/%s", created.SessionID), map[string]string{
+		"X-Request-Id": oversized,
+	})
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	resp.Body.Close()
+
+	time.Sleep(200 * time.Millisecond)
+
+	events := env.sessionAuditEvents(t)
+	evt := findSessionAuditEvent(events, "session.revoke")
+	require.NotNil(t, evt, "expected session.revoke audit event")
+	assert.NotEqual(t, oversized, evt.CorrelationID, "oversized header must not be stamped verbatim")
+	assert.NotEmpty(t, evt.CorrelationID)
+	_, err := uuid.Parse(evt.CorrelationID)
+	assert.NoError(t, err, "invalid oversized value must fall back to self-generated UUID")
+}
+
+func TestUS1_RevokeByID_DuplicateRequestIDUsesFirstValue(t *testing.T) {
+	env := setupSessionTestEnv(t)
+	clientID := uuid.New().String()
+
+	env.setMockAdminActiveClient([]string{"reader"})
+	secret := env.provisionCredential(t, clientID)
+
+	created := env.createSession(t, clientID, secret)
+
+	const firstID = "dup-req-first-corr-001"
+	const secondID = "dup-req-second-corr-002"
+	path := fmt.Sprintf("/v1/sessions/%s", created.SessionID)
+	req, err := http.NewRequest(http.MethodDelete, env.baseURL+path, nil)
+	require.NoError(t, err)
+	req.Header.Add("X-Request-Id", firstID)
+	req.Header.Add("X-Request-Id", secondID)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	resp.Body.Close()
+
+	time.Sleep(200 * time.Millisecond)
+
+	events := env.sessionAuditEvents(t)
+	evt := findSessionAuditEvent(events, "session.revoke")
+	require.NotNil(t, evt, "expected session.revoke audit event")
+	assert.Equal(t, firstID, evt.CorrelationID, "duplicate headers: first X-Request-Id value wins per http.Header.Get semantics")
 }

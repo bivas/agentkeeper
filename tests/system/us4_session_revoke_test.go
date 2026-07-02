@@ -110,3 +110,33 @@ func TestUS4_RevokeByClient_CacheEvicted(t *testing.T) {
 	assert.False(t, vr2After.Valid, "cached token should be invalid after revocation")
 	assert.Equal(t, "session revoked", vr2After.Reason)
 }
+
+func TestUS4_RevokeByClient_BlankCorrelationIDTreatedAsAbsent(t *testing.T) {
+	env := setupSessionTestEnv(t)
+	clientID := uuid.New().String()
+
+	env.setMockAdminActiveClient([]string{"reader"})
+	secret := env.provisionCredential(t, clientID)
+
+	env.createSession(t, clientID, secret)
+	env.createSession(t, clientID, secret)
+
+	const blankHeader = "   "
+	resp := env.deleteHTTPWithHeaders(t, fmt.Sprintf("/v1/sessions/by-client/%s", clientID), map[string]string{
+		"X-Request-Id": blankHeader,
+	})
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	body := decodeSessionBody[sessionRevokeResp](t, resp)
+
+	time.Sleep(200 * time.Millisecond)
+
+	events := env.sessionAuditEvents(t)
+	revokeEvts := findAllSessionAuditEvents(events, "session.revoke")
+	require.Len(t, revokeEvts, body.RevokedCount, "one audit event per revoked session")
+	for _, evt := range revokeEvts {
+		assert.NotEmpty(t, evt.CorrelationID, "SC-002/FR-004: blank correlation value must fall back to self-generated id")
+		assert.NotEqual(t, blankHeader, evt.CorrelationID, "blank header must not be stamped verbatim")
+		_, err := uuid.Parse(evt.CorrelationID)
+		assert.NoError(t, err, "blank correlation value must fall back to self-generated UUID")
+	}
+}
