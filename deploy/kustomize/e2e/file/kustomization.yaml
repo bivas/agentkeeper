@@ -10,6 +10,14 @@ resources:
   - ../../dev/kind
   - ../../dashboard/base
 
+patches:
+  - path: networkpolicy-patch.yaml
+    target:
+      group: networking.k8s.io
+      version: v1
+      kind: NetworkPolicy
+      name: dashboard-api
+
 # dashboard-api dev-operator identity + WRITE-path auditor HTTP sink merge
 # (T017). The base dashboard-api config ships with operator.dev.enabled=false
 # and auditor.base_url="" (file-only sink). This merge enables the dev-operator

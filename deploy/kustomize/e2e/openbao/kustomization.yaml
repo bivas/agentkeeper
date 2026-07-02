@@ -24,6 +24,14 @@ resources:
   - clusterissuer.yaml
   - openbao-server-cert.yaml
 
+patches:
+  - path: networkpolicy-patch.yaml
+    target:
+      group: networking.k8s.io
+      version: v1
+      kind: NetworkPolicy
+      name: dashboard-api
+
 generatorOptions:
   disableNameSuffixHash: true
 

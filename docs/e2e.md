@@ -19,7 +19,8 @@ see [`docs/kind.md`](kind.md).
 2. [`make e2e-up`](#2-make-e2e-up)
 3. [`make e2e-smoke`](#3-make-e2e-smoke)
 4. [Provider switch](#4-provider-switch)
-5. [Teardown](#5-teardown)
+5. [NetworkPolicy composition](#5-networkpolicy-composition)
+6. [Teardown](#6-teardown)
 
 ---
 
@@ -239,6 +240,84 @@ cluster-scoped add-on — the file default does not require it to be present.
 
 ---
 
-## 5. Teardown
+## 5. NetworkPolicy composition
 
-<!-- Filled by T035 -->
+### Scenario C — Composed posture (US4 / SC-006)
+
+On a **policy-enforcing CNI** (kind's default kindnet does **not** enforce
+NetworkPolicies — use Calico or Cilium; on a non-enforcing CNI the checks are
+declarative-only, per spec Assumptions). The kind system test
+`tests/system/kind/us4_e2e_netpol_matrix_test.go` brings up each e2e variant
+with Calico and exercises the matrix below.
+
+#### Required paths (must SUCCEED)
+
+| Source | Destination | Permitted by | Variants |
+|--------|-------------|--------------|----------|
+| `dashboard-web` (nginx) | `dashboard-api:8084` | #37 dashboard base ingress | both |
+| `dashboard-api` | `client-admin:8081` | `dashboard-api` egress | both |
+| `dashboard-api` | `client-auditor:8088` | `dashboard-api` egress | both |
+| `dashboard-api` | `session-manager:8082` | e2e overlay `networkpolicy-patch.yaml` (T034) | both |
+| `client-admin` / `session-manager` (`role: broker-client`) | `secret-broker:8080` | `secret-broker` ingress | both |
+| `internal-service` pods | `client-auditor:8088` | `client-auditor` ingress | both |
+| `secret-broker` | `session-manager:8082`, `client-admin:8081`, `client-auditor:8088` | `secret-broker` egress | both |
+| services | `postgres:5432` | default-allow (no policy) — **documented gap** | both |
+| `secret-broker` | `openbao:8200` | `secret-broker-openbao-egress` + `openbao-ingress` | openbao only |
+
+Manual spot-check (file default, stack running):
+
+```bash
+kubectl --context kind-agentkeeper -n agentkeeper exec deploy/dashboard-api -- \
+  sh -c 'wget -qO- --timeout=3 http://session-manager:8082/healthz && echo REACHABLE || echo BLOCKED'
+```
+
+**Expected**: `REACHABLE` on both variants after the T034 overlay patch.
+
+#### Representative denial (must be REFUSED)
+
+| Source | Destination | Expected |
+|--------|-------------|----------|
+| `client-auditor` | `secret-broker:8080` | BLOCKED |
+
+`client-auditor` carries no `role: broker-client` label and has no egress rule
+to the broker; the broker ingress admits only `role: broker-client`.
+
+#### Documented, out-of-scope gaps
+
+These are **known** and intentionally **not** fixed in this composition feature
+(owned by the service bases per FR-016):
+
+1. **Default-allow backends** — `postgres`, `client-admin`, and `session-manager`
+   ship without restrictive NetworkPolicies today. Ingress to those pods is
+   therefore permissive; US4's "deny everything else" posture is only partially
+   enforced on those workloads.
+2. **`session_manager.base_url` port mismatch** — the `dashboard-api` config
+   references port `8083` while the `session-manager` Service listens on `:8082`
+   (research §8 finding 3). The smoke path uses the Service port (`8082`); a
+   config-only fix belongs to the dashboard-api base, not this overlay.
+
+#### Broker → OpenBao path verification (T036)
+
+On the OpenBao variant, the broker→OpenBao path composes from two existing
+policies without opening unintended paths:
+
+| Policy | Direction | Rule |
+|--------|-----------|------|
+| `secret-broker-openbao-egress` (`secret-broker/overlays/openbao/networkpolicy.yaml`) | broker egress | `app: openbao` TCP `8200` only |
+| `openbao-ingress` (`openbao/base/networkpolicy.yaml`) | openbao ingress | from `app: secret-broker` TCP `8200` only |
+
+Together they form a **complete, non-over-permissive** path: only the
+`secret-broker` pod may reach `openbao:8200`, and the broker may egress to
+OpenBao on that port alone (plus its existing backend/DNS egress rules). No
+other workload is admitted by `openbao-ingress`, and the broker's OpenBao
+egress does not broaden access to unrelated destinations. Verified by
+`TestE2EUS4_NetworkPolicyMatrix` (`broker_to_openbao` subtest) and offline
+inspection of the rendered overlay (`kustomize build deploy/kustomize/e2e/openbao`).
+
+---
+
+## 6. Teardown
+
+```bash
+make e2e-down    # alias to make kind-down; idempotent, exit 0 when absent
+```

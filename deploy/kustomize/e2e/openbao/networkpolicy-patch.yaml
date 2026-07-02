@@ -1,0 +1,13 @@
+# E2E overlay patch (030 US4 / T034): closes the dashboard-api→session-manager
+# egress composition gap without editing the #37 dashboard base in place.
+# JSON6902 append — strategic-merge would replace spec.egress (no merge-key).
+- op: add
+  path: /spec/egress/-
+  value:
+    to:
+      - podSelector:
+          matchLabels:
+            app: session-manager
+    ports:
+      - protocol: TCP
+        port: 8082
