@@ -172,11 +172,11 @@
 
 **Purpose**: Gate hygiene, doc parity, full quickstart validation
 
-- [ ] T041 [P] Add the resource-list-drift check (RC-9) to `kind/scripts/e2e/render-check.sh` (T010/T022): every resource file on disk under `deploy/kustomize/e2e/{file,openbao}/` and `deploy/kustomize/openbao/base/` is listed in its `kustomization.yaml` and vice versa.
-- [ ] T042 [P] Confirm `make kustomize-check` (the existing broker-openbao golden, `deploy/kustomize/secret-broker/overlays/openbao/overlay-rendered.golden.yaml`) remains green and byte-for-byte unmodified (RC-10/FR-017/SC-008) — this feature must not touch that overlay or its golden.
-- [ ] T043 [P] Add a package-level doc comment to `tests/system/kind/` (or a `us*_doc_parity_test.go`-style addition, mirroring the existing `us3_doc_parity_test.go` convention) cross-referencing the five new `us*_e2e_*_test.go` files against `docs/e2e.md`.
-- [ ] T044 Run the full `specs/030-e2e-aggregation-overlay/quickstart.md` validation (Scenarios A–D) end-to-end on a real kind cluster with a policy-enforcing CNI and record the results (pass/fail per scenario) in the PR/feature notes.
-- [ ] T045 [P] Confirm the `speckit-agent-context-update` after-hook (or manual equivalent) has refreshed `AGENTS.md` / `CLAUDE.md` Active Technologies with the `030-e2e-aggregation-overlay` entry once implementation lands.
+- [X] T041 [P] Add the resource-list-drift check (RC-9) to `kind/scripts/e2e/render-check.sh` (T010/T022): every resource file on disk under `deploy/kustomize/e2e/{file,openbao}/` and `deploy/kustomize/openbao/base/` is listed in its `kustomization.yaml` and vice versa.
+- [X] T042 [P] Confirm `make kustomize-check` (the existing broker-openbao golden, `deploy/kustomize/secret-broker/overlays/openbao/overlay-rendered.golden.yaml`) remains green and byte-for-byte unmodified (RC-10/FR-017/SC-008) — this feature must not touch that overlay or its golden.
+- [X] T043 [P] Add a package-level doc comment to `tests/system/kind/` (or a `us*_doc_parity_test.go`-style addition, mirroring the existing `us3_doc_parity_test.go` convention) cross-referencing the five new `us*_e2e_*_test.go` files against `docs/e2e.md`.
+- [X] T044 Run the full `specs/030-e2e-aggregation-overlay/quickstart.md` validation (Scenarios A–D) end-to-end on a real kind cluster with a policy-enforcing CNI and record the results (pass/fail per scenario) in the PR/feature notes.
+- [X] T045 [P] Confirm the `speckit-agent-context-update` after-hook (or manual equivalent) has refreshed `AGENTS.md` / `CLAUDE.md` Active Technologies with the `030-e2e-aggregation-overlay` entry once implementation lands.
 
 ---
 
