@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -48,6 +49,7 @@ func TestCreateSession_HappyPath(t *testing.T) {
 		"550e8400-e29b-41d4-a716-446655440000",
 		"test-secret",
 		0,
+		"",
 	)
 	require.NoError(t, err)
 	assert.Equal(t, "a1b2c3d4-0000-0000-0000-000000000001", resp.SessionID)
@@ -56,9 +58,66 @@ func TestCreateSession_HappyPath(t *testing.T) {
 	assert.False(t, resp.ExpiresAt.IsZero())
 }
 
+func TestCreateSession_WithRotatesFromSessionID(t *testing.T) {
+	const rotatesFrom = "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req map[string]string
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+		assert.Equal(t, rotatesFrom, req["rotatesFromSessionId"])
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"sessionId": "b2c3d4e5-0000-0000-0000-000000000002",
+			"token":     "session-token-rotated",
+			"expiresAt": "2026-04-15T13:00:00Z",
+			"clientId":  "550e8400-e29b-41d4-a716-446655440000",
+		})
+	}))
+	defer srv.Close()
+
+	resp, err := newTestClient(srv.URL).CreateSession(
+		context.Background(),
+		"550e8400-e29b-41d4-a716-446655440000",
+		"test-secret",
+		0,
+		rotatesFrom,
+	)
+	require.NoError(t, err)
+	assert.Equal(t, "b2c3d4e5-0000-0000-0000-000000000002", resp.SessionID)
+}
+
+func TestCreateSession_WithoutRotatesFromSessionID(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		assert.NotContains(t, string(body), "rotatesFromSessionId")
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"sessionId": "a1b2c3d4-0000-0000-0000-000000000001",
+			"token":     "session-token-abc123",
+			"expiresAt": "2026-04-15T13:00:00Z",
+			"clientId":  "550e8400-e29b-41d4-a716-446655440000",
+		})
+	}))
+	defer srv.Close()
+
+	_, err := newTestClient(srv.URL).CreateSession(
+		context.Background(),
+		"550e8400-e29b-41d4-a716-446655440000",
+		"test-secret",
+		0,
+		"",
+	)
+	require.NoError(t, err)
+}
+
 func TestCreateSession_ServerUnavailable(t *testing.T) {
 	_, err := newTestClient("http://127.0.0.1:1").CreateSession(
-		context.Background(), "any-id", "any-secret", 0,
+		context.Background(), "any-id", "any-secret", 0, "",
 	)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, domain.ErrSessionManagerUnavailable)
@@ -71,7 +130,7 @@ func TestCreateSession_ServerError(t *testing.T) {
 	defer srv.Close()
 
 	_, err := newTestClient(srv.URL).CreateSession(
-		context.Background(), "any-id", "any-secret", 0,
+		context.Background(), "any-id", "any-secret", 0, "",
 	)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, domain.ErrSessionManagerUnavailable)
@@ -85,7 +144,7 @@ func TestCreateSession_Timeout(t *testing.T) {
 	defer srv.Close()
 
 	c := NewClient(srv.URL, 100*time.Millisecond, zap.NewNop(), noop.Tracer{}, metricNoop.Meter{})
-	_, err := c.CreateSession(context.Background(), "any-id", "any-secret", 0)
+	_, err := c.CreateSession(context.Background(), "any-id", "any-secret", 0, "")
 	require.Error(t, err)
 	assert.ErrorIs(t, err, domain.ErrSessionManagerUnavailable)
 }

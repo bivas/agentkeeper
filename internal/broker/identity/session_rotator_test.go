@@ -31,7 +31,7 @@ func TestSessionRotator_RotatesAtThreshold(t *testing.T) {
 		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
 			return validResolveResult(), nil
 		},
-		createFunc: func(_ context.Context, clientID, _ string, _ time.Duration) (*SessionResult, error) {
+		createFunc: func(_ context.Context, clientID, _ string, _ time.Duration, _ string) (*SessionResult, error) {
 			n := atomic.AddInt32(&sessionCounter, 1)
 			return &SessionResult{
 				SessionID: fmt.Sprintf("sess-%04d", n),
@@ -80,7 +80,7 @@ func TestSessionRotator_RotationFailure_ContinuesWithCurrentSession(t *testing.T
 		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
 			return validResolveResult(), nil
 		},
-		createFunc: func(_ context.Context, _, _ string, _ time.Duration) (*SessionResult, error) {
+		createFunc: func(_ context.Context, _, _ string, _ time.Duration, _ string) (*SessionResult, error) {
 			n := atomic.AddInt32(&createCount, 1)
 			if n > 0 {
 				return nil, errors.New("session-manager unavailable")
@@ -132,7 +132,7 @@ func TestSessionRotator_RotationFailure_SessionExpiry_DegradedState(t *testing.T
 		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
 			return validResolveResult(), nil
 		},
-		createFunc: func(_ context.Context, _, _ string, _ time.Duration) (*SessionResult, error) {
+		createFunc: func(_ context.Context, _, _ string, _ time.Duration, _ string) (*SessionResult, error) {
 			return nil, errors.New("session-manager unavailable")
 		},
 	}
@@ -175,7 +175,7 @@ func TestSessionRotator_ConcurrentCurrentSession(t *testing.T) {
 		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
 			return validResolveResult(), nil
 		},
-		createFunc: func(_ context.Context, clientID, _ string, _ time.Duration) (*SessionResult, error) {
+		createFunc: func(_ context.Context, clientID, _ string, _ time.Duration, _ string) (*SessionResult, error) {
 			return &SessionResult{
 				SessionID: "sess-concurrent",
 				Token:     "token",
@@ -233,7 +233,7 @@ func TestSessionRotator_RotationPanic_CaughtAndDegraded(t *testing.T) {
 		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
 			return validResolveResult(), nil
 		},
-		createFunc: func(_ context.Context, _, _ string, _ time.Duration) (*SessionResult, error) {
+		createFunc: func(_ context.Context, _, _ string, _ time.Duration, _ string) (*SessionResult, error) {
 			n := atomic.AddInt32(&createCount, 1)
 			if n > 0 {
 				panic("simulated panic in rotation")
@@ -280,7 +280,7 @@ func TestSessionRotator_CloseStopsGoroutine(t *testing.T) {
 		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
 			return validResolveResult(), nil
 		},
-		createFunc: func(_ context.Context, clientID, _ string, _ time.Duration) (*SessionResult, error) {
+		createFunc: func(_ context.Context, clientID, _ string, _ time.Duration, _ string) (*SessionResult, error) {
 			atomic.AddInt32(&createCount, 1)
 			return &SessionResult{
 				SessionID: "sess-close-test",
@@ -321,4 +321,68 @@ func TestSessionRotator_CloseStopsGoroutine(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	assert.Equal(t, countAfterStop, atomic.LoadInt32(&createCount),
 		"no more session creates after stop")
+}
+
+func TestSessionRotator_Rotate_PassesOutgoingSessionID(t *testing.T) {
+	var (
+		mu              sync.Mutex
+		rotatesFromIDs  []string
+		sessionCounter  int32
+	)
+	initialSessionID := "sess-0000"
+
+	mock := &mockSessionClient{
+		resolveFunc: func(_ context.Context, _ string) (*ResolvedKeyResult, error) {
+			return validResolveResult(), nil
+		},
+		createFunc: func(_ context.Context, clientID, _ string, _ time.Duration, rotatesFromSessionID string) (*SessionResult, error) {
+			mu.Lock()
+			rotatesFromIDs = append(rotatesFromIDs, rotatesFromSessionID)
+			mu.Unlock()
+
+			n := atomic.AddInt32(&sessionCounter, 1)
+			return &SessionResult{
+				SessionID: fmt.Sprintf("sess-%04d", n),
+				Token:     "token",
+				ExpiresAt: time.Now().Add(5 * time.Minute),
+				ClientID:  clientID,
+			}, nil
+		},
+	}
+
+	rotator := newSessionRotator(
+		mock,
+		validResolveResult().ClientID,
+		"cred-secret",
+		&SessionResult{
+			SessionID: initialSessionID,
+			Token:     "token",
+			ExpiresAt: time.Now().Add(5 * time.Minute),
+			ClientID:  validResolveResult().ClientID,
+		},
+		rotatorTestConfig(5*time.Minute),
+		zaptest.NewLogger(t),
+		noop.Tracer{},
+		metricNoop.Meter{},
+	)
+
+	ctx := context.Background()
+
+	rotator.rotate(ctx)
+	mu.Lock()
+	require.Len(t, rotatesFromIDs, 1)
+	assert.Equal(t, initialSessionID, rotatesFromIDs[0],
+		"first rotation must pass the outgoing session id")
+	mu.Unlock()
+
+	sess, err := rotator.currentSession()
+	require.NoError(t, err)
+	secondOutgoingID := sess.SessionID
+
+	rotator.rotate(ctx)
+	mu.Lock()
+	require.Len(t, rotatesFromIDs, 2)
+	assert.Equal(t, secondOutgoingID, rotatesFromIDs[1],
+		"subsequent rotation must pass the then-current outgoing session id")
+	mu.Unlock()
 }
