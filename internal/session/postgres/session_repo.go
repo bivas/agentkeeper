@@ -35,11 +35,11 @@ func NewSessionRepository(pool *pgxpool.Pool, meter metric.Meter, tracer trace.T
 func (r *SessionRepository) Create(ctx context.Context, s *domain.Session) error {
 	return r.inst.observe(ctx, "INSERT", "sessions", func(ctx context.Context) error {
 		err := r.pool.QueryRow(ctx,
-			`INSERT INTO sessions (id, client_id, token_hash, status, created_at, expires_at, last_activity_at, revoked_at)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+			`INSERT INTO sessions (id, client_id, token_hash, status, created_at, expires_at, last_activity_at, revoked_at, rotated_at)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 			 RETURNING created_at`,
 			s.ID, s.ClientID, s.TokenHash, string(s.Status),
-			s.CreatedAt, s.ExpiresAt, s.LastActivityAt, s.RevokedAt,
+			s.CreatedAt, s.ExpiresAt, s.LastActivityAt, s.RevokedAt, s.RotatedAt,
 		).Scan(&s.CreatedAt)
 		if err != nil {
 			if isUniqueViolation(err) {
@@ -56,7 +56,7 @@ func (r *SessionRepository) GetByID(ctx context.Context, id uuid.UUID) (*domain.
 	var s *domain.Session
 	err := r.inst.observe(ctx, "SELECT", "sessions", func(ctx context.Context) error {
 		row := r.pool.QueryRow(ctx,
-			`SELECT id, client_id, token_hash, status, created_at, expires_at, last_activity_at, revoked_at
+			`SELECT id, client_id, token_hash, status, created_at, expires_at, last_activity_at, revoked_at, rotated_at
 			 FROM sessions WHERE id = $1`, id,
 		)
 		var err error
@@ -71,7 +71,7 @@ func (r *SessionRepository) GetByTokenHash(ctx context.Context, tokenHash string
 	var s *domain.Session
 	err := r.inst.observe(ctx, "SELECT", "sessions", func(ctx context.Context) error {
 		row := r.pool.QueryRow(ctx,
-			`SELECT id, client_id, token_hash, status, created_at, expires_at, last_activity_at, revoked_at
+			`SELECT id, client_id, token_hash, status, created_at, expires_at, last_activity_at, revoked_at, rotated_at
 			 FROM sessions WHERE token_hash = $1`, tokenHash,
 		)
 		var err error
@@ -163,7 +163,7 @@ func (r *SessionRepository) RevokeByID(ctx context.Context, id uuid.UUID) (*doma
 		}
 
 		row := tx.QueryRow(ctx,
-			`SELECT id, client_id, token_hash, status, created_at, expires_at, last_activity_at, revoked_at
+			`SELECT id, client_id, token_hash, status, created_at, expires_at, last_activity_at, revoked_at, rotated_at
 			 FROM sessions WHERE id = $1 FOR UPDATE`,
 			id,
 		)
@@ -181,7 +181,7 @@ func (r *SessionRepository) RevokeByID(ctx context.Context, id uuid.UUID) (*doma
 		row = tx.QueryRow(ctx,
 			`UPDATE sessions SET status = 'revoked', revoked_at = now()
 			 WHERE id = $1
-			 RETURNING id, client_id, token_hash, status, created_at, expires_at, last_activity_at, revoked_at`,
+			 RETURNING id, client_id, token_hash, status, created_at, expires_at, last_activity_at, revoked_at, rotated_at`,
 			id,
 		)
 		session, scanErr := scanSession(row)
@@ -271,7 +271,7 @@ func (r *SessionRepository) List(ctx context.Context, filter domain.SessionFilte
 
 func buildListQuery(filter domain.SessionFilter) (string, []any) {
 	args := []any{filter.Start, filter.End}
-	query := `SELECT id, client_id, token_hash, status, created_at, expires_at, last_activity_at, revoked_at
+	query := `SELECT id, client_id, token_hash, status, created_at, expires_at, last_activity_at, revoked_at, rotated_at
 FROM sessions
 WHERE created_at >= $1 AND created_at <= $2`
 
@@ -314,7 +314,7 @@ func scanSession(row pgx.Row) (*domain.Session, error) {
 	var status string
 
 	err := row.Scan(&s.ID, &s.ClientID, &s.TokenHash, &status,
-		&s.CreatedAt, &s.ExpiresAt, &s.LastActivityAt, &s.RevokedAt)
+		&s.CreatedAt, &s.ExpiresAt, &s.LastActivityAt, &s.RevokedAt, &s.RotatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, domain.ErrNotFound

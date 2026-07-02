@@ -176,7 +176,7 @@ func TestSessionService_Create_Success(t *testing.T) {
 
 	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, registry, &mockCache{}, emitter, time.Hour)
 
-	session, token, err := svc.Create(context.Background(), clientID, "my-secret", 0)
+	session, token, err := svc.Create(context.Background(), clientID, "my-secret", 0, uuid.Nil)
 	require.NoError(t, err)
 	require.NotNil(t, session)
 	assert.NotEmpty(t, token)
@@ -208,7 +208,7 @@ func TestSessionService_Create_AuthenticationFails(t *testing.T) {
 		&mockRegistryClient{}, &mockCache{}, emitter, time.Hour,
 	)
 
-	_, _, err := svc.Create(context.Background(), uuid.New(), "bad-secret", 0)
+	_, _, err := svc.Create(context.Background(), uuid.New(), "bad-secret", 0, uuid.Nil)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, domain.ErrUnauthorized)
 
@@ -229,7 +229,7 @@ func TestSessionService_Create_ClientNotActive(t *testing.T) {
 		&mockCache{}, emitter, time.Hour,
 	)
 
-	_, _, err := svc.Create(context.Background(), uuid.New(), "secret", 0)
+	_, _, err := svc.Create(context.Background(), uuid.New(), "secret", 0, uuid.Nil)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, domain.ErrClientNotActive)
 
@@ -248,7 +248,7 @@ func TestSessionService_Create_RegistryInfraFailure(t *testing.T) {
 		&mockCache{}, &mockEmitter{}, time.Hour,
 	)
 
-	_, _, err := svc.Create(context.Background(), uuid.New(), "secret", 0)
+	_, _, err := svc.Create(context.Background(), uuid.New(), "secret", 0, uuid.Nil)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, domain.ErrInfrastructure)
 }
@@ -923,11 +923,170 @@ func TestSessionService_Create_SessionTTLApplied(t *testing.T) {
 
 	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, &mockEmitter{}, ttl)
 
-	session, _, err := svc.Create(context.Background(), uuid.New(), "secret", 0)
+	session, _, err := svc.Create(context.Background(), uuid.New(), "secret", 0, uuid.Nil)
 	require.NoError(t, err)
 
 	expectedExpiry := session.CreatedAt.Add(ttl)
 	assert.WithinDuration(t, expectedExpiry, createdSession.ExpiresAt, time.Second)
+}
+
+func TestSessionService_Create_NoRotatesFrom_RotatedAtNil(t *testing.T) {
+	var createdSession *domain.Session
+	sessionRepo := &mockSessionRepo{
+		createFn: func(_ context.Context, s *domain.Session) error {
+			createdSession = s
+			return nil
+		},
+	}
+	emitter := &mockEmitter{}
+
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
+
+	session, _, err := svc.Create(context.Background(), uuid.New(), "secret", 0, uuid.Nil)
+	require.NoError(t, err)
+	assert.Nil(t, session.RotatedAt)
+	require.NotNil(t, createdSession)
+	assert.Nil(t, createdSession.RotatedAt)
+
+	require.Len(t, emitter.events, 1)
+	assert.Equal(t, "session.create", emitter.events[0].Action)
+	_, hasRotationMeta := emitter.events[0].Metadata["rotated_from_session_id"]
+	assert.False(t, hasRotationMeta)
+}
+
+func TestSessionService_Create_ValidRotatesFrom_StampsRotatedAt(t *testing.T) {
+	clientID := uuid.New()
+	priorSessionID := uuid.New()
+	var createdSession *domain.Session
+
+	sessionRepo := &mockSessionRepo{
+		getByIDFn: func(_ context.Context, id uuid.UUID) (*domain.Session, error) {
+			if id == priorSessionID {
+				return &domain.Session{ID: priorSessionID, ClientID: clientID, Status: domain.SessionStatusActive}, nil
+			}
+			return nil, domain.ErrNotFound
+		},
+		createFn: func(_ context.Context, s *domain.Session) error {
+			createdSession = s
+			return nil
+		},
+	}
+	emitter := &mockEmitter{}
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	meter := mp.Meter("test")
+
+	svc, err := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, zap.NewNop(), meter, traceNoop.Tracer{}, time.Hour)
+	require.NoError(t, err)
+
+	session, _, err := svc.Create(context.Background(), clientID, "secret", 0, priorSessionID)
+	require.NoError(t, err)
+	require.NotNil(t, session.RotatedAt)
+	assert.Equal(t, session.CreatedAt, *session.RotatedAt)
+	require.NotNil(t, createdSession.RotatedAt)
+	assert.Equal(t, createdSession.CreatedAt, *createdSession.RotatedAt)
+
+	require.Len(t, emitter.events, 1)
+	assert.Equal(t, priorSessionID.String(), emitter.events[0].Metadata["rotated_from_session_id"])
+
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(context.Background(), &rm))
+	assert.Equal(t, int64(1), findCreateCounterValue(t, rm, "success", true))
+}
+
+func TestSessionService_Create_RotatesFromNotHonored(t *testing.T) {
+	clientID := uuid.New()
+	otherClientID := uuid.New()
+	unknownID := uuid.New()
+	priorSessionID := uuid.New()
+
+	tests := []struct {
+		name         string
+		rotatesFrom  uuid.UUID
+		getByIDFn    func(ctx context.Context, id uuid.UUID) (*domain.Session, error)
+	}{
+		{
+			name:        "unknown_session",
+			rotatesFrom: unknownID,
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
+				return nil, domain.ErrNotFound
+			},
+		},
+		{
+			name:        "cross_client",
+			rotatesFrom: priorSessionID,
+			getByIDFn: func(_ context.Context, id uuid.UUID) (*domain.Session, error) {
+				return &domain.Session{ID: id, ClientID: otherClientID, Status: domain.SessionStatusActive}, nil
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var createdSession *domain.Session
+			sessionRepo := &mockSessionRepo{
+				getByIDFn: tt.getByIDFn,
+				createFn: func(_ context.Context, s *domain.Session) error {
+					createdSession = s
+					return nil
+				},
+			}
+			emitter := &mockEmitter{}
+			reader := sdkmetric.NewManualReader()
+			mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+			meter := mp.Meter("test")
+
+			svc, err := NewSessionService(sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, zap.NewNop(), meter, traceNoop.Tracer{}, time.Hour)
+			require.NoError(t, err)
+
+			session, _, err := svc.Create(context.Background(), clientID, "secret", 0, tt.rotatesFrom)
+			require.NoError(t, err)
+			assert.Nil(t, session.RotatedAt)
+			require.NotNil(t, createdSession)
+			assert.Nil(t, createdSession.RotatedAt)
+
+			require.Len(t, emitter.events, 1)
+			_, hasRotationMeta := emitter.events[0].Metadata["rotated_from_session_id"]
+			assert.False(t, hasRotationMeta)
+
+			var rm metricdata.ResourceMetrics
+			require.NoError(t, reader.Collect(context.Background(), &rm))
+			assert.Equal(t, int64(1), findCreateCounterValue(t, rm, "success", false))
+		})
+	}
+}
+
+func findCreateCounterValue(t *testing.T, rm metricdata.ResourceMetrics, status string, rotation bool) int64 {
+	t.Helper()
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			if m.Name != "session_create_total" {
+				continue
+			}
+			sum, ok := m.Data.(metricdata.Sum[int64])
+			if !ok {
+				continue
+			}
+			for _, dp := range sum.DataPoints {
+				attrs := dp.Attributes.ToSlice()
+				var gotStatus string
+				var gotRotation bool
+				for _, kv := range attrs {
+					switch string(kv.Key) {
+					case "status":
+						gotStatus = kv.Value.AsString()
+					case "rotation":
+						gotRotation = kv.Value.AsString() == "true"
+					}
+				}
+				if gotStatus == status && gotRotation == rotation {
+					return dp.Value
+				}
+			}
+		}
+	}
+	t.Errorf("metric session_create_total with status=%q rotation=%v not found", status, rotation)
+	return -1
 }
 
 // --- T070: Regression tests for wrapped sentinel error handling ---
@@ -944,7 +1103,7 @@ func TestSessionService_Create_WrappedInfraError_NoFalseDeniedAudit(t *testing.T
 		&mockCache{}, emitter, time.Hour,
 	)
 
-	_, _, err := svc.Create(context.Background(), uuid.New(), "secret", 0)
+	_, _, err := svc.Create(context.Background(), uuid.New(), "secret", 0, uuid.Nil)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, domain.ErrInfrastructure)
 
@@ -1020,7 +1179,7 @@ func TestSessionService_Create_RejectsInvalidSession(t *testing.T) {
 		&mockCache{}, &mockEmitter{}, -time.Hour,
 	)
 
-	_, _, err := svc.Create(context.Background(), uuid.New(), "secret", 0)
+	_, _, err := svc.Create(context.Background(), uuid.New(), "secret", 0, uuid.Nil)
 	require.Error(t, err)
 	assert.True(t, domain.IsValidationError(err),
 		"expected ValidationError when session fails domain validation, got: %v", err)

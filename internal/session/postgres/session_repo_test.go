@@ -351,3 +351,75 @@ func TestSessionRepository_RevokeByID_ConcurrentRevokes(t *testing.T) {
 	assert.Equal(t, domain.SessionStatusRevoked, stored.Status)
 	require.NotNil(t, stored.RevokedAt, "revoked_at must be set")
 }
+
+func TestSessionRepository_RotatedAt_RoundTrip(t *testing.T) {
+	pool := setupTestDB(t)
+	repo := newSessionRepo(t, pool)
+	ctx := context.Background()
+
+	rotatedAt := time.Date(2026, 7, 2, 12, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name      string
+		tokenHash string
+		rotatedAt *time.Time
+	}{
+		{name: "unset", tokenHash: strings.Repeat("cc", 32), rotatedAt: nil},
+		{name: "set", tokenHash: strings.Repeat("dd", 32), rotatedAt: &rotatedAt},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := makeSession(uuid.New())
+			s.TokenHash = tt.tokenHash
+			s.RotatedAt = tt.rotatedAt
+			require.NoError(t, repo.Create(ctx, s))
+
+			t.Run("GetByID", func(t *testing.T) {
+				got, err := repo.GetByID(ctx, s.ID)
+				require.NoError(t, err)
+				assertRotatedAtEqual(t, tt.rotatedAt, got.RotatedAt)
+			})
+
+			t.Run("GetByTokenHash", func(t *testing.T) {
+				got, err := repo.GetByTokenHash(ctx, s.TokenHash)
+				require.NoError(t, err)
+				assertRotatedAtEqual(t, tt.rotatedAt, got.RotatedAt)
+			})
+
+			t.Run("List", func(t *testing.T) {
+				page, err := repo.List(ctx, domain.SessionFilter{
+					Start: s.CreatedAt.Add(-time.Hour),
+					End:   s.CreatedAt.Add(time.Hour),
+					Limit: 10,
+				})
+				require.NoError(t, err)
+				var found *domain.Session
+				for _, item := range page.Sessions {
+					if item.ID == s.ID {
+						found = item
+						break
+					}
+				}
+				require.NotNil(t, found, "session should appear in list results")
+				assertRotatedAtEqual(t, tt.rotatedAt, found.RotatedAt)
+			})
+
+			t.Run("RevokeByID", func(t *testing.T) {
+				got, _, err := repo.RevokeByID(ctx, s.ID)
+				require.NoError(t, err)
+				assertRotatedAtEqual(t, tt.rotatedAt, got.RotatedAt)
+			})
+		})
+	}
+}
+
+func assertRotatedAtEqual(t *testing.T, want, got *time.Time) {
+	t.Helper()
+	if want == nil {
+		assert.Nil(t, got)
+		return
+	}
+	require.NotNil(t, got)
+	assert.True(t, want.Equal(*got))
+}

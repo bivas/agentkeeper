@@ -43,6 +43,7 @@ type Session struct {
 	ExpiresAt      time.Time
 	LastActivityAt time.Time
 	RevokedAt      *time.Time
+	RotatedAt      *time.Time
 }
 
 // Validate checks all Session business rules and returns a *ValidationError

@@ -18,6 +18,7 @@ type listSessionItem struct {
 	ExpiresAt      string  `json:"expiresAt"`
 	LastActivityAt string  `json:"lastActivityAt"`
 	RevokedAt      *string `json:"revokedAt"`
+	RotatedAt      *string `json:"rotatedAt"`
 }
 
 type listSessionsResponse struct {
@@ -139,6 +140,10 @@ func (h *Handler) ListSessions(w http.ResponseWriter, r *http.Request) {
 		if s.RevokedAt != nil {
 			formatted := s.RevokedAt.Format(time.RFC3339)
 			item.RevokedAt = &formatted
+		}
+		if s.RotatedAt != nil {
+			formatted := s.RotatedAt.Format(time.RFC3339)
+			item.RotatedAt = &formatted
 		}
 		items = append(items, item)
 	}
