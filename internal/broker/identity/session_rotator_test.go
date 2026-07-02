@@ -325,9 +325,9 @@ func TestSessionRotator_CloseStopsGoroutine(t *testing.T) {
 
 func TestSessionRotator_Rotate_PassesOutgoingSessionID(t *testing.T) {
 	var (
-		mu              sync.Mutex
-		rotatesFromIDs  []string
-		sessionCounter  int32
+		mu             sync.Mutex
+		rotatesFromIDs []string
+		sessionCounter int32
 	)
 	initialSessionID := "sess-0000"
 

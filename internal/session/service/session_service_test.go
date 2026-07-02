@@ -1001,9 +1001,9 @@ func TestSessionService_Create_RotatesFromNotHonored(t *testing.T) {
 	priorSessionID := uuid.New()
 
 	tests := []struct {
-		name         string
-		rotatesFrom  uuid.UUID
-		getByIDFn    func(ctx context.Context, id uuid.UUID) (*domain.Session, error)
+		name        string
+		rotatesFrom uuid.UUID
+		getByIDFn   func(ctx context.Context, id uuid.UUID) (*domain.Session, error)
 	}{
 		{
 			name:        "unknown_session",
