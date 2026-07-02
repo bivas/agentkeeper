@@ -9,3 +9,20 @@ namespace: agentkeeper
 resources:
   - ../../dev/kind
   - ../../dashboard/base
+
+# dashboard-api dev-operator identity + WRITE-path auditor HTTP sink merge
+# (T017). The base dashboard-api config ships with operator.dev.enabled=false
+# and auditor.base_url="" (file-only sink). This merge enables the dev-operator
+# fallback (FR-010) and points the auditor HTTP sink at client-auditor so the
+# e2e smoke's paired-audit assertion (GET /v1/events) can find the
+# dashboard-api operator-intent events. `disableNameSuffixHash: true` keeps
+# the ConfigMap name stable so the dashboard-api Deployment's volume reference
+# continues to resolve (mirrors deploy/kustomize/dev/kind).
+generatorOptions:
+  disableNameSuffixHash: true
+
+configMapGenerator:
+  - name: dashboard-api-config
+    behavior: merge
+    files:
+      - config.yaml=configs/dashboard-api-config.yaml

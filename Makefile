@@ -431,3 +431,8 @@ e2e-down: kind-down
 # Exit 0 success; 64 unknown PROVIDER; non-zero on apply/readiness failure.
 e2e-up:
 	@$(E2E_ENV) bash kind/scripts/e2e/up.sh
+
+# e2e-smoke — live BFF-path round trip + correlated audit pair (US2).
+# Exit 0 success; 1 step/assertion failure; 2 preflight; 124 timeout.
+e2e-smoke:
+	@$(E2E_ENV) bash kind/scripts/e2e/smoke.sh

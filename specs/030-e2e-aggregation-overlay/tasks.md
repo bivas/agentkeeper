@@ -77,15 +77,15 @@
 
 ### Tests for User Story 2
 
-- [ ] T016 [P] [US2] Write kind system test `tests/system/kind/us2_e2e_smoke_file_test.go` (`//go:build kind`) asserting `make e2e-smoke` against the file-default stack exits 0 and a subsequent `client-auditor` query finds a paired operator-intent (`dashboard-api`) + downstream service event sharing one non-empty `correlation_id` (mirrors `assertPairedAuditStep`, #38). Write first — MUST fail (`e2e-smoke` doesn't exist yet).
+- [X] T016 [P] [US2] Write kind system test `tests/system/kind/us2_e2e_smoke_file_test.go` (`//go:build kind`) asserting `make e2e-smoke` against the file-default stack exits 0 and a subsequent `client-auditor` query finds a paired operator-intent (`dashboard-api`) + downstream service event sharing one non-empty `correlation_id` (mirrors `assertPairedAuditStep`, #38). Write first — MUST fail (`e2e-smoke` doesn't exist yet).
 
 ### Implementation for User Story 2
 
-- [ ] T017 [US2] Add a `configMapGenerator` merge patch in `deploy/kustomize/e2e/file/` enabling the dashboard-api dev-operator identity (`operator.dev.enabled=true`, `operator.dev.name=<dev-operator>`) so the BFF resolves an acting operator for the smoke. Depends on T011. **Interface assumption to re-verify against #37** (research §7) once the dashboard base lands.
-- [ ] T018 [US2] Create `kind/scripts/e2e/smoke.sh` implementing `e2e-smoke-contract.md` steps S1–S4: S1 register client via dashboard BFF (`POST /api/users`, `X-Agentkeeper-Operator-Name/-Email`); S2 create API key via BFF (`POST /api/users/{id}/api-keys`, secret stored via secret-broker into the active provider); S3 resolve the secret via the broker (`POST /v1/secrets/access`); S4 query `client-auditor` (`GET /v1/events`) and assert the paired operator+service events share one `correlation_id`. Reuses `kind/scripts/example.sh`'s `curl_json`/step-emitter conventions; never logs tokens/secrets (contract Security clause). Depends on T017.
+- [X] T017 [US2] Add a `configMapGenerator` merge patch in `deploy/kustomize/e2e/file/` enabling the dashboard-api dev-operator identity (`operator.dev.enabled=true`, `operator.dev.name=<dev-operator>`) so the BFF resolves an acting operator for the smoke. Depends on T011. **Interface assumption to re-verify against #37** (research §7) once the dashboard base lands.
+- [X] T018 [US2] Create `kind/scripts/e2e/smoke.sh` implementing `e2e-smoke-contract.md` steps S1–S4: S1 register client via dashboard BFF (`POST /api/users`, `X-Agentkeeper-Operator-Name/-Email`); S2 create API key via BFF (`POST /api/users/{id}/api-keys`, secret stored via secret-broker into the active provider); S3 resolve the secret via the broker (`POST /v1/secrets/access`); S4 query `client-auditor` (`GET /v1/events`) and assert the paired operator+service events share one `correlation_id`. Reuses `kind/scripts/example.sh`'s `curl_json`/step-emitter conventions; never logs tokens/secrets (contract Security clause). Depends on T017.
   - **Conditional (Constitution I)**: if `smoke.sh`'s logic requires a Go helper instead of pure bash, author `*_test.go` unit tests first per Constitution Principle I ("Test-First Delivery") before implementing the helper.
-- [ ] T019 [P] [US2] Wire `make e2e-smoke` in `Makefile` invoking `kind/scripts/e2e/smoke.sh` (exit `0` success / `1` step-or-assertion failure / `2` preflight / `124` wall-clock budget exceeded). Depends on T006, T018.
-- [ ] T020 [P] [US2] Document Scenario A4 (live-data smoke on file default) in `docs/e2e.md`.
+- [X] T019 [P] [US2] Wire `make e2e-smoke` in `Makefile` invoking `kind/scripts/e2e/smoke.sh` (exit `0` success / `1` step-or-assertion failure / `2` preflight / `124` wall-clock budget exceeded). Depends on T006, T018.
+- [X] T020 [P] [US2] Document Scenario A4 (live-data smoke on file default) in `docs/e2e.md`.
 
 **Checkpoint**: US1 + US2 = MVP. The file-default stack is demonstrable end-to-end on real data.
 

@@ -1,0 +1,88 @@
+# dashboard-api config merge for the e2e/file aggregation overlay
+# (030-e2e-aggregation-overlay, T017).
+#
+# This file is the full re-render of dashboard-api's config.yaml with two
+# smoke-enabling changes over the #37 dashboard base
+# (deploy/kustomize/dashboard/base/configmap.yaml):
+#   1. operator.dev.enabled=true + name/email — wires the dev-operator
+#      identity fallback (FR-010) so the BFF resolves an acting operator
+#      for identity-less requests. The smoke additionally sends
+#      X-Agentkeeper-Operator-Name/-Email headers (contract S1), which take
+#      precedence over this fallback (identity.Mw).
+#   2. auditor.base_url → client-auditor service URL — switches the
+#      dashboard-api WRITE-path audit sink (pkg/audit MultiAuditor) from
+#      file-only to [file, http] so the operator-intent events
+#      (api_key.create) land in client-auditor and the smoke's S4 paired
+#      assertion (GET /v1/events) can find them.
+#
+# Kustomize configMapGenerator `behavior: merge` replaces the data.config.yaml
+# string key wholesale (mirrors deploy/kustomize/dev/kind/configs/*.yaml).
+server:
+  address: ":8084"
+  read_timeout: 10s
+  write_timeout: 10s
+  idle_timeout: 120s
+  shutdown_timeout: 30s
+
+operator:
+  name_header: X-Agentkeeper-Operator-Name
+  email_header: X-Agentkeeper-Operator-Email
+  downstream:
+    name_header: X-Agentkeeper-Operator-Name
+    email_header: X-Agentkeeper-Operator-Email
+  dev:
+    enabled: true
+    name: "Dev Operator"
+    email: "dev@agentkeeper.local"
+
+upstream:
+  client_admin:
+    base_url: http://client-admin:8081
+    timeout: 5s
+  session_manager:
+    base_url: http://session-manager:8082
+    timeout: 5s
+
+bff:
+  active_session_count_lookback: 720h
+  active_session_count_window: 168h
+  active_session_count_max_pages: 20
+
+dashboard:
+  sessions:
+    default_window: 168h
+    default_group_limit: 50
+    max_group_limit: 200
+    name_resolution_timeout: 2s
+
+audit:
+  output_dir: /var/lib/agentkeeper/audit
+  max_file_size: 1073741824
+  rotate_day_boundary: true
+  fsync_per_event: true
+  batch_fsync_interval: 0s
+  drain_timeout: 30s
+
+# auditor — WRITE-PATH operator-intent event sink (pkg/audit MultiAuditor).
+# Set to the client-auditor service URL so operator-intent events are also
+# emitted over HTTP and the e2e smoke can query them via GET /v1/events.
+auditor:
+  base_url: "http://client-auditor.agentkeeper.svc.cluster.local:8088"
+  timeout: 5s
+  max_attempts: 4
+
+# downstreams.auditor — READ-PATH query/export client (025-bff-audit).
+downstreams:
+  auditor:
+    base_url: http://client-auditor:8088
+    timeout: 10s
+
+log:
+  level: info
+  encoding: json
+
+otel:
+  enabled: true
+  service_name: dashboard-api
+  metric_exporter: stdout
+  trace_exporter: stdout

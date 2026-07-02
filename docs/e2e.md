@@ -91,7 +91,31 @@ curl -fsS -o /dev/null -w "dashboard → %{http_code}\n" "http://localhost:${E2E
 
 ## 3. `make e2e-smoke`
 
-<!-- Filled by T020 (Scenario A4) -->
+### Scenario A4 — Live-data smoke on file default (US2)
+
+With the file-default stack running (`make e2e-up`), exercise the BFF-path mutation round trip and correlated audit pair:
+
+```bash
+make e2e-smoke
+```
+
+**Expected**: exit 0 within `E2E_SMOKE_TIMEOUT_S` (default 30s); prints a `✓` line per step:
+
+1. **register-client** — `POST /api/users` through the dashboard entrypoint (`dashboard-web` nginx → BFF) with `X-Agentkeeper-Operator-Name/-Email` (dev-operator identity from the e2e/file `dashboard-api-config` merge).
+2. **create-api-key** — `POST /api/users/{id}/api-keys` via the BFF; `201` with a one-time key (never printed).
+3. **resolve-secret** — grants `demo/*`, mints a credential, opens a session, then `POST /v1/secrets/access` on the secret-broker for the seeded `demo/example` path; `200` with a non-empty base64-decodable value from the active file provider.
+4. **assert-audit-pair** — `GET /v1/events` on client-auditor finds `dashboard-api` `api_key.create` and `session-manager` `apikey.created` events sharing one non-empty `correlation_id` (live analogue of `assertPairedAuditStep`, #38).
+
+Tokens and credential secrets are held in shell variables only — the script never logs them (smoke contract Security clause).
+
+Optional overrides:
+
+```bash
+E2E_PORT_DASHBOARD=8090 \
+E2E_DEV_OPERATOR_NAME="E2E Dev Operator" \
+E2E_DEV_OPERATOR_EMAIL="e2e-dev@agentkeeper.local" \
+make e2e-smoke
+```
 
 ---
 
