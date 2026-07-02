@@ -402,25 +402,25 @@ base without duplication.
 **Purpose**: Close a hygiene gap surfaced during research, confirm no stale path
 references remain, and run the full validation gate matrix across all five stories.
 
-- [ ] T027 [P] Edit `deploy/dashboard-api-config.yaml` (the standalone example/dev config
+- [X] T027 [P] Edit `deploy/dashboard-api-config.yaml` (the standalone example/dev config
   referenced by `docs/development.md`, outside `deploy/kustomize/`) — fix
   `upstream.session_manager.base_url` from `http://session-manager:8083` to
   `http://session-manager:8082` to match the reconciled kustomize ConfigMap (T009) and
   eliminate the second stale-port source of truth identified in research.md D2. This file
   is not exercised by any kustomize build test, so it would otherwise silently keep the
   wrong value after T009 lands.
-- [ ] T028 [P] Sanity grep — `rg -n "kustomize/dashboard-api" deploy/ Makefile docs/ tests/`
+- [X] T028 [P] Sanity grep — `rg -n "kustomize/dashboard-api" deploy/ Makefile docs/ tests/`
   from the repo root MUST return **zero** hits (confirms T012's removal is complete and no
   stale path reference to the superseded base remains anywhere in the tree).
-- [ ] T029 Run `make fmt && make lint && make test-unit && make test-system && make
+- [X] T029 Run `make fmt && make lint && make test-unit && make test-system && make
   vulncheck` from a clean checkout of the feature branch; confirm all five exit 0,
   including the four new `tests/system/us{1,2,3,4,5}_dashboard_*_test.go` structural
   files now compiled into the default `-tags=system` gate (Constitution Principle V;
   SC-001/SC-006).
-- [ ] T030 [P] Run `make test-kind` against a clean kind cluster with the three backend
+- [X] T030 [P] Run `make test-kind` against a clean kind cluster with the three backend
   bases applied; confirm all four new `tests/system/kind/us{1,2,3,4}_dashboard_*_test.go`
   files pass (SC-002/SC-003/SC-004/SC-005).
-- [ ] T031 [P] Walk `quickstart.md` Scenarios A–F end-to-end and record pass/fail against
+- [X] T031 [P] Walk `quickstart.md` Scenarios A–F end-to-end and record pass/fail against
   its "Pass/fail summary" table; note any scenario that cannot be fully exercised in the
   available environment (e.g., no policy-enforcing CNI available) as a follow-up rather
   than silently skipping it. Also record, as an accepted environment limitation (inherited
@@ -429,6 +429,24 @@ references remain, and run the full validation gate matrix across all five stori
   feature's tests: T016 reaches `dashboard-web` by port-forwarding its Service directly,
   because the kind cluster used for `//go:build kind` tests has no default ingress
   controller installed.
+
+**T031 quickstart pass/fail summary** (2026-07-02):
+
+| Scenario | Result | Evidence |
+|----------|--------|----------|
+| A (SC-001) | PASS | `kustomize build` → 7 resources; `TestDashboardUS1_*` system tests green |
+| B (SC-006) | PASS | overlay builds on `../../base`; `make kustomize-check` green; `TestDashboardUS5_*` green |
+| C (SC-002) | PASS | `TestDashboardUS1_BothContainersReachReady` (kind, 123s) |
+| D (SC-003) | PASS | `TestDashboardUS2_SPAServedAndProxied` + `TestDashboardUS2_ForwardedHeadersPreserved` (kind) |
+| E (SC-004) | PASS | `TestDashboardUS3_NetworkPolicyEnforcement` all 6 subtests (kind, policy-enforcing CNI) |
+| F (SC-005) | PASS | `TestDashboardUS4_RetargetWithoutRebuild` (kind, 113s) |
+
+Accepted limitation: `Ingress/dashboard` live routing not exercised end-to-end (no ingress
+controller in kind; T016/US2 tests reach `dashboard-web` Service directly via port-forward).
+
+**T030 note**: all four `us{1,2,3,4}_dashboard_*_test.go` kind files passed; `make test-kind`
+overall exited non-zero due to unrelated pre-existing kind tests
+(`TestExampleScript*`, `TestSeedJob*`, `TestDocSection4Parity`, `TestUS5_ManifestRegressionMatrix/row4`).
 
 ---
 
