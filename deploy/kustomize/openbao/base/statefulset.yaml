@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: openbao
+  labels:
+    app: openbao
+spec:
+  replicas: 1
+  serviceName: openbao
+  selector:
+    matchLabels:
+      app: openbao
+  template:
+    metadata:
+      labels:
+        app: openbao
+    spec:
+      containers:
+        - name: openbao
+          image: ghcr.io/openbao/openbao:latest
+          imagePullPolicy: IfNotPresent
+          args:
+            - server
+            - -config=/openbao/config/config.hcl
+          ports:
+            - containerPort: 8200
+              name: api
+          env:
+            - name: BAO_ADDR
+              value: https://127.0.0.1:8200
+            - name: BAO_CACERT
+              value: /openbao/tls/ca.crt
+          volumeMounts:
+            - name: data
+              mountPath: /openbao/data
+            - name: config
+              mountPath: /openbao/config
+              readOnly: true
+            - name: tls
+              mountPath: /openbao/tls
+              readOnly: true
+          readinessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -ec
+                - |
+                  bao status -format=json >/dev/null 2>&1 || exit 1
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: openbao-data
+        - name: config
+          configMap:
+            name: openbao-server-config
+        - name: tls
+          secret:
+            secretName: openbao-server
+            optional: true

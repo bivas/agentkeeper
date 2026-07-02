@@ -1,0 +1,46 @@
+# End-to-end OpenBao opt-in aggregation overlay (030-e2e-aggregation-overlay).
+# Composes the four service bases + Postgres + secret-broker OpenBao overlay,
+# the dashboard base (#37), cert-manager material, and the net-new OpenBao
+# server workload. No file-provider broker config (FR-006/FR-009).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: agentkeeper
+
+labels:
+  - includeSelectors: false
+    pairs:
+      agentkeeper.io/dev-only: "true"
+
+resources:
+  - ../../postgres/base
+  - ../../client-auditor/base
+  - ../../client-admin/base
+  - ../../session-manager/base
+  - ../../secret-broker/overlays/openbao
+  - ../../dashboard/base
+  - ../../dev/db-secrets/base
+  - ../../openbao/base
+  - clusterissuer.yaml
+  - openbao-server-cert.yaml
+
+generatorOptions:
+  disableNameSuffixHash: true
+
+configMapGenerator:
+  - name: client-admin-config
+    behavior: merge
+    files:
+      - config.yaml=configs/client-admin-config.yaml
+  - name: session-manager-config
+    behavior: merge
+    files:
+      - config.yaml=configs/session-manager-config.yaml
+  - name: secret-broker-config
+    behavior: merge
+    files:
+      - config.yaml=configs/secret-broker-config.yaml
+  - name: dashboard-api-config
+    behavior: merge
+    files:
+      - config.yaml=configs/dashboard-api-config.yaml

@@ -1,0 +1,16 @@
+# DEV-ONLY — OpenBao server workload base (030-e2e-aggregation-overlay).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+labels:
+  - includeSelectors: false
+    pairs:
+      agentkeeper.io/dev-only: "true"
+
+resources:
+  - statefulset.yaml
+  - service.yaml
+  - pvc.yaml
+  - config.yaml
+  - networkpolicy.yaml
+  - init-job.yaml
