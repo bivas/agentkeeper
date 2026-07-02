@@ -71,7 +71,7 @@ Multi-service Go monorepo; paths are repository-root-relative:
 
 **Purpose**: Establish the target directory layout (D1) before any manifest lands.
 
-- [ ] T001 [P] Create the scaffold directories `deploy/kustomize/dashboard/base/` and
+- [X] T001 [P] Create the scaffold directories `deploy/kustomize/dashboard/base/` and
   `deploy/kustomize/dashboard/overlays/example/` (empty; FR-001; research.md D1). No files
   yet — concrete manifests land in Phase 3 / Phase 7.
 
