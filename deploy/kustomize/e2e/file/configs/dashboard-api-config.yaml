@@ -1,14 +1,18 @@
 # dashboard-api config merge for the e2e/file aggregation overlay
-# (030-e2e-aggregation-overlay, T017).
+# (030-e2e-aggregation-overlay, T017/T038).
 #
 # This file is the full re-render of dashboard-api's config.yaml with two
 # smoke-enabling changes over the #37 dashboard base
 # (deploy/kustomize/dashboard/base/configmap.yaml):
 #   1. operator.dev.enabled=true + name/email — wires the dev-operator
-#      identity fallback (FR-010) so the BFF resolves an acting operator
-#      for identity-less requests. The smoke additionally sends
-#      X-Agentkeeper-Operator-Name/-Email headers (contract S1), which take
-#      precedence over this fallback (identity.Mw).
+#      identity fallback (FR-010 / SC-007). The #37 base starts dashboard-api
+#      with `--config` only (no `--dev-operator` CLI flag); the equivalent
+#      dev path is `operator.dev.*` in this merged ConfigMap. Identity-less
+#      requests resolve to the configured synthetic operator; explicit
+#      X-Agentkeeper-Operator-Name/-Email headers take precedence
+#      (identity.Mw). Verified against #37 nginx: dashboard-web preserves
+#      operator-identity and X-Forwarded-* headers on the /api/* proxy hop
+#      (web/dashboard/nginx.conf; US5 kind test).
 #   2. auditor.base_url → client-auditor service URL — switches the
 #      dashboard-api WRITE-path audit sink (pkg/audit MultiAuditor) from
 #      file-only to [file, http] so the operator-intent events

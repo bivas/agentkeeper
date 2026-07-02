@@ -20,7 +20,8 @@ see [`docs/kind.md`](kind.md).
 3. [`make e2e-smoke`](#3-make-e2e-smoke)
 4. [Provider switch](#4-provider-switch)
 5. [NetworkPolicy composition](#5-networkpolicy-composition)
-6. [Teardown](#6-teardown)
+6. [Operator identity](#6-operator-identity)
+7. [Teardown](#7-teardown)
 
 ---
 
@@ -316,7 +317,102 @@ inspection of the rendered overlay (`kustomize build deploy/kustomize/e2e/openba
 
 ---
 
-## 6. Teardown
+## 6. Operator identity
+
+### Scenario D — Dev operator + production reference (US5 / SC-007)
+
+The e2e overlays wire operator identity for local/dev via the dashboard-api
+`operator.dev.*` configuration (FR-010). The #37 dashboard base starts
+`dashboard-api` with `--config` only; the dev-operator fallback is enabled by
+merging `operator.dev.enabled=true` plus `name`/`email` in
+`deploy/kustomize/e2e/{file,openbao}/configs/dashboard-api-config.yaml` (T017/T038).
+Identity-less requests through the dashboard entrypoint resolve to the configured
+synthetic operator (`Dev Operator` / `dev@agentkeeper.local` by default). Explicit
+`X-Agentkeeper-Operator-Name` / `X-Agentkeeper-Operator-Email` headers take
+precedence over the dev fallback.
+
+#### D1. Dev-operator identity resolution
+
+With the stack running (`make e2e-up`):
+
+```bash
+kubectl --context kind-agentkeeper -n agentkeeper port-forward svc/dashboard-web ${E2E_PORT_DASHBOARD:-8090}:8080 &
+curl -fsS "http://localhost:${E2E_PORT_DASHBOARD:-8090}/api/me" | jq .
+```
+
+**Expected**: HTTP 200 with `"name": "Dev Operator"` and
+`"email": "dev@agentkeeper.local"` — the BFF resolves the configured
+dev-operator fallback when no upstream identity headers are present.
+
+#### D2. Operator-identity and `X-Forwarded-*` preservation
+
+The `dashboard-web` nginx entrypoint (`web/dashboard/nginx.conf`) reverse-proxies
+`/api/*` to `dashboard-api:8084` and preserves upstream `X-Forwarded-*` and
+operator-identity headers unchanged (FR-011). Hyphenated operator headers pass
+through without an explicit `proxy_set_header` because nginx forwards client
+request headers by default (`proxy_pass_request_headers on`).
+
+```bash
+curl -fsS \
+  -H 'X-Forwarded-For: 203.0.113.9' \
+  -H 'X-Forwarded-Proto: https' \
+  -H 'X-Forwarded-Host: dashboard.example.com' \
+  -H 'X-Agentkeeper-Operator-Name: alice' \
+  -H 'X-Agentkeeper-Operator-Email: alice@example.com' \
+  "http://localhost:${E2E_PORT_DASHBOARD:-8090}/api/me" | jq .
+```
+
+**Expected**: `"name": "alice"`, `"email": "alice@example.com"` — upstream
+operator headers survive the nginx proxy hop and the BFF resolves identity from
+them (not the dev fallback).
+
+Automated coverage: `tests/system/kind/us5_e2e_operator_identity_test.go`.
+
+#### D3. Production `oauth2-proxy` reference (documented only)
+
+This version does **not** deploy `oauth2-proxy`. For production, place
+`oauth2-proxy` (or an equivalent trusted reverse proxy) in front of the dashboard
+Ingress so it authenticates the human operator and sets forwarded identity
+headers before traffic reaches `dashboard-web`.
+
+Reference wiring (adapt to your IdP and Ingress topology):
+
+```yaml
+# oauth2-proxy values excerpt — illustrative, not vendored into this repo.
+config:
+  # Authenticate against your corporate IdP (OIDC example).
+  clientID: "<oauth-client-id>"
+  clientSecret: "<oauth-client-secret>"
+  oidcIssuerURL: "https://idp.example.com/realms/agentkeeper"
+  # Pass authenticated user identity to the dashboard nginx entrypoint.
+  setXauthrequest: true
+  passAuthorizationHeader: true
+  # Map IdP claims to headers the BFF already understands (FR-009 retargetable).
+  # oauth2-proxy sets X-Forwarded-User by default; map email via request-logging
+  # or a custom header template to X-Agentkeeper-Operator-Name / -Email.
+extraArgs:
+  - --set-xforwarded-user=true
+  - --pass-user-headers=true
+  - --reverse-proxy=true
+  - --upstream=http://dashboard-web.agentkeeper.svc.cluster.local:8080
+```
+
+Production checklist:
+
+1. Terminate TLS and authenticate at `oauth2-proxy` (or your platform ingress
+   controller's OIDC integration).
+2. Ensure `oauth2-proxy` sets `X-Forwarded-User` (and, via your header-mapping
+   policy, `X-Agentkeeper-Operator-Name` / `X-Agentkeeper-Operator-Email` or
+   retargeted equivalents in `dashboard-api-config`).
+3. Set `operator.dev.enabled=false` in the production `dashboard-api` ConfigMap
+   so the BFF rejects identity-less requests instead of synthesizing a dev
+   operator.
+4. Confirm `dashboard-web` nginx continues to preserve forwarded headers
+   end-to-end (D2 spot-check after any nginx or ingress change).
+
+---
+
+## 7. Teardown
 
 ```bash
 make e2e-down    # alias to make kind-down; idempotent, exit 0 when absent

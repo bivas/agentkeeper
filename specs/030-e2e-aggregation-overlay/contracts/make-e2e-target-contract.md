@@ -10,7 +10,7 @@ Deployment-time CLI contract for the end-to-end aggregation feature. Mirrors the
 | `KIND_CLUSTER_NAME` | `agentkeeper` | kind cluster / kubectl context (`kind-<name>`) |
 | `KIND_TIMEOUT` | `5m` | per-workload rollout timeout |
 | `KIND_PORT_*` | 8080/8081/8082/8088 | host port-forward ports (as in `kind-*`) |
-| `E2E_PORT_DASHBOARD` | (TBD w/ #37) | host port for the dashboard entrypoint |
+| `E2E_PORT_DASHBOARD` | `8090` | host port for `kubectl port-forward svc/dashboard-web :8080` (dashboard-web nginx entrypoint per #37) |
 | `CERT_MANAGER_VERSION` | `v1.13.5` (≥ v1.13) | openbao path only |
 
 ## `make e2e-up`

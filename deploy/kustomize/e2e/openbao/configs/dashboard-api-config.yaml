@@ -1,5 +1,7 @@
 # dashboard-api config merge for the e2e/openbao aggregation overlay.
-# Mirrors e2e/file dev-operator + auditor HTTP sink wiring (T017 / smoke S1–S4).
+# Mirrors e2e/file dev-operator + auditor HTTP sink wiring (T017/T038).
+# Dev-operator identity uses operator.dev.* (not --dev-operator CLI); see
+# deploy/kustomize/e2e/file/configs/dashboard-api-config.yaml for #37 notes.
 server:
   address: ":8084"
   read_timeout: 10s

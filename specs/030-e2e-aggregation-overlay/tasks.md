@@ -156,13 +156,13 @@
 
 ### Tests for User Story 5
 
-- [ ] T037 [P] [US5] Write kind system test `tests/system/kind/us5_e2e_operator_identity_test.go` (`//go:build kind`) asserting: the dashboard resolves the acting operator from the `--dev-operator=<name>` / `operator.dev.*` configuration (T017); a request carrying upstream `X-Forwarded-Operator-*`-style headers through the entrypoint and nginx arrives unchanged at the BFF. Write first — MUST fail until #37's nginx config is verified (T038/T040).
+- [X] T037 [P] [US5] Write kind system test `tests/system/kind/us5_e2e_operator_identity_test.go` (`//go:build kind`) asserting: the dashboard resolves the acting operator from the `--dev-operator=<name>` / `operator.dev.*` configuration (T017); a request carrying upstream `X-Forwarded-Operator-*`-style headers through the entrypoint and nginx arrives unchanged at the BFF. Write first — MUST fail until #37's nginx config is verified (T038/T040).
 
 ### Implementation for User Story 5
 
-- [ ] T038 [US5] Verify/finalize the `--dev-operator=<name>` / `operator.dev.{enabled,name,email}` wiring in `deploy/kustomize/e2e/file/` (T017) and `deploy/kustomize/e2e/openbao/` against the landed #37 dashboard base's nginx configuration; re-verify the research.md §7 interface assumption now that #37 is available (post-T002). Also explicitly resolve the `E2E_PORT_DASHBOARD` `TBD` placeholder in `contracts/make-e2e-target-contract.md`'s Shared variables table — set it to the concrete host port-forward port for the dashboard entrypoint once #37's nginx Service/Ingress port is known, and update the `Makefile` default accordingly. Depends on T017.
-- [ ] T039 [P] [US5] Document the `oauth2-proxy` production reference for supplying a real `X-Forwarded-User` in `docs/e2e.md` (FR-010 — documented only, not deployed in this version).
-- [ ] T040 [P] [US5] Verify nginx (per the #37 dashboard base) preserves `X-Forwarded-*` headers unchanged from entrypoint through to the BFF; fold the assertion into T037's system test rather than a separate manual check.
+- [X] T038 [US5] Verify/finalize the `--dev-operator=<name>` / `operator.dev.{enabled,name,email}` wiring in `deploy/kustomize/e2e/file/` (T017) and `deploy/kustomize/e2e/openbao/` against the landed #37 dashboard base's nginx configuration; re-verify the research.md §7 interface assumption now that #37 is available (post-T002). Also explicitly resolve the `E2E_PORT_DASHBOARD` `TBD` placeholder in `contracts/make-e2e-target-contract.md`'s Shared variables table — set it to the concrete host port-forward port for the dashboard entrypoint once #37's nginx Service/Ingress port is known, and update the `Makefile` default accordingly. Depends on T017.
+- [X] T039 [P] [US5] Document the `oauth2-proxy` production reference for supplying a real `X-Forwarded-User` in `docs/e2e.md` (FR-010 — documented only, not deployed in this version).
+- [X] T040 [P] [US5] Verify nginx (per the #37 dashboard base) preserves `X-Forwarded-*` headers unchanged from entrypoint through to the BFF; fold the assertion into T037's system test rather than a separate manual check.
 
 **Checkpoint**: All five user stories are independently functional and testable.
 
