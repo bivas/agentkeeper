@@ -24,10 +24,10 @@
 
 **Purpose**: Tooling verification, upstream-dependency go/no-go check, directory skeletons
 
-- [ ] T001 Verify tooling prerequisites via `make tools` (pins `kustomize v5.7.1`, `goimports`, `golangci-lint`, `govulncheck` into `.cache/tools/bin`); confirm `kubectl` ≥ v1.29, `kind` ≥ v0.20, `bash` ≥ 4, `jq`, `curl` are on `PATH` per `specs/030-e2e-aggregation-overlay/quickstart.md` Prerequisites table. No files changed; preflight only.
-- [ ] T002 Verify the external upstream dependency: confirm `deploy/kustomize/dashboard/base/` exists in this worktree and `.cache/tools/bin/kustomize build deploy/kustomize/dashboard/base` exits 0. **If the directory is absent** (expected today per research.md §0 "Not present in this worktree"), STOP and record this as a blocking dependency on issue #37 / branch `029-dashboard-kustomize-overlay` — do not fabricate a placeholder base. Re-run this check before starting T011 or T026.
-- [ ] T003 [P] Create directory skeletons with `.gitkeep` placeholders: `deploy/kustomize/e2e/file/.gitkeep`, `deploy/kustomize/e2e/openbao/.gitkeep`, `deploy/kustomize/openbao/base/.gitkeep` (per plan.md Project Structure).
-- [ ] T004 [P] Create directory skeleton `kind/scripts/e2e/.gitkeep` for the new orchestration scripts (`up.sh`, `smoke.sh`, `openbao-bootstrap.sh`) added in later phases.
+- [X] T001 Verify tooling prerequisites via `make tools` (pins `kustomize v5.7.1`, `goimports`, `golangci-lint`, `govulncheck` into `.cache/tools/bin`); confirm `kubectl` ≥ v1.29, `kind` ≥ v0.20, `bash` ≥ 4, `jq`, `curl` are on `PATH` per `specs/030-e2e-aggregation-overlay/quickstart.md` Prerequisites table. No files changed; preflight only.
+- [X] T002 Verify the external upstream dependency: confirm `deploy/kustomize/dashboard/base/` exists in this worktree and `.cache/tools/bin/kustomize build deploy/kustomize/dashboard/base` exits 0. **If the directory is absent** (expected today per research.md §0 "Not present in this worktree"), STOP and record this as a blocking dependency on issue #37 / branch `029-dashboard-kustomize-overlay` — do not fabricate a placeholder base. Re-run this check before starting T011 or T026.
+- [X] T003 [P] Create directory skeletons with `.gitkeep` placeholders: `deploy/kustomize/e2e/file/.gitkeep`, `deploy/kustomize/e2e/openbao/.gitkeep`, `deploy/kustomize/openbao/base/.gitkeep` (per plan.md Project Structure).
+- [X] T004 [P] Create directory skeleton `kind/scripts/e2e/.gitkeep` for the new orchestration scripts (`up.sh`, `smoke.sh`, `openbao-bootstrap.sh`) added in later phases.
 
 ---
 
