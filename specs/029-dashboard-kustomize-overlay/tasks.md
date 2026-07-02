@@ -121,7 +121,7 @@ services present, `dashboard-web` and `dashboard-api` Deployments both report
 > **Write these tests FIRST; confirm they FAIL (directory doesn't exist yet) before any
 > implementation task below.**
 
-- [ ] T003 [P] [US1] Add failing structural test `tests/system/us1_dashboard_deploy_test.go`
+- [X] T003 [P] [US1] Add failing structural test `tests/system/us1_dashboard_deploy_test.go`
   (`//go:build system`, reuse `kustomizeBuild`/`repoRoot`/`findResource` from
   `tests/system/us8_broker_deploy_test.go` — do not redefine them) with functions:
   - `TestDashboardUS1_KustomizeRendersAllResources` — `kustomize build
@@ -157,39 +157,39 @@ services present, `dashboard-web` and `dashboard-api` Deployments both report
 
 ### Implementation for User Story 1
 
-- [ ] T004 [US1] Create `deploy/kustomize/dashboard/base/kustomization.yaml` —
+- [X] T004 [US1] Create `deploy/kustomize/dashboard/base/kustomization.yaml` —
   `namespace: agentkeeper`; `resources:` listing exactly `deployment-web.yaml`,
   `deployment-api.yaml`, `service-web.yaml`, `service-api.yaml`, `configmap.yaml`,
   `networkpolicy.yaml`, `ingress.yaml` (FR-002/FR-014; data-model.md "Kustomization"
   entity). Keep this list in sync as T005–T011 land their files.
-- [ ] T005 [P] [US1] Create **new** file `deploy/kustomize/dashboard/base/deployment-web.yaml`
+- [X] T005 [P] [US1] Create **new** file `deploy/kustomize/dashboard/base/deployment-web.yaml`
   — nginx `Deployment/dashboard-web` per data-model.md: `replicas: 1`; pod labels
   `app: dashboard-web`; container `dashboard-web`, `image: dashboard-web:latest`,
   `imagePullPolicy: IfNotPresent`, `containerPort: 8080` (name `http`); env
   `DASHBOARD_API_URL=http://dashboard-api:8084` (D4); `securityContext`:
   `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`,
   `readOnlyRootFilesystem: false` (D6); liveness/readiness `httpGet` on `/` port `http`.
-- [ ] T006 [US1] **Move** `deploy/kustomize/dashboard-api/base/deployment.yaml` →
+- [X] T006 [US1] **Move** `deploy/kustomize/dashboard-api/base/deployment.yaml` →
   `deploy/kustomize/dashboard/base/deployment-api.yaml` via `git mv` (content already
   matches the data-model.md `dashboard-api` Deployment entity verbatim — `replicas: 1`,
   pod labels `app: dashboard-api` / `role: dashboard-bff` /
   `agentkeeper.io/role: internal-service`, `runAsUser/runAsGroup/fsGroup: 65534`,
   `readOnlyRootFilesystem: true`, `/healthz` + `/readyz` probes, `config` ConfigMap
   volume — **no content edits** in this task) (FR-014; research.md D1).
-- [ ] T007 [P] [US1] Create **new** file `deploy/kustomize/dashboard/base/service-web.yaml`
+- [X] T007 [P] [US1] Create **new** file `deploy/kustomize/dashboard/base/service-web.yaml`
   — `Service/dashboard-web`, `type: ClusterIP`, `selector: {app: dashboard-web}`, port
   `http` 8080 → `targetPort: http` (data-model.md "Service dashboard-web" entity).
-- [ ] T008 [US1] **Move** `deploy/kustomize/dashboard-api/base/service.yaml` →
+- [X] T008 [US1] **Move** `deploy/kustomize/dashboard-api/base/service.yaml` →
   `deploy/kustomize/dashboard/base/service-api.yaml` via `git mv` (content unchanged —
   `ClusterIP`, `selector: {app: dashboard-api}`, port `http` 8084) (FR-014).
-- [ ] T009 [US1] **Move + fix** `deploy/kustomize/dashboard-api/base/configmap.yaml` →
+- [X] T009 [US1] **Move + fix** `deploy/kustomize/dashboard-api/base/configmap.yaml` →
   `deploy/kustomize/dashboard/base/configmap.yaml` via `git mv`, then edit
   `upstream.session_manager.base_url` from `http://session-manager:8083` to
   `http://session-manager:8082` (the only content change — corrects the latent
   misconfiguration identified in research.md D2). All other keys (`operator.*`,
   `downstreams.auditor.base_url`, `otel.*`, `audit.*`, `bff.*`) are preserved unchanged
   (FR-009/FR-014; contracts/configmap.md §1.1).
-- [ ] T010 [US1] **Move + rewrite** `deploy/kustomize/dashboard-api/base/networkpolicy.yaml`
+- [X] T010 [US1] **Move + rewrite** `deploy/kustomize/dashboard-api/base/networkpolicy.yaml`
   → `deploy/kustomize/dashboard/base/networkpolicy.yaml` via `git mv`, then rewrite per
   data-model.md "NetworkPolicy dashboard-api" entity / research.md D3: keep
   `policyTypes: [Egress]` and **add** `Ingress`; keep the existing egress rules to
@@ -198,23 +198,23 @@ services present, `dashboard-web` and `dashboard-api` Deployments both report
   block: `from: [{podSelector: {matchLabels: {app: dashboard-web}}}]`, `ports:
   [{protocol: TCP, port: 8084}]` (FR-007). Net result: 4 egress rules + 1 ingress rule
   (FR-006/FR-007/FR-008/FR-014).
-- [ ] T011 [P] [US1] Create **new** file `deploy/kustomize/dashboard/base/ingress.yaml` —
+- [X] T011 [P] [US1] Create **new** file `deploy/kustomize/dashboard/base/ingress.yaml` —
   `networking.k8s.io/v1` `Ingress/dashboard`, single rule `pathType: Prefix`, `path: /` →
   `Service/dashboard-web` port 8080, base placeholder `host` (e.g.
   `dashboard.local.invalid`) that Phase 7's example overlay overrides (FR-011;
   data-model.md "Ingress dashboard" entity; D9).
-- [ ] T012 [US1] **Remove** the superseded directory
+- [X] T012 [US1] **Remove** the superseded directory
   `deploy/kustomize/dashboard-api/base/` via `git rm -r deploy/kustomize/dashboard-api/base/`
   (deletes the now-empty-of-unique-content `kustomization.yaml` — `deployment.yaml`,
   `service.yaml`, `configmap.yaml`, `networkpolicy.yaml` were already moved by T006/T008/
   T009/T010). **Depends on**: T002 (safety check confirmed) AND T006 + T008 + T009 + T010
   (all four files moved) completing first (FR-014; research.md D1).
-- [ ] T013 [US1] Run `kubectl kustomize deploy/kustomize/dashboard/base` (or
+- [X] T013 [US1] Run `kubectl kustomize deploy/kustomize/dashboard/base` (or
   `.cache/tools/bin/kustomize build ...`) locally; confirm T003's five test functions now
   PASS (red → green per Constitution Principle I). Fix any mismatch between T004–T011's
   manifests and T003's assertions before proceeding — do not edit the test to fit a wrong
   manifest.
-- [ ] T014 [US1] Add failing-then-passing kind-tagged test
+- [X] T014 [US1] Add failing-then-passing kind-tagged test
   `tests/system/kind/us1_dashboard_ready_test.go` (`//go:build kind`) —
   `TestDashboardUS1_BothContainersReachReady`: in test setup, `kubectl apply -k` the
   three existing backend bases (`deploy/kustomize/client-admin/base`,
