@@ -20,7 +20,7 @@
 
 **Purpose**: Confirm a clean, green baseline before any assertion is tightened, so a later test failure can only be attributed to this feature's changes.
 
-- [ ] T001 Run `make fmt && make lint && make test && make test-system` from the repo root and confirm all pass on the current tree before making any edits (baseline gate; no files changed)
+- [X] T001 Run `make fmt && make lint && make test && make test-system` from the repo root and confirm all pass on the current tree before making any edits (baseline gate; no files changed)
 
 ---
 
