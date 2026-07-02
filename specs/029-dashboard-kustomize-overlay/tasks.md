@@ -333,7 +333,7 @@ the BFF, confirm the new value takes effect.
 
 ### Tests for User Story 4 ⚠️
 
-- [ ] T021 [P] [US4] Add failing structural test
+- [X] T021 [P] [US4] Add failing structural test
   `tests/system/us4_dashboard_configmap_test.go` (`//go:build system`) —
   `TestDashboardUS4_ConfigMapKeys`, mirroring `TestUS8_ConfigMapContainsRequiredKeys`:
   the rendered ConfigMap's `data["config.yaml"]` string contains
@@ -341,7 +341,7 @@ the BFF, confirm the new value takes effect.
   the stale `:8083` value is **absent**), `http://client-auditor:8088`,
   `X-Agentkeeper-Operator-Name`, `X-Agentkeeper-Operator-Email`, and `otel.enabled: true`
   (FR-009; contracts/configmap.md §1.1–§1.3).
-- [ ] T022 [P] [US4] Add failing kind-tagged test
+- [X] T022 [P] [US4] Add failing kind-tagged test
   `tests/system/kind/us4_dashboard_configmap_retarget_test.go` (`//go:build kind`, builds
   on the US1 kind fixture) — `TestDashboardUS4_RetargetWithoutRebuild`: `kubectl patch
   configmap dashboard-api-config` to change `operator.name_header` (or an upstream URL)
@@ -353,7 +353,7 @@ the BFF, confirm the new value takes effect.
 
 ### Implementation for User Story 4
 
-- [ ] T023 [US4] Run T021/T022 against the ConfigMap shipped in Phase 3 (T009). Fix
+- [X] T023 [US4] Run T021/T022 against the ConfigMap shipped in Phase 3 (T009). Fix
   `deploy/kustomize/dashboard/base/configmap.yaml` if any required key is missing or the
   session-manager port fix from T009 did not take effect.
 
