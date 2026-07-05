@@ -105,9 +105,10 @@ func TestNewCallerIdentitySource_ResolvesKeyAndCreatesSession(t *testing.T) {
 			assert.Equal(t, "agk_testkey123", rawKey)
 			return validResolveResult(), nil
 		},
-		createFunc: func(_ context.Context, clientID, sec string, _ time.Duration, _ string) (*SessionResult, error) {
+		createFunc: func(_ context.Context, clientID, sec string, _ time.Duration, rotatesFromSessionID string) (*SessionResult, error) {
 			assert.Equal(t, "550e8400-e29b-41d4-a716-446655440000", clientID)
 			assert.Equal(t, "cred-secret", sec)
+			assert.Empty(t, rotatesFromSessionID, "the initial create must not reference a prior session")
 			return validSessionResult(), nil
 		},
 	}
