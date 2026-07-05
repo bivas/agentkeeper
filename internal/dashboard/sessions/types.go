@@ -15,6 +15,7 @@ type DownstreamSession struct {
 	CreatedAt      string  `json:"createdAt"`
 	ExpiresAt      string  `json:"expiresAt"`
 	LastActivityAt string  `json:"lastActivityAt"`
+	RotatedAt      *string `json:"rotatedAt"`
 	RevokedAt      *string `json:"revokedAt"`
 	APIKeyPrefix   *string `json:"apiKeyPrefix"`
 }
@@ -38,6 +39,12 @@ type ClientSessionsPage struct {
 }
 
 // ClientSessionGroup is one aggregated summary row per client (data-model.md).
+//
+// LatestRotationAt is empty-string-as-absent by contract (AGG-2 / FR-009):
+// "" means no session in the group has ever rotated, and the field is always
+// present (never omitted) so the response shape stays stable for existing
+// consumers (FR-008/SC-003) — unlike the domain/DB layer's *time.Time nil
+// convention for the same underlying data.
 type ClientSessionGroup struct {
 	ClientID          string `json:"clientId"`
 	ClientName        string `json:"clientName"`

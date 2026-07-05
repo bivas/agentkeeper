@@ -24,7 +24,8 @@ decodes it but stores nothing.
 | `status` | string | downstream | `active` / `expired` / `revoked` |
 | `createdAt` | RFC 3339 | downstream | feeds `earliestCreatedAt` |
 | `expiresAt` | RFC 3339 | downstream | feeds `latestExpiresAt` |
-| `lastActivityAt` | RFC 3339 | downstream | feeds `latestActivityAt` **and** `latestRotationAt` (R4 / A1) |
+| `lastActivityAt` | RFC 3339 | downstream | feeds `latestActivityAt` only (R4 / A1 CLOSED — no longer feeds `latestRotationAt`) |
+| `rotatedAt` | RFC 3339 \| null | downstream (added by `032-session-rotated-at`) | feeds `latestRotationAt`; null when the session has never rotated, excluded from the group's max |
 | `revokedAt` | RFC 3339 \| null | downstream | not surfaced in the group row |
 
 The downstream never returns the token hash; the BFF never requests or stores it.
@@ -44,7 +45,7 @@ from the contiguous run of `DownstreamSession`s sharing a `clientId`.
 | `earliestCreatedAt` | RFC 3339 | `min(createdAt)` | always present |
 | `latestExpiresAt` | RFC 3339 | `max(expiresAt)` | always present |
 | `latestActivityAt` | RFC 3339 | `max(lastActivityAt)` | always present |
-| `latestRotationAt` | RFC 3339 | `max(lastActivityAt)` (R4 proxy; A1) | always present |
+| `latestRotationAt` | RFC 3339 \| `""` | `max(rotatedAt)` over non-null values (R4 / A1 CLOSED by `032-session-rotated-at`) | empty string when no session in the group has ever rotated |
 
 **Aggregation invariants**:
 - A group is emitted only when **complete** (all of that client's sessions in the

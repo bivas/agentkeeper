@@ -36,9 +36,10 @@ func NewHandler(
 }
 
 type createSessionRequest struct {
-	ClientID   string `json:"clientId"`
-	Secret     string `json:"secret"`
-	TTLSeconds *int   `json:"ttlSeconds,omitempty"`
+	ClientID             string  `json:"clientId"`
+	Secret               string  `json:"secret"`
+	TTLSeconds           *int    `json:"ttlSeconds,omitempty"`
+	RotatesFromSessionID *string `json:"rotatesFromSessionId,omitempty"`
 }
 
 type createSessionResponse struct {
@@ -81,7 +82,19 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 		ttl = time.Duration(*req.TTLSeconds) * time.Second
 	}
 
-	session, token, err := h.sessions.Create(r.Context(), clientID, req.Secret, ttl)
+	var rotatesFrom uuid.UUID
+	if req.RotatesFromSessionID != nil && *req.RotatesFromSessionID != "" {
+		parsed, err := uuid.Parse(*req.RotatesFromSessionID)
+		if err != nil {
+			writeServiceError(w, domain.NewValidationError(domain.FieldError{
+				Field: "rotatesFromSessionId", Message: "must be a valid UUID",
+			}))
+			return
+		}
+		rotatesFrom = parsed
+	}
+
+	session, token, err := h.sessions.Create(r.Context(), clientID, req.Secret, ttl, rotatesFrom)
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -220,6 +233,7 @@ type getSessionResponse struct {
 	ExpiresAt      string  `json:"expiresAt"`
 	LastActivityAt string  `json:"lastActivityAt"`
 	RevokedAt      *string `json:"revokedAt"`
+	RotatedAt      *string `json:"rotatedAt"`
 }
 
 // GetSession returns session metadata for the sessionId in the URL path.
@@ -251,6 +265,10 @@ func (h *Handler) GetSession(w http.ResponseWriter, r *http.Request) {
 	if session.RevokedAt != nil {
 		formatted := session.RevokedAt.Format(time.RFC3339)
 		resp.RevokedAt = &formatted
+	}
+	if session.RotatedAt != nil {
+		formatted := session.RotatedAt.Format(time.RFC3339)
+		resp.RotatedAt = &formatted
 	}
 
 	writeJSON(w, http.StatusOK, resp)

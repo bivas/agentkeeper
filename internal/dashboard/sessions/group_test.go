@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 )
 
 func aggregateSessions(clientID string, sessions []DownstreamSession) (ClientSessionGroup, error) {
@@ -29,9 +30,9 @@ func ts(hour int) string {
 
 func TestGroupAccumulator_AggregatesMinMax(t *testing.T) {
 	sessions := []DownstreamSession{
-		{ClientID: "client-a", CreatedAt: ts(3), ExpiresAt: ts(5), LastActivityAt: ts(4)},
-		{ClientID: "client-a", CreatedAt: ts(1), ExpiresAt: ts(6), LastActivityAt: ts(2)},
-		{ClientID: "client-a", CreatedAt: ts(2), ExpiresAt: ts(4), LastActivityAt: ts(5)},
+		{ClientID: "client-a", CreatedAt: ts(3), ExpiresAt: ts(5), LastActivityAt: ts(4), RotatedAt: strPtr(ts(2))},
+		{ClientID: "client-a", CreatedAt: ts(1), ExpiresAt: ts(6), LastActivityAt: ts(2), RotatedAt: strPtr(ts(1))},
+		{ClientID: "client-a", CreatedAt: ts(2), ExpiresAt: ts(4), LastActivityAt: ts(5), RotatedAt: strPtr(ts(4))},
 	}
 
 	group, err := aggregateSessions("client-a", sessions)
@@ -41,12 +42,13 @@ func TestGroupAccumulator_AggregatesMinMax(t *testing.T) {
 	assert.Equal(t, ts(1), group.EarliestCreatedAt)
 	assert.Equal(t, ts(6), group.LatestExpiresAt)
 	assert.Equal(t, ts(5), group.LatestActivityAt)
-	assert.Equal(t, ts(5), group.LatestRotationAt, "latestRotationAt = max(lastActivityAt) per R4/A1")
+	assert.Equal(t, ts(4), group.LatestRotationAt, "latestRotationAt = max(rotatedAt)")
+	assert.NotEqual(t, group.LatestActivityAt, group.LatestRotationAt)
 }
 
 func TestGroupAccumulator_SingleSession(t *testing.T) {
 	sessions := []DownstreamSession{
-		{ClientID: "solo", CreatedAt: ts(2), ExpiresAt: ts(4), LastActivityAt: ts(3)},
+		{ClientID: "solo", CreatedAt: ts(2), ExpiresAt: ts(4), LastActivityAt: ts(3), RotatedAt: strPtr(ts(2))},
 	}
 
 	group, err := aggregateSessions("solo", sessions)
@@ -56,11 +58,38 @@ func TestGroupAccumulator_SingleSession(t *testing.T) {
 	assert.Equal(t, ts(2), group.EarliestCreatedAt)
 	assert.Equal(t, ts(4), group.LatestExpiresAt)
 	assert.Equal(t, ts(3), group.LatestActivityAt)
-	assert.Equal(t, ts(3), group.LatestRotationAt)
+	assert.Equal(t, ts(2), group.LatestRotationAt)
+}
+
+func TestGroupAccumulator_NeverRotatedGroup(t *testing.T) {
+	sessions := []DownstreamSession{
+		{ClientID: "client-a", CreatedAt: ts(1), ExpiresAt: ts(3), LastActivityAt: ts(2)},
+		{ClientID: "client-a", CreatedAt: ts(2), ExpiresAt: ts(4), LastActivityAt: ts(3)},
+	}
+
+	group, err := aggregateSessions("client-a", sessions)
+	require.NoError(t, err)
+
+	assert.Equal(t, ts(3), group.LatestActivityAt)
+	assert.Empty(t, group.LatestRotationAt, "never-rotated group must not fall back to activity proxy")
+}
+
+func TestGroupAccumulator_MixedRotatedAndNeverRotated(t *testing.T) {
+	sessions := []DownstreamSession{
+		{ClientID: "client-a", CreatedAt: ts(1), ExpiresAt: ts(3), LastActivityAt: ts(5)},
+		{ClientID: "client-a", CreatedAt: ts(2), ExpiresAt: ts(4), LastActivityAt: ts(4), RotatedAt: strPtr(ts(2))},
+		{ClientID: "client-a", CreatedAt: ts(3), ExpiresAt: ts(5), LastActivityAt: ts(3), RotatedAt: strPtr(ts(3))},
+	}
+
+	group, err := aggregateSessions("client-a", sessions)
+	require.NoError(t, err)
+
+	assert.Equal(t, ts(5), group.LatestActivityAt)
+	assert.Equal(t, ts(3), group.LatestRotationAt, "mixed group takes max over populated rotatedAt only")
 }
 
 func TestGroupProcessor_EmitsOnClientBoundary(t *testing.T) {
-	proc := newGroupProcessor("")
+	proc := newGroupProcessor("", zap.NewNop())
 
 	var emitted []ClientSessionGroup
 	feed := func(items ...DownstreamSession) {
@@ -90,7 +119,7 @@ func TestGroupProcessor_EmitsOnClientBoundary(t *testing.T) {
 }
 
 func TestGroupProcessor_EmitsOnStreamEnd(t *testing.T) {
-	proc := newGroupProcessor("")
+	proc := newGroupProcessor("", zap.NewNop())
 
 	var emitted []ClientSessionGroup
 	for _, s := range []DownstreamSession{
@@ -108,7 +137,7 @@ func TestGroupProcessor_EmitsOnStreamEnd(t *testing.T) {
 }
 
 func TestGroupProcessor_SkipsThroughLastEmittedClient(t *testing.T) {
-	proc := newGroupProcessor("client-a")
+	proc := newGroupProcessor("client-a", zap.NewNop())
 
 	var emitted []ClientSessionGroup
 	for _, s := range []DownstreamSession{

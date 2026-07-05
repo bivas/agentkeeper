@@ -357,6 +357,80 @@ func TestHandler_ListSessions_RevokedAtIncluded(t *testing.T) {
 	assert.Equal(t, "revoked", resp.Sessions[0].Status)
 }
 
+func TestHandler_ListSessions_RotatedAtIncluded(t *testing.T) {
+	sessionID := uuid.New()
+	clientID := uuid.New()
+	now := time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC)
+	rotatedAt := now
+
+	h := newTestHandler()
+	h.sessions = &mockSessionService{
+		listFn: func(_ context.Context, _ domain.SessionFilter) (*domain.SessionPage, error) {
+			return &domain.SessionPage{
+				Sessions: []*domain.Session{{
+					ID:             sessionID,
+					ClientID:       clientID,
+					Status:         domain.SessionStatusActive,
+					CreatedAt:      now,
+					ExpiresAt:      now.Add(time.Hour),
+					LastActivityAt: now,
+					RotatedAt:      &rotatedAt,
+				}},
+				NextCursor: nil,
+			}, nil
+		},
+	}
+
+	url := "/v1/sessions?start=2026-06-14T00:00:00Z&end=2026-06-21T00:00:00Z"
+	req := httptest.NewRequest(http.MethodGet, url, nil)
+	rr := httptest.NewRecorder()
+	listSessionsRouter(h).ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+
+	var resp listSessionsResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	require.Len(t, resp.Sessions, 1)
+	require.NotNil(t, resp.Sessions[0].RotatedAt)
+	_, parseErr := time.Parse(time.RFC3339, *resp.Sessions[0].RotatedAt)
+	assert.NoError(t, parseErr, "rotatedAt must be a valid RFC 3339 timestamp")
+}
+
+func TestHandler_ListSessions_RotatedAtNullWhenUnset(t *testing.T) {
+	sessionID := uuid.New()
+	clientID := uuid.New()
+	now := time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC)
+
+	h := newTestHandler()
+	h.sessions = &mockSessionService{
+		listFn: func(_ context.Context, _ domain.SessionFilter) (*domain.SessionPage, error) {
+			return &domain.SessionPage{
+				Sessions: []*domain.Session{{
+					ID:             sessionID,
+					ClientID:       clientID,
+					Status:         domain.SessionStatusActive,
+					CreatedAt:      now,
+					ExpiresAt:      now.Add(time.Hour),
+					LastActivityAt: now,
+				}},
+				NextCursor: nil,
+			}, nil
+		},
+	}
+
+	url := "/v1/sessions?start=2026-06-14T00:00:00Z&end=2026-06-21T00:00:00Z"
+	req := httptest.NewRequest(http.MethodGet, url, nil)
+	rr := httptest.NewRecorder()
+	listSessionsRouter(h).ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+
+	var resp listSessionsResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	require.Len(t, resp.Sessions, 1)
+	assert.Nil(t, resp.Sessions[0].RotatedAt)
+}
+
 func TestHandler_ListSessions_MixedValidInvalidStatuses(t *testing.T) {
 	h := newTestHandler()
 

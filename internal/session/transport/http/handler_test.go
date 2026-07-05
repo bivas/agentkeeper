@@ -34,9 +34,10 @@ func TestHandler_CreateSession_Success(t *testing.T) {
 
 	h := newTestHandler()
 	h.sessions = &mockSessionService{
-		createFn: func(_ context.Context, cID uuid.UUID, secret string, _ time.Duration) (*domain.Session, string, error) {
+		createFn: func(_ context.Context, cID uuid.UUID, secret string, _ time.Duration, rotatesFrom uuid.UUID) (*domain.Session, string, error) {
 			assert.Equal(t, clientID, cID)
 			assert.Equal(t, "my-secret", secret)
+			assert.Equal(t, uuid.Nil, rotatesFrom)
 			return &domain.Session{
 				ID:        sessionID,
 				ClientID:  cID,
@@ -110,7 +111,7 @@ func TestHandler_CreateSession_MissingSecret(t *testing.T) {
 func TestHandler_CreateSession_Unauthorized(t *testing.T) {
 	h := newTestHandler()
 	h.sessions = &mockSessionService{
-		createFn: func(_ context.Context, _ uuid.UUID, _ string, _ time.Duration) (*domain.Session, string, error) {
+		createFn: func(_ context.Context, _ uuid.UUID, _ string, _ time.Duration, _ uuid.UUID) (*domain.Session, string, error) {
 			return nil, "", domain.ErrUnauthorized
 		},
 	}
@@ -132,7 +133,7 @@ func TestHandler_CreateSession_Unauthorized(t *testing.T) {
 func TestHandler_CreateSession_ClientNotActive(t *testing.T) {
 	h := newTestHandler()
 	h.sessions = &mockSessionService{
-		createFn: func(_ context.Context, _ uuid.UUID, _ string, _ time.Duration) (*domain.Session, string, error) {
+		createFn: func(_ context.Context, _ uuid.UUID, _ string, _ time.Duration, _ uuid.UUID) (*domain.Session, string, error) {
 			return nil, "", domain.ErrClientNotActive
 		},
 	}
@@ -154,6 +155,47 @@ func TestHandler_CreateSession_ClientNotActive(t *testing.T) {
 func TestHandler_CreateSession_InvalidClientIDFormat(t *testing.T) {
 	h := newTestHandler()
 	body := `{"clientId":"not-a-uuid","secret":"secret"}`
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/sessions", bytes.NewBufferString(body))
+	require.NoError(t, err)
+	rr := httptest.NewRecorder()
+
+	h.CreateSession(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+
+	var resp errorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.Equal(t, "validation_failed", resp.Error)
+}
+
+func TestHandler_CreateSession_RotatesFromSessionID_ValidUUID(t *testing.T) {
+	clientID := uuid.New()
+	priorSessionID := uuid.New()
+
+	h := newTestHandler()
+	h.sessions = &mockSessionService{
+		createFn: func(_ context.Context, cID uuid.UUID, _ string, _ time.Duration, rotatesFrom uuid.UUID) (*domain.Session, string, error) {
+			assert.Equal(t, clientID, cID)
+			assert.Equal(t, priorSessionID, rotatesFrom)
+			return &domain.Session{ID: uuid.New(), ClientID: cID, Status: domain.SessionStatusActive}, "token", nil
+		},
+	}
+
+	body := `{"clientId":"` + clientID.String() + `","secret":"my-secret","rotatesFromSessionId":"` + priorSessionID.String() + `"}`
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/sessions", bytes.NewBufferString(body))
+	require.NoError(t, err)
+	rr := httptest.NewRecorder()
+
+	h.CreateSession(rr, req)
+
+	assert.Equal(t, http.StatusCreated, rr.Code)
+}
+
+func TestHandler_CreateSession_RotatesFromSessionID_MalformedUUID(t *testing.T) {
+	h := newTestHandler()
+	clientID := uuid.New()
+
+	body := `{"clientId":"` + clientID.String() + `","secret":"my-secret","rotatesFromSessionId":"not-a-uuid"}`
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/sessions", bytes.NewBufferString(body))
 	require.NoError(t, err)
 	rr := httptest.NewRecorder()
@@ -662,6 +704,47 @@ func TestHandler_GetSession_Active(t *testing.T) {
 	assert.NotEmpty(t, resp["expiresAt"])
 	assert.NotEmpty(t, resp["lastActivityAt"])
 	assert.Nil(t, resp["revokedAt"])
+	assert.Nil(t, resp["rotatedAt"])
+}
+
+func TestHandler_GetSession_RotatedAtSet(t *testing.T) {
+	sessionID := uuid.New()
+	clientID := uuid.New()
+	now := time.Now().UTC().Truncate(time.Second)
+	rotatedAt := now
+
+	h := newTestHandler()
+	h.sessions = &mockSessionService{
+		getFn: func(_ context.Context, id uuid.UUID) (*domain.Session, error) {
+			assert.Equal(t, sessionID, id)
+			return &domain.Session{
+				ID:             sessionID,
+				ClientID:       clientID,
+				Status:         domain.SessionStatusActive,
+				CreatedAt:      now,
+				ExpiresAt:      now.Add(time.Hour),
+				LastActivityAt: now.Add(-10 * time.Minute),
+				RotatedAt:      &rotatedAt,
+			}, nil
+		},
+	}
+
+	router := chi.NewRouter()
+	router.Get("/v1/sessions/{sessionId}", h.GetSession)
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/sessions/"+sessionID.String(), nil)
+	require.NoError(t, err)
+	rr := httptest.NewRecorder()
+
+	router.ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusOK, rr.Code)
+
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	require.NotNil(t, resp["rotatedAt"])
+	_, parseErr := time.Parse(time.RFC3339, resp["rotatedAt"].(string))
+	assert.NoError(t, parseErr, "rotatedAt must be a valid RFC 3339 timestamp")
 }
 
 func TestHandler_GetSession_Revoked(t *testing.T) {

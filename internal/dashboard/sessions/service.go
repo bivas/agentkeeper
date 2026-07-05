@@ -46,6 +46,7 @@ type Service struct {
 	revoker SessionRevoker
 	namer   ClientNamer
 	audit   *RevokeAuditor
+	logger  *zap.Logger
 	cfg     ServiceConfig
 	now     func() time.Time
 }
@@ -56,11 +57,16 @@ func NewService(deps ServiceDeps) *Service {
 	if now == nil {
 		now = time.Now
 	}
+	logger := deps.Logger
+	if logger == nil {
+		logger = zap.NewNop()
+	}
 	return &Service{
 		lister:  deps.Lister,
 		revoker: deps.Revoker,
 		namer:   deps.Namer,
 		audit:   NewRevokeAuditor(deps.Auditor, deps.Logger),
+		logger:  logger,
 		cfg:     deps.Config,
 		now:     now,
 	}
@@ -99,7 +105,7 @@ func (s *Service) GroupedRead(ctx context.Context, in GroupedReadInput) (Grouped
 		downstreamCursor = resolved.groupCursor.DownstreamCursor
 	}
 
-	proc := newGroupProcessor(skipThrough)
+	proc := newGroupProcessor(skipThrough, s.logger)
 	groups := make([]ClientSessionGroup, 0, resolved.groupLimit)
 
 	for len(groups) < resolved.groupLimit {

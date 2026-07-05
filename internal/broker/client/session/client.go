@@ -140,9 +140,10 @@ func (c *Client) Validate(ctx context.Context, token string) (*domain.SessionInf
 }
 
 type createSessionRequest struct {
-	ClientID   string `json:"clientId"`
-	Secret     string `json:"secret"`
-	TTLSeconds *int   `json:"ttlSeconds,omitempty"`
+	ClientID             string `json:"clientId"`
+	Secret               string `json:"secret"`
+	TTLSeconds           *int   `json:"ttlSeconds,omitempty"`
+	RotatesFromSessionID string `json:"rotatesFromSessionId,omitempty"`
 }
 
 type createSessionResponse struct {
@@ -154,11 +155,16 @@ type createSessionResponse struct {
 
 // CreateSession calls POST /v1/sessions to create a new session for the given client.
 // A zero ttl means "use server default".
-func (c *Client) CreateSession(ctx context.Context, clientID, secret string, ttl time.Duration) (*identity.SessionResult, error) {
+// An empty rotatesFromSessionID means this is an initial create, not a rotation successor.
+func (c *Client) CreateSession(ctx context.Context, clientID, secret string, ttl time.Duration, rotatesFromSessionID string) (*identity.SessionResult, error) {
 	ctx, span := c.tracer.Start(ctx, "broker.session.create")
 	defer span.End()
 
-	csReq := createSessionRequest{ClientID: clientID, Secret: secret}
+	csReq := createSessionRequest{
+		ClientID:             clientID,
+		Secret:               secret,
+		RotatesFromSessionID: rotatesFromSessionID,
+	}
 	if ttl > 0 {
 		secs := int(ttl.Seconds())
 		csReq.TTLSeconds = &secs

@@ -10,7 +10,7 @@ import (
 )
 
 type mockSessionService struct {
-	createFn         func(ctx context.Context, clientID uuid.UUID, secret string, ttl time.Duration) (*domain.Session, string, error)
+	createFn         func(ctx context.Context, clientID uuid.UUID, secret string, ttl time.Duration, rotatesFrom uuid.UUID) (*domain.Session, string, error)
 	validateFn       func(ctx context.Context, token string) (*domain.ValidationResult, error)
 	refreshFn        func(ctx context.Context, sessionID uuid.UUID) (*domain.Session, error)
 	revokeByClientFn func(ctx context.Context, clientID uuid.UUID) (int, error)
@@ -20,9 +20,9 @@ type mockSessionService struct {
 	listFn           func(ctx context.Context, filter domain.SessionFilter) (*domain.SessionPage, error)
 }
 
-func (m *mockSessionService) Create(ctx context.Context, clientID uuid.UUID, secret string, ttl time.Duration) (*domain.Session, string, error) {
+func (m *mockSessionService) Create(ctx context.Context, clientID uuid.UUID, secret string, ttl time.Duration, rotatesFrom uuid.UUID) (*domain.Session, string, error) {
 	if m.createFn != nil {
-		return m.createFn(ctx, clientID, secret, ttl)
+		return m.createFn(ctx, clientID, secret, ttl, rotatesFrom)
 	}
 	return nil, "", nil
 }

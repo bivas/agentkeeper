@@ -151,8 +151,9 @@ func WithLogSuccessfulValidations(enabled bool) Option {
 }
 
 // Create authenticates the client, issues a new session, persists it, and returns the raw bearer token.
-// A zero ttl means "use server default".
-func (s *SessionServiceImpl) Create(ctx context.Context, clientID uuid.UUID, secret string, ttl time.Duration) (*domain.Session, string, error) {
+// A zero ttl means "use server default". When rotatesFrom is non-nil, the create is treated as a rotation
+// successor only if the referenced session exists and belongs to the same authenticated client.
+func (s *SessionServiceImpl) Create(ctx context.Context, clientID uuid.UUID, secret string, ttl time.Duration, rotatesFrom uuid.UUID) (*domain.Session, string, error) {
 	ctx, span := s.tracer.Start(ctx, "session.create", trace.WithAttributes(attribute.String("client_id", clientID.String())))
 	defer span.End()
 
@@ -227,6 +228,38 @@ func (s *SessionServiceImpl) Create(ctx context.Context, clientID uuid.UUID, sec
 		LastActivityAt: now,
 	}
 
+	rotationHonored := false
+	if rotatesFrom != uuid.Nil {
+		prior, err := s.sessions.GetByID(ctx, rotatesFrom)
+		switch {
+		case err == nil && prior.ClientID == clientID:
+			session.RotatedAt = &now
+			rotationHonored = true
+		case err == nil:
+			// Cross-client reference: never stamp another client's rotation
+			// (R5), but this is distinguishable from "unknown session" and
+			// worth a signal in case it indicates a misbehaving caller.
+			s.logger.Warn("session.create.rotation_client_mismatch",
+				zap.String("client_id", clientID.String()),
+				zap.String("rotates_from", rotatesFrom.String()),
+			)
+		case errors.Is(err, domain.ErrNotFound):
+			// Benign: the referenced session no longer exists or was never
+			// created; the new session is simply not treated as a rotation.
+		default:
+			// An infra-class lookup failure must not be silently conflated
+			// with "not found" — record it so a DB blip during rotation
+			// lookups is observable rather than degrading rotatedAt tracking
+			// with no signal.
+			span.RecordError(err)
+			s.logger.Warn("session.create.rotation_lookup_failed",
+				zap.String("client_id", clientID.String()),
+				zap.String("rotates_from", rotatesFrom.String()),
+				zap.Error(err),
+			)
+		}
+	}
+
 	if err := session.Validate(); err != nil {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, "session validation failed")
@@ -239,6 +272,14 @@ func (s *SessionServiceImpl) Create(ctx context.Context, clientID uuid.UUID, sec
 		return nil, "", err
 	}
 
+	metadata := map[string]string{
+		"client_id": clientID.String(),
+		"roles":     fmt.Sprintf("%v", rc.Roles),
+	}
+	if rotationHonored {
+		metadata["rotated_from_session_id"] = rotatesFrom.String()
+	}
+
 	s.audit.Emit(ctx, domain.AuditEvent{
 		Action:     "session.create",
 		ActorID:    clientID.String(),
@@ -246,17 +287,23 @@ func (s *SessionServiceImpl) Create(ctx context.Context, clientID uuid.UUID, sec
 		TargetID:   session.ID.String(),
 		TargetType: "session",
 		Result:     "success",
-		Metadata: map[string]string{
-			"client_id": clientID.String(),
-			"roles":     fmt.Sprintf("%v", rc.Roles),
-		},
+		Metadata:   metadata,
 	})
 
-	s.logger.Info("session.create.success",
+	logFields := []zap.Field{
 		zap.String("client_id", clientID.String()),
 		zap.String("session_id", session.ID.String()),
-	)
-	s.createCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("status", "success")))
+	}
+	if rotationHonored {
+		logFields = append(logFields, zap.String("rotated_from", rotatesFrom.String()))
+	}
+	s.logger.Info("session.create.success", logFields...)
+
+	createAttrs := []attribute.KeyValue{attribute.String("status", "success")}
+	if rotationHonored {
+		createAttrs = append(createAttrs, attribute.String("rotation", "true"))
+	}
+	s.createCounter.Add(ctx, 1, metric.WithAttributes(createAttrs...))
 
 	return session, rawToken, nil
 }

@@ -84,7 +84,7 @@ func NewCallerIdentitySource(
 		return nil, err
 	}
 
-	sess, err := client.CreateSession(ctx, resolved.ClientID, credentialSecret, cfg.SessionTTL)
+	sess, err := client.CreateSession(ctx, resolved.ClientID, credentialSecret, cfg.SessionTTL, "")
 	if err != nil {
 		logger.Error("identity.session.create.failed",
 			zap.String("client_id", resolved.ClientID),

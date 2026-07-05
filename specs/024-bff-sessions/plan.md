@@ -77,9 +77,11 @@ client interfaces, one opaque cursor codec, one operator-intent audit emitter.
   to the root `Makefile`. This slice's `make build` gate (quickstart §"Build &
   gates", tasks `T029`) depends on that target landing — it is a documented
   cross-branch dependency, not a defect fixed in this slice.
-- **A1 (non-blocking)** — `latestRotationAt` is sourced from `max(lastActivityAt)`
-  because the session-list item exposes no dedicated rotation timestamp (R4);
-  switch to a downstream `rotatedAt` if/when it exists.
+- **A1 (non-blocking, superseded by `032-session-rotated-at`)** — `latestRotationAt` was
+  sourced from `max(lastActivityAt)` because the session-list item exposed no dedicated
+  rotation timestamp (R4); `032-session-rotated-at` added that field, and the BFF now
+  computes `latestRotationAt = max(rotatedAt)` (see `specs/024-bff-sessions/research.md` R4
+  closure note). This plan reflects the point-in-time design, not current behavior.
 - **A2 (non-blocking)** — the *underlying* session-manager audit event will carry
   the shared `correlationId` only once session-manager stamps it from
   `X-Request-Id`; the BFF-side correlation guarantee holds regardless (R6).

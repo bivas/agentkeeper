@@ -130,6 +130,24 @@ func TestSession_Validate_MultipleErrors(t *testing.T) {
 	assert.GreaterOrEqual(t, len(ve.Fields), 3)
 }
 
+func TestSession_RotatedAt_DefaultsNil(t *testing.T) {
+	s := validSession()
+	assert.Nil(t, s.RotatedAt)
+}
+
+func TestSession_Validate_RotatedAtNilPasses(t *testing.T) {
+	s := validSession()
+	s.RotatedAt = nil
+	assert.NoError(t, s.Validate())
+}
+
+func TestSession_Validate_RotatedAtNonNilPasses(t *testing.T) {
+	s := validSession()
+	rotated := s.CreatedAt
+	s.RotatedAt = &rotated
+	assert.NoError(t, s.Validate())
+}
+
 func TestIsValidSessionStatus(t *testing.T) {
 	assert.True(t, IsValidSessionStatus(SessionStatusActive))
 	assert.True(t, IsValidSessionStatus(SessionStatusExpired))

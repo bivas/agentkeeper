@@ -100,20 +100,20 @@ sequenceDiagram
 
     Note over Broker: Startup: key resolved
     Broker->>SM: Create ephemeral session (TTL: 5m)
-    SM-->>Broker: Session A (expires T+5m)
+    SM-->>Broker: Session A (rotatedAt null, expires T+5m)
 
     Note over Broker: T+4m (80% TTL threshold)
-    Broker->>SM: Create new session
-    SM-->>Broker: Session B (expires T+9m)
+    Broker->>SM: Create new session (rotatesFromSessionId: A)
+    SM-->>Broker: Session B (rotatedAt = createdAt, expires T+9m)
     Note over Broker: Atomic swap: A → B
 
     Note over Broker: T+8m (80% of Session B TTL)
-    Broker->>SM: Create new session
-    SM-->>Broker: Session C (expires T+13m)
+    Broker->>SM: Create new session (rotatesFromSessionId: B)
+    SM-->>Broker: Session C (rotatedAt = createdAt, expires T+13m)
     Note over Broker: Atomic swap: B → C
 
     Note over Broker: If rotation fails:
-    Broker->>SM: Create new session
+    Broker->>SM: Create new session (rotatesFromSessionId: current)
     SM--xBroker: Error (unavailable)
     Note over Broker: Continue with current session.<br/>Degrade only if session expires.
 ```

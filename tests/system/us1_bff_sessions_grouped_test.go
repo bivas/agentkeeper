@@ -310,7 +310,7 @@ func TestUS1_BFFGroupedSessions(t *testing.T) {
 		require.Equal(t, t1.Format(time.RFC3339), alpha.EarliestCreatedAt)
 		require.Equal(t, t2.Add(2*time.Hour).Format(time.RFC3339), alpha.LatestExpiresAt)
 		require.Equal(t, t2.Add(30*time.Minute).Format(time.RFC3339), alpha.LatestActivityAt)
-		require.Equal(t, alpha.LatestActivityAt, alpha.LatestRotationAt)
+		require.Empty(t, alpha.LatestRotationAt)
 
 		beta := byID[betaID.String()]
 		require.Equal(t, "beta-svc", beta.ClientName)
@@ -354,7 +354,7 @@ func TestUS1_BFFGroupedSessions(t *testing.T) {
 		assert.Equal(t, t6.Format(time.RFC3339), g.EarliestCreatedAt)
 		assert.Equal(t, t6.Add(2*time.Hour).Format(time.RFC3339), g.LatestExpiresAt)
 		assert.Equal(t, t6.Add(30*time.Minute).Format(time.RFC3339), g.LatestActivityAt)
-		assert.Equal(t, g.LatestActivityAt, g.LatestRotationAt)
+		assert.Empty(t, g.LatestRotationAt)
 	})
 
 	t.Run("empty_window", func(t *testing.T) {
