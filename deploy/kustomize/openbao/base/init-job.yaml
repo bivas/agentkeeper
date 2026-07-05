@@ -8,21 +8,17 @@ metadata:
 data:
   entrypoint.sh: |
     #!/bin/sh
+    # `bao` already ships on $PATH in the openbao image (COMPLETE_REVIEW.md
+    # gap-a bonus fix) — this container now runs from
+    # ghcr.io/openbao/openbao:2.5.5 instead of alpine + a runtime
+    # GitHub-releases download for the CLI, removing a second network
+    # dependency from the init Job. curl/openssl (used by init.sh's Kubernetes
+    # Secret persistence and JWT pubkey extraction) still need installing —
+    # the base image ships neither.
     set -eu
-    if ! command -v bao >/dev/null 2>&1; then
-      apk add --no-cache curl openssl ca-certificates tar
-      arch="$(uname -m)"
-      case "${arch}" in
-        x86_64) goarch=x86_64 ;;
-        aarch64|arm64) goarch=arm64 ;;
-        *) echo "openbao-init: unsupported arch ${arch}" >&2; exit 1 ;;
-      esac
-      BAO_VERSION="2.5.5"
-      curl -fsSL \
-        "https://github.com/openbao/openbao/releases/download/v${BAO_VERSION}/bao_${BAO_VERSION}_Linux_${goarch}.tar.gz" \
-        -o /tmp/bao.tgz
-      tar -xzf /tmp/bao.tgz -C /usr/local/bin bao
-      chmod +x /usr/local/bin/bao
+    command -v bao >/dev/null 2>&1 || { echo "openbao-init: bao CLI not found on PATH" >&2; exit 1; }
+    if ! command -v curl >/dev/null 2>&1 || ! command -v openssl >/dev/null 2>&1; then
+      apk add --no-cache curl openssl ca-certificates
     fi
     exec /scripts/init.sh
   init.sh: |
@@ -49,10 +45,23 @@ data:
         "$@"
     }
 
+    # `bao status` exits 0 (unsealed) or 2 (sealed) once the HTTP API is up
+    # and answering; only exit 1+ means a real connection/CLI error. A fresh
+    # server is sealed+uninitialized by design (this Job's own
+    # ensure_initialized/ensure_unsealed run next) — checking for exit 0 only
+    # would never succeed here and always time out after 300s, even against a
+    # perfectly healthy, reachable server. Discovered live-verifying
+    # COMPLETE_REVIEW.md gap a.
+    bao_reachable() {
+      bao status -format=json >/dev/null 2>&1
+      rc=$?
+      [ "${rc}" -eq 0 ] || [ "${rc}" -eq 2 ]
+    }
+
     wait_for_openbao() {
       deadline=$(( $(date +%s) + 300 ))
       while [ "$(date +%s)" -lt "${deadline}" ]; do
-        if bao status -format=json >/dev/null 2>&1; then
+        if bao_reachable; then
           return 0
         fi
         sleep 2
@@ -98,24 +107,95 @@ data:
       fi
     }
 
+    # `bao status -format=json` pretty-prints (`"initialized": true`, with a
+    # space after the colon) — a plain `grep -q '"initialized":true'` (no
+    # space) NEVER matches this output, so bao_initialized/bao_sealed always
+    # returned false regardless of actual state. This silently broke the
+    # entire idempotency chain: ensure_initialized() would always attempt a
+    # fresh `operator init` (failing with "already initialized" on any retry
+    # against already-initialized storage), and ensure_unsealed() would
+    # always skip the real unseal call (short-circuiting on the also-broken
+    # "not sealed" check), leaving the server permanently sealed. Discovered
+    # live-verifying COMPLETE_REVIEW.md gap a — this path had never
+    # previously run far enough to exercise a retry or reach unseal.
+    json_bool_true() {
+      printf '%s' "$1" | grep -Eq "\"$2\"[[:space:]]*:[[:space:]]*true"
+    }
+
+    # Captures `bao status`'s stdout+stderr into $BAO_STATUS_JSON and its
+    # exit code into $BAO_STATUS_RC via two separate statements (never
+    # `VAR="$(cmd)"` as a bare statement) so the capture itself never risks
+    # tripping `set -e` on a non-zero `bao status` exit — matches
+    # bao_reachable()'s existing `cmd; rc=$?` pattern. Routed through a temp
+    # file (not a bare `$(...)`) because command substitution itself discards
+    # the inner command's exit status when used as a function argument,
+    # which is exactly the gap this helper closes for its callers.
+    bao_status_capture() {
+      _bao_status_tmp="$(mktemp)"
+      bao status -format=json >"${_bao_status_tmp}" 2>&1
+      BAO_STATUS_RC=$?
+      BAO_STATUS_JSON="$(cat "${_bao_status_tmp}")"
+      rm -f "${_bao_status_tmp}"
+    }
+
+    # bao_initialized/bao_sealed previously ran `json_bool_true "$(bao status
+    # ...)" ...` directly — a `bao status` failure for any reason OTHER than
+    # "reachable but sealed" (TLS error, connection reset, CLI crash — exit
+    # codes besides 0/2) produced an empty string that json_bool_true
+    # correctly-but-silently read as "field is false", masquerading a real
+    # error as "not yet initialized" / "not sealed". Concretely: a transient
+    # failure right after wait_for_openbao succeeds would make
+    # ensure_unsealed() log "already unsealed" and skip the real unseal call
+    # while the server may still be sealed, surfacing later as a confusing
+    # unrelated "Vault is sealed" error from an unrelated command. Now any
+    # exit code other than 0 (unsealed) or 2 (sealed) fails loudly here,
+    # at the point the real error actually occurred (COMPLETE_REVIEW.md gap a
+    # follow-up, found in the post-fix §8 code review).
     bao_initialized() {
-      bao status -format=json 2>/dev/null | grep -q '"initialized":true'
+      bao_status_capture
+      if [ "${BAO_STATUS_RC}" -ne 0 ] && [ "${BAO_STATUS_RC}" -ne 2 ]; then
+        log "bao status failed unexpectedly (exit ${BAO_STATUS_RC}) while checking initialized state: ${BAO_STATUS_JSON}" >&2
+        exit 1
+      fi
+      json_bool_true "${BAO_STATUS_JSON}" "initialized"
     }
 
     bao_sealed() {
-      bao status -format=json 2>/dev/null | grep -q '"sealed":true'
+      bao_status_capture
+      if [ "${BAO_STATUS_RC}" -ne 0 ] && [ "${BAO_STATUS_RC}" -ne 2 ]; then
+        log "bao status failed unexpectedly (exit ${BAO_STATUS_RC}) while checking sealed state: ${BAO_STATUS_JSON}" >&2
+        exit 1
+      fi
+      json_bool_true "${BAO_STATUS_JSON}" "sealed"
     }
 
     ensure_initialized() {
       if bao_initialized; then
         log "already initialized — loading persisted keys"
-        load_keys_from_secret
+        if ! load_keys_from_secret; then
+          log "already initialized, but could not load persisted unseal key / root token from Secret ${KEYS_SECRET} (missing/unreadable) — cannot proceed" >&2
+          return 1
+        fi
         return 0
       fi
       log "operator init (1 share / 1 threshold)"
-      INIT_JSON="$(bao operator init -key-shares=1 -key-threshold=1 -format=json)"
+      # `bao operator init -format=json` pretty-prints the unseal_keys_b64
+      # array across multiple indented lines (key, `[`, and value each on
+      # their own line); strip ALL whitespace (not just newlines — the
+      # continuation lines are themselves indented) so the single-line sed
+      # pattern below matches regardless of pretty vs. compact JSON. None of
+      # the extracted values (base64/hex keys, token) can contain whitespace.
+      # Discovered live-verifying COMPLETE_REVIEW.md gap a — this UNSEAL_KEY
+      # extraction previously always produced an empty string against a real
+      # `bao` binary (only ever exercised against hand-written test fixtures
+      # before now).
+      INIT_JSON="$(bao operator init -key-shares=1 -key-threshold=1 -format=json | tr -d '[:space:]')"
       UNSEAL_KEY="$(printf '%s' "${INIT_JSON}" | sed -n 's/.*"unseal_keys_b64":\["\([^"]*\)".*/\1/p')"
       ROOT_TOKEN="$(json_field "${INIT_JSON}" "root_token")"
+      if [ -z "${UNSEAL_KEY}" ] || [ -z "${ROOT_TOKEN}" ]; then
+        log "failed to parse unseal key / root token from operator init output" >&2
+        return 1
+      fi
       persist_keys
     }
 
@@ -229,7 +309,11 @@ spec:
       serviceAccountName: openbao-init
       containers:
         - name: openbao-init
-          image: alpine:3.20
+          # Same pinned image as the server StatefulSet — already ships `bao`
+          # on $PATH, so this Job no longer needs a separate alpine image plus
+          # a runtime GitHub-releases download for the CLI (COMPLETE_REVIEW.md
+          # gap-a bonus fix).
+          image: ghcr.io/openbao/openbao:2.5.5
           imagePullPolicy: IfNotPresent
           command: ["/bin/sh", "/scripts/entrypoint.sh"]
           env:

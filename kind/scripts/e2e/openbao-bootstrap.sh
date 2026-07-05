@@ -15,6 +15,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 
 KUBE_CONTEXT="kind-${KIND_CLUSTER_NAME}"
 CLUSTERISSUER="${REPO_ROOT}/deploy/kustomize/e2e/openbao/clusterissuer.yaml"
+CA_CERTIFICATE="${REPO_ROOT}/deploy/kustomize/e2e/openbao-ca-bootstrap/ca-certificate.yaml"
 
 log() { echo "openbao-bootstrap: $*"; }
 
@@ -45,13 +46,79 @@ wait_cert_manager() {
         --timeout="${KIND_TIMEOUT}"
 }
 
+apply_with_webhook_retry() {
+    # `deployment condition=Available` (wait_cert_manager, above) only means
+    # the webhook Pod is running — it does NOT mean cainjector has finished
+    # propagating the webhook's serving CA bundle into the Mutating/
+    # ValidatingWebhookConfiguration, nor that the webhook process has
+    # loaded it. Applying any cert-manager custom resource in that window
+    # fails with "x509: certificate signed by unknown authority" calling
+    # `cert-manager-webhook.cert-manager.svc`. This is a well-known
+    # cert-manager/kind timing gap (self-resolves within seconds), not a
+    # sleep-based wait we control directly — so poll with bounded retries
+    # instead of a fixed pre-delay (discovered live-verifying
+    # COMPLETE_REVIEW.md gap a; consistent with the poll-don't-sleep
+    # pattern used for gap b's NetworkPolicy readiness).
+    # NOTE: deliberately no `trap ... RETURN` here — a RETURN trap set inside
+    # a bash function is NOT scoped to that function; it keeps firing on
+    # every subsequent function return for the rest of the script (until
+    # overridden), so it would reference this function's already-out-of-scope
+    # local `err_file` the next time *any* other function returns, aborting
+    # under `set -u` ("err_file: unbound variable" — hit live re-verifying
+    # COMPLETE_REVIEW.md gap a). Clean up explicitly on every return path
+    # instead.
+    local desc="$1" file="$2" attempt=1 max_attempts=10 delay=3
+    local err_file
+    err_file="$(mktemp -t openbao-bootstrap-apply-err.XXXXXX)"
+    while true; do
+        if kubectl --context "${KUBE_CONTEXT}" apply -f "${file}" 2>"${err_file}"; then
+            rm -f "${err_file}"
+            return 0
+        fi
+        local err
+        err="$(cat "${err_file}")"
+        if [[ "${attempt}" -ge "${max_attempts}" ]] || ! grep -q "cert-manager-webhook" <<<"${err}"; then
+            echo "${err}" >&2
+            echo "openbao-bootstrap: applying ${desc} failed after ${attempt} attempt(s)" >&2
+            rm -f "${err_file}"
+            return 1
+        fi
+        log "applying ${desc}: cert-manager webhook not ready yet (attempt ${attempt}/${max_attempts}), retrying in ${delay}s"
+        sleep "${delay}"
+        attempt=$((attempt + 1))
+    done
+}
+
 apply_clusterissuer() {
     if [[ ! -f "${CLUSTERISSUER}" ]]; then
         echo "openbao-bootstrap: missing ClusterIssuer manifest at ${CLUSTERISSUER}" >&2
         exit 2
     fi
-    log "applying agentkeeper-ca ClusterIssuer"
-    kubectl --context "${KUBE_CONTEXT}" apply -f "${CLUSTERISSUER}"
+    if [[ ! -f "${CA_CERTIFICATE}" ]]; then
+        echo "openbao-bootstrap: missing root CA Certificate manifest at ${CA_CERTIFICATE}" >&2
+        exit 2
+    fi
+    # Stage 1: the bootstrap selfSigned ClusterIssuer + the real ca-type
+    # ClusterIssuer (the latter stays NotReady until its Secret exists).
+    log "applying agentkeeper-ca-bootstrap + agentkeeper-ca ClusterIssuers"
+    apply_with_webhook_retry "agentkeeper-ca-bootstrap + agentkeeper-ca ClusterIssuers" "${CLUSTERISSUER}"
+    # Stage 2: mint the shared root CA certificate via the bootstrap issuer.
+    # Applied directly (not part of the e2e/openbao Kustomization) so it
+    # lands in the `cert-manager` namespace — see ca-certificate.yaml.
+    log "applying agentkeeper-ca root CA certificate"
+    apply_with_webhook_retry "agentkeeper-ca root CA certificate" "${CA_CERTIFICATE}"
+    log "waiting for certificate/agentkeeper-ca (cert-manager ns) Ready"
+    kubectl --context "${KUBE_CONTEXT}" -n cert-manager wait \
+        --for=condition=Ready \
+        certificate/agentkeeper-ca \
+        --timeout="${KIND_TIMEOUT}"
+    # Stage 3: now that the Secret exists, the real ClusterIssuer can become
+    # Ready — every workload Certificate that references it shares this CA.
+    log "waiting for clusterissuer/agentkeeper-ca Ready"
+    kubectl --context "${KUBE_CONTEXT}" wait \
+        --for=condition=Ready \
+        clusterissuer/agentkeeper-ca \
+        --timeout="${KIND_TIMEOUT}"
 }
 
 wait_e2e_certificates() {

@@ -14,10 +14,26 @@ spec:
     metadata:
       labels:
         app: openbao
+        # Distinguishes the actual server pod from the openbao-init Job pod
+        # (init-job.yaml — also labeled `app: openbao` for grouping), which
+        # must NOT be selected by the Service (service.yaml) or the ingress
+        # NetworkPolicy (networkpolicy.yaml) meant only for the server.
+        # Discovered live-verifying COMPLETE_REVIEW.md gap a: without this,
+        # the init Job pod was an unintended second Endpoint of the openbao
+        # Service (it doesn't listen on 8200), causing ~50% of client
+        # connections to openbao:8200 to fail/hang.
+        component: server
     spec:
       containers:
         - name: openbao
-          image: ghcr.io/openbao/openbao:latest
+          # Pinned (not :latest) for reproducibility; must match
+          # kind/scripts/e2e/up.sh OPENBAO_IMAGE and init-job.yaml. The
+          # COMPLETE_REVIEW.md gap-a `kind load` failure's actual root cause
+          # was a kind/containerd multi-arch-manifest interaction (fixed in
+          # up.sh's load_openbao_image), not tag mutability — this pin is
+          # still kept for reproducibility/parity across the two Job/StatefulSet
+          # image references.
+          image: ghcr.io/openbao/openbao:2.5.5
           imagePullPolicy: IfNotPresent
           args:
             - server
@@ -43,9 +59,27 @@ spec:
             exec:
               command:
                 - /bin/sh
-                - -ec
+                # `-c` (NOT `-ec`): this script's whole point is to inspect
+                # `bao status`'s exit code via `rc=$?`, including its
+                # expected-non-zero "sealed" case (2). `set -e` (the `-e` in
+                # `-ec`) would abort the probe script on that very exit
+                # before `rc=$?` could run, permanently failing the probe —
+                # reintroducing the deadlock this fix closes. Keep `-c`
+                # (no `-e`) if editing this script.
+                - -c
                 - |
-                  bao status -format=json >/dev/null 2>&1 || exit 1
+                  # `bao status` exits 0 (unsealed) or 2 (sealed) when the
+                  # HTTP API is up and answering; only exit 1+ (CLI/connection
+                  # error) means the server itself is unhealthy. The server
+                  # starts sealed and uninitialized by design — up.sh's
+                  # `openbao-server-readiness` step gates `openbao-init`
+                  # (which performs init+unseal) on this StatefulSet reaching
+                  # Ready, so treating "sealed" as not-Ready here would
+                  # deadlock init against a Service with no Ready Endpoints.
+                  # Discovered live-verifying COMPLETE_REVIEW.md gap a.
+                  bao status -format=json >/dev/null 2>&1
+                  rc=$?
+                  [ "${rc}" -eq 0 ] || [ "${rc}" -eq 2 ]
             initialDelaySeconds: 5
             periodSeconds: 5
             timeoutSeconds: 3

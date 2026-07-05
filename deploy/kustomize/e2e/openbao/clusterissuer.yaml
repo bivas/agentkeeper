@@ -1,3 +1,40 @@
+# Two-stage CA bootstrap for the e2e OpenBao overlay's shared mTLS trust
+# anchor.
+#
+# A single bare `selfSigned: {}` ClusterIssuer (the old shape of this file)
+# does NOT produce a shared trust anchor: cert-manager treats every leaf
+# Certificate issued by a selfSigned Issuer as its own independent
+# self-signed root, so each leaf's generated `ca.crt` differs from every
+# other leaf's `ca.crt`. That broke OpenBao mTLS while live-verifying
+# COMPLETE_REVIEW.md gap (a): secret-broker's `broker-openbao-client`
+# Secret's `ca.crt` was NOT the CA that signed the `openbao-server` leaf
+# cert, so the broker's TLS client rejected OpenBao's server cert with
+# "x509: certificate signed by unknown authority" and secret-broker
+# crash-looped on startup.
+#
+# Fix — bootstrap a REAL shared CA in two stages:
+#   1. `agentkeeper-ca-bootstrap` (below): a throwaway selfSigned
+#      ClusterIssuer used ONLY to mint the root CA certificate.
+#   2. The root CA `Certificate` (isCA: true) — deliberately NOT a resource
+#      of this Kustomization; it's applied separately in the `cert-manager`
+#      namespace by kind/scripts/e2e/openbao-bootstrap.sh (see
+#      ../openbao-ca-bootstrap/ca-certificate.yaml), because cert-manager's
+#      `ca`-type ClusterIssuer reads its secretName from the cluster's
+#      "cluster resource namespace" (default `cert-manager`), NOT from
+#      whatever namespace this Kustomization's `namespace: agentkeeper`
+#      field would otherwise force a namespaced Certificate resource into.
+#   3. `agentkeeper-ca` (below): the REAL ClusterIssuer every workload
+#      Certificate references — a `ca`-type issuer backed by the root CA's
+#      Secret from step 2, so every leaf now shares one common `ca.crt`.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: agentkeeper-ca-bootstrap
+  labels:
+    agentkeeper.io/dev-only: "true"
+spec:
+  selfSigned: {}
+---
 apiVersion: cert-manager.io/v1
 kind: ClusterIssuer
 metadata:
@@ -5,4 +42,5 @@ metadata:
   labels:
     agentkeeper.io/dev-only: "true"
 spec:
-  selfSigned: {}
+  ca:
+    secretName: agentkeeper-ca-key-pair

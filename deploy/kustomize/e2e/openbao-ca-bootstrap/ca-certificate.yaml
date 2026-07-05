@@ -1,0 +1,37 @@
+# Root CA Certificate for the e2e OpenBao overlay's shared mTLS trust
+# anchor (see ../openbao/clusterissuer.yaml for the full rationale).
+#
+# Applied directly by kind/scripts/e2e/openbao-bootstrap.sh via
+# `kubectl apply -f` — deliberately living in its own directory, NOT under
+# deploy/kustomize/e2e/openbao/ and NOT a resource of that Kustomization —
+# for two reasons:
+#   1. It must land in the `cert-manager` namespace (cert-manager's default
+#      "cluster resource namespace") so the `agentkeeper-ca` ClusterIssuer
+#      (../openbao/clusterissuer.yaml) can find its `agentkeeper-ca-key-pair`
+#      Secret. The e2e/openbao Kustomization's top-level `namespace:
+#      agentkeeper` field would otherwise force this Certificate (and its
+#      generated Secret) into the wrong namespace.
+#   2. kind/scripts/e2e/render-check.sh's RC-9 resource-list-drift check
+#      requires every on-disk file under deploy/kustomize/e2e/openbao/ to be
+#      a listed Kustomization resource — this file is intentionally exempt
+#      from that Kustomization, so it lives outside that directory tree.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: agentkeeper-ca
+  namespace: cert-manager
+  labels:
+    agentkeeper.io/dev-only: "true"
+spec:
+  isCA: true
+  commonName: agentkeeper-ca
+  secretName: agentkeeper-ca-key-pair
+  privateKey:
+    algorithm: RSA
+    size: 2048
+  duration: 8760h # 365d — bootstrap CA root, dev/e2e only
+  renewBefore: 720h
+  issuerRef:
+    name: agentkeeper-ca-bootstrap
+    kind: ClusterIssuer
+    group: cert-manager.io

@@ -7,7 +7,12 @@ metadata:
 spec:
   type: ClusterIP
   selector:
+    # `component: server` (not just `app: openbao`) excludes the
+    # openbao-init Job pod, which shares the `app: openbao` grouping label
+    # but does not listen on 8200 — see statefulset.yaml pod template comment
+    # (COMPLETE_REVIEW.md gap a).
     app: openbao
+    component: server
   ports:
     - name: api
       port: 8200

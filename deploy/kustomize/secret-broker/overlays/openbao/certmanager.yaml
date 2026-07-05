@@ -33,8 +33,14 @@ spec:
     size: 2048
     encoding: PKCS1
     rotationPolicy: Always
+  # cert-manager's KeyUsage enum accepts lowercase-with-spaces string values
+  # (e.g. "digital signature"), not Go/JSON camelCase — camelCase values were
+  # rejected by a real API server as invalid (discovered live-verifying
+  # specs/030-e2e-aggregation-overlay/COMPLETE_REVIEW.md gap a, which reuses
+  # this overlay: `Certificate.cert-manager.io "broker-jwt-signing-key" is
+  # invalid: spec.usages[0]: Unsupported value: "digitalSignature"`).
   usages:
-    - digitalSignature
+    - digital signature
   # commonName is required by cert-manager for non-CA Certificates. The
   # broker does not treat the signing-key Certificate as a peer cert — only
   # its private key is consumed — so commonName is cosmetic here.
@@ -65,10 +71,12 @@ spec:
     size: 2048
     encoding: PKCS1
     rotationPolicy: Always
+  # See broker-jwt-signing-key's Certificate above for why these are
+  # lowercase-with-spaces, not camelCase.
   usages:
-    - digitalSignature
-    - keyEncipherment
-    - clientAuth
+    - digital signature
+    - key encipherment
+    - client auth
   commonName: secret-broker
   dnsNames:
     # SANs covering the broker Pod DNS inside the cluster; matches the
@@ -88,6 +96,21 @@ spec:
 # so cluster-scoped policy stays out of the workload overlay).
 #
 # --- (a) Self-signed ClusterIssuer — dev / demo only ------------------------
+#
+# WARNING: a BARE `selfSigned: {}` ClusterIssuer like the one below does NOT
+# produce a shared trust anchor — cert-manager mints every leaf Certificate
+# issued through it as its OWN independent self-signed root, so this
+# Certificate's `ca.crt` would never match any other leaf's `ca.crt` signed
+# by the "same" issuer. That breaks mTLS between peers that are each issued
+# a cert by a bare selfSigned issuer (exactly the `broker-openbao-client` /
+# `openbao-server` pairing this overlay's Certificates target) — discovered
+# live-verifying COMPLETE_REVIEW.md gap a in the sibling `deploy/kustomize/
+# e2e/openbao` overlay ("x509: certificate signed by unknown authority").
+# If you need a genuine dev/demo self-signed CA that multiple Certificates
+# can share, use the two-stage bootstrap pattern in
+# `deploy/kustomize/e2e/openbao/clusterissuer.yaml` +
+# `deploy/kustomize/e2e/openbao-ca-bootstrap/ca-certificate.yaml` instead of
+# the single-ClusterIssuer shape below.
 #
 # apiVersion: cert-manager.io/v1
 # kind: ClusterIssuer

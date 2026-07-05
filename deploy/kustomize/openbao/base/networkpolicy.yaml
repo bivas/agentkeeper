@@ -5,9 +5,16 @@ metadata:
   labels:
     app: openbao
 spec:
+  # `component: server` (not just `app: openbao`) scopes this policy to the
+  # actual server pod only — the openbao-init Job pod shares the `app:
+  # openbao` grouping label but must not inherit the server's restrictive
+  # egress (DNS-only) or be gated by its own ingress rule (it isn't a
+  # traffic destination). See statefulset.yaml pod template comment
+  # (COMPLETE_REVIEW.md gap a).
   podSelector:
     matchLabels:
       app: openbao
+      component: server
   policyTypes:
     - Ingress
     - Egress
@@ -16,6 +23,18 @@ spec:
         - podSelector:
             matchLabels:
               app: secret-broker
+      ports:
+        - protocol: TCP
+          port: 8200
+    # openbao-init (init-job.yaml) must reach the server directly to perform
+    # init/unseal/JWT-config — without this, `wait_for_openbao` would loop
+    # until the init Job's own timeout, never observing a reachable server
+    # (discovered live-verifying COMPLETE_REVIEW.md gap a).
+    - from:
+        - podSelector:
+            matchLabels:
+              app: openbao
+              component: openbao-init
       ports:
         - protocol: TCP
           port: 8200
@@ -32,3 +51,88 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
+---
+# Scoped policy for the openbao-init Job pod (component: openbao-init).
+# Before this, narrowing openbao-ingress's podSelector to `component: server`
+# (above) left the init Job pod with NO NetworkPolicy selecting it at all —
+# fixing the Service/ingress mis-routing bug regressed the init Job from
+# "wrongly DNS-only-restricted" to "completely unrestricted" instead of
+# "correctly scoped". init.sh needs: DNS (name resolution), the OpenBao
+# server on 8200 (init/unseal/JWT-config — admitted by openbao-ingress's
+# ingress rule above), and the Kubernetes API server (kube_curl, for
+# persisting/loading the unseal key + root token Secret). Flagged in the
+# post-fix §8 code review.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: openbao-init-egress
+  labels:
+    app: openbao
+    component: openbao-init
+spec:
+  podSelector:
+    matchLabels:
+      app: openbao
+      component: openbao-init
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector:
+            matchLabels:
+              app: openbao
+              component: server
+      ports:
+        - protocol: TCP
+          port: 8200
+    # kube-apiserver: kind/kubeadm run it as a static, `hostNetwork: true`
+    # Pod, and the `kubernetes` Service in the `default` namespace has NO
+    # podSelector at all (its Endpoints are managed directly, pointing at
+    # the control-plane node's IP:6443) — `kubectl get svc kubernetes` shows
+    # `SELECTOR: <none>`. Every mainstream NetworkPolicy-enforcing CNI
+    # (Calico, and kindnetd's own nftables-based enforcement since kind
+    # ~v0.23) applies podSelector/namespaceSelector rules against a real
+    # workload endpoint; a host-networked Pod has none, so a
+    # `podSelector: {matchLabels: {component: kube-apiserver}}` rule can
+    # NEVER match this traffic — at ANY port — and silently black-holes
+    # every apiserver call instead of erroring at apply time (live-verified
+    # regression while re-validating COMPLETE_REVIEW.md gap a). An
+    # `ipBlock` is therefore the only correct mechanism here. `0.0.0.0/0` is
+    # intentionally broad — the per-cluster Service/Pod CIDR isn't known at
+    # manifest-authoring time (`KIND_CLUSTER_CONFIG` can override kind's
+    # default) — scoped to a small port allowlist for a
+    # `ttlSecondsAfterFinished: 300`, dev-only-labeled init Job. NOTE: unlike
+    # the podSelector rules above/below, this ipBlock also permits egress to
+    # ANY destination (other pods, other nodes, or off-cluster) on 443/6443,
+    # not just the real apiserver — a deliberate, scope-acknowledged
+    # dev/e2e-only trade-off (no untrusted workloads run in this namespace),
+    # not an oversight. If this pattern is ever reused in a non-dev overlay,
+    # replace `0.0.0.0/0` with the cluster's actual Service/Pod CIDR (from
+    # `kubectl cluster-info dump` or `KIND_CLUSTER_CONFIG`) instead of
+    # widening trust further. Both 443 AND 6443 are listed because it's
+    # CNI-dataplane-dependent whether an ipBlock egress rule is evaluated
+    # against the dialed Service port (443, kube_curl() in init-job.yaml
+    # dials `https://kubernetes.default.svc`) or the post-kube-proxy-DNAT
+    # backend port (6443, the apiserver's real listener) — live-verified on
+    # kindnetd's nftables dataplane that only
+    # listing 443 still black-holed the connection.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 6443

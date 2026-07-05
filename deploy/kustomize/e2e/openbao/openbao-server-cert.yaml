@@ -14,15 +14,28 @@ spec:
     size: 2048
     encoding: PKCS1
     rotationPolicy: Always
+  # cert-manager's KeyUsage enum accepts lowercase-with-spaces string values
+  # (e.g. "digital signature"), not Go/JSON camelCase — camelCase values were
+  # rejected by a real API server as invalid (discovered live-verifying
+  # COMPLETE_REVIEW.md gap a: `Certificate.cert-manager.io "openbao-server" is
+  # invalid: spec.usages[0]: Unsupported value: "digitalSignature"`).
   usages:
-    - digitalSignature
-    - keyEncipherment
-    - serverAuth
+    - digital signature
+    - key encipherment
+    - server auth
   commonName: openbao
   dnsNames:
     - openbao
     - openbao.agentkeeper.svc
     - openbao.agentkeeper.svc.cluster.local
+  # The readinessProbe (statefulset.yaml) runs `bao status` against
+  # BAO_ADDR=https://127.0.0.1:8200 from inside the pod itself — without an
+  # IP SAN for 127.0.0.1 the TLS client rejects the server cert with
+  # "x509: cannot validate certificate for 127.0.0.1 because it doesn't
+  # contain any IP SANs", which surfaced as a live-run readiness timeout
+  # while verifying COMPLETE_REVIEW.md gap a.
+  ipAddresses:
+    - 127.0.0.1
   issuerRef:
     name: agentkeeper-ca
     kind: ClusterIssuer

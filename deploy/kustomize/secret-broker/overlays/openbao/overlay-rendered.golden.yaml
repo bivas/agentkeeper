@@ -243,7 +243,7 @@ spec:
   renewBefore: 720h
   secretName: broker-jwt-signing-key
   usages:
-  - digitalSignature
+  - digital signature
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate
@@ -270,9 +270,9 @@ spec:
   renewBefore: 720h
   secretName: broker-openbao-client
   usages:
-  - digitalSignature
-  - keyEncipherment
-  - clientAuth
+  - digital signature
+  - key encipherment
+  - client auth
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

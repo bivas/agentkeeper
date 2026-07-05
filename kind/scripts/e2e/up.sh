@@ -12,6 +12,14 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 
+# Pinned (not :latest) for reproducibility — must match
+# deploy/kustomize/openbao/base/statefulset.yaml and
+# deploy/kustomize/openbao/base/init-job.yaml. NOTE: pinning the tag alone
+# does NOT fix the COMPLETE_REVIEW.md gap-a `kind load` failure — see
+# load_openbao_image() below for the actual root cause and fix (a
+# kind/containerd multi-arch-manifest interaction, unrelated to tag mutability).
+OPENBAO_IMAGE="${OPENBAO_IMAGE:-ghcr.io/openbao/openbao:2.5.5}"
+
 # shellcheck source=e2e/lib.sh
 source "${REPO_ROOT}/kind/scripts/e2e/lib.sh"
 # shellcheck source=lib.sh
@@ -79,12 +87,58 @@ load_dashboard_web() {
 }
 
 load_openbao_image() {
-    echo "e2e-up: loading ghcr.io/openbao/openbao:latest into ${KIND_CLUSTER_NAME}"
-    if ! docker image inspect ghcr.io/openbao/openbao:latest >/dev/null 2>&1; then
-        echo "e2e-up: pulling ghcr.io/openbao/openbao:latest"
-        docker pull ghcr.io/openbao/openbao:latest
+    echo "e2e-up: loading ${OPENBAO_IMAGE} into ${KIND_CLUSTER_NAME}"
+    if ! docker image inspect "${OPENBAO_IMAGE}" >/dev/null 2>&1; then
+        echo "e2e-up: pulling ${OPENBAO_IMAGE}"
+        docker pull "${OPENBAO_IMAGE}"
     fi
-    kind load docker-image ghcr.io/openbao/openbao:latest --name "${KIND_CLUSTER_NAME}"
+
+    # `kind load docker-image` runs `docker save <image> | ctr images import
+    # --all-platforms` inside the node. For a registry-pulled multi-arch
+    # manifest-list image (ghcr.io/openbao/openbao is amd64+arm64+arm+ppc64le+
+    # riscv64+s390x), the local docker/containerd image store only ever holds
+    # blobs for the host's native platform — `docker save` still emits the
+    # full manifest list, so `ctr --all-platforms` then fails with
+    # "content digest ... not found" for every non-native platform manifest.
+    # This reproduces byte-for-byte even with a pinned tag (verified: pinning
+    # off `:latest` alone did NOT fix COMPLETE_REVIEW.md gap a — the digest in
+    # the original failure log is the image's amd64 manifest digest, present
+    # in this exact pinned image's manifest list too). It is a known
+    # kind/containerd-image-store interaction (kubernetes-sigs/kind#3795,
+    # #4066), not specific to this image. Work around it by saving+loading a
+    # single-platform archive instead of the multi-arch `docker-image` path.
+    local host_arch platform tarfile
+    host_arch="$(docker info --format '{{.Architecture}}' 2>/dev/null || uname -m)"
+    case "${host_arch}" in
+        aarch64|arm64) platform="linux/arm64" ;;
+        x86_64|amd64) platform="linux/amd64" ;;
+        *)
+            echo "e2e-up: unsupported host architecture '${host_arch}' for OpenBao image load" >&2
+            exit 1
+            ;;
+    esac
+
+    tarfile="$(mktemp -t openbao-image.XXXXXX.tar)"
+    # A plain trailing `rm -f` is never reached if `docker save`/`kind load`
+    # fails under `set -euo pipefail`, leaking the (potentially large)
+    # archive in the temp dir on every failed run/retry. A `trap ... RETURN`
+    # looks like the fix but ISN'T: bash's RETURN trap is not scoped to this
+    # function — it also fires when this function's *caller* (and every
+    # enclosing caller still on the stack when the trap was armed) later
+    # returns, by which point `${tarfile}` is out of scope, aborting the
+    # whole script with "tarfile: unbound variable" under `set -u` the first
+    # time a full successful run lets `e2e_up_openbao` return normally
+    # (hit live re-verifying COMPLETE_REVIEW.md gap a). Use an explicit
+    # `rm -f` on every return path instead.
+    if ! docker save --platform "${platform}" "${OPENBAO_IMAGE}" -o "${tarfile}"; then
+        rm -f "${tarfile}"
+        return 1
+    fi
+    if ! kind load image-archive "${tarfile}" --name "${KIND_CLUSTER_NAME}"; then
+        rm -f "${tarfile}"
+        return 1
+    fi
+    rm -f "${tarfile}"
 }
 
 e2e_up_file() {
