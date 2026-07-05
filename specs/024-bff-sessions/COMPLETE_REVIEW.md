@@ -115,7 +115,7 @@ Foundation (`022-bff-meta-identity` / `#30`) was merged at `8818b43` — T004/D1
 | FR | Requirement | Status | Evidence |
 |---|---|:--:|---|
 | FR-001 | Grouped read aggregates flat list → one row/client | ✅ MET | `service.GroupedRead` + `group.go`; unit + system tests |
-| FR-002 | Group fields: name, id, count, earliest-created, latest-expiry, latest-activity, latest-rotation | ✅ MET | `types.ClientSessionGroup` + `groupAccumulator.finalize`; A1 proxy for rotation |
+| FR-002 | Group fields: name, id, count, earliest-created, latest-expiry, latest-activity, latest-rotation | ✅ MET | `types.ClientSessionGroup` + `groupAccumulator.finalize`; originally an A1 proxy for rotation. **Closed by `032-session-rotated-at`**: rotation now sourced from real `rotatedAt`, not the `lastActivityAt` proxy |
 | FR-003 | Cursor/continuation paging over groups | ✅ MET | `cursor.go` opaque `GroupCursor`; multi-page no-gaps/dupes test |
 | FR-004 | Revoke-single-session fans out to session-manager | ✅ MET | `service.Revoke` + `SessionRevoker`; US2 system test |
 | FR-005 | Two-event audit trail, shared correlation, session target | ✅ MET (BFF scope) | Event A `audit.go`; correlation via `X-Request-Id`; A2 dependency documented |
@@ -158,7 +158,7 @@ Foundation (`022-bff-meta-identity` / `#30`) was merged at `8818b43` — T004/D1
 
 | ID | Description | Owner | Impact |
 |---|---|---|---|
-| A1 | `latestRotationAt = max(lastActivityAt)` until a downstream `rotatedAt` field exists | Downstream (session-manager) | Minor: rotation proxy is functionally correct per R4/A1 |
+| A1 | `latestRotationAt = max(lastActivityAt)` until a downstream `rotatedAt` field exists | Downstream (session-manager) | **Closed by `032-session-rotated-at`**: downstream now exposes per-session `rotatedAt`; BFF sources `latestRotationAt = max(rotatedAt)` directly, proxy retired |
 | A2 | Event B (session-manager `session.revoke`) correlation stamped from `X-Request-Id` | session-manager service | FR-005 BFF scope is MET; literal Event A+B pairing verified only once A2 lands |
 | M1/T029 | `make build` `build-dashboard-api` target added by this slice | Resolved in this branch | Build gate passes |
 

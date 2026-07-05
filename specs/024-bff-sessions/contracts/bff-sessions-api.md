@@ -46,7 +46,7 @@ emits no audit event** (FR-008).
       "earliestCreatedAt": "2026-06-20T09:00:00Z",
       "latestExpiresAt":   "2026-06-20T13:30:00Z",
       "latestActivityAt":  "2026-06-20T12:45:00Z",
-      "latestRotationAt":  "2026-06-20T12:45:00Z"
+      "latestRotationAt":  "2026-06-20T10:15:00Z"
     }
   ],
   "nextCursor": "eyJkb3duc3RyZWFtQ3Vyc29yIjoi…"

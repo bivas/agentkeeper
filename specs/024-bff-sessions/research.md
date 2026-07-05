@@ -109,7 +109,11 @@ gaps or duplicates.
 
 ## R4 — Per-group aggregate semantics, and the "latest rotation time" source
 
-**Decision**: For each client group the BFF computes, across that client's
+**Status: superseded (Assumption A1 CLOSED by `032-session-rotated-at`).** The
+decision below documents the original (Wave 1-era) design; see the closure note
+at the end of this section for the current behavior.
+
+**Original decision**: For each client group the BFF computes, across that client's
 included sessions: `sessionCount` (count), `earliestCreatedAt` (min `createdAt`),
 `latestExpiresAt` (max `expiresAt`), `latestActivityAt` (max `lastActivityAt`).
 For **`latestRotationAt`** the BFF uses the max `lastActivityAt` of the group as
@@ -121,7 +125,7 @@ downstream owner):** if/when the session-list contract exposes a distinct
 `rotatedAt`, the BFF switches `latestRotationAt` to it without an API change on
 the BFF side. This is the single residual assumption carried out of planning.
 
-**Rationale**:
+**Rationale** (as originally decided):
 - FR-002 enumerates four group timestamps but the Wave 1 list contract supplies
   only three distinct time sources plus `revokedAt`. Sourcing rotation from
   `lastActivityAt` keeps the BFF a pure fan-out (no downstream change), consistent
@@ -130,12 +134,22 @@ the BFF side. This is the single residual assumption carried out of planning.
   session (edge case: one-session group → all four timestamps come from that one
   session), satisfying the spec edge cases.
 
-**Alternatives considered**:
+**Alternatives considered** (as originally decided):
 - *Add a `rotatedAt` column + expose it downstream* — rejected for this slice:
   it's a downstream (session-manager / foundation) change, explicitly out of scope
-  ("the downstream … already exist; this slice fans out to them").
+  ("the downstream … already exist; this slice fans out to them"). **Superseded —
+  implemented by `032-session-rotated-at`.**
 - *Omit `latestRotationAt`* — rejected: FR-002 requires it; surfacing the best
   available proxy with a flagged assumption is preferable to dropping the field.
+
+**Closure note (`032-session-rotated-at`)**: The downstream session-manager list
+now exposes a dedicated, nullable `rotatedAt` field per session (see
+`specs/032-session-rotated-at`). Assumption A1 is **closed**: the BFF computes
+`latestRotationAt = max(rotatedAt)` over the group's non-null `rotatedAt` values,
+returning `""` when none of the group's sessions have ever rotated. The
+`lastActivityAt` proxy described above is no longer used for rotation; it
+continues to feed only `latestActivityAt`. FR-002, the response shape, and the
+rest of this section's rationale for *why* a rotation field exists are unchanged.
 
 ---
 
@@ -302,7 +316,7 @@ fan-out contract.
 | Service placement / composition on #30 | R1 |
 | Grouped-read request surface + window/status defaults | R2 |
 | Group pagination over session cursor | R3 |
-| Aggregate semantics + rotation source (Assumption A1) | R4 |
+| Aggregate semantics + rotation source (Assumption A1 — CLOSED by `032`) | R4 |
 | Client name source (second fan-out) | R5 |
 | Shared-correlation mechanism (Assumption A2) | R6 |
 | Operator-intent event on failure + outcome mapping | R7 |
@@ -310,7 +324,10 @@ fan-out contract.
 | Downstream identity threading | R9 |
 | Test strategy | R10 |
 
-**Residual [NEEDS CLARIFICATION] carried forward**: none blocking. Two documented
-assumptions (A1 rotation-timestamp source; A2 downstream-event correlation
-population) are flagged for confirmation with the downstream/foundation owners but
-do not block planning or this slice's enforceable guarantees.
+**Residual [NEEDS CLARIFICATION] carried forward**: none blocking. Of the two
+documented assumptions, **A1 (rotation-timestamp source) is now CLOSED** —
+`032-session-rotated-at` delivered the dedicated downstream `rotatedAt` field
+and the BFF sources `latestRotationAt` from it directly (see R4 closure note).
+**A2 (downstream-event correlation population) remains open**, flagged for
+confirmation with the foundation owner but not blocking this slice's enforceable
+guarantees.

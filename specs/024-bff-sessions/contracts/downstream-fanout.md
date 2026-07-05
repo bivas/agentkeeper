@@ -30,9 +30,11 @@ The BFF calls this to obtain the flat, client-ordered session list it groups.
   are contiguous (enables single-pass grouping, R3).
 - `nextCursor == ""` marks the last page; the BFF stops there.
 - Item fields: `sessionId, clientId, status, createdAt, expiresAt,
-  lastActivityAt, revokedAt`. **No client name; no rotation timestamp** — hence
-  the client-admin fan-out (§3) and the `latestRotationAt = max(lastActivityAt)`
-  decision (R4 / Assumption A1).
+  lastActivityAt, rotatedAt, revokedAt`. **No client name** — hence the
+  client-admin fan-out (§3). `rotatedAt` (nullable) was added by
+  `032-session-rotated-at`; the BFF now computes `latestRotationAt =
+  max(rotatedAt)` over non-null values (empty when none rotated), superseding
+  the original `max(lastActivityAt)` proxy (R4 / Assumption A1, now CLOSED).
 
 **Headers**: `X-Request-Id` propagated (the shared correlation id). Operator
 identity headers MAY be threaded but are not required for a read.

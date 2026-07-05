@@ -36,8 +36,8 @@ make vulncheck
 and **no audit event** (FR-001, FR-002, FR-003, FR-008 / SC-001, SC-005).
 
 Setup (system test): seed N clients in client-admin, each with several sessions of
-mixed `createdAt/expiresAt/lastActivityAt` in session-manager; note a baseline of
-the audit JSONL.
+mixed `createdAt/expiresAt/lastActivityAt/rotatedAt` in session-manager; note a
+baseline of the audit JSONL.
 
 ```bash
 curl -s "http://localhost:8084/api/sessions?limit=2" | jq
@@ -104,8 +104,11 @@ Variants:
 
 ## Carried assumptions (confirm with downstream owner)
 
-- **A1** — `latestRotationAt` is sourced from `max(lastActivityAt)` until the
-  session-list contract exposes a dedicated `rotatedAt` (R4).
+- **A1 — CLOSED by `032-session-rotated-at`** — `latestRotationAt` is now sourced
+  from `max(rotatedAt)` over the group's non-null `rotatedAt` values (the
+  session-list contract's dedicated rotation field), returning `""` when no
+  session in the group has ever rotated. The `max(lastActivityAt)` proxy
+  described in earlier drafts of this document is retired for rotation (R4).
 - **A2** — the *underlying* session-manager event carries the shared
   `correlationId` only once session-manager stamps it from `X-Request-Id`; the
   BFF-side correlation guarantee holds regardless (R6).
