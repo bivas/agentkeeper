@@ -1328,3 +1328,40 @@ func TestSessionService_Revoke_CacheInvalidated(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, clientID, invalidatedClientID)
 }
+
+func TestSessionService_Revoke_AuditWriteFailure_StillSucceeds(t *testing.T) {
+	sessionID := uuid.New()
+	clientID := uuid.New()
+	now := time.Now().UTC()
+
+	sessionRepo := &mockSessionRepo{
+		revokeByIDFn: func(_ context.Context, id uuid.UUID) (*domain.Session, bool, error) {
+			assert.Equal(t, sessionID, id)
+			revokedAt := now
+			return &domain.Session{
+				ID:             sessionID,
+				ClientID:       clientID,
+				Status:         domain.SessionStatusRevoked,
+				CreatedAt:      now,
+				ExpiresAt:      now.Add(time.Hour),
+				LastActivityAt: now,
+				RevokedAt:      &revokedAt,
+			}, false, nil
+		},
+	}
+
+	auditor := &mockAuditor{
+		writeFn: func(_ context.Context, _ audit.Event) (audit.WriteResult, error) {
+			return audit.WriteResult{}, fmt.Errorf("write failed")
+		},
+	}
+	emitter, err := NewAuditEmitter(auditor, "session-manager", zap.NewNop(), noop.Meter{}, traceNoop.Tracer{})
+	require.NoError(t, err)
+
+	svc := mustNewSessionService(t, sessionRepo, &mockCredentialRepo{}, &mockAuthenticator{}, &mockRegistryClient{}, &mockCache{}, emitter, time.Hour)
+
+	session, err := svc.Revoke(context.Background(), sessionID)
+	require.NoError(t, err)
+	require.NotNil(t, session)
+	assert.Equal(t, domain.SessionStatusRevoked, session.Status)
+}

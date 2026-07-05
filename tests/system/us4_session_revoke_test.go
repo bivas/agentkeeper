@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -62,10 +61,7 @@ func TestUS4_RevokeByClient_AuditEvent(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	body := decodeSessionBody[sessionRevokeResp](t, resp)
 
-	time.Sleep(200 * time.Millisecond)
-
-	events := env.sessionAuditEvents(t)
-	revokeEvts := findAllSessionAuditEvents(events, "session.revoke")
+	revokeEvts := env.waitForSessionAuditEventCount(t, "session.revoke", body.RevokedCount)
 	require.Len(t, revokeEvts, body.RevokedCount, "one audit event per revoked session")
 	for _, evt := range revokeEvts {
 		assert.Equal(t, "success", evt.Result.Status)
@@ -109,4 +105,56 @@ func TestUS4_RevokeByClient_CacheEvicted(t *testing.T) {
 	_, vr2After := env.validateToken(t, s2.Token)
 	assert.False(t, vr2After.Valid, "cached token should be invalid after revocation")
 	assert.Equal(t, "session revoked", vr2After.Reason)
+}
+
+func TestUS4_RevokeByClient_BlankCorrelationIDTreatedAsAbsent(t *testing.T) {
+	env := setupSessionTestEnv(t)
+	clientID := uuid.New().String()
+
+	env.setMockAdminActiveClient([]string{"reader"})
+	secret := env.provisionCredential(t, clientID)
+
+	env.createSession(t, clientID, secret)
+	env.createSession(t, clientID, secret)
+
+	const blankHeader = "   "
+	resp := env.deleteHTTPWithHeaders(t, fmt.Sprintf("/v1/sessions/by-client/%s", clientID), map[string]string{
+		"X-Request-Id": blankHeader,
+	})
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	body := decodeSessionBody[sessionRevokeResp](t, resp)
+
+	revokeEvts := env.waitForSessionAuditEventCount(t, "session.revoke", body.RevokedCount)
+	require.Len(t, revokeEvts, body.RevokedCount, "one audit event per revoked session")
+	for _, evt := range revokeEvts {
+		assert.NotEmpty(t, evt.CorrelationID, "SC-002/FR-004: blank correlation value must fall back to self-generated id")
+		assert.NotEqual(t, blankHeader, evt.CorrelationID, "blank header must not be stamped verbatim")
+		_, err := uuid.Parse(evt.CorrelationID)
+		assert.NoError(t, err, "blank correlation value must fall back to self-generated UUID")
+	}
+}
+
+func TestUS4_RevokeByClient_StampsPropagatedCorrelationID(t *testing.T) {
+	env := setupSessionTestEnv(t)
+	clientID := uuid.New().String()
+
+	env.setMockAdminActiveClient([]string{"reader"})
+	secret := env.provisionCredential(t, clientID)
+
+	env.createSession(t, clientID, secret)
+	env.createSession(t, clientID, secret)
+
+	const requestID = "revoke-by-client-corr-prop-001"
+	resp := env.deleteHTTPWithHeaders(t, fmt.Sprintf("/v1/sessions/by-client/%s", clientID), map[string]string{
+		"X-Request-Id": requestID,
+	})
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	body := decodeSessionBody[sessionRevokeResp](t, resp)
+	resp.Body.Close()
+
+	revokeEvts := env.waitForSessionAuditEventCount(t, "session.revoke", body.RevokedCount)
+	require.Len(t, revokeEvts, body.RevokedCount, "one audit event per revoked session")
+	for _, evt := range revokeEvts {
+		assert.Equal(t, requestID, evt.CorrelationID, "FR-007: every session.revoke Event B must adopt propagated correlation id")
+	}
 }
