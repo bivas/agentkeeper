@@ -3,15 +3,31 @@ package sessions
 import (
 	"fmt"
 	"time"
+
+	"go.uber.org/zap"
 )
 
 type groupProcessor struct {
 	skipThroughClientID string
 	acc                 *groupAccumulator
+	logger              *zap.Logger
 }
 
-func newGroupProcessor(skipThroughClientID string) *groupProcessor {
-	return &groupProcessor{skipThroughClientID: skipThroughClientID}
+func newGroupProcessor(skipThroughClientID string, logger *zap.Logger) *groupProcessor {
+	if logger == nil {
+		logger = zap.NewNop()
+	}
+	return &groupProcessor{skipThroughClientID: skipThroughClientID, logger: logger}
+}
+
+// logDroppedGroup makes an otherwise-silent accumulator failure (a malformed
+// downstream timestamp) observable instead of vanishing the client's group
+// from the page with no signal.
+func (p *groupProcessor) logDroppedGroup(clientID string, err error) {
+	p.logger.Warn("dashboard.sessions.group_dropped",
+		zap.String("client_id", clientID),
+		zap.Error(err),
+	)
 }
 
 func (p *groupProcessor) feed(s DownstreamSession) (ClientSessionGroup, bool) {
@@ -22,11 +38,14 @@ func (p *groupProcessor) feed(s DownstreamSession) (ClientSessionGroup, bool) {
 	if p.acc != nil && p.acc.clientID != s.ClientID {
 		group, err := p.acc.finalize()
 		if err != nil {
+			p.logDroppedGroup(p.acc.clientID, err)
 			return ClientSessionGroup{}, false
 		}
 		p.acc = nil
 		p.acc = newGroupAccumulator(s)
-		_ = p.acc.add(s)
+		if err := p.acc.add(s); err != nil {
+			p.logDroppedGroup(s.ClientID, err)
+		}
 		return group, true
 	}
 
@@ -34,6 +53,7 @@ func (p *groupProcessor) feed(s DownstreamSession) (ClientSessionGroup, bool) {
 		p.acc = newGroupAccumulator(s)
 	}
 	if err := p.acc.add(s); err != nil {
+		p.logDroppedGroup(s.ClientID, err)
 		return ClientSessionGroup{}, false
 	}
 	return ClientSessionGroup{}, false
@@ -45,6 +65,7 @@ func (p *groupProcessor) finalize() (ClientSessionGroup, bool) {
 	}
 	group, err := p.acc.finalize()
 	if err != nil {
+		p.logDroppedGroup(p.acc.clientID, err)
 		return ClientSessionGroup{}, false
 	}
 	p.acc = nil

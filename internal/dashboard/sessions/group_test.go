@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 )
 
 func aggregateSessions(clientID string, sessions []DownstreamSession) (ClientSessionGroup, error) {
@@ -88,7 +89,7 @@ func TestGroupAccumulator_MixedRotatedAndNeverRotated(t *testing.T) {
 }
 
 func TestGroupProcessor_EmitsOnClientBoundary(t *testing.T) {
-	proc := newGroupProcessor("")
+	proc := newGroupProcessor("", zap.NewNop())
 
 	var emitted []ClientSessionGroup
 	feed := func(items ...DownstreamSession) {
@@ -118,7 +119,7 @@ func TestGroupProcessor_EmitsOnClientBoundary(t *testing.T) {
 }
 
 func TestGroupProcessor_EmitsOnStreamEnd(t *testing.T) {
-	proc := newGroupProcessor("")
+	proc := newGroupProcessor("", zap.NewNop())
 
 	var emitted []ClientSessionGroup
 	for _, s := range []DownstreamSession{
@@ -136,7 +137,7 @@ func TestGroupProcessor_EmitsOnStreamEnd(t *testing.T) {
 }
 
 func TestGroupProcessor_SkipsThroughLastEmittedClient(t *testing.T) {
-	proc := newGroupProcessor("client-a")
+	proc := newGroupProcessor("client-a", zap.NewNop())
 
 	var emitted []ClientSessionGroup
 	for _, s := range []DownstreamSession{
