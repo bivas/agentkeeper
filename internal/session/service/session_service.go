@@ -231,9 +231,32 @@ func (s *SessionServiceImpl) Create(ctx context.Context, clientID uuid.UUID, sec
 	rotationHonored := false
 	if rotatesFrom != uuid.Nil {
 		prior, err := s.sessions.GetByID(ctx, rotatesFrom)
-		if err == nil && prior.ClientID == clientID {
+		switch {
+		case err == nil && prior.ClientID == clientID:
 			session.RotatedAt = &now
 			rotationHonored = true
+		case err == nil:
+			// Cross-client reference: never stamp another client's rotation
+			// (R5), but this is distinguishable from "unknown session" and
+			// worth a signal in case it indicates a misbehaving caller.
+			s.logger.Warn("session.create.rotation_client_mismatch",
+				zap.String("client_id", clientID.String()),
+				zap.String("rotates_from", rotatesFrom.String()),
+			)
+		case errors.Is(err, domain.ErrNotFound):
+			// Benign: the referenced session no longer exists or was never
+			// created; the new session is simply not treated as a rotation.
+		default:
+			// An infra-class lookup failure must not be silently conflated
+			// with "not found" — record it so a DB blip during rotation
+			// lookups is observable rather than degrading rotatedAt tracking
+			// with no signal.
+			span.RecordError(err)
+			s.logger.Warn("session.create.rotation_lookup_failed",
+				zap.String("client_id", clientID.String()),
+				zap.String("rotates_from", rotatesFrom.String()),
+				zap.Error(err),
+			)
 		}
 	}
 

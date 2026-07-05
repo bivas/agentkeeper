@@ -1019,6 +1019,13 @@ func TestSessionService_Create_RotatesFromNotHonored(t *testing.T) {
 				return &domain.Session{ID: id, ClientID: otherClientID, Status: domain.SessionStatusActive}, nil
 			},
 		},
+		{
+			name:        "infra_error",
+			rotatesFrom: priorSessionID,
+			getByIDFn: func(_ context.Context, _ uuid.UUID) (*domain.Session, error) {
+				return nil, fmt.Errorf("lookup: %w", domain.ErrInfrastructure)
+			},
+		},
 	}
 
 	for _, tt := range tests {
