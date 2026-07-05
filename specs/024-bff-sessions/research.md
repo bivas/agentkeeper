@@ -182,6 +182,10 @@ back to the `clientId` string and the grouped read still succeeds.
 
 ## R6 — Two-event audit trail and the shared correlation surface
 
+**Status: closed (Assumption A2 CLOSED by `031-revoke-correlation-id` (issue #42)).**
+The decision below documents the original (Wave 2-era) design; see the closure
+note at the end of this section for the current behavior.
+
 **Decision**: The revoke action records **one BFF operator-intent audit event**
 (`action = session.revoke`, `target.type = session`, `target.id = {sessionId}`,
 actor derived from `operator.FromContext(ctx).Attribution()`) via `pkg/audit`,
@@ -191,16 +195,16 @@ downstream** as `X-Request-Id` on the session-manager revoke call. The
 session-manager emits its own `session.revoke` event (the "underlying service
 event"); the two events are paired by the shared correlation id.
 
-**Assumption A2 (dependency):** For the *underlying* event to literally carry the
-same value in its `correlationId` field, session-manager must stamp `correlationId`
-from the inbound request id. The Wave 1 emitter does **not** do this today
-(verified: `internal/session/service/audit_emitter.go` sets no `CorrelationID`).
-This slice's enforceable, in-scope guarantee is therefore: (a) the BFF
-operator-intent event carries the correlation id, and (b) the identical id is
-conveyed to session-manager as `X-Request-Id`. Closing the join at the
-audit-record level on the downstream event is owned by the foundation/downstream
-(a one-line emitter enrichment) and is flagged as a dependency, not implemented
-here.
+**Original Assumption A2 (dependency):** For the *underlying* event to literally
+carry the same value in its `correlationId` field, session-manager must stamp
+`correlationId` from the inbound request id. At Wave 2 planning time the Wave 1
+emitter did **not** do this (verified: `internal/session/service/audit_emitter.go`
+set no `CorrelationID`). This slice's enforceable, in-scope guarantee was
+therefore: (a) the BFF operator-intent event carries the correlation id, and
+(b) the identical id is conveyed to session-manager as `X-Request-Id`. Closing
+the join at the audit-record level on the downstream event was owned by the
+foundation/downstream (a one-line emitter enrichment) and was flagged as a
+dependency, not implemented here.
 
 **Rationale**:
 - `audit.Event` already has a `CorrelationID` field and the events-query layer
@@ -216,6 +220,14 @@ here.
 - *BFF emits both events itself* — rejected: the underlying event is genuinely
   session-manager's; duplicating it would fabricate an event the BFF did not
   perform.
+
+**Closure note (`031-revoke-correlation-id`)**: session-manager now stamps Event
+B's `CorrelationID` from the propagated request id. `pkg/httpmw/correlation.go`
+resolves the inbound correlation id (`X-Correlation-Id`, falling back to
+`X-Request-Id`) and stores it in request context; `internal/session/service/audit_emitter.go`
+sets `CorrelationID: operator.CorrelationIDFromContext(ctx)` on revoke audit
+events. Assumption A2 is **closed**: both Event A and Event B carry the same
+correlation id end-to-end, fully satisfying SC-002.
 
 ---
 
@@ -318,16 +330,17 @@ fan-out contract.
 | Group pagination over session cursor | R3 |
 | Aggregate semantics + rotation source (Assumption A1 — CLOSED by `032`) | R4 |
 | Client name source (second fan-out) | R5 |
-| Shared-correlation mechanism (Assumption A2) | R6 |
+| Shared-correlation mechanism (Assumption A2 — CLOSED by `031`) | R6 |
 | Operator-intent event on failure + outcome mapping | R7 |
 | Revoke HTTP status / idempotency mapping | R8 |
 | Downstream identity threading | R9 |
 | Test strategy | R10 |
 
 **Residual [NEEDS CLARIFICATION] carried forward**: none blocking. Of the two
-documented assumptions, **A1 (rotation-timestamp source) is now CLOSED** —
+documented assumptions, **A1 (rotation-timestamp source) is CLOSED** —
 `032-session-rotated-at` delivered the dedicated downstream `rotatedAt` field
 and the BFF sources `latestRotationAt` from it directly (see R4 closure note).
-**A2 (downstream-event correlation population) remains open**, flagged for
-confirmation with the foundation owner but not blocking this slice's enforceable
-guarantees.
+**A2 (downstream-event correlation population) is CLOSED** —
+`031-revoke-correlation-id` (issue #42) stamps Event B's correlation id from
+the propagated request id via `pkg/httpmw/correlation.go` and
+`internal/session/service/audit_emitter.go` (see R6 closure note).

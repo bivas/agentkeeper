@@ -16,7 +16,7 @@ change** (`pkg/audit/event.go`).
 | `Source.Service` | `dashboard-api` | `session-manager` |
 | `Target` | `{type: session, id: sessionId}` | `{type: session, id: sessionId}` |
 | `Actor` | `operator.Attribution()` (operator / system) | operator (when headers threaded — R9) / system |
-| `CorrelationID` | shared correlation id (minted/inbound `X-Request-Id`) | shared id **iff** downstream stamps it (Assumption A2) |
+| `CorrelationID` | shared correlation id (minted/inbound `X-Request-Id`) | same shared id (Assumption A2 CLOSED by `031-revoke-correlation-id` (issue #42) — stamped via `pkg/httpmw/correlation.go` + `internal/session/service/audit_emitter.go`) |
 | `Result.Status` | `success` / `error` reflecting real outcome | downstream's own result |
 
 The **shared correlation id** is the join key (R6). The BFF sets it on Event A and

@@ -109,6 +109,8 @@ Variants:
   session-list contract's dedicated rotation field), returning `""` when no
   session in the group has ever rotated. The `max(lastActivityAt)` proxy
   described in earlier drafts of this document is retired for rotation (R4).
-- **A2** — the *underlying* session-manager event carries the shared
-  `correlationId` only once session-manager stamps it from `X-Request-Id`; the
-  BFF-side correlation guarantee holds regardless (R6).
+- **A2 — CLOSED by `031-revoke-correlation-id` (issue #42)** — session-manager
+  now stamps Event B's `correlationId` from the propagated request id via
+  `pkg/httpmw/correlation.go` (extraction/propagation) and
+  `internal/session/service/audit_emitter.go` (audit event stamping); both
+  events carry the same correlation id end-to-end (R6).

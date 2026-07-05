@@ -118,7 +118,7 @@ Foundation (`022-bff-meta-identity` / `#30`) was merged at `8818b43` — T004/D1
 | FR-002 | Group fields: name, id, count, earliest-created, latest-expiry, latest-activity, latest-rotation | ✅ MET | `types.ClientSessionGroup` + `groupAccumulator.finalize`; originally an A1 proxy for rotation. **Closed by `032-session-rotated-at`**: rotation now sourced from real `rotatedAt`, not the `lastActivityAt` proxy |
 | FR-003 | Cursor/continuation paging over groups | ✅ MET | `cursor.go` opaque `GroupCursor`; multi-page no-gaps/dupes test |
 | FR-004 | Revoke-single-session fans out to session-manager | ✅ MET | `service.Revoke` + `SessionRevoker`; US2 system test |
-| FR-005 | Two-event audit trail, shared correlation, session target | ✅ MET (BFF scope) | Event A `audit.go`; correlation via `X-Request-Id`; A2 dependency documented |
+| FR-005 | Two-event audit trail, shared correlation, session target | ✅ MET | Event A `audit.go`; correlation via `X-Request-Id`. **Closed by `031-revoke-correlation-id` (issue #42)**: Event B stamped from propagated id via `pkg/httpmw/correlation.go` + `internal/session/service/audit_emitter.go` |
 | FR-006 | Operator-intent event recorded even on downstream failure, truthful result | ✅ MET | `result=error` on callErr/5xx; `audit_test.go` decision table; US2 failure variant |
 | FR-007 | Attributed to operator + identity conveyed downstream | ✅ MET | `operator.Attribution()`; `X-Agentkeeper-Operator-*` headers; US2 system test |
 | FR-008 | Grouped read emits NO audit | ✅ MET | No auditor call in `GroupedRead`; `TestGroupedRead_DoesNotEmitAudit`; US1 byte-for-byte snapshot |
@@ -130,7 +130,7 @@ Foundation (`022-bff-meta-identity` / `#30`) was merged at `8818b43` — T004/D1
 | SC | Criterion | Status | Evidence |
 |---|---|:--:|---|
 | SC-001 | One row/client; aggregate values match underlying 100% | ✅ MET | US1 system test asserts exact count + 4 timestamps per client |
-| SC-002 | 100% revocations record BFF intent event w/ shared correlation + session target | ✅ MET (BFF scope, A2) | `audit.go`; US2 system test |
+| SC-002 | 100% revocations record BFF intent event w/ shared correlation + session target | ✅ MET | `audit.go`; US2 system test; **Closed by `031-revoke-correlation-id` (issue #42)**: Event A+B share correlation id end-to-end |
 | SC-003 | Failed-downstream still records intent event w/ failure result | ✅ MET | US2 `DownstreamFailure` scenario (result=error, reason, downstream_status) |
 | SC-004 | 100% downstream calls convey operator identity | ✅ MET | Identity threading; US2 asserts Event B operator-attributed |
 | SC-005 | 0 audit events for grouped read | ✅ MET | US1 audit JSONL byte-for-byte unchanged (including multi-page scenario) |
@@ -159,7 +159,7 @@ Foundation (`022-bff-meta-identity` / `#30`) was merged at `8818b43` — T004/D1
 | ID | Description | Owner | Impact |
 |---|---|---|---|
 | A1 | `latestRotationAt = max(lastActivityAt)` until a downstream `rotatedAt` field exists | Downstream (session-manager) | **Closed by `032-session-rotated-at`**: downstream now exposes per-session `rotatedAt`; BFF sources `latestRotationAt = max(rotatedAt)` directly, proxy retired |
-| A2 | Event B (session-manager `session.revoke`) correlation stamped from `X-Request-Id` | session-manager service | FR-005 BFF scope is MET; literal Event A+B pairing verified only once A2 lands |
+| A2 | Event B (session-manager `session.revoke`) correlation stamped from `X-Request-Id` | session-manager service | **Closed by `031-revoke-correlation-id` (issue #42)**: Event B stamped via `pkg/httpmw/correlation.go` + `internal/session/service/audit_emitter.go`; Event A+B pairing verified end-to-end |
 | M1/T029 | `make build` `build-dashboard-api` target added by this slice | Resolved in this branch | Build gate passes |
 
 ---
@@ -174,7 +174,7 @@ Foundation (`022-bff-meta-identity` / `#30`) was merged at `8818b43` — T004/D1
 | ✅ Done | S3: Move `aggregateSessions` from production file to test file | Fixed (commit `3df98f6`) |
 | ✅ Done | S4: Fix `downstream_status=0` on pure transport failure in audit event + add regression test | Fixed (commit `3df98f6`) |
 | ⚠️ Before merge | Run `make test-system` in CI to execute Testcontainers suites | Pending (needs Docker) |
-| 📋 Backlog | Track A2 dependency (session-manager correlation stamping) | Downstream-owned |
+| ✅ Done | Retire A2 dependency caveat in `specs/024-bff-sessions` (closed by `031-revoke-correlation-id` / issue #42) | Fixed |
 | ℹ️ Skipped | S1: frontend response-shape coordination (`groups`/`nextCursor`) | Pure process — no code change |
 
 ---
