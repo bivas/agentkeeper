@@ -160,13 +160,14 @@ func (c *Client) CreateSession(ctx context.Context, clientID, secret string, ttl
 	ctx, span := c.tracer.Start(ctx, "broker.session.create")
 	defer span.End()
 
-	csReq := createSessionRequest{ClientID: clientID, Secret: secret}
+	csReq := createSessionRequest{
+		ClientID:             clientID,
+		Secret:               secret,
+		RotatesFromSessionID: rotatesFromSessionID,
+	}
 	if ttl > 0 {
 		secs := int(ttl.Seconds())
 		csReq.TTLSeconds = &secs
-	}
-	if rotatesFromSessionID != "" {
-		csReq.RotatesFromSessionID = rotatesFromSessionID
 	}
 	body, err := json.Marshal(csReq)
 	if err != nil {
