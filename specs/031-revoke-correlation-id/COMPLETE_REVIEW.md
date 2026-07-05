@@ -40,7 +40,7 @@
 - New tests are well-structured, FR/SC-annotated, and reuse existing helpers; the `deleteHTTPWithHeaders` helper is minimal and correct.
 - The tightened unconditional Event A/B join assertion + full non-correlation field guard are exactly the intended regression protections (FR-003/FR-005/SC-001/SC-003).
 - Best-effort audit error handling (FR-006) and inbound-value sanitization (≤128B, printable, whitespace⇒absent) are correct and verified.
-- **One LOW advisory**: audit-reading system tests use a fixed `time.Sleep(200ms)` before scanning the JSONL sink — consistent with the file's existing convention and green in all runs, but a latent CI-flakiness risk. Not blocking.
+- **One LOW advisory (RESOLVED post-PASS)**: audit-reading system tests used a fixed `time.Sleep(200ms)` before scanning the JSONL sink — consistent with the file's existing convention and green in all runs, but a latent CI-flakiness risk. Fixed in a follow-up pass (see §5 "Resolution" and §6 action item 1): `tests/system/session_helpers_test.go` gained `waitForSessionAuditEvent`/`waitForSessionAuditEventCount` bounded-poll helpers (`require.Eventually`, 2s/20ms), and every fixed sleep in `tests/system/us1_session_revoke_by_id_test.go` and `tests/system/us4_session_revoke_test.go` was replaced with them; the one negative-outcome sleep (`TestUS1_RevokeByID_UnknownID`, asserting a session.revoke event is *never* emitted) was removed outright since `SessionServiceImpl.Revoke` returns before calling `audit.Emit` on the not-found path, making the wait provably unnecessary rather than just shorter. All affected tests re-run 3x each with no flakes.
 
 ## 3. Log Analysis (sub-agent C)
 
@@ -104,7 +104,7 @@ Issue **Acceptance Criteria** (AC-*) and **Required Work** (RW-*), mapped to imp
 
 No `GAP` or `PARTIAL` items.
 
-One non-blocking advisory (does not affect the verdict):
+One non-blocking advisory (did not affect the verdict) — **now resolved**:
 
 ```
 - Advisory (not an FR gap): Sleep-based audit synchronization in system tests
@@ -120,6 +120,16 @@ One non-blocking advisory (does not affect the verdict):
   Severity:         LOW
 ```
 
+### Resolution (post-PASS follow-up)
+
+Fixed in a dedicated fix-and-verify pass on this same branch:
+
+- Added `waitForSessionAuditEventCount` (polls the JSONL sink with a 2s timeout / 20ms interval via `require.Eventually(...)`, following the convention already used elsewhere in `tests/system/`, e.g. `us2_audit_http_sink_test.go`) and `waitForSessionAuditEvent` (a single-event convenience wrapper over it) to `tests/system/session_helpers_test.go`.
+- Replaced every `time.Sleep(200 * time.Millisecond)` call in `tests/system/us1_session_revoke_by_id_test.go` (5 sites) and `tests/system/us4_session_revoke_test.go` (3 sites) with calls to the new helpers.
+- The one negative-outcome case (`TestUS1_RevokeByID_UnknownID`, which asserts a `session.revoke` event is **never** emitted for an unknown session id) had its sleep removed entirely rather than converted to a poll: `SessionServiceImpl.Revoke` returns `domain.ErrNotFound` before ever calling `audit.Emit` on that path, so absence is a synchronous guarantee, not a race — polling or sleeping would add no correctness value there. A code comment documents this reasoning at the call site.
+- Verified: `go build -tags system ./...` and `go vet -tags system ./tests/system/...` are clean; all previously-sleeping tests (`TestUS1_RevokeByID_*`, `TestUS4_RevokeByClient_*`, `TestUS2_BFFSessionRevoke`) pass, with the unknown-id and target-session tests additionally re-run 3x back-to-back with zero flakes.
+- `tests/system/us2_bff_session_revoke_test.go`'s two `time.Sleep(200ms)` call sites were intentionally left untouched: they are pre-existing (predate this feature's diff against merge-base `07f146b`) and outside the file set this advisory specifically named; the feature's diff there only added assertions after the existing sleep, not the synchronization mechanism itself.
+
 ## 6. Overall Verdict
 
 | Pillar | Result |
@@ -134,7 +144,7 @@ One non-blocking advisory (does not affect the verdict):
 **Final verdict**: **PASS — ready for PR.** All three pillars PASS, every issue #42 acceptance criterion and required-work item is met with committed test evidence, no risky files, and no unauthorized push (branch has no upstream; nothing was pushed).
 
 **Action items**:
-1. (Optional, LOW) Replace the fixed `time.Sleep(200ms)` audit synchronization in the system tests with a bounded poll-until-present helper to reduce latent CI flakiness.
+1. ~~(Optional, LOW) Replace the fixed `time.Sleep(200ms)` audit synchronization in the system tests with a bounded poll-until-present helper to reduce latent CI flakiness.~~ **DONE** — see §5 "Resolution".
 2. When opening the PR for `031-revoke-correlation-id`, link issue #42 and note that this feature closes Assumption A2 of `024-bff-sessions` (makes SC-002 of #28 verifiable as a literally joined Event A/Event B pair).
 3. No code fixes required before PR.
 
@@ -192,7 +202,7 @@ The one item raised was a **non-blocking LOW advisory** (not a spec gap): fixed 
 
 ### 7d. Action Items for User Review
 
-1. (Optional, LOW, deferred) Replace fixed `time.Sleep(200ms)` audit-sync waits in `tests/system/us1_session_revoke_by_id_test.go` and `tests/system/us4_session_revoke_test.go` with a bounded poll-until-present helper to remove a latent CI-flakiness risk — see §7c for the concrete approach.
+1. ~~(Optional, LOW, deferred) Replace fixed `time.Sleep(200ms)` audit-sync waits in `tests/system/us1_session_revoke_by_id_test.go` and `tests/system/us4_session_revoke_test.go` with a bounded poll-until-present helper to remove a latent CI-flakiness risk — see §7c for the concrete approach.~~ **DONE** in a follow-up fix-and-verify pass — see §5 "Resolution" for the concrete change and verification.
 2. When opening the PR for `031-revoke-correlation-id`, link issue #42 and call out that this feature closes Assumption A2 of `024-bff-sessions` (makes SC-002 of #28 verifiable as a literally joined Event A/Event B pair) — per COMPLETE_REVIEW.md §6 action item 2.
 3. No blocking code fixes are required before opening the PR — verdict is PASS with 0 gaps across all 3 user stories, 8 functional requirements, and 4 success criteria.
 4. This feature is deliberately production-code-free (test-only hardening over a pre-existing mechanism); reviewers should expect and accept a diff that touches only test files, `tasks.md`, and this report — no `internal/`, `pkg/` (non-test), or deployment changes.
