@@ -75,6 +75,19 @@ spec: {}
 		)
 		return err == nil && strings.Contains(out, "True") && !strings.Contains(out, "False")
 	}, 5*time.Minute, 5*time.Second, "nodes must become Ready after Calico install")
+
+	// Node-Ready only means kubelet is up; Felix (calico-node) still needs to
+	// finish programming iptables/eBPF rules for policy enforcement to be
+	// live. `kubectl rollout status` is itself a bounded polling wait (not a
+	// fixed sleep) — waiting for the DaemonSet here, before any workload is
+	// scheduled, replaces guesswork with a real readiness signal and reduces
+	// probe flakiness in TestDashboardUS3_NetworkPolicyEnforcement and
+	// TestE2EUS4_NetworkPolicyMatrix (COMPLETE_REVIEW.md gap b).
+	rolloutOut, rolloutErr := runKubectl(t, ctx, "--context", ctxName,
+		"-n", "calico-system", "rollout", "status", "daemonset/calico-node",
+		"--timeout=180s",
+	)
+	require.NoErrorf(t, rolloutErr, "calico-node daemonset rollout failed: %s", rolloutOut)
 }
 
 // setupDashboardUS3Fixture brings up an isolated Kind cluster with the three
@@ -180,7 +193,21 @@ func probeLabelsForApp(app string) string {
 // combined kubectl output and whether wget exited successfully.
 func wgetFromLabeledPod(t *testing.T, ctx context.Context, ctxName, ns, appLabel, url string) (output string, ok bool) {
 	t.Helper()
-	podName := fmt.Sprintf("np-probe-%s-%d", strings.ReplaceAll(appLabel, "-", ""), time.Now().UnixNano())
+	return wgetFromPodWithLabels(t, ctx, ctxName, ns, appLabel, probeLabelsForApp(appLabel), url)
+}
+
+// wgetFromPodWithLabels is the label-parameterized core of wgetFromLabeledPod.
+// Exposed separately so callers that need a full, explicit NetworkPolicy
+// label set (e.g. us4's us4ProbeLabels, which adds `role=broker-client` /
+// `agentkeeper.io/role=internal-service` beyond the bare `app=<name>` that
+// probeLabelsForApp's default case produces) can reuse the same probe-pod
+// lifecycle instead of duplicating it (COMPLETE_REVIEW.md gap b: probes that
+// only carried `app=<name>` were silently missing the extra labels real
+// workload pods carry, so NetworkPolicy correctly denied them and the test
+// misreported real ingress rules as broken).
+func wgetFromPodWithLabels(t *testing.T, ctx context.Context, ctxName, ns, podNameHint, labels, url string) (output string, ok bool) {
+	t.Helper()
+	podName := fmt.Sprintf("np-probe-%s-%d", strings.ReplaceAll(podNameHint, "-", ""), time.Now().UnixNano())
 	t.Cleanup(func() {
 		_, _ = runKubectl(t, ctx,
 			"--context", ctxName,
@@ -197,8 +224,11 @@ func wgetFromLabeledPod(t *testing.T, ctx context.Context, ctxName, ns, appLabel
 		"run", podName,
 		"--image=busybox:1.36",
 		"--restart=Never",
-		"--labels="+probeLabelsForApp(appLabel),
-		"--", "wget", "-qO-", "--timeout=3", url,
+		"--labels="+labels,
+		// 10s (not 3s) in-pod timeout — a tight budget can be blown by Calico
+		// iptables/eBPF programming latency for a freshly-scheduled probe pod
+		// IP alone, independent of policy correctness (COMPLETE_REVIEW.md gap b).
+		"--", "wget", "-qO-", "--timeout=10", url,
 	)
 	output = createOut
 
