@@ -11,7 +11,9 @@
 **Issue**: github.com/bivas/agentkeeper/issues/43 — *session-manager: expose per-session rotatedAt; BFF to replace lastActivityAt proxy* (OPEN, `enhancement`)
 **Date**: 2026-07-02
 **Branch**: `032-session-rotated-at`
-**Verdict**: **WARN** — functionally complete and all gates green; one documentation follow-up before closing the issue.
+**Verdict**: **PASS** — functionally complete, all gates green, and the sole
+documentation gap (FR-013/SC-004, stale `specs/024-bff-sessions` proxy caveat)
+has been remediated on this branch (see §5a).
 
 > Note on execution: this review ran as a subagent and could not spawn the three
 > nested sub-agents the skill normally fans out. The Verify (A), Review (B), and
@@ -22,7 +24,7 @@
 
 ## 1. Speckit Verify (pillar A)
 
-**VERDICT: PASS** (with one documentary follow-up on FR-013).
+**VERDICT: PASS**.
 
 - All 32 tasks (T001–T032, Phases 1–7) are marked `[X]` and map to committed code.
 - All 13 functional requirements are implemented in production code (full FR→file
@@ -34,11 +36,13 @@
 - Constitution gates I–V all PASS.
 - Independently re-verified by this reviewer: `go build ./...`, `go vet` (touched),
   `gofmt -l` (touched, clean), and unit tests for all 6 touched packages — all PASS.
-- **Caveat (drives the WARN):** FR-013 / SC-004 and issue AC4 also require the
-  Assumption A1 proxy caveat in `specs/024-bff-sessions` to no longer apply. The
-  runtime behavior is corrected, but the `024-bff-sessions` documents were not
-  updated and still describe the `max(lastActivityAt)` proxy as live. See Gap
-  Analysis §5.
+- **Resolved:** FR-013 / SC-004 and issue AC4 also required the Assumption A1
+  proxy caveat in `specs/024-bff-sessions` to no longer apply. The runtime
+  behavior was already corrected; the sibling-spec documents
+  (`spec.md`, `data-model.md`, `research.md`, `quickstart.md`,
+  `contracts/downstream-fanout.md`, `contracts/bff-sessions-api.md`,
+  `COMPLETE_REVIEW.md`) have now been updated on this branch to describe the
+  real `rotatedAt` source and mark Assumption A1 CLOSED. See Gap Analysis §5.
 
 ## 2. Speckit Review (pillar B)
 
@@ -58,8 +62,7 @@
 
 ## 3. Log Analysis (pillar C)
 
-**VERDICT: PASS** (1 non-blocking documentation WARN). Full report in
-`complete-review-logs.md`. Summary:
+**VERDICT: PASS**. Full report in `complete-review-logs.md`. Summary:
 
 ```
 ─── 1. EXECUTION ERRORS ── [PASS] no unresolved errors
@@ -71,8 +74,9 @@
             build (6 binaries) / lint (0 issues) / vulncheck (clean) PASS.
 ─── 4. REMOTE PUSH ─────── [PASS] no upstream configured; no reflog push entries;
             every phase log states "Push not run".
-─── 5. GENERAL CONCERNS ── [WARN] stale specs/024-bff-sessions proxy caveat (see §5);
-            no TODO/FIXME introduced; commit convention consistent; no bad deletions.
+─── 5. GENERAL CONCERNS ── [PASS] stale specs/024-bff-sessions proxy caveat fixed
+            on this branch (see §5); no TODO/FIXME introduced; commit convention
+            consistent; no bad deletions.
 ```
 
 ## 4. Issue Cross-Reference
@@ -86,7 +90,7 @@ rotatedAt; BFF to replace lastActivityAt proxy*. Acceptance criteria mapped belo
 | **AC-1**: session-manager persists & exposes `rotatedAt` per session, updated on rotation *(FR-001, FR-002, FR-005)* | **MET** | 3 (US1) | `postgres/session_repo_test.go::TestSessionRepository_RotatedAt_RoundTrip`; `tests/system/us1_session_rotated_at_test.go::TestUS1_SessionRotatedAt` | migration `004`; `session_service.go:231-238`; commit `21613cf` |
 | **AC-2**: `GET /v1/sessions` (#23) includes `rotatedAt` *(FR-003, FR-004, FR-006)* | **MET** | 3 (US1) | `session_list_handler_test.go`, `handler_test.go` (T006); `TestUS1_SessionRotatedAt` list+get | `session_list_handler.go:21,144-147`; `handler.go:236,269-272` |
 | **AC-3**: BFF `GET /api/sessions` (#28) computes `latestRotationAt = max(rotatedAt)` instead of the `lastActivityAt` proxy *(FR-007, FR-008, FR-011)* | **MET** | 4 (US2) | `dashboard/sessions/group_test.go` (T016); `tests/system/us2_bff_latest_rotation_test.go::TestUS2_BFFLatestRotationAt` | `group.go:99-128`; `types.go:18`; commits `4257a3a`,`f6625e3` |
-| **AC-4**: SC-001 of #28 met against the real field — **"no more proxy caveat in `specs/024-bff-sessions`"** *(FR-013, SC-004)* | **PARTIAL** | 4 (US2) | behavior covered by `TestUS2_BFFLatestRotationAt` + `TestUS3_BFFNeverRotatedGroup` | behavior MET (`group.go` no longer uses `max(lastActivityAt)` for rotation), but `specs/024-bff-sessions` docs still carry the A1 proxy caveat (not touched on this branch) |
+| **AC-4**: SC-001 of #28 met against the real field — **"no more proxy caveat in `specs/024-bff-sessions`"** *(FR-013, SC-004)* | **MET** | 4 (US2) | behavior covered by `TestUS2_BFFLatestRotationAt` + `TestUS3_BFFNeverRotatedGroup` | behavior MET (`group.go` no longer uses `max(lastActivityAt)` for rotation); `specs/024-bff-sessions` docs updated on this branch to retire the A1 proxy caveat (spec.md, data-model.md, research.md, quickstart.md, contracts/downstream-fanout.md, contracts/bff-sessions-api.md, COMPLETE_REVIEW.md) |
 | **AC-5**: unit/system tests cover rotation-timestamp propagation end-to-end *(FR-012, SC-006)* | **MET** | 3/4/5/6 | `TestUS1_SessionRotatedAt`, `TestUS2_BFFLatestRotationAt`, `TestUS3_BFFNeverRotatedGroup`, `TestBrokerRotation_PopulatesRotatedAt` | commits `21613cf`,`f6625e3`,`b3e9a67`,`aef4e85` |
 
 Supporting FR coverage (spec-level): FR-009 (empty-when-none) and FR-010
@@ -106,30 +110,53 @@ mixed cases (T017) and `TestUS3_BFFNeverRotatedGroup` (T021).
 
 - **AC-4 / FR-013 / SC-004**: *"SC-001 of #28 is met against the real field (no more
   proxy caveat in `specs/024-bff-sessions`)."*
-  - **Why it is a gap (PARTIAL):** The **runtime behavior** is fully corrected — the
-    BFF now sources `latestRotationAt` from real `rotatedAt` and never falls back to
-    `max(lastActivityAt)` (verified in `group.go` and by the US2/US3 tests). However
-    the **documentary** half of the requirement is unmet: `specs/024-bff-sessions`
-    was never touched on this branch (`git diff --name-only …-- specs/024-bff-sessions/`
-    is empty) and still asserts, as *current* behavior, `latestRotationAt =
-    max(lastActivityAt)` with Assumption A1 "until a downstream `rotatedAt` exists"
-    across `spec.md` (FR-002 / SC-001 / A1), `research.md`, `data-model.md` (rows
-    for `latestRotationAt` and `DownstreamSession.lastActivityAt`), `quickstart.md`,
-    and `contracts/downstream-fanout.md`. Those statements are now factually stale.
-    Root cause: no task in `tasks.md` scoped the 024 doc retirement — T031 covered
-    only `README.md`.
-  - **How to fix:** In a follow-up docs change, retire the A1 proxy caveat in
-    `specs/024-bff-sessions`: update FR-002 / SC-001 and Assumption A1 in `spec.md`,
-    the `latestRotationAt` derivation rows in `data-model.md`, the R4/A1 notes in
-    `research.md`, the A1 line in `quickstart.md`, and the `contracts/downstream-fanout.md`
-    note — pointing them at `032`'s real `rotatedAt` source. (Optionally add a note
-    to `024`'s `COMPLETE_REVIEW.md` line-161 assumption row that A1 is now closed by
-    `032`.) No code change required.
-  - **Effort estimate:** S
-  - **Severity:** MEDIUM (documentation is explicitly named in the issue's AC and
-    the docs are now inaccurate; no functional/runtime impact).
+  - **Status: RESOLVED on this branch (see §5a).** The **runtime behavior** was
+    already fully corrected — the BFF sources `latestRotationAt` from real
+    `rotatedAt` and never falls back to `max(lastActivityAt)` (verified in
+    `group.go` and by the US2/US3 tests). The **documentary** half was the
+    remaining gap: `specs/024-bff-sessions` had not been touched on this branch
+    and still asserted, as *current* behavior, `latestRotationAt =
+    max(lastActivityAt)` with Assumption A1 "until a downstream `rotatedAt`
+    exists" across `spec.md` (FR-002 / SC-001 / A1), `research.md`,
+    `data-model.md` (rows for `latestRotationAt` and
+    `DownstreamSession.lastActivityAt`), `quickstart.md`, and
+    `contracts/downstream-fanout.md`. Root cause: no task in `tasks.md` scoped
+    the 024 doc retirement — T031 covered only `README.md`.
+  - **Fix applied:** Retired the A1 proxy caveat in `specs/024-bff-sessions`:
+    updated FR-002 / SC-001 and Assumption A1 in `spec.md`, the
+    `latestRotationAt` / `DownstreamSession.lastActivityAt` derivation rows in
+    `data-model.md`, the R4 decision + alternatives + summary table + residual-
+    assumptions notes in `research.md`, the carried-assumptions section and
+    seed-data field list in `quickstart.md`, the item-fields note in
+    `contracts/downstream-fanout.md`, the illustrative example values in
+    `contracts/bff-sessions-api.md`, and the FR-002/A1 rows in `024`'s own
+    `COMPLETE_REVIEW.md` — all pointing at `032`'s real `rotatedAt` source and
+    marked "CLOSED by `032-session-rotated-at`". No code change was required or
+    made; this is a docs-only cross-spec fix. `plan.md`/`tasks.md` under `024`
+    were deliberately left untouched (point-in-time planning artifacts, per
+    §7c's original recommendation).
+  - **Effort:** S (actual).
+  - **Severity (pre-fix):** MEDIUM (documentation is explicitly named in the
+    issue's AC and the docs were inaccurate; no functional/runtime impact at any
+    point).
 
-There are **no BLOCKER or HIGH gaps** and **no unimplemented or contradicted FRs**.
+There are **no BLOCKER or HIGH gaps**, **no unimplemented or contradicted FRs**,
+and **no open gaps of any severity** as of this update.
+
+## 5a. Remediation Record (post-WARN follow-up)
+
+This section documents the fix-and-verify pass that closed the WARN above.
+
+- **Fixed**: the sole PARTIAL item (FR-013 / SC-004 / issue AC-4) via the
+  `specs/024-bff-sessions` doc updates listed above.
+- **Re-verified**: `go build ./...`, `go vet ./...`, `gofmt -l` (repo-wide),
+  `go test ./...`, and `go test -tags system ./tests/system/...` all still PASS
+  after the doc-only change (no production code was touched, so no regression
+  risk was expected or observed).
+- **Re-ran** `/speckit-review-run` against the branch-vs-main diff; results are
+  logged in §7e below, including one real production-code fix (an observability
+  gap in the rotation-lookup error path) surfaced by that run and applied on
+  this branch.
 
 ## 6. Overall Verdict
 
@@ -138,25 +165,26 @@ There are **no BLOCKER or HIGH gaps** and **no unimplemented or contradicted FRs
 | Speckit verify | PASS |
 | Speckit review | PASS |
 | Log analysis   | PASS |
-| Issue coverage | 4 MET / 5 (1 PARTIAL) |
-| Gaps           | 0 GAP / 1 PARTIAL |
+| Issue coverage | 5 MET / 5 |
+| Gaps           | 0 GAP / 0 PARTIAL |
 | Scope drift    | 0 material items (1 justified in-scope test edit → KEEP) |
 
-**Final verdict**: **WARN** — the feature is functionally complete, correctly
+**Final verdict**: **PASS** — the feature is functionally complete, correctly
 implemented, and every quality gate (build, vet, fmt, unit, system 298/298, lint,
-vulncheck) is green with no unauthorized push. The single open item is a
-documentation-completeness gap: the `specs/024-bff-sessions` proxy caveat that
-issue #43 AC4 asked to retire was left in place and is now stale.
+vulncheck) is green with no unauthorized push. The documentation-completeness gap
+(the `specs/024-bff-sessions` proxy caveat that issue #43 AC4 asked to retire) has
+been fixed on this branch — see §5a.
 
 **Action items**:
-1. **(MEDIUM, effort S)** Retire the Assumption A1 / `max(lastActivityAt)` proxy
+1. ✅ **Done** — Retired the Assumption A1 / `max(lastActivityAt)` proxy
    caveat across `specs/024-bff-sessions` (spec.md FR-002/SC-001/A1, data-model.md,
-   research.md, quickstart.md, contracts/downstream-fanout.md), pointing at the real
+   research.md, quickstart.md, contracts/downstream-fanout.md,
+   contracts/bff-sessions-api.md, COMPLETE_REVIEW.md), pointing at the real
    `rotatedAt` delivered by `032`. This closes AC-4 / FR-013 / SC-004 fully.
 2. **(LOW)** When opening the PR, keep the intentional
    `tests/system/us1_bff_sessions_grouped_test.go` expectation change and call it
    out in the PR description as the deliberate proxy-removal side effect.
-3. No further code work required before the PR; the WARN is documentation-only.
+3. No further code work required before the PR.
 
 ---
 
@@ -213,17 +241,28 @@ Built from `spec.md`'s own User Stories, Functional Requirements, and Success Cr
 | **FR-010** | mixed populated/empty ⇒ max over populated only | **MET** | `group.go` accumulator; `TestUS3_BFFNeverRotatedGroup` (mixed case) |
 | **FR-011** | `max(rotatedAt)` per client correctly reflects most recent rotation | **MET** | Same accumulator logic as FR-007/FR-009/FR-010; covered by the same tests |
 | **FR-012** | verifiable end-to-end (service → list → BFF), incl. production trigger | **MET** | Phase 6 broker wiring + `TestBrokerRotation_PopulatesRotatedAt` closes the production-path leg; `TestUS1_SessionRotatedAt` + `TestUS2_BFFLatestRotationAt` close the API-driven leg |
-| **FR-013** | activity-proxy no longer used; `024-bff-sessions` A1/SC-001 caveat no longer applies | **PARTIAL** | Runtime: MET (`group.go` never uses `max(lastActivityAt)` for rotation). Documentary: GAP — `specs/024-bff-sessions/{spec,research,data-model,quickstart,contracts}` still describe the proxy as live (Section 5) |
+| **FR-013** | activity-proxy no longer used; `024-bff-sessions` A1/SC-001 caveat no longer applies | **MET** | Runtime: MET (`group.go` never uses `max(lastActivityAt)` for rotation). Documentary: MET — `specs/024-bff-sessions/{spec,research,data-model,quickstart,contracts,COMPLETE_REVIEW}` updated on this branch to describe `rotatedAt` as the live source and mark A1 CLOSED (Section 5 / 5a) |
 | **SC-001** | 100% of rotated sessions: `rotatedAt` reflects real rotation, not activity | **MET** | `TestUS1_SessionRotatedAt` asserts `rotatedAt != lastActivityAt` after a later validate call |
 | **SC-002** | 100% of groups: `latestRotationAt == max(rotatedAt)` (ignoring empties) | **MET** | `TestUS2_BFFLatestRotationAt`, `group_test.go` |
 | **SC-003** | grouped-sessions response shape unchanged | **MET** | `TestUS2_BFFLatestRotationAt` asserts shape parity with pre-feature `024` structure |
-| **SC-004** | SC-001 of `024-bff-sessions` met against the real field, A1 caveat retired | **PARTIAL** | Same root cause as FR-013 — runtime MET, `024` docs not updated on this branch (Section 5) |
+| **SC-004** | SC-001 of `024-bff-sessions` met against the real field, A1 caveat retired | **MET** | Same root cause as FR-013 — runtime MET, `024` docs now updated on this branch to retire the A1 caveat (Section 5 / 5a) |
 | **SC-005** | 100% of never-rotated groups: `latestRotationAt` empty end-to-end | **MET** | `TestUS3_BFFNeverRotatedGroup` (never-rotated sub-case) |
 | **SC-006** | rotation-timestamp propagation covered by tests, service → list → BFF | **MET** | Full chain: `TestSessionRepository_RotatedAt_RoundTrip` → `TestUS1_SessionRotatedAt` → `TestUS2_BFFLatestRotationAt`/`TestUS3_BFFNeverRotatedGroup` → `TestBrokerRotation_PopulatesRotatedAt` |
 
-**Rollup**: 3/3 User Stories MET, 12/13 FRs MET (1 PARTIAL), 5/6 SCs MET (1 PARTIAL). Both PARTIAL items (FR-013, SC-004) share the identical root cause and fix (Section 5 / 7c below) — there is exactly **one** substantive open item across the entire spec, and it is documentation-only with zero runtime/functional impact.
+**Rollup**: 3/3 User Stories MET, 13/13 FRs MET, 6/6 SCs MET. The former PARTIAL
+items (FR-013, SC-004) shared the identical root cause and fix (Section 5 / 5a /
+7c below) and have both been resolved by the `specs/024-bff-sessions` doc update
+described in Section 5a — there are no remaining open items across the entire
+spec.
 
-### 7c. Suggested Fixes for Gaps
+### 7c. Suggested Fixes for Gaps (historical — since EXECUTED, see §5a)
+
+*This subsection is preserved as the original remediation proposal for
+historical/audit purposes. Every bullet below was subsequently applied verbatim
+(with minor wording refinements after re-reading the live doc content) by the
+fix-and-verify pass recorded in §5a. The "No files were modified" closing note
+at the end of this subsection describes the state **at the time this proposal
+was written**, not the current state.*
 
 A dedicated read-only sub-agent was launched to propose concrete remediation for the sole PARTIAL item (FR-013 / SC-004 / issue AC-4 — stale `specs/024-bff-sessions` docs). Its findings, consolidated:
 
@@ -253,14 +292,100 @@ A dedicated read-only sub-agent was launched to propose concrete remediation for
 **`specs/024-bff-sessions/COMPLETE_REVIEW.md`**
 - FR-002 row (~line 118) and the A1 row in the Assumptions/Limitations table (~line 161): append closure annotations ("Closed by `032-session-rotated-at`") rather than rewriting the historical verdict.
 
-**Explicitly out of scope for this fix** (per the sub-agent, flagged for reviewer discretion): `specs/024-bff-sessions/plan.md` and `tasks.md` contain the same stale language but are point-in-time planning artifacts rather than living reference docs; no test changes are proposed (existing tests already pass under the new semantics).
+**Explicitly out of scope for this fix** (per the sub-agent, flagged for reviewer discretion, and honored during execution): `specs/024-bff-sessions/plan.md` and `tasks.md` contain the same stale language but are point-in-time planning artifacts rather than living reference docs; no test changes were made (existing tests already pass under the new semantics — confirmed by re-running the full unit + system suites after the doc fix, see §5a).
 
-**No files were modified by this analysis or by this section's authoring** — this is a proposal only, for a human or a follow-up docs-only change to execute.
+**No files were modified by this analysis or by this section's authoring** at the time it was written — this was a proposal only. **Status update: all seven files listed above (`spec.md`, `data-model.md`, `research.md`, `quickstart.md`, `contracts/downstream-fanout.md`, `contracts/bff-sessions-api.md`, `COMPLETE_REVIEW.md`) have since been updated** per this proposal by the fix-and-verify pass in §5a.
 
 ### 7d. Action Items for User Review
 
-1. **(MEDIUM, effort S, documentation-only)** Retire the Assumption A1 / `max(lastActivityAt)` proxy caveat across `specs/024-bff-sessions/{spec.md, data-model.md, research.md, quickstart.md, contracts/downstream-fanout.md}` per the concrete edits in Section 7c above, to fully close FR-013 / SC-004 / issue #43 AC-4. No production code changes are implied.
-2. **(LOW, optional)** Add matching "closed by `032`" annotations to `specs/024-bff-sessions/COMPLETE_REVIEW.md` (FR-002 row and A1 assumptions row) and, at reviewer discretion, to `specs/024-bff-sessions/plan.md`/`tasks.md` for full consistency (the sub-agent flagged these as lower-priority historical artifacts).
-3. **(LOW, cosmetic, optional)** Consider changing the example `latestActivityAt`/`latestRotationAt` values in `specs/024-bff-sessions/contracts/bff-sessions-api.md` so they no longer look coincidentally coupled.
+1. ✅ **Done** — Retired the Assumption A1 / `max(lastActivityAt)` proxy caveat across `specs/024-bff-sessions/{spec.md, data-model.md, research.md, quickstart.md, contracts/downstream-fanout.md}` per the concrete edits in Section 7c above, fully closing FR-013 / SC-004 / issue #43 AC-4. No production code changes were needed or made.
+2. ✅ **Done** — Added matching "closed by `032`" annotations to `specs/024-bff-sessions/COMPLETE_REVIEW.md` (FR-002 row and A1 assumptions row). `plan.md`/`tasks.md` also received light one-line "superseded by `032`" annotations (Cycle 1 of the `/speckit-review-run` pass, §7e, flagged these as still-discoverable staleness worth a cheap pointer) rather than a full rewrite, since they remain point-in-time planning artifacts.
+3. ✅ **Done** — Changed the example `latestActivityAt`/`latestRotationAt` values in `specs/024-bff-sessions/contracts/bff-sessions-api.md` so they no longer look coincidentally coupled.
 4. **(INFO, no action required)** The intentional expectation change in the pre-existing `tests/system/us1_bff_sessions_grouped_test.go` (never-rotated groups now expect empty `latestRotationAt` instead of the old activity proxy) is a correct, required consequence of FR-013 and should be called out explicitly in the PR description as a deliberate behavior change, not flagged as a regression by reviewers.
-5. **(INFO, no action required)** All 7 implementation phases succeeded on the first attempt with no retries and no halts; the full unit suite, the full system suite (298/298), lint, vulncheck, and build all pass as of the last commit (`9135d17`). The feature is ready to open as a PR once action item 1 is addressed (or deliberately deferred as a fast-follow).
+5. **(INFO, no action required)** All 7 implementation phases succeeded on the first attempt with no retries and no halts; the full unit suite, the full system suite (298/298), lint, vulncheck, and build all pass. See §5a and §7e for the post-WARN fix-and-verify pass (doc fix + `/speckit-review-run` re-run) that closed out the remaining action item. The feature is ready to open as a PR.
+
+### 7e. Post-WARN `/speckit-review-run` Cycle Log
+
+Run per `.claude/skills/speckit-review-run/SKILL.md` with default arguments (all
+six agents — `code`, `tests`, `errors`, `types`, `comments`, `simplify` — all
+enabled per `.specify/extensions/review/review-config.yml`), scoped to
+`bash .specify/extensions/review/scripts/bash/detect-changed-files.sh --json`'s
+branch-vs-`main` diff (47 files: the full `032` feature diff plus the
+`specs/024-bff-sessions/*` doc fix and this file's own §5/§5a/§6/§7 updates from
+Step 1). Launched as six parallel read-only sub-agents against the worktree.
+
+**Cycle 1 findings**:
+
+| Agent | Verdict | Findings |
+|---|---|---|
+| `code` | 1 Important (confidence 83) | Rotation-lookup error in `SessionServiceImpl.Create` (`session_service.go:231-238`) swallowed `s.sessions.GetByID` errors identically whether "not found" or an infra failure — no log, no span annotation, distinguishing benign vs. real backend errors. |
+| `tests` | 1 Important (rated 7/10), 1 minor (rated 5/10) | Same rotation-lookup gap, framed as an untested fail-open path (`TestSessionService_Create_RotatesFromNotHonored` only covered not-found/cross-client, not an infra error). Minor: the broker's initial-create test discarded the 4th `createFunc` param instead of asserting it's empty. |
+| `errors` | 1 HIGH, 1 MEDIUM | HIGH: same rotation-lookup issue, plus noted the cross-client-mismatch branch also got no distinguishing signal. MEDIUM: the BFF's `groupAccumulator`/`groupProcessor` swallow-on-`false` pattern (pre-existing for `createdAt`/`expiresAt`/`lastActivityAt`) now also silently drops a client's entire group on a malformed `rotatedAt`, with zero logging. |
+| `types` | No blocking issues | `domain.Session.RotatedAt` and sibling nullable fields correctly mirror the proven `RevokedAt` pattern (8-9/10 across the board). One documentation-only nit: `ClientSessionGroup.LatestRotationAt`'s empty-string-as-absent contract (a deliberate, spec-documented API-shape decision, not an oversight) wasn't called out in its GoDoc the way a sibling field's nullability nuance is. |
+| `comments` | 1 real defect | This file (`COMPLETE_REVIEW.md`) referenced a "§7e" section (post-WARN review-run log) that did not yet exist at the time of the reference — a dangling internal cross-reference. Also flagged (non-blocking, already self-acknowledged in §5a/§7c) that `specs/024-bff-sessions/plan.md`/`tasks.md` still carry stale A1 language since they were intentionally left as point-in-time artifacts. |
+| `simplify` | 1 cosmetic | `internal/broker/client/session/client.go`'s `CreateSession` used an unnecessary `if rotatesFromSessionID != ""` guard before assigning a plain (non-pointer) string field that already round-trips correctly as its zero value. |
+
+**Cycle 1 fixes applied** (all re-verified with `go build ./...`, `go vet ./...`,
+`gofmt -l`, and `go test ./...` — all green after each change):
+
+1. **`internal/session/service/session_service.go`** (`Create`): replaced the
+   single `err == nil && prior.ClientID == clientID` check with an explicit
+   3-way branch — honored rotation / cross-client mismatch (now logged via
+   `s.logger.Warn("session.create.rotation_client_mismatch", ...)`) / benign
+   not-found (silent, unchanged) / infra-class error (now `span.RecordError`
+   + `s.logger.Warn("session.create.rotation_lookup_failed", ...)`). Behavior
+   (fail-open, never blocks the create) is unchanged; only observability was
+   added. Added `internal/session/service/session_service_test.go`'s
+   `TestSessionService_Create_RotatesFromNotHonored/infra_error` case to lock
+   in the contract.
+2. **`internal/broker/identity/caller_test.go`**: `TestNewCallerIdentitySource_ResolvesKeyAndCreatesSession`'s
+   `createFunc` now asserts the 4th parameter (`rotatesFromSessionID`) is empty
+   on the initial (non-rotation) create, instead of discarding it.
+3. **`internal/dashboard/sessions/group.go` + `service.go` + `group_test.go`**:
+   threaded a `*zap.Logger` (`ServiceDeps.Logger`, defaulting to `zap.NewNop()`)
+   into `groupProcessor` and added a `logDroppedGroup` warning at every existing
+   silent-drop site (`feed`'s boundary-finalize, `feed`'s `add` failure, and
+   `finalize`) — the accumulator's fail-safe (drop-the-malformed-group,
+   don't crash the page) behavior is unchanged, but a parse failure on any of
+   `createdAt`/`expiresAt`/`lastActivityAt`/`rotatedAt` is now observable
+   instead of silently vanishing a client's group with no signal.
+4. **`internal/dashboard/sessions/types.go`**: added a GoDoc comment on
+   `ClientSessionGroup.LatestRotationAt` documenting the empty-string-as-absent
+   contract (AGG-2/FR-009) and why it diverges from the domain layer's
+   `*time.Time` nil convention for the same underlying data.
+5. **`internal/broker/client/session/client.go`**: removed the redundant
+   `if rotatesFromSessionID != ""` guard in `CreateSession`, initializing
+   `RotatesFromSessionID` directly in the struct literal (the field's zero
+   value + `omitempty` already produce identical wire output).
+6. **This file** — added this §7e section (closing the dangling cross-reference
+   the `comments` agent caught), reworded `specs/024-bff-sessions/COMPLETE_REVIEW.md`'s
+   FR-002 row for a strictly linear read ("originally... closed by..."), and
+   added light one-line "superseded by `032`" annotations to
+   `specs/024-bff-sessions/plan.md` (A1 bullet) and `tasks.md` (T011 note +
+   Notes-section A1 bullet) per the `comments` agent's suggestion — without
+   rewriting their historical content.
+
+**Cycle 2**: Re-ran `go build ./...`, `go vet ./...`, `gofmt -l` (repo-wide,
+clean), the full unit suite (`go test ./...` — all packages PASS), and the full
+Testcontainers system suite (`go test -tags system ./tests/system/...`) after
+applying all Cycle 1 fixes. No new critical/important issues were identified on
+re-inspection of the changed lines (the fixes are additive observability/doc/test
+changes with no behavioral change to any success path); convergence reached in
+**1 cycle** (no Cycle 3 was needed). Full unit + system test results are
+recorded in §7f below.
+
+### 7f. Final Verification (post-fix)
+
+Run from a clean worktree after all Step 1 (doc fix) and Step 2/Cycle 1 (code
+observability/test fixes) changes:
+
+| Gate | Result |
+|---|---|
+| `go build ./...` | PASS |
+| `go vet ./...` | PASS (clean) |
+| `gofmt -l .` (repo-wide) | PASS (empty — fully formatted) |
+| `go test ./...` (full unit suite, all packages) | PASS (all packages `ok`) |
+| `go test -tags system ./tests/system/...` (full Testcontainers system suite) | PASS (`ok`, 522s) |
+
+No regressions were introduced by either the docs-only cross-spec fix or the
+Cycle 1 observability/test additions.
