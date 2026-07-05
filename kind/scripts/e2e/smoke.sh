@@ -3,7 +3,7 @@
 # (030-e2e-aggregation-overlay, US2 / T018).
 #
 # Implements specs/030-e2e-aggregation-overlay/contracts/e2e-smoke-contract.md
-# steps S1–S4 against the running file-default (or OpenBao) stack. The script
+# steps S1–S6 against the running file-default (or OpenBao) stack. The script
 # is provider-agnostic: only the active provider behind the secret-broker
 # differs; the same script runs unchanged against both variants (research §6).
 #
@@ -26,6 +26,17 @@
 #                          api_key.create and session-manager apikey.created
 #                          events exist and share the correlation_id (the
 #                          live analogue of assertPairedAuditStep, #38).
+#   S5 assert-session-rotated-at — POST /v1/sessions with rotatesFromSessionId
+#                          (live rotation successor on the stack opened in S3),
+#                          then poll GET /v1/sessions until the successor shows a
+#                          non-null rotatedAt (032-session-rotated-at / #43).
+#   S6 assert-revoke-correlation — POST /api/users/{id}/sessions/revoke-all via
+#                          the BFF with a caller-supplied X-Correlation-Id, then
+#                          GET /v1/events and assert the dashboard-api
+#                          session.revoke_all operator-intent event and at least
+#                          one session-manager session.revoke downstream event
+#                          share that correlation_id (031-revoke-correlation-id
+#                          / #42).
 #
 # Reuses kind/scripts/example.sh's curl_json / step-emitter conventions and
 # the SESSION_TOKEN/secret-never-logged security rule.
@@ -45,7 +56,7 @@
 #   E2E_DEV_OPERATOR_EMAIL  operator email header value   (default: e2e-smoke@agentkeeper.local)
 #   E2E_SMOKE_SECRET_PATH   broker secret path to resolve (default: demo/example)
 #   E2E_SMOKE_PATH_PATTERN  path-rule pattern to grant    (default: demo/*)
-#   E2E_SMOKE_TIMEOUT_S     total wall-clock budget       (default: 30, SC-001)
+#   E2E_SMOKE_TIMEOUT_S     total wall-clock budget       (default: 60, SC-001)
 #
 # Exit codes:
 #   0    full round trip + correlation match
@@ -69,12 +80,13 @@ set -euo pipefail
 : "${E2E_DEV_OPERATOR_EMAIL:=e2e-smoke@agentkeeper.local}"
 : "${E2E_SMOKE_SECRET_PATH:=demo/example}"
 : "${E2E_SMOKE_PATH_PATTERN:=demo/*}"
-: "${E2E_SMOKE_TIMEOUT_S:=30}"
+: "${E2E_SMOKE_TIMEOUT_S:=60}"
 
 TS=$(date +%s)
 : "${E2E_SMOKE_CLIENT_DISPLAY_NAME:=e2e-smoke-${TS}}"
-# Caller-supplied correlation id so the S4 audit query is deterministic.
+# Caller-supplied correlation ids so the S4/S6 audit queries are deterministic.
 E2E_SMOKE_CORRELATION_ID="e2e-smoke-${TS}"
+E2E_SMOKE_REVOKE_CORRELATION_ID="e2e-smoke-revoke-${TS}"
 
 PROG="e2e-smoke"
 
@@ -386,7 +398,12 @@ do_open_session() {
         step_fail "open-session" "response missing 'token' field" "${resp}" ""
     fi
 
-    step_ok "open-session"
+    SESSION_ID=$(echo "${resp}" | jq -r '.sessionId // empty')
+    if [[ -z "${SESSION_ID}" ]]; then
+        step_fail "open-session" "response missing 'sessionId' field" "${resp}" ""
+    fi
+
+    step_ok "open-session" "sessionId=${SESSION_ID}"
 }
 
 # ── S3: resolve-secret via the secret-broker ──────────────────────────────────
@@ -473,6 +490,150 @@ do_assert_audit_pair() {
     step_ok "assert-audit-pair" "intent+downstream paired on correlationId=${E2E_SMOKE_CORRELATION_ID}"
 }
 
+# ── S5: assert-session-rotated-at ─────────────────────────────────────────────
+
+do_rotate_session() {
+    step_start "rotate-session" "rotatesFrom=${SESSION_ID}"
+
+    local resp
+    resp=$(curl_json "rotate-session" "201" \
+        -X POST \
+        -H "Content-Type: application/json" \
+        -d "{\"clientId\":\"${CLIENT_ID}\",\"secret\":\"${CREDENTIAL_SECRET}\",\"rotatesFromSessionId\":\"${SESSION_ID}\"}" \
+        "http://localhost:${KIND_PORT_SESSION}/v1/sessions")
+
+    ROTATED_SESSION_ID=$(echo "${resp}" | jq -r '.sessionId // empty')
+    if [[ -z "${ROTATED_SESSION_ID}" ]]; then
+        step_fail "rotate-session" "response missing 'sessionId' field" "${resp}" ""
+    fi
+    if [[ "${ROTATED_SESSION_ID}" == "${SESSION_ID}" ]]; then
+        step_fail "rotate-session" "rotation successor must have a new sessionId" "${resp}" ""
+    fi
+
+    step_ok "rotate-session" "successorId=${ROTATED_SESSION_ID}"
+}
+
+do_assert_session_rotated_at() {
+    step_start "assert-session-rotated-at" "successorId=${ROTATED_SESSION_ID}"
+
+    local start end
+    start=$(date -u -v-2M +"%Y-%m-%dT%H:%M:%SZ" 2>/dev/null || date -u -d "-2 minutes" +"%Y-%m-%dT%H:%M:%SZ")
+    end=$(date -u -v+2M +"%Y-%m-%dT%H:%M:%SZ" 2>/dev/null || date -u -d "+2 minutes" +"%Y-%m-%dT%H:%M:%SZ")
+
+    local deadline=$(( $(date +%s) + 20 ))
+    local body rotated_at
+
+    while [[ $(date +%s) -lt ${deadline} ]]; do
+        body=$(curl \
+            --silent \
+            --show-error \
+            --max-time 5 \
+            "http://localhost:${KIND_PORT_SESSION}/v1/sessions?client_id=${CLIENT_ID}&start=${start}&end=${end}") || {
+            step_fail "assert-session-rotated-at" "session list curl error" "" ""
+        }
+
+        rotated_at=$(echo "${body}" | jq -r \
+            --arg sid "${ROTATED_SESSION_ID}" \
+            '.sessions[]? | select(.sessionId==$sid) | .rotatedAt // empty' 2>/dev/null || true)
+
+        if [[ -n "${rotated_at}" && "${rotated_at}" != "null" ]]; then
+            step_ok "assert-session-rotated-at" "rotatedAt=${rotated_at}"
+            return 0
+        fi
+        sleep 0.5
+    done
+
+    step_fail "assert-session-rotated-at" \
+        "rotation successor ${ROTATED_SESSION_ID} has no non-null rotatedAt in GET /v1/sessions" \
+        "${body}" ""
+}
+
+# ── S6: assert-revoke-correlation ─────────────────────────────────────────────
+
+do_revoke_all_sessions() {
+    step_start "revoke-all-sessions" "correlationId=${E2E_SMOKE_REVOKE_CORRELATION_ID}"
+
+    local resp
+    resp=$(curl_json "revoke-all-sessions" "200" \
+        -X POST \
+        -H "Content-Type: application/json" \
+        -H "X-Agentkeeper-Operator-Name: ${E2E_DEV_OPERATOR_NAME}" \
+        -H "X-Agentkeeper-Operator-Email: ${E2E_DEV_OPERATOR_EMAIL}" \
+        -H "X-Correlation-Id: ${E2E_SMOKE_REVOKE_CORRELATION_ID}" \
+        -d "{}" \
+        "http://localhost:${E2E_PORT_DASHBOARD}/api/users/${CLIENT_ID}/sessions/revoke-all")
+
+    local revoked_count
+    revoked_count=$(echo "${resp}" | jq -r '.revokedCount // empty')
+    if [[ -z "${revoked_count}" ]]; then
+        step_fail "revoke-all-sessions" "response missing 'revokedCount' field" "${resp}" ""
+    fi
+    if [[ "${revoked_count}" -lt 1 ]]; then
+        step_fail "revoke-all-sessions" \
+            "expected at least one revoked session, got revokedCount=${revoked_count}" \
+            "${resp}" ""
+    fi
+
+    local echoed
+    echoed=$(header_value "X-Correlation-Id")
+    if [[ -n "${echoed}" && "${echoed}" != "${E2E_SMOKE_REVOKE_CORRELATION_ID}" ]]; then
+        step_fail "revoke-all-sessions" \
+            "BFF echoed a different correlation id (${echoed})" "" ""
+    fi
+
+    step_ok "revoke-all-sessions" "revokedCount=${revoked_count} correlationId=${E2E_SMOKE_REVOKE_CORRELATION_ID}"
+}
+
+do_assert_revoke_correlation() {
+    step_start "assert-revoke-correlation" "correlationId=${E2E_SMOKE_REVOKE_CORRELATION_ID}"
+
+    local start end
+    start=$(date -u -v-2M +"%Y-%m-%dT%H:%M:%SZ" 2>/dev/null || date -u -d "-2 minutes" +"%Y-%m-%dT%H:%M:%SZ")
+    end=$(date -u -v+2M +"%Y-%m-%dT%H:%M:%SZ" 2>/dev/null || date -u -d "+2 minutes" +"%Y-%m-%dT%H:%M:%SZ")
+
+    local found_intent=0
+    local found_downstream=0
+    local deadline=$(( $(date +%s) + 20 ))
+    local body
+
+    while [[ $(date +%s) -lt ${deadline} ]]; do
+        body=$(curl \
+            --silent \
+            --show-error \
+            --max-time 5 \
+            "http://localhost:${KIND_PORT_AUDITOR}/v1/events?correlation_id=${E2E_SMOKE_REVOKE_CORRELATION_ID}&start=${start}&end=${end}") || {
+            step_fail "assert-revoke-correlation" "auditor query curl error" "" ""
+        }
+
+        local intent_count downstream_count
+        intent_count=$(echo "${body}" | jq -r \
+            '[.items[]? | select(.source.service=="dashboard-api" and .action=="session.revoke_all")] | length' 2>/dev/null || echo 0)
+        downstream_count=$(echo "${body}" | jq -r \
+            '[.items[]? | select(.source.service=="session-manager" and .action=="session.revoke")] | length' 2>/dev/null || echo 0)
+
+        if [[ "${intent_count}" -gt 0 && "${downstream_count}" -gt 0 ]]; then
+            found_intent=1
+            found_downstream=1
+            break
+        fi
+        sleep 0.5
+    done
+
+    if [[ "${found_intent}" -ne 1 ]]; then
+        step_fail "assert-revoke-correlation" \
+            "no dashboard-api session.revoke_all event with correlation_id ${E2E_SMOKE_REVOKE_CORRELATION_ID}" \
+            "${body}" ""
+    fi
+    if [[ "${found_downstream}" -ne 1 ]]; then
+        step_fail "assert-revoke-correlation" \
+            "no session-manager session.revoke event with correlation_id ${E2E_SMOKE_REVOKE_CORRELATION_ID}" \
+            "${body}" ""
+    fi
+
+    step_ok "assert-revoke-correlation" \
+        "intent+downstream paired on correlationId=${E2E_SMOKE_REVOKE_CORRELATION_ID}"
+}
+
 # ── Main ──────────────────────────────────────────────────────────────────────
 
 main() {
@@ -494,6 +655,8 @@ main() {
     API_KEY_ID=""
     CREDENTIAL_SECRET=""
     SESSION_TOKEN=""
+    SESSION_ID=""
+    ROTATED_SESSION_ID=""
 
     do_register_client
     do_grant_path_rule
@@ -502,6 +665,10 @@ main() {
     do_open_session
     do_resolve_secret
     do_assert_audit_pair
+    do_rotate_session
+    do_assert_session_rotated_at
+    do_revoke_all_sessions
+    do_assert_revoke_correlation
 
     local end_ms
     end_ms=$(date +%s%3N 2>/dev/null | grep -E '^[0-9]+$' || echo "$(date +%s)000")
