@@ -54,15 +54,15 @@ func TestE2EUS2_SmokeFileDefaultAuditPair(t *testing.T) {
 
 	root := repoRoot(t)
 	env := map[string]string{
-		"KIND_CLUSTER_NAME":     e2eUS2ClusterName,
-		"KB_NAMESPACE":          "agentkeeper",
-		"PROVIDER":              "file",
-		"E2E_PORT_DASHBOARD":    fmt.Sprintf("%d", e2eUS2DashboardPort),
-		"KIND_PORT_BROKER":      fmt.Sprintf("%d", e2eUS2BrokerPort),
-		"KIND_PORT_ADMIN":       fmt.Sprintf("%d", e2eUS2AdminPort),
-		"KIND_PORT_SESSION":     fmt.Sprintf("%d", e2eUS2SessionPort),
-		"KIND_PORT_AUDITOR":     fmt.Sprintf("%d", e2eUS2AuditorPort),
-		"E2E_DEV_OPERATOR_NAME": e2eUS2OperatorName,
+		"KIND_CLUSTER_NAME":      e2eUS2ClusterName,
+		"KB_NAMESPACE":           "agentkeeper",
+		"PROVIDER":               "file",
+		"E2E_PORT_DASHBOARD":     fmt.Sprintf("%d", e2eUS2DashboardPort),
+		"KIND_PORT_BROKER":       fmt.Sprintf("%d", e2eUS2BrokerPort),
+		"KIND_PORT_ADMIN":        fmt.Sprintf("%d", e2eUS2AdminPort),
+		"KIND_PORT_SESSION":      fmt.Sprintf("%d", e2eUS2SessionPort),
+		"KIND_PORT_AUDITOR":      fmt.Sprintf("%d", e2eUS2AuditorPort),
+		"E2E_DEV_OPERATOR_NAME":  e2eUS2OperatorName,
 		"E2E_DEV_OPERATOR_EMAIL": e2eUS2OperatorEmail,
 	}
 

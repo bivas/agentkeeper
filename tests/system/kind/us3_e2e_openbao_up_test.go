@@ -52,9 +52,9 @@ func TestE2EUS3_OpenBaoBringUpAndSmoke(t *testing.T) {
 		"PROVIDER":               "openbao",
 		"E2E_PORT_DASHBOARD":     fmt.Sprintf("%d", e2eUS3DashboardPort),
 		"KIND_PORT_BROKER":       fmt.Sprintf("%d", e2eUS3BrokerPort),
-		"KIND_PORT_ADMIN":       fmt.Sprintf("%d", e2eUS3AdminPort),
-		"KIND_PORT_SESSION":     fmt.Sprintf("%d", e2eUS3SessionPort),
-		"KIND_PORT_AUDITOR":     fmt.Sprintf("%d", e2eUS3AuditorPort),
+		"KIND_PORT_ADMIN":        fmt.Sprintf("%d", e2eUS3AdminPort),
+		"KIND_PORT_SESSION":      fmt.Sprintf("%d", e2eUS3SessionPort),
+		"KIND_PORT_AUDITOR":      fmt.Sprintf("%d", e2eUS3AuditorPort),
 		"E2E_DEV_OPERATOR_NAME":  e2eUS3OperatorName,
 		"E2E_DEV_OPERATOR_EMAIL": e2eUS3OperatorEmail,
 	}

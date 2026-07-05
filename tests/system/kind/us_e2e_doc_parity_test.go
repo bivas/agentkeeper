@@ -26,9 +26,9 @@ import (
 // e2eDocCrossRefs ties each 030 user-story kind test to the docs/e2e.md section
 // prose that describes the same acceptance scenario.
 var e2eDocCrossRefs = []struct {
-	testFile    string
-	testFunc    string
-	docMarkers  []string // every marker must appear in docs/e2e.md
+	testFile   string
+	testFunc   string
+	docMarkers []string // every marker must appear in docs/e2e.md
 }{
 	{
 		testFile:   "us1_e2e_file_up_test.go",
