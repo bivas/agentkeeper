@@ -127,6 +127,7 @@ func setupDashboardUS3Fixture(t *testing.T) (ctxName, ns string) {
 	require.NoError(t, err, "kind-create must succeed")
 
 	ctxName = "kind-" + dashboardUS3ClusterName
+	preloadProbeBusyboxImage(t, upCtx, dashboardUS3ClusterName)
 	installCalicoOnKind(t, upCtx, ctxName)
 
 	_, err = runMake(t, upCtx, root, env, "kind-build")

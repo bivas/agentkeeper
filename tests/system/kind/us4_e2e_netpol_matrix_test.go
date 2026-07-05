@@ -7,9 +7,7 @@ package kind
 import (
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -108,67 +106,6 @@ func ncFromLabeledPod(t *testing.T, ctx context.Context, ctxName, ns, appLabel, 
 	return output, false
 }
 
-// preloadBusyboxImage pulls and kind-loads busybox:1.36 ahead of time so the
-// first reachability probe pod does not pay a fresh-registry-pull penalty on
-// top of Calico's iptables/eBPF programming latency (COMPLETE_REVIEW.md gap
-// b — one of several contributors to the prior Calico probe timeouts).
-//
-// Uses `docker save --platform <host-arch>` piped into `kind load
-// image-archive` rather than `kind load docker-image`: busybox:1.36 is a
-// multi-arch manifest-list image, and `kind load docker-image` internally
-// runs `ctr images import --all-platforms`, which fails with
-// "content digest ... not found" because the local docker/containerd image
-// store only ever holds blobs for the host's native platform even though
-// `docker save` still emits the full manifest list. Same root cause and fix
-// as kind/scripts/e2e/up.sh's load_openbao_image() (COMPLETE_REVIEW.md gap
-// a): a known kind/containerd-image-store interaction
-// (kubernetes-sigs/kind#3795, #4066), not specific to either image.
-func preloadBusyboxImage(t *testing.T, ctx context.Context, clusterName string) {
-	t.Helper()
-	const busyboxImage = "busybox:1.36"
-
-	inspect := exec.CommandContext(ctx, "docker", "image", "inspect", busyboxImage)
-	if err := inspect.Run(); err != nil {
-		pull := exec.CommandContext(ctx, "docker", "pull", busyboxImage)
-		out, pullErr := pull.CombinedOutput()
-		require.NoErrorf(t, pullErr, "docker pull %s failed: %s", busyboxImage, out)
-	}
-
-	// Fall back to the Go runtime's own GOARCH (not a hardcoded "amd64") if
-	// `docker info` fails — mirrors up.sh's `uname -m` fallback so a
-	// transient `docker info` failure on a non-amd64 host (e.g. Apple
-	// Silicon) can't silently load the wrong-platform archive.
-	hostArch := runtime.GOARCH
-	if info, err := exec.CommandContext(ctx, "docker", "info", "--format", "{{.Architecture}}").CombinedOutput(); err == nil {
-		if arch := strings.TrimSpace(string(info)); arch != "" {
-			hostArch = arch
-		}
-	}
-	var platform string
-	switch hostArch {
-	case "aarch64", "arm64":
-		platform = "linux/arm64"
-	case "x86_64", "amd64":
-		platform = "linux/amd64"
-	default:
-		t.Fatalf("unsupported host architecture %q for busybox image load", hostArch)
-	}
-
-	tarfile, err := os.CreateTemp("", "busybox-image.*.tar")
-	require.NoError(t, err, "creating temp file for busybox image archive")
-	tarPath := tarfile.Name()
-	t.Cleanup(func() { _ = os.Remove(tarPath) })
-	require.NoError(t, tarfile.Close())
-
-	save := exec.CommandContext(ctx, "docker", "save", "--platform", platform, busyboxImage, "-o", tarPath)
-	out, err := save.CombinedOutput()
-	require.NoErrorf(t, err, "docker save --platform %s %s failed: %s", platform, busyboxImage, out)
-
-	load := exec.CommandContext(ctx, "kind", "load", "image-archive", tarPath, "--name", clusterName)
-	out, err = load.CombinedOutput()
-	require.NoErrorf(t, err, "kind load image-archive %s (busybox) failed: %s", tarPath, out)
-}
-
 // requireEventuallyReachable retries a reachability probe up to attempts
 // times with a fixed backoff between attempts. Each retry spawns a brand-new
 // probe pod (fresh pod IP), so retrying gives Calico additional wall-clock
@@ -236,7 +173,7 @@ func setupE2EUS4PolicyCluster(t *testing.T, provider string) (ctxName, ns string
 	require.NoError(t, err, "kind-create must succeed")
 
 	ctxName = "kind-" + e2eUS4ClusterName
-	preloadBusyboxImage(t, upCtx, e2eUS4ClusterName)
+	preloadProbeBusyboxImage(t, upCtx, e2eUS4ClusterName)
 	installCalicoOnKind(t, upCtx, ctxName)
 
 	upOut, upErr := runMake(t, upCtx, root, env, "e2e-up")
