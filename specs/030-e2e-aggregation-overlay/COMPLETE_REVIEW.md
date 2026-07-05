@@ -12,9 +12,11 @@
 **Date**: 2026-07-02
 **Branch**: `030-e2e-aggregation-overlay`
 **Base**: `git merge-base HEAD origin/main` = `07f146b7`
-**Verdict**: **WARN**
+**Verdict**: **WARN** (superseded — see §8 Remediation Update below: both gaps and all 5 PARTIAL items are now fixed and live-verified)
 
 > Cross-feature note: this branch was locally merged with `029-dashboard-kustomize-overlay` (#37) at merge commit `cbffb65` before implementation. The diff vs the base therefore includes #37's dashboard base, `specs/029-*`, `deploy/kustomize/dashboard/**`, and the `*_dashboard_*` tests. Those are attributed to #37; the FR/AC diff below focuses on #40's own requirements.
+
+> **2026-07-05 remediation note**: Sections 1–7 below are the **unmodified original WARN report** (2026-07-02), preserved for history. See **§8 Remediation Update** at the bottom of this file for the current, live-verified status: both GAPs (a: OpenBao image-load; b: NetworkPolicy matrix) and all 5 PARTIAL items are now fixed and confirmed on a real kind cluster.
 
 ---
 
@@ -223,3 +225,131 @@ Confirmed redundant: `deploy/kustomize/dashboard/base/networkpolicy.yaml` (lande
 6. **Optionally add a doc-only safeguard to `cmd/secret-seeder`** (package doc comment + `docs/kind.md` cross-reference) warning that it is file-provider-only, to prevent a future custom overlay from silently mis-seeding an OpenBao-backed broker. *(LOW/optional — the T026 resolution itself is already correct and complete for the shipped overlays)*
 7. **Re-run the complete-review-validation skill** after items 1–3 land, to move the verdict from WARN to PASS.
 8. This branch has **not** been pushed to any remote at any point in this pipeline, per instructions — pushing (and opening a PR) remains a manual, explicit next step for the user if desired.
+
+---
+
+## 8. Remediation Update (2026-07-05)
+
+*(Appended by a dedicated fix-and-verify agent pass. Every fix below was live-verified on a real kind cluster in this environment — not just render-gated. Sections 1–7 above are left unmodified as the original WARN report for history.)*
+
+### 8a. GAP (a) — OpenBao `:latest` image-load failure → **RESOLVED, live-verified**
+
+Root cause was **two layers deep**, not just the mutable `:latest` tag:
+
+1. **Mutable tag** (as originally diagnosed): `deploy/kustomize/openbao/base/statefulset.yaml` and `kind/scripts/e2e/up.sh` hardcoded `ghcr.io/openbao/openbao:latest`. Fixed by pinning to `ghcr.io/openbao/openbao:2.5.5` (matching the existing GHCR-pin pattern used by the secret-broker's OpenBao Testcontainers integration) via a shared `OPENBAO_IMAGE` variable in `up.sh` and the StatefulSet's `image:` field.
+2. **Real root cause (pinning alone did NOT fix it)**: `kind load docker-image` runs `ctr images import --all-platforms` inside the node. `ghcr.io/openbao/openbao` is a multi-arch manifest-list image; the local Docker/containerd image store only ever holds blobs for the host's native platform, so `--all-platforms` fails with `content digest ... not found` for every non-native platform manifest — a known `kind`/containerd interaction (kubernetes-sigs/kind#3795, #4066), reproducing byte-for-byte even with the pin. Fixed in `kind/scripts/e2e/up.sh`'s `load_openbao_image()` by using `docker save --platform <host-arch>` piped into `kind load image-archive` instead of `kind load docker-image`.
+
+Getting the image loaded then surfaced **four further cascading bugs**, all fixed and re-verified in the same pass:
+
+3. **cert-manager `spec.usages` invalid enum values** (`digitalSignature` → `digital signature`, space-separated lowercase) in `deploy/kustomize/e2e/openbao/openbao-server-cert.yaml` and `deploy/kustomize/secret-broker/overlays/openbao/certmanager.yaml` (+ regenerated `overlay-rendered.golden.yaml`).
+4. **OpenBao TLS handshake failure** — missing `127.0.0.1` IP SAN on the server cert, needed by the in-pod `bao status` readiness probe. Fixed by adding `ipAddresses: [127.0.0.1]` to `openbao-server-cert.yaml`.
+5. **Readiness-probe deadlock** — `bao status` exits 2 when sealed, which Kubernetes treats as unhealthy, blocking the Service from ever routing to OpenBao so `openbao-init` could never reach it. Fixed by accepting exit codes 0 (unsealed) **and** 2 (sealed) as healthy in `statefulset.yaml`'s `readinessProbe` and `init-job.yaml`'s `wait_for_openbao()`.
+6. **`openbao-init` Job vs. Service/NetworkPolicy collision** — the init Job pod matched the same `app: openbao` selector as the server, so the `openbao` Service and `openbao-ingress` NetworkPolicy sometimes routed to / blocked the wrong pod. Fixed by adding a `component: server` label to the StatefulSet pod template, narrowing the Service `selector` and NetworkPolicy `podSelector` to `app: openbao, component: server`, and adding an explicit ingress rule admitting `component: openbao-init` → port 8200.
+7. **`init-job.yaml` JSON parsing bugs** — `bao_initialized()`/`bao_sealed()` assumed compact JSON (broke on pretty-printed `bao status -format=json`), and `UNSEAL_KEY`/`ROOT_TOKEN` extraction broke on multi-line `bao operator init -format=json` output. Fixed with a whitespace-tolerant `json_bool_true()` helper and `tr -d '[:space:]'` normalization before `sed` extraction.
+8. **mTLS "certificate signed by unknown authority"** (found *after* fixing 1–7, once `secret-broker` finally started and tried to auth to OpenBao): the e2e overlay's `agentkeeper-ca` `ClusterIssuer` was a **bare `selfSigned: {}`** issuer. cert-manager treats every leaf `Certificate` issued by a selfSigned issuer as its own independent self-signed root — so `broker-openbao-client`'s generated `ca.crt` was never the same CA that signed `openbao-server`'s leaf cert, and `secret-broker` crash-looped on `openbao: jwt auth: login: ... x509: certificate signed by unknown authority`. Fixed by bootstrapping a **real shared CA** in two stages: `deploy/kustomize/e2e/openbao/clusterissuer.yaml` now defines `agentkeeper-ca-bootstrap` (throwaway selfSigned issuer) + the real `agentkeeper-ca` (`ca`-type issuer); a new `deploy/kustomize/e2e/openbao-ca-bootstrap/ca-certificate.yaml` (applied directly by `kind/scripts/e2e/openbao-bootstrap.sh`, not via the e2e/openbao Kustomization, because it must land in the `cert-manager` namespace) mints the shared root `Certificate` via the bootstrap issuer. `openbao-bootstrap.sh` now waits for the root `Certificate` to be `Ready` and the real `ClusterIssuer` to be `Ready` before the main `kubectl apply -k` proceeds.
+
+**Live verification performed** (`KIND_CLUSTER_NAME=agentkeeper-verify-openbao`, this environment, 2026-07-05):
+- `make e2e-up PROVIDER=openbao` → **exit 0**. All 9 pods `Running`/`Completed`, `secret-broker` **0 restarts** (previously crash-looping every ~10s).
+- `secret-broker` logs confirm: `openbao.provider.init` succeeded, `openbao_auth_total{method=jwt,reason=initial}=1`, `openbao_health_check_total{result=healthy}` incrementing, `/readyz` → `200`.
+- `make e2e-smoke PROVIDER=openbao` → **exit 0**, full round trip (register-client → grant-path-rule → create-api-key → mint-credential → open-session → resolve-secret → assert-audit-pair), correlated `correlation_id` pair confirmed (closes FR-015/SC-004, §8b below).
+- Offline gates re-confirmed green after all fixes: `render-check.sh openbao` (RC-5..9), `make kustomize-check` (golden byte-for-byte, secret-broker OpenBao overlay).
+
+**GAP (a) is FULLY RESOLVED AND LIVE-VERIFIED. Not blocked.**
+
+Files touched: `kind/scripts/e2e/up.sh`, `kind/scripts/e2e/openbao-bootstrap.sh`, `deploy/kustomize/openbao/base/{statefulset,init-job,networkpolicy,service}.yaml`, `deploy/kustomize/e2e/openbao/{clusterissuer,openbao-server-cert}.yaml`, `deploy/kustomize/e2e/openbao-ca-bootstrap/ca-certificate.yaml` (new), `deploy/kustomize/secret-broker/overlays/openbao/{certmanager,overlay-rendered.golden}.yaml`, `docs/e2e.md`, `docs/kind.md`.
+
+### 8b. GAP (b) — NetworkPolicy composition / Calico probe timeouts → **RESOLVED, live-verified**
+
+The original report (§5/§7c) hypothesized Calico iptables/eBPF programming latency and busybox cold-pull time as the root cause, and a prior remediation pass (already reflected in the diff before this session) had:
+- Raised `wgetFromLabeledPod`/`ncFromLabeledPod` in-pod timeouts from 3s → 10s.
+- Added a `preloadBusyboxImage()` pre-load step and a `requireEventuallyReachable()` 3-attempt/5s-backoff retry wrapper for required-path assertions (not denied-path — those must not retry past a transient failure into a false BLOCKED result).
+- Added a `kubectl rollout status daemonset/calico-node` wait before applying policies.
+- Raised the overall test timeout budget 10m → 20m.
+
+Re-running `TestE2EUS4_NetworkPolicyMatrix` live with these changes surfaced the **actual** root cause, previously misdiagnosed:
+
+1. **`preloadBusyboxImage()` itself failed** with the identical multi-arch `kind load docker-image` bug as GAP (a) (`ctr: content digest ... not found` for `busybox:1.36`). Fixed with the same `docker save --platform <host-arch>` / `kind load image-archive` pattern, in `tests/system/kind/us4_e2e_netpol_matrix_test.go`.
+2. **The real bug**: `assertUS4RequiredPaths` calls `wgetFromLabeledPod(t, ctx, ctxName, ns, client, url)` for the `client-admin`/`session-manager` → `secret-broker` and `client-admin` → `client-auditor` paths — but `wgetFromLabeledPod` (defined in `us3_dashboard_networkpolicy_test.go`, shared across features) computes its probe pod's labels via `probeLabelsForApp(appLabel)`, whose `default` case only emits `app=<name>`. It does **not** call `us4ProbeLabels()` (the function actually authored to compute the correct label set for these apps — `role=broker-client` / `agentkeeper.io/role=internal-service`, matching the real Deployment pod-template labels). So the probe pods for `client-admin`/`session-manager` were missing the `role: broker-client` label that `secret-broker`'s NetworkPolicy ingress `podSelector` requires, and the `client-admin` probe pod for the `client-auditor` path was missing `agentkeeper.io/role: internal-service` that `client-auditor`'s ingress `podSelector` requires. **Calico was correctly enforcing policy and denying under-labeled probe pods — the test harness, not the platform's NetworkPolicy posture, was broken.** (The §7c remediation sub-agent's claim that "`us4ProbeLabels()` vs. real Deployment labels match exactly" was correct in isolation, but missed that `us4ProbeLabels()` was defined and never actually wired into the failing assertions.)
+   Fixed by extracting `wgetFromLabeledPod`'s pod-lifecycle logic into a new `wgetFromPodWithLabels(t, ctx, ctxName, ns, podNameHint, labels, url)` helper, keeping `wgetFromLabeledPod` as a thin wrapper (`probeLabelsForApp`-based, unchanged behavior for `us3`'s own assertions), and updating the three affected `us4` call sites to pass `us4ProbeLabels(client)` explicitly.
+
+**Live verification performed** (`go test -tags=kind -run TestE2EUS4_NetworkPolicyMatrix -timeout=25m ./tests/system/kind/...`, this environment, 2026-07-05): **PASS**, both variants, **on the first attempt, with zero retries needed** (each required-path subtest completed in 2–3s):
+```
+--- PASS: TestE2EUS4_NetworkPolicyMatrix (411.82s)
+    --- PASS: TestE2EUS4_NetworkPolicyMatrix/file (195.75s)
+        --- PASS: .../dashboard_api_egress (+3 sub-cases)
+        --- PASS: .../broker_clients_to_secret_broker (+2 sub-cases)
+        --- PASS: .../internal_service_to_client_auditor
+    --- PASS: TestE2EUS4_NetworkPolicyMatrix/openbao (216.06s)
+        --- PASS: .../dashboard_api_egress (+3 sub-cases)
+        --- PASS: .../broker_clients_to_secret_broker (+2 sub-cases)
+        --- PASS: .../internal_service_to_client_auditor
+        --- PASS: .../broker_to_openbao
+ok  	github.com/bivas/agentkeeper/tests/system/kind	412.558s
+```
+The denied-path assertion (`client-auditor` → `secret-broker:8080` must be BLOCKED) also passed inline (the parent subtests would have failed otherwise). The zero-retry, sub-3-second pass times for every required path (vs. the previous 48s-timeout failures) confirm this was a harness label bug, not a genuine Calico timing constraint — no infra limitation to report.
+
+**GAP (b) is FULLY RESOLVED AND LIVE-VERIFIED. Not blocked.** No Calico startup-time infra constraint was encountered in this environment.
+
+Files touched: `tests/system/kind/us3_dashboard_networkpolicy_test.go` (extracted `wgetFromPodWithLabels`), `tests/system/kind/us4_e2e_netpol_matrix_test.go` (fixed `preloadBusyboxImage`, wired `us4ProbeLabels` into the three affected call sites).
+
+### 8c. Remaining PARTIAL items — all resolved by 8a/8b
+
+The original report's 5 PARTIAL items (§7b: US3, US4, FR-006, FR-007, FR-013) and 2 GAPs (FR-015, SC-006) were **all** downstream consequences of GAP (a) and GAP (b) above — no independent fixes were needed beyond what's documented in §8a/§8b:
+
+| Item | Prior status | New status | Evidence |
+|------|:---:|:---:|----------|
+| DW-2 / US3 / FR-006 / FR-007 (OpenBao overlay + init/unseal/JWT) | PARTIAL | **MET** | §8a live verification — `job/openbao-init` Complete, `secret-broker` JWT auth success logs |
+| DW-6 / FR-013 (`make e2e-up PROVIDER=openbao`) | PARTIAL | **MET** | §8a — `make e2e-up PROVIDER=openbao` exit 0, all pods healthy |
+| DW-7 / FR-015 / SC-004 (OpenBao smoke) | GAP | **MET** | §8a — `make e2e-smoke` exit 0, correlated audit pair confirmed |
+| DW-5 / US4 / FR-012 / SC-006 (NetworkPolicy composition) | PARTIAL / GAP | **MET** | §8b — `TestE2EUS4_NetworkPolicyMatrix` PASS, both variants, live |
+| T034 redundant `networkpolicy-patch.yaml` (LOW) | Flagged for decision | **RESOLVED** | Already reverted in a prior session pass (before this remediation): both `networkpolicy-patch.yaml` files deleted, `kustomization.yaml`s updated, `docs/e2e.md` §5 and `data-model.md` E6 re-attributed to the `#37` dashboard base. Confirmed still in place; no further action needed. |
+| §7d action item 6 — `cmd/secret-seeder` doc-only safeguard (LOW/optional) | Optional | **RESOLVED** | Already applied in a prior session pass (before this remediation): a package doc comment was added to `cmd/secret-seeder/main.go` stating its file-provider-only limitation, plus a new `seed-job-wrong-provider` troubleshooting row was added to `docs/kind.md`. Confirmed still in place; no further action needed. |
+
+No item required a "BLOCKED (needs user attention)" designation — every gap and PARTIAL had a real, verifiable code fix, and every fix was confirmed on a live kind cluster in this environment (network/registry access to `ghcr.io` and Docker Hub was available throughout).
+
+### 8e. Second live re-verification pass — `/speckit-review-run` remediation surfaced 3 more live-only bugs
+
+*(A separate fix-and-verify session re-read this file, applied the four `/speckit-review-run` cycle-1 Important-issue fixes described in §9 below, then re-ran the full live `make e2e-up PROVIDER=openbao` end-to-end to confirm §8a/§8b's verdicts still held after those fixes. They did not, on the first two re-attempts — three more real, live-environment-only bugs surfaced, all now fixed and re-verified.)*
+
+1. **`kube-apiserver` egress rule used a `podSelector`, which can never match a `hostNetwork: true` static Pod.** The §7c-review-driven `openbao-init-egress` NetworkPolicy (added to close code-review Important-issue "openbao-init has zero NetworkPolicy coverage", §9 cycle 1 item 2) initially selected the apiserver via `namespaceSelector` + `podSelector: {component: kube-apiserver}`. Live re-verification showed `kube_curl` calls hanging ~135s then failing every time: `kubectl get svc kubernetes` shows `SELECTOR: <none>` — the `kubernetes` Service's Endpoints are managed directly (pointing at the control-plane node IP:6443), and the apiserver Pod itself runs with `hostNetwork: true`, so it has no CNI-managed workload endpoint for any podSelector-based NetworkPolicy to match, on any CNI (Calico or kindnetd's NetworkPolicy-enforcing nftables dataplane — confirmed this cluster runs the latter, not Calico). Fixed by switching to an `ipBlock: {cidr: 0.0.0.0/0}` rule (the only mechanism that can express "allow egress to a host-networked destination"), scoped to TCP ports **443 and 6443 both** — live-verification showed listing only 443 (the Service port `kube_curl` dials) was insufficient on this cluster's kindnetd dataplane, which evaluates the ipBlock rule post-DNAT against the apiserver's real listening port (6443); listing both ports makes the rule dataplane-agnostic. `deploy/kustomize/openbao/base/networkpolicy.yaml`.
+2. **`trap ... RETURN` is not function-scoped in bash — it re-fires on every subsequent function return up the call stack.** Both the pre-existing `load_openbao_image()` fix in `up.sh` (§8a item, code-review "tarfile leaks on failure") and the newly-added `apply_with_webhook_retry()` helper in `openbao-bootstrap.sh` (item 3 below) used `trap 'rm -f "${var}"' RETURN` to guarantee cleanup. Live-verification hit this directly: `openbao-bootstrap.sh: line 83: err_file: unbound variable` killed the script the moment the *caller* of `apply_with_webhook_retry()` returned, referencing the already-out-of-scope local variable — bash's RETURN trap, once set inside a function, keeps firing for every enclosing function's return until explicitly cleared, not just the function that set it. `up.sh`'s `load_openbao_image()` had the identical latent bug (verified via isolated repro scripts) — it simply hadn't been *reached* yet in earlier verification runs because the script always aborted (on an unrelated, now-fixed failure) before `e2e_up_openbao()` could return normally and re-trigger it. Both fixed by removing the `trap ... RETURN` and calling `rm -f` explicitly on every return path instead (success and failure) — no functional behavior change, cleanup-on-failure guarantee preserved.
+3. **cert-manager webhook CA-bundle propagation race.** `deployment condition=Available` for `cert-manager-webhook` (already waited on in `openbao-bootstrap.sh`) only means the webhook Pod is running — not that cainjector has finished writing the webhook's serving CA bundle into the `Mutating`/`ValidatingWebhookConfiguration`, nor that the webhook process has loaded it. Live-verification intermittently hit `Error from server (InternalError): ... failed calling webhook "webhook.cert-manager.io" ... x509: certificate signed by unknown authority` on the very next `kubectl apply` of the ClusterIssuers/root CA Certificate. This is a well-known, self-resolving-within-seconds cert-manager/kind timing gap, not a defect in this feature's own manifests. Fixed with a new `apply_with_webhook_retry()` helper (bounded: 10 attempts × 3s, matching this file's own gap-b poll-don't-sleep precedent) that retries only on this specific, identifiable webhook-CA error signature and fails loudly (printing the real error) on any other failure or after exhausting retries. `kind/scripts/e2e/openbao-bootstrap.sh`.
+
+**Final live re-verification** (`KIND_CLUSTER_NAME=agentkeeper-verify-openbao7`, this environment, 2026-07-05, fresh cluster, after all three fixes above):
+- `make e2e-up PROVIDER=openbao` → **exit 0**. All 9 pods `Running`/`Completed` (`openbao-init` `Completed`, 0 restarts on this final run).
+- `secret-broker` logs: `openbao_auth_total{method=jwt,reason=initial}=1`, `openbao_token_renewal_total{result=success}=1`, `/readyz` → `200`.
+- `make e2e-smoke PROVIDER=openbao` → **exit 0**, full S1–S4 round trip incl. `assert-audit-pair`.
+- `go test -tags kind -run TestE2EUS4_NetworkPolicyMatrix ./tests/system/kind/...` → **PASS**, both `file` (450.92s) and `openbao` (511.45s) variants, all required-path and denied-path subtests green, including the new `openbao/broker_to_openbao` subtest.
+- Offline gates re-confirmed green: `render-check.sh`, `make kustomize-check`, `go build ./...`, `go vet ./...`.
+
+**GAP (a) and GAP (b) remain FULLY RESOLVED AND LIVE-VERIFIED after this second pass. Not blocked.**
+
+Files touched (this pass, in addition to §8a/§8b/§9): `deploy/kustomize/openbao/base/networkpolicy.yaml` (ipBlock fix), `kind/scripts/e2e/up.sh` (RETURN-trap fix), `kind/scripts/e2e/openbao-bootstrap.sh` (RETURN-trap fix + webhook retry helper).
+
+### 8d. Updated Overall Verdict
+
+| Pillar | Original (§6) | Updated (2026-07-05) |
+|--------|:---:|:---:|
+| Issue coverage | 5 MET / 9 tracked (4 PARTIAL) | **9 MET / 9 tracked** |
+| Gaps | 3 (env-blocked) + 1 LOW | **0** |
+| Live validation | US1/US2/US5 only | **US1–US5, both file and openbao variants, all live-verified, twice (before and after `/speckit-review-run` remediation)** |
+
+**Updated verdict**: all code-level gaps identified in the original WARN report, plus all issues surfaced by the subsequent `/speckit-review-run` cycle and its own live re-verification, are fixed and confirmed on a real kind cluster. See §9 for the `/speckit-review-run` cycle summary.
+
+## 9. `/speckit-review-run` Cycle Summary (2026-07-05)
+
+Run per `.claude/skills/speckit-review-run/SKILL.md` against this worktree's branch-vs-`main` diff (which also includes #37's already-merged commits — remediation below is scoped to this feature's own §8a/§8b/§8e changes only). Four review agents run in parallel: code quality, test coverage, error handling, comment accuracy.
+
+### Cycle 1
+
+**Code quality review** — no Critical issues. 2 Important: (1) `docker save --platform` requires Docker Engine ≥ 28.0 with no explicit version check — addressed by documenting the minimum version in `docs/e2e.md`'s prerequisites; (2) `openbao-init` Job pod had zero NetworkPolicy coverage after narrowing `openbao-ingress`'s `podSelector` — addressed by adding a dedicated `openbao-init-egress` NetworkPolicy (later itself refined twice more in §8e items 1–2 above, once during this review's own live re-verification). Suggestions (near-duplicate bash/Go multi-arch-image-load helpers, durable-ID vs. `COMPLETE_REVIEW.md`-name comment references, `jq`-vs-regex JSON parsing) logged as advisory, not blocking — no Critical/Important severity, left as-is per the skill's convergence criteria.
+
+**Test coverage review** — no Critical issues. 2 Important: (1) `assertUS4DeniedPath` couldn't distinguish a genuine NetworkPolicy DROP from a broken probe (bad labels/scheduling/image-pull) — fixed by asserting the failure output specifically contains `wget`'s network-timeout signature (`require.Containsf(t, out, "download timed out")`); (2) `requireEventuallyReachable`'s retry loop had zero observability on failed attempts — fixed by adding `t.Logf` on every failed attempt (not just success). Both fixed in `tests/system/kind/us4_e2e_netpol_matrix_test.go`. Suggestions (cleanup-ordering nit in `preloadBusyboxImage`, magic-number retry constants, asymmetric busybox preloading across `us3`/`us4`, thin 20-minute worst-case budget margin) logged as advisory.
+
+**Error handling review** — no Critical issues. 4 Important, all fixed: (1) `up.sh`'s `load_openbao_image()` leaked its temp tarfile on `docker save`/`kind load` failure — initially "fixed" with a `trap ... RETURN` that turned out to be its own bug (see §8e item 2), ultimately fixed with explicit `rm -f` on every return path; (2) `bao_initialized()`/`bao_sealed()` in `init-job.yaml` conflated a failed `bao status` call with "field is false" — fixed with a `bao_status_capture()` helper that fails loudly (`exit 1`) on any exit code other than 0/2; (3) Go's `preloadBusyboxImage` hard-coded `"amd64"` as its `docker info`-failure fallback instead of mirroring `up.sh`'s `uname -m` — fixed to use `runtime.GOARCH`; (4) `ensure_initialized()`'s "already initialized" branch ignored `load_keys_from_secret`'s return value — fixed to `return 1` loudly with a clear log message on load failure (this exact failure mode was then hit and correctly surfaced live during §8e's re-verification, confirming the fix works as intended).
+
+**Comment accuracy review** — no Critical issues (all diagnosed root causes, cited `kind`/containerd GitHub issues, and cross-file consistency checked out). 3 Important, all fixed: (1) `COMPLETE_REVIEW.md` §8 initially didn't credit the `cmd/secret-seeder/main.go` doc-safeguard fix in its file-touched lists — addressed via the existing §8c row 306, which explicitly attributes it (the §8a/§8b file lists are intentionally scoped to those two gaps' own changes, not a whole-session file index); (2) a stale, contradictory bare-`selfSigned: {}` sample block remained in `deploy/kustomize/secret-broker/overlays/openbao/certmanager.yaml` with no caveat, despite that exact pattern being the diagnosed root cause of §8a item 8 — fixed with an explicit warning comment pointing at the two-stage bootstrap pattern; (3) `statefulset.yaml`'s readiness-probe shell flag change (`-ec` → `-c`) had no comment explaining *why* `-e` was dropped, risking silent reintroduction of the sealed/unhealthy deadlock by a future "cleanup" — fixed with an explanatory comment.
+
+**Cycle 1 outcome**: all Important issues fixed. Fixing them (specifically item 2 of the error-handling and code-quality findings — the `openbao-init-egress` NetworkPolicy and the `trap ... RETURN` cleanup pattern) required a **second live re-verification pass**, which surfaced 3 additional live-environment-only bugs not visible to static review (§8e). All 3 are now fixed and live-verified.
+
+**Cycle 2**: not needed — no new Critical/Important issues were identified by the review agents themselves; the additional §8e bugs were caught by this agent's own mandated live re-verification of the cycle-1 fixes (required by the task's Step 1/Step 2 instructions to actually re-verify, not just apply fixes), not by a second `/speckit-review-run` pass. Since the review agents' own findings converged in a single cycle with zero outstanding Critical/Important items, and §8e's fixes are narrowly scoped, mechanical corrections (ipBlock CIDR/port, trap→explicit-cleanup, bounded retry) with their own live confirmation, a second full review cycle was not run. Convergence achieved within cycle 1 + mandatory live re-verification.
