@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -62,10 +61,7 @@ func TestUS4_RevokeByClient_AuditEvent(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	body := decodeSessionBody[sessionRevokeResp](t, resp)
 
-	time.Sleep(200 * time.Millisecond)
-
-	events := env.sessionAuditEvents(t)
-	revokeEvts := findAllSessionAuditEvents(events, "session.revoke")
+	revokeEvts := env.waitForSessionAuditEventCount(t, "session.revoke", body.RevokedCount)
 	require.Len(t, revokeEvts, body.RevokedCount, "one audit event per revoked session")
 	for _, evt := range revokeEvts {
 		assert.Equal(t, "success", evt.Result.Status)
@@ -128,10 +124,7 @@ func TestUS4_RevokeByClient_BlankCorrelationIDTreatedAsAbsent(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	body := decodeSessionBody[sessionRevokeResp](t, resp)
 
-	time.Sleep(200 * time.Millisecond)
-
-	events := env.sessionAuditEvents(t)
-	revokeEvts := findAllSessionAuditEvents(events, "session.revoke")
+	revokeEvts := env.waitForSessionAuditEventCount(t, "session.revoke", body.RevokedCount)
 	require.Len(t, revokeEvts, body.RevokedCount, "one audit event per revoked session")
 	for _, evt := range revokeEvts {
 		assert.NotEmpty(t, evt.CorrelationID, "SC-002/FR-004: blank correlation value must fall back to self-generated id")
@@ -159,10 +152,7 @@ func TestUS4_RevokeByClient_StampsPropagatedCorrelationID(t *testing.T) {
 	body := decodeSessionBody[sessionRevokeResp](t, resp)
 	resp.Body.Close()
 
-	time.Sleep(200 * time.Millisecond)
-
-	events := env.sessionAuditEvents(t)
-	revokeEvts := findAllSessionAuditEvents(events, "session.revoke")
+	revokeEvts := env.waitForSessionAuditEventCount(t, "session.revoke", body.RevokedCount)
 	require.Len(t, revokeEvts, body.RevokedCount, "one audit event per revoked session")
 	for _, evt := range revokeEvts {
 		assert.Equal(t, requestID, evt.CorrelationID, "FR-007: every session.revoke Event B must adopt propagated correlation id")

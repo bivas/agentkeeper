@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -51,7 +50,10 @@ func TestUS1_RevokeByID_UnknownID(t *testing.T) {
 	body := decodeSessionBody[sessionErrorResp](t, resp)
 	assert.Equal(t, "not_found", body.Error)
 
-	time.Sleep(200 * time.Millisecond)
+	// No poll needed here: the service returns 404 before ever calling
+	// audit.Emit for an unknown session id (see SessionServiceImpl.Revoke),
+	// so absence is guaranteed synchronously by the time the response
+	// above was received, not a race to wait out.
 	events := env.sessionAuditEvents(t)
 	assert.Nil(t, findSessionAuditEvent(events, "session.revoke"), "unknown-id revoke must not emit session.revoke audit event")
 }
@@ -80,9 +82,7 @@ func TestUS1_RevokeByID_Idempotent(t *testing.T) {
 	assert.Equal(t, created.SessionID, secondBody.SessionID)
 	assert.Equal(t, "revoked", secondBody.Status)
 
-	time.Sleep(200 * time.Millisecond)
-	events := env.sessionAuditEvents(t)
-	revokeEvts := findAllSessionAuditEvents(events, "session.revoke")
+	revokeEvts := env.waitForSessionAuditEventCount(t, "session.revoke", 2)
 	require.Len(t, revokeEvts, 2, "idempotent revoke emits audit event on each call")
 	for _, evt := range revokeEvts {
 		assert.Equal(t, requestID, evt.CorrelationID)
@@ -105,10 +105,7 @@ func TestUS1_RevokeByID_StampsPropagatedCorrelationID(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	resp.Body.Close()
 
-	time.Sleep(200 * time.Millisecond)
-
-	events := env.sessionAuditEvents(t)
-	evt := findSessionAuditEvent(events, "session.revoke")
+	evt := env.waitForSessionAuditEvent(t, "session.revoke")
 	require.NotNil(t, evt, "expected session.revoke audit event")
 	assert.Equal(t, requestID, evt.CorrelationID, "FR-001/FR-002: Event B must adopt propagated correlation id")
 }
@@ -126,10 +123,7 @@ func TestUS1_RevokeByID_NoCorrelationID(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	resp.Body.Close()
 
-	time.Sleep(200 * time.Millisecond)
-
-	events := env.sessionAuditEvents(t)
-	evt := findSessionAuditEvent(events, "session.revoke")
+	evt := env.waitForSessionAuditEvent(t, "session.revoke")
 	require.NotNil(t, evt, "expected session.revoke audit event")
 	assert.NotEmpty(t, evt.CorrelationID, "SC-002/FR-004: absent correlation id must yield self-generated value")
 	_, err := uuid.Parse(evt.CorrelationID)
@@ -152,10 +146,7 @@ func TestUS1_RevokeByID_OversizedRequestIDFallsBack(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	resp.Body.Close()
 
-	time.Sleep(200 * time.Millisecond)
-
-	events := env.sessionAuditEvents(t)
-	evt := findSessionAuditEvent(events, "session.revoke")
+	evt := env.waitForSessionAuditEvent(t, "session.revoke")
 	require.NotNil(t, evt, "expected session.revoke audit event")
 	assert.NotEqual(t, oversized, evt.CorrelationID, "oversized header must not be stamped verbatim")
 	assert.NotEmpty(t, evt.CorrelationID)
@@ -184,10 +175,7 @@ func TestUS1_RevokeByID_DuplicateRequestIDUsesFirstValue(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	resp.Body.Close()
 
-	time.Sleep(200 * time.Millisecond)
-
-	events := env.sessionAuditEvents(t)
-	evt := findSessionAuditEvent(events, "session.revoke")
+	evt := env.waitForSessionAuditEvent(t, "session.revoke")
 	require.NotNil(t, evt, "expected session.revoke audit event")
 	assert.Equal(t, firstID, evt.CorrelationID, "duplicate headers: first X-Request-Id value wins per http.Header.Get semantics")
 }

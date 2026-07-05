@@ -478,6 +478,29 @@ func findAllSessionAuditEvents(events []audit.Event, action string) []audit.Even
 	return result
 }
 
+// waitForSessionAuditEventCount polls the audit sink until at least count
+// events with the given action are present, bounding the wait instead of
+// relying on a fixed sleep. This is more robust than a fixed delay against
+// scheduling jitter (e.g. under load) and self-documents the actual
+// condition callers are waiting on.
+func (e *sessionTestEnv) waitForSessionAuditEventCount(t *testing.T, action string, count int) []audit.Event {
+	t.Helper()
+	var events []audit.Event
+	require.Eventually(t, func() bool {
+		events = findAllSessionAuditEvents(e.sessionAuditEvents(t), action)
+		return len(events) >= count
+	}, 2*time.Second, 20*time.Millisecond, "timed out waiting for %d %q audit event(s)", count, action)
+	return events
+}
+
+// waitForSessionAuditEvent polls the audit sink for a single event with the
+// given action; see waitForSessionAuditEventCount for the wait semantics.
+func (e *sessionTestEnv) waitForSessionAuditEvent(t *testing.T, action string) *audit.Event {
+	t.Helper()
+	events := e.waitForSessionAuditEventCount(t, action, 1)
+	return &events[0]
+}
+
 type sessionValidateResp struct {
 	Valid               bool     `json:"valid"`
 	SessionID           string   `json:"sessionId,omitempty"`
