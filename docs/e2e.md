@@ -29,7 +29,7 @@ see [`docs/kind.md`](kind.md).
 
 | Tool | Minimum version | Notes |
 |------|-----------------|-------|
-| Docker (daemon running) | Engine ≥ 20.10 | macOS: ≥ 4 GiB VM memory (see [`docs/kind.md`](kind.md)) |
+| Docker (daemon running) | Engine ≥ 20.10; **Engine ≥ 28.0 for the OpenBao variant** | macOS: ≥ 4 GiB VM memory (see [`docs/kind.md`](kind.md)). The OpenBao variant's `docker save --platform` workaround (multi-arch image load — see §2 Scenario B) requires the `--platform` flag on `docker save`/`docker load`, added in Docker Engine 28.0 (API 1.48+); older Docker fails with an "unknown flag" error at that step. |
 | `kind` | ≥ v0.20 | |
 | `kubectl` | ≥ v1.29 | |
 | `kustomize` | v5.7.1 | via `make tools` |
@@ -91,9 +91,21 @@ curl -fsS -o /dev/null -w "dashboard → %{http_code}\n" "http://localhost:${E2E
 
 The OpenBao variant requires **cert-manager ≥ v1.13** installed cluster-wide.
 `make e2e-up PROVIDER=openbao` installs cert-manager (pinned via
-`CERT_MANAGER_VERSION`, default `v1.13.5`), applies the self-signed
-`agentkeeper-ca` `ClusterIssuer`, loads `ghcr.io/openbao/openbao:latest`,
-applies `deploy/kustomize/e2e/openbao`, waits for the three cert-manager
+`CERT_MANAGER_VERSION`, default `v1.13.5`), bootstraps a **shared** CA trust
+anchor in two stages — a throwaway `agentkeeper-ca-bootstrap` self-signed
+`ClusterIssuer` mints a root `Certificate` (`cert-manager` namespace), then
+the real `agentkeeper-ca` `ClusterIssuer` (a `ca`-type issuer backed by that
+root's Secret) is what every workload `Certificate` actually references —
+see `deploy/kustomize/e2e/openbao/clusterissuer.yaml` and
+`deploy/kustomize/e2e/openbao-ca-bootstrap/ca-certificate.yaml` for why a
+*bare* self-signed `ClusterIssuer` does NOT work here (each leaf would mint
+its own independent self-signed root instead of sharing one CA, breaking
+OpenBao mTLS — COMPLETE_REVIEW.md gap a) — loads `ghcr.io/openbao/openbao:2.5.5`
+(pinned — override with `OPENBAO_IMAGE`) into the cluster via a
+single-platform `docker save`/`kind load image-archive` (not
+`kind load docker-image`, which fails on this multi-arch image — see
+COMPLETE_REVIEW.md gap a), applies `deploy/kustomize/e2e/openbao`, waits for
+the three cert-manager
 `Certificate`s to become Ready, sequences `job/openbao-init` to Complete
 (init → unseal → KV v2 → JWT auth + policy + role) **before** declaring
 readiness, then brings the dashboard up. Demo secrets for smoke S3 are seeded
@@ -258,7 +270,7 @@ with Calico and exercises the matrix below.
 | `dashboard-web` (nginx) | `dashboard-api:8084` | #37 dashboard base ingress | both |
 | `dashboard-api` | `client-admin:8081` | `dashboard-api` egress | both |
 | `dashboard-api` | `client-auditor:8088` | `dashboard-api` egress | both |
-| `dashboard-api` | `session-manager:8082` | e2e overlay `networkpolicy-patch.yaml` (T034) | both |
+| `dashboard-api` | `session-manager:8082` | `#37` dashboard base egress | both |
 | `client-admin` / `session-manager` (`role: broker-client`) | `secret-broker:8080` | `secret-broker` ingress | both |
 | `internal-service` pods | `client-auditor:8088` | `client-auditor` ingress | both |
 | `secret-broker` | `session-manager:8082`, `client-admin:8081`, `client-auditor:8088` | `secret-broker` egress | both |
@@ -272,7 +284,10 @@ kubectl --context kind-agentkeeper -n agentkeeper exec deploy/dashboard-api -- \
   sh -c 'wget -qO- --timeout=3 http://session-manager:8082/healthz && echo REACHABLE || echo BLOCKED'
 ```
 
-**Expected**: `REACHABLE` on both variants after the T034 overlay patch.
+**Expected**: `REACHABLE` on both variants via the `#37` dashboard base's
+unconditional `session-manager:8082` egress rule. (The T034 e2e overlay patch
+that originally added this path was reverted as a byte-for-byte duplicate
+once the `#37` base landed — see COMPLETE_REVIEW.md.)
 
 #### Representative denial (must be REFUSED)
 
