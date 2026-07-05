@@ -168,7 +168,7 @@ it starts (and tears down) its own `kubectl port-forward` sessions to
 the configured host ports — no manual `make kind-port-forward` is required.
 Contract: [`specs/030-e2e-aggregation-overlay/contracts/e2e-smoke-contract.md`](../specs/030-e2e-aggregation-overlay/contracts/e2e-smoke-contract.md).
 
-**Expected**: exit 0 within `E2E_SMOKE_TIMEOUT_S` (default 30s, SC-001);
+**Expected**: exit 0 within `E2E_SMOKE_TIMEOUT_S` (default 60s, SC-001);
 prints a `▶`/`✓` line per step:
 
 1. **register-client** (S1) — `POST /api/users` through the dashboard entrypoint
@@ -187,6 +187,17 @@ prints a `▶`/`✓` line per step:
    the correlation id; asserts both the `dashboard-api` `api_key.create` and
    `session-manager` `apikey.created` events exist and share the
    `correlation_id` (live analogue of `assertPairedAuditStep`, #38).
+5. **assert-session-rotated-at** (S5) — `POST /v1/sessions` on session-manager
+   with `rotatesFromSessionId` set to the session opened in S3 (rotation
+   successor on the live stack), then polls `GET /v1/sessions?client_id=…`
+   until the successor reports a non-null `rotatedAt` (032-session-rotated-at
+   / #43).
+6. **assert-revoke-correlation** (S6) — `POST /api/users/{id}/sessions/revoke-all`
+   via the BFF with a caller-supplied `X-Correlation-Id`, then `GET /v1/events`
+   on client-auditor filtered by that id; asserts both the `dashboard-api`
+   `session.revoke_all` operator-intent event and at least one `session-manager`
+   `session.revoke` downstream event exist and share the `correlation_id` (live
+   analogue of #42's revoke correlation tests).
 
 **Prerequisite wiring** (T017): the e2e/file overlay's `dashboard-api-config`
 merge (`deploy/kustomize/e2e/file/configs/dashboard-api-config.yaml`) enables
@@ -211,7 +222,7 @@ E2E_PORT_DASHBOARD=8090 \
 E2E_DEV_OPERATOR_NAME="E2E Smoke Operator" \
 E2E_DEV_OPERATOR_EMAIL="e2e-smoke@agentkeeper.local" \
 E2E_SMOKE_SECRET_PATH=demo/example \
-E2E_SMOKE_TIMEOUT_S=30 \
+E2E_SMOKE_TIMEOUT_S=60 \
 make e2e-smoke
 ```
 
