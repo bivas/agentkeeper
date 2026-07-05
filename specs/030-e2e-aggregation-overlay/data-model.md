@@ -105,7 +105,7 @@ The union of component policies; required paths permitted, everything else denie
 | dashboard entrypoint (nginx) → dashboard-api BFF | #37 dashboard base | both |
 | dashboard-api → client-admin:8081 | `dashboard-api` egress | both |
 | dashboard-api → client-auditor:8088 | `dashboard-api` egress | both |
-| dashboard-api → session-manager:8082 | **gap-candidate — verify (research §8.2)** | both |
+| dashboard-api → session-manager:8082 | `#37` dashboard base egress (verified — the T034 e2e overlay patch duplicated this rule and was reverted, see COMPLETE_REVIEW.md) | both |
 | broker-clients (admin/session/broker) → secret-broker:8080 | `secret-broker` ingress (`role: broker-client`) | both |
 | services (internal-service) → client-auditor:8088 | `client-auditor` ingress | both |
 | broker → session-manager / client-admin / client-auditor | `secret-broker` egress | both |

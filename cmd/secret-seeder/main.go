@@ -1,3 +1,14 @@
+// Package main implements the secret-seeder CLI, which writes secrets
+// directly to the file-provider store on disk (via pkg/secret.FileProvider).
+//
+// LIMITATION (COMPLETE_REVIEW.md §7c item 4 / data-model.md §E2): this binary
+// is file-provider-only by construction — it has no provider-selection flag
+// and cannot target an OpenBao-backed secret-broker. A custom overlay that
+// reuses seed-job.yaml alongside an OpenBao-configured broker would exit 0
+// while silently writing to a store the broker never reads. The shipped
+// deploy/kustomize/e2e/openbao overlay does not reference this Job at all;
+// the openbao/base/init-job.yaml seeds its own demo secret via `bao kv put`
+// instead. See docs/kind.md's `Job/secret-seeder` troubleshooting entry.
 package main
 
 import (

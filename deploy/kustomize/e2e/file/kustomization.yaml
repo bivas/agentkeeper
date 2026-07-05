@@ -10,13 +10,12 @@ resources:
   - ../../dev/kind
   - ../../dashboard/base
 
-patches:
-  - path: networkpolicy-patch.yaml
-    target:
-      group: networking.k8s.io
-      version: v1
-      kind: NetworkPolicy
-      name: dashboard-api
+# T034's dashboard-api→session-manager:8082 egress NetworkPolicy patch was
+# removed (COMPLETE_REVIEW.md LOW item): the #37 dashboard base
+# (../../dashboard/base/networkpolicy.yaml) already carries this exact egress
+# rule unconditionally, so the JSON6902 append here was a byte-for-byte
+# duplicate (harmless — NetworkPolicy rules are OR'd — but stale). See
+# docs/e2e.md §5 for the current attribution.
 
 # dashboard-api dev-operator identity + WRITE-path auditor HTTP sink merge
 # (T017). The base dashboard-api config ships with operator.dev.enabled=false
