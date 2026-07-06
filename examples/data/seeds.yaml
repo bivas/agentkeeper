@@ -12,3 +12,15 @@ seeds:
   - path: demo/api-key
     # Base64-encoded value (echo -n 'demo-api-key-value' | base64)
     value_base64: "ZGVtby1hcGkta2V5LXZhbHVl"
+
+  - path: demo/example
+    value: "hello-from-kind-demo"
+
+  - path: payments/db-password
+    value: "demo-payments-db-password"
+
+  - path: payments/api-token
+    value: "demo-payments-api-token"
+
+  - path: reporting/quarterly-report-key
+    value: "demo-reporting-quarterly-report-key"

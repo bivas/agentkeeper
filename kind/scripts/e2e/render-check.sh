@@ -191,7 +191,88 @@ PY
         exit 1
     fi
 
+    check_demo_seed_parity
+
     echo "render-check: deploy/kustomize/e2e/mcp-demo OK (demo overlay invariants)"
+}
+
+# SC-008: demo seed entries in deploy/kustomize/dev/kind/seeds.yaml must match
+# examples/data/seeds.yaml (demo-overlay-contract.md §3).
+check_demo_seed_parity() {
+    local deploy_seeds="${REPO_ROOT}/deploy/kustomize/dev/kind/seeds.yaml"
+    local reference_seeds="${REPO_ROOT}/examples/data/seeds.yaml"
+
+    if [[ ! -f "${deploy_seeds}" ]]; then
+        echo "render-check: mcp-demo failed — missing ${deploy_seeds}" >&2
+        exit 1
+    fi
+    if [[ ! -f "${reference_seeds}" ]]; then
+        echo "render-check: mcp-demo failed — missing ${reference_seeds}" >&2
+        exit 1
+    fi
+
+    local drift
+    drift="$(python3 - "${deploy_seeds}" "${reference_seeds}" <<'PY'
+import re
+import sys
+
+DEMO_PREFIXES = ("payments/", "reporting/")
+
+
+def demo_entries(path: str) -> dict[str, dict[str, str]]:
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+
+    entries: dict[str, dict[str, str]] = {}
+    current_path: str | None = None
+    current: dict[str, str] = {}
+
+    for line in text.splitlines():
+        m_path = re.match(r"^\s*- path:\s*(\S+)", line)
+        if m_path:
+            if current_path and current_path.startswith(DEMO_PREFIXES):
+                entries[current_path] = current
+            current_path = m_path.group(1)
+            current = {}
+            continue
+        if current_path is None:
+            continue
+        m_value = re.match(r'^\s*value:\s*"(.*)"\s*$', line)
+        if m_value:
+            current["value"] = m_value.group(1)
+            continue
+        m_b64 = re.match(r'^\s*value_base64:\s*"(.*)"\s*$', line)
+        if m_b64:
+            current["value_base64"] = m_b64.group(1)
+
+    if current_path and current_path.startswith(DEMO_PREFIXES):
+        entries[current_path] = current
+
+    return entries
+
+
+deploy = demo_entries(sys.argv[1])
+reference = demo_entries(sys.argv[2])
+
+errors: list[str] = []
+for path in sorted(set(deploy) | set(reference)):
+    if path not in deploy:
+        errors.append(f"missing in deploy/kind/seeds.yaml: {path}")
+        continue
+    if path not in reference:
+        errors.append(f"missing in examples/data/seeds.yaml: {path}")
+        continue
+    if deploy[path] != reference[path]:
+        errors.append(f"drift at {path}: deploy={deploy[path]!r} reference={reference[path]!r}")
+
+if errors:
+    print("; ".join(errors))
+    sys.exit(1)
+PY
+)" || {
+        echo "render-check: mcp-demo failed — demo seed doc-parity drift — ${drift}" >&2
+        exit 1
+    }
 }
 
 check_mcp_demo_overlay
