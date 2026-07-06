@@ -563,6 +563,75 @@ do_denied_reporting() {
     step_ok "denied-reporting" "authorization_denied — expected"
 }
 
+# ── Step 9: audit-access-pair (Assertion A — FR-007 / FR-021) ─────────────────
+
+do_audit_access_pair() {
+    step_start "audit-access-pair" "actor_id=${PAYMENTS_CLIENT_ID}"
+
+    local sel_a1='.source.service=="secret-broker" and .action=="secret.access" and .target.id=="payments/db-password" and .result.status=="success" and (.correlationId // "") != ""'
+    local sel_a2='.source.service=="secret-broker" and .action=="secret.access" and .target.id=="payments/api-token" and .result.status=="success" and (.correlationId // "") != ""'
+    local sel_a3='.source.service=="secret-broker" and .action=="secret.access.denied" and .target.id=="reporting/quarterly-report-key" and .result.status=="denied" and (.correlationId // "") != ""'
+
+    local found_a1=0 found_a2=0 found_a3=0
+    local corr_a1="" corr_a2="" corr_a3=""
+    local deadline=$(( $(date +%s) + MCP_DEMO_AUDIT_POLL_S ))
+    local body extra_query="actor_id=${PAYMENTS_CLIENT_ID}"
+
+    while [[ $(date +%s) -lt ${deadline} ]]; do
+        if ! mcp_demo_audit_fetch "${extra_query}"; then
+            if [[ "${MCP_AUDIT_LAST_HTTP_STATUS}" == "502" ]]; then
+                step_fail "audit-access-pair" \
+                    "auditor unreachable through BFF (502 upstream_unavailable)" \
+                    "${MCP_AUDIT_LAST_BODY}" \
+                    "kubectl --context kind-${KIND_CLUSTER_NAME} -n ${KB_NAMESPACE} get pods -l app=client-auditor"
+            fi
+            step_fail "audit-access-pair" \
+                "GET /api/audit/events failed (HTTP ${MCP_AUDIT_LAST_HTTP_STATUS:-?})" \
+                "${MCP_AUDIT_LAST_BODY}" \
+                "ensure dashboard port-forward is running (preflight step)"
+        fi
+        body="${MCP_AUDIT_LAST_BODY}"
+
+        if [[ $(mcp_demo_audit_count "${sel_a1}") -gt 0 ]]; then
+            found_a1=1
+            corr_a1=$(mcp_demo_audit_first_corr "${sel_a1}")
+        fi
+        if [[ $(mcp_demo_audit_count "${sel_a2}") -gt 0 ]]; then
+            found_a2=1
+            corr_a2=$(mcp_demo_audit_first_corr "${sel_a2}")
+        fi
+        if [[ $(mcp_demo_audit_count "${sel_a3}") -gt 0 ]]; then
+            found_a3=1
+            corr_a3=$(mcp_demo_audit_first_corr "${sel_a3}")
+        fi
+
+        if [[ "${found_a1}" -eq 1 && "${found_a2}" -eq 1 && "${found_a3}" -eq 1 ]]; then
+            break
+        fi
+        sleep 0.5
+    done
+
+    if [[ "${found_a1}" -ne 1 ]]; then
+        step_fail "audit-access-pair" \
+            "A1 not found (secret.access/success/payments/db-password)" \
+            "${body}" ""
+    fi
+    if [[ "${found_a2}" -ne 1 ]]; then
+        step_fail "audit-access-pair" \
+            "A2 not found (secret.access/success/payments/api-token)" \
+            "${body}" ""
+    fi
+    if [[ "${found_a3}" -ne 1 ]]; then
+        step_fail "audit-access-pair" \
+            "A3 not found (secret.access.denied/denied/reporting/quarterly-report-key)" \
+            "${body}" ""
+    fi
+
+    step_ok "audit-access-pair" "A1=${corr_a1} A2=${corr_a2} A3=${corr_a3}"
+
+    echo "${PROG}: → presenter: open the Dashboard Audit view and look for secret.access (payments/db-password, payments/api-token) and secret.access.denied (reporting/quarterly-report-key) for the payments-agent"
+}
+
 # ── Step 10: revoke-key ───────────────────────────────────────────────────────
 
 do_revoke_key() {
@@ -633,6 +702,73 @@ do_mcp_close_payments() {
     step_ok "mcp-close-payments" "session closed"
 }
 
+# ── Step 13: audit-revocation-pair (Assertion B — FR-010 / FR-021) ────────────
+
+do_audit_revocation_pair() {
+    step_start "audit-revocation-pair" "keyId=${PAYMENTS_API_KEY_ID}"
+
+    local sel_b1=".source.service==\"session-manager\" and .action==\"apikey.revoked\" and .target.type==\"api_key\" and .target.id==\"${PAYMENTS_API_KEY_ID}\" and .result.status==\"success\" and (.correlationId // \"\") != \"\""
+    # Broker audit emitter maps domain result "revoked" → auditor status "error"
+    # (brokerResultToAuditStatus has no "revoked" entry); mcp.identity.revoked
+    # events may omit correlationId — step_ok falls back to event id (FR-010).
+    local sel_b2=".source.service==\"secret-broker\" and .action==\"mcp.identity.revoked\" and .actor.id==\"${PAYMENTS_CLIENT_ID}\" and .result.status==\"error\""
+
+    local found_b1=0 found_b2=0
+    local corr_b1="" corr_b2=""
+    local deadline=$(( $(date +%s) + MCP_DEMO_AUDIT_POLL_S ))
+    local body
+
+    while [[ $(date +%s) -lt ${deadline} ]]; do
+        if ! mcp_demo_audit_fetch ""; then
+            if [[ "${MCP_AUDIT_LAST_HTTP_STATUS}" == "502" ]]; then
+                step_fail "audit-revocation-pair" \
+                    "auditor unreachable through BFF (502 upstream_unavailable)" \
+                    "${MCP_AUDIT_LAST_BODY}" \
+                    "kubectl --context kind-${KIND_CLUSTER_NAME} -n ${KB_NAMESPACE} get pods -l app=client-auditor"
+            fi
+            step_fail "audit-revocation-pair" \
+                "GET /api/audit/events failed (HTTP ${MCP_AUDIT_LAST_HTTP_STATUS:-?})" \
+                "${MCP_AUDIT_LAST_BODY}" \
+                "ensure dashboard port-forward is running (preflight step)"
+        fi
+        body="${MCP_AUDIT_LAST_BODY}"
+
+        if [[ $(mcp_demo_audit_count "${sel_b1}") -gt 0 ]]; then
+            found_b1=1
+            corr_b1=$(mcp_demo_audit_first_corr "${sel_b1}")
+        fi
+        if [[ $(mcp_demo_audit_count "${sel_b2}") -gt 0 ]]; then
+            found_b2=1
+            corr_b2=$(mcp_demo_audit_first_corr "${sel_b2}")
+        fi
+
+        if [[ "${found_b1}" -eq 1 && "${found_b2}" -eq 1 ]]; then
+            break
+        fi
+        sleep 0.5
+    done
+
+    if [[ "${found_b1}" -ne 1 ]]; then
+        step_fail "audit-revocation-pair" \
+            "B1 not found (apikey.revoked/session-manager/target.id=${PAYMENTS_API_KEY_ID})" \
+            "${body}" ""
+    fi
+    if [[ "${found_b2}" -ne 1 ]]; then
+        step_fail "audit-revocation-pair" \
+            "B2 not found (mcp.identity.revoked/secret-broker/actor_id=${PAYMENTS_CLIENT_ID})" \
+            "${body}" ""
+    fi
+    if [[ -z "${corr_b1}" || -z "${corr_b2}" ]]; then
+        step_fail "audit-revocation-pair" \
+            "B1/B2 matched but missing correlation/event identifier" \
+            "${body}" ""
+    fi
+
+    step_ok "audit-revocation-pair" "B1=${corr_b1} B2=${corr_b2}"
+
+    echo "${PROG}: → presenter: open the Dashboard Audit view and look for apikey.revoked (session-manager) and mcp.identity.revoked (secret-broker) for the payments-agent"
+}
+
 # ── Main ──────────────────────────────────────────────────────────────────────
 
 run_scenario() {
@@ -654,9 +790,11 @@ run_scenario() {
     do_read_db_password
     do_read_api_token
     do_denied_reporting
+    do_audit_access_pair
     do_revoke_key
     do_await_blocked
     do_mcp_close_payments
+    do_audit_revocation_pair
 }
 
 main() {

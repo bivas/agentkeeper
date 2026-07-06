@@ -161,6 +161,100 @@ mcp_close() {
     return 0
 }
 
+# ── Audit query helpers (audit-verification-contract.md §Query shape) ─────────
+
+: "${MCP_DEMO_AUDIT_POLL_S:=20}"
+
+MCP_AUDIT_WINDOW_START=""
+MCP_AUDIT_WINDOW_END=""
+MCP_AUDIT_LAST_BODY=""
+MCP_AUDIT_LAST_HTTP_STATUS=""
+
+# mcp_demo_audit_window — bracket the run (now-2m .. now+2m, RFC3339 UTC).
+mcp_demo_audit_window() {
+    MCP_AUDIT_WINDOW_START=$(
+        date -u -v-2M +"%Y-%m-%dT%H:%M:%SZ" 2>/dev/null \
+            || date -u -d "-2 minutes" +"%Y-%m-%dT%H:%M:%SZ"
+    )
+    MCP_AUDIT_WINDOW_END=$(
+        date -u -v+2M +"%Y-%m-%dT%H:%M:%SZ" 2>/dev/null \
+            || date -u -d "+2 minutes" +"%Y-%m-%dT%H:%M:%SZ"
+    )
+}
+
+# mcp_demo_audit_fetch <extra_query_params>
+#
+# GET /api/audit/events through the dashboard BFF. extra_query_params is appended
+# after start/end (e.g. "actor_id=<uuid>&action=secret.access"). Sets
+# MCP_AUDIT_LAST_BODY and MCP_AUDIT_LAST_HTTP_STATUS. Returns 0 on HTTP 200.
+mcp_demo_audit_fetch() {
+    local extra_query="${1:-}"
+
+    mcp_demo_audit_window
+
+    local tmpfile
+    tmpfile=$(mktemp)
+    # shellcheck disable=SC2064
+    trap "rm -f '${tmpfile}'" RETURN
+
+    local url="http://localhost:${E2E_PORT_DASHBOARD}/api/audit/events"
+    local query="start=${MCP_AUDIT_WINDOW_START}&end=${MCP_AUDIT_WINDOW_END}"
+    if [[ -n "${extra_query}" ]]; then
+        query="${query}&${extra_query}"
+    fi
+
+    MCP_AUDIT_LAST_HTTP_STATUS=$(curl \
+        --silent \
+        --show-error \
+        --max-time 10 \
+        --write-out "%{http_code}" \
+        --output "${tmpfile}" \
+        -H "X-Agentkeeper-Operator-Name: ${E2E_DEV_OPERATOR_NAME}" \
+        -H "X-Agentkeeper-Operator-Email: ${E2E_DEV_OPERATOR_EMAIL}" \
+        "${url}?${query}") || {
+        MCP_AUDIT_LAST_BODY=""
+        return 1
+    }
+
+    MCP_AUDIT_LAST_BODY=$(cat "${tmpfile}")
+
+    if [[ "${MCP_AUDIT_LAST_HTTP_STATUS}" == "200" ]]; then
+        return 0
+    fi
+    return 1
+}
+
+# mcp_demo_audit_first_corr <jq_select_filter>
+# Prints correlationId of the first item matching the jq select on .items[].
+# Falls back to the auditor-assigned event id when correlationId is absent.
+mcp_demo_audit_first_corr() {
+    local select_filter="$1"
+    local corr
+    corr=$(echo "${MCP_AUDIT_LAST_BODY}" | jq -r \
+        "[.items[]? | select(${select_filter})] | first | .correlationId // empty" \
+        2>/dev/null || true)
+    if [[ -n "${corr}" ]]; then
+        echo "${corr}"
+        return 0
+    fi
+    echo "${MCP_AUDIT_LAST_BODY}" | jq -r \
+        "[.items[]? | select(${select_filter})] | first | .id // empty" \
+        2>/dev/null || true
+}
+
+# mcp_demo_audit_count <jq_select_filter>
+mcp_demo_audit_count() {
+    local select_filter="$1"
+    local count
+    count=$(echo "${MCP_AUDIT_LAST_BODY}" | jq -r \
+        "[.items[]? | select(${select_filter})] | length" \
+        2>/dev/null || echo 0)
+    if [[ -z "${count}" || ! "${count}" =~ ^[0-9]+$ ]]; then
+        count=0
+    fi
+    echo "${count}"
+}
+
 # _mcp_send_and_wait <json_line> <expected_id> <timeout_s>
 # Emits the matching JSON-RPC response line on stdout.
 _mcp_send_and_wait() {
