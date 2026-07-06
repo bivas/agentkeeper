@@ -11,6 +11,9 @@ that file is the authoritative source for any version-controlled contract change
 For the file-provider-only contributor surface (four services, no dashboard),
 see [`docs/kind.md`](kind.md).
 
+For the MCP secret access, audit trail & revocation demo (`make mcp-demo`),
+see [`docs/mcp-demo.md`](mcp-demo.md).
+
 ---
 
 ## Table of contents

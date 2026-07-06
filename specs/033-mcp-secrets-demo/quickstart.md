@@ -39,19 +39,20 @@ line per step; the **denied** read and the **post-revocation blocked** read are 
 **passing** steps (they are the intended demonstration). Abridged output:
 
 ```text
-mcp-demo: ✓ preflight (deps + cluster OK)
+mcp-demo: ✓ preflight (cluster=agentkeeper binaries OK)
 mcp-demo: ✓ bring-up (all pods Ready, dashboard reachable)
-mcp-demo: ✓ verify-seeds (3 demo secrets present)
-mcp-demo: ✓ onboard-payments (id=… scope=payments/*)
-mcp-demo: ✓ onboard-reporting (id=… scope=reporting/*)
+mcp-demo: ✓ verify-seeds (3/3 demo secrets present)
+mcp-demo: ✓ onboard-payments (clientId=… pathRule=payments/*)
+mcp-demo: ✓ onboard-reporting (clientId=… pathRule=reporting/*)
 mcp-demo: ✓ mcp-open-payments (session ready)
 mcp-demo: ✓ read-db-password (size=…)
 mcp-demo: ✓ read-api-token (size=…)
 mcp-demo: ✓ denied-reporting (authorization_denied — expected)
-mcp-demo: ✓ audit-access-pair (success + denied events present)
+mcp-demo: ✓ audit-access-pair (A1=… A2=… A3=…)
 mcp-demo: ✓ revoke-key (204)
 mcp-demo: ✓ await-blocked (identity_invalid — expected, ~5s)
-mcp-demo: ✓ audit-revocation-pair (apikey.revoked + mcp.identity.revoked present)
+mcp-demo: ✓ mcp-close-payments (session closed)
+mcp-demo: ✓ audit-revocation-pair (B1=… B2=…)
 mcp-demo: ✓ all steps complete (…ms)
 ```
 
@@ -152,7 +153,7 @@ kustomize build deploy/kustomize/e2e/mcp-demo >/dev/null && echo "mcp-demo overl
 ## Automated system test (kind)
 
 ```bash
-make test-kind      # runs tests/system/kind/*_test.go (//go:build kind), incl. us_mcp_demo_e2e_test.go
+make test-kind      # runs tests/system/kind/*_test.go (//go:build kind), incl. us1_mcp_demo_happy_path_test.go … us5_mcp_demo_doc_parity_test.go
 ```
 
 The `033` kind test drives `make mcp-demo` (or its steps) against a live cluster and

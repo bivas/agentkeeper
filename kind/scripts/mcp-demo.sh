@@ -95,6 +95,22 @@ step_ok() {
     fi
 }
 
+# redact_sensitive_body <json_or_text>
+# Strip raw API keys and credential secrets before any failure diagnostic is printed.
+redact_sensitive_body() {
+    local body="$1"
+    if [[ -z "${body}" ]]; then
+        return 0
+    fi
+    if echo "${body}" | jq -e . >/dev/null 2>&1; then
+        echo "${body}" | jq -c 'walk(if type == "object" then
+            with_entries(if .key == "key" or .key == "secret" then .value = "<redacted>" else . end)
+        else . end)' 2>/dev/null || echo "<unparseable-json>"
+    else
+        echo "${body}" | head -c 1024
+    fi
+}
+
 step_fail() {
     local name="$1"
     local reason="$2"
@@ -103,7 +119,7 @@ step_fail() {
     echo "${PROG}: ✗ ${name}: ${reason}" >&2
     if [[ -n "${body}" ]]; then
         local truncated
-        truncated=$(echo "${body}" | head -c 1024)
+        truncated=$(redact_sensitive_body "${body}")
         echo "              response: ${truncated}" >&2
     fi
     if [[ -n "${next}" ]]; then
@@ -285,9 +301,64 @@ do_preflight() {
 
 # ── Step 1: bring-up ──────────────────────────────────────────────────────────
 
+# _broker_revalidation_interval prints the broker's identity.revalidation_interval
+# (e.g. "5s", "60s") or empty when unknown.
+_broker_revalidation_interval() {
+    local context="kind-${KIND_CLUSTER_NAME}"
+    kubectl --context "${context}" -n "${KB_NAMESPACE}" exec \
+        deploy/secret-broker -- \
+        grep -E 'revalidation_interval' /etc/agentkeeper/config.yaml 2>/dev/null \
+        | sed -n 's/.*revalidation_interval:[[:space:]]*"\([^"]*\)".*/\1/p' \
+        | head -n1 || true
+}
+
+# ensure_mcp_demo_broker_config — when reusing a cluster (MCP_DEMO_SKIP_BRINGUP),
+# other kind tests may have re-applied dev/kind and reverted the demo-only 5s
+# revalidation interval. Re-apply the mcp-demo overlay delta before revocation steps.
+ensure_mcp_demo_broker_config() {
+    local interval
+    interval=$(_broker_revalidation_interval)
+    if [[ "${interval}" == "5s" ]]; then
+        return 0
+    fi
+
+    local context="kind-${KIND_CLUSTER_NAME}"
+    local overlay="${REPO_ROOT}/deploy/kustomize/e2e/mcp-demo"
+
+    echo "${PROG}: ▶ bring-up (restoring mcp-demo broker config; was revalidation_interval=${interval:-unknown})"
+
+    if ! kubectl --context "${context}" apply -k "${overlay}" --validate=false; then
+        step_fail "bring-up" \
+            "kubectl apply -k deploy/kustomize/e2e/mcp-demo failed (config restore)" \
+            "" \
+            "kubectl --context ${context} -n ${KB_NAMESPACE} get pods -l app=secret-broker"
+    fi
+
+    # ConfigMap-only deltas do not roll pods automatically — restart so the
+    # mounted config.yaml reflects the demo 5s interval.
+    if ! kubectl --context "${context}" -n "${KB_NAMESPACE}" \
+            rollout restart deployment/secret-broker >/dev/null 2>&1; then
+        step_fail "bring-up" \
+            "kubectl rollout restart deployment/secret-broker failed (config restore)" \
+            "" \
+            "kubectl --context ${context} -n ${KB_NAMESPACE} get deployment secret-broker"
+    fi
+
+    if ! kubectl --context "${context}" -n "${KB_NAMESPACE}" \
+            rollout status deployment/secret-broker --timeout="${KIND_TIMEOUT}" \
+            >/dev/null 2>&1; then
+        diagnose_label "secret-broker"
+        step_fail "bring-up" \
+            "secret-broker failed rollout after mcp-demo config restore" \
+            "" \
+            "kubectl --context ${context} -n ${KB_NAMESPACE} describe deployment/secret-broker"
+    fi
+}
+
 do_bring_up() {
     if [[ -n "${MCP_DEMO_SKIP_BRINGUP:-}" ]]; then
         step_start "bring-up" "skipped (MCP_DEMO_SKIP_BRINGUP set)"
+        ensure_mcp_demo_broker_config
         step_ok "bring-up" "skipped"
         return 0
     fi
@@ -343,17 +414,31 @@ do_bring_up() {
 
 # ── Step 2: verify-seeds ──────────────────────────────────────────────────────
 
+# _demo_secrets_missing_on_broker prints one path per line that is absent on the
+# broker PVC. Empty output means all DEMO_SECRET_PATHS are present.
+_demo_secrets_missing_on_broker() {
+    local context="kind-${KIND_CLUSTER_NAME}"
+    local path
+    for path in "${DEMO_SECRET_PATHS[@]}"; do
+        if ! kubectl --context "${context}" -n "${KB_NAMESPACE}" exec \
+                deploy/secret-broker -- \
+                test -f "/var/lib/agentkeeper/secrets/${path}" 2>/dev/null; then
+            echo "${path}"
+        fi
+    done
+}
+
 do_verify_seeds() {
     step_start "verify-seeds"
 
     local context="kind-${KIND_CLUSTER_NAME}"
-    local job_status
-    job_status=$(kubectl --context "${context}" -n "${KB_NAMESPACE}" \
-        get job/secret-seeder \
-        -o "jsonpath={.status.conditions[?(@.type=='Complete')].status}" \
-        2>/dev/null || true)
+    local job_exists=false
+    if kubectl --context "${context}" -n "${KB_NAMESPACE}" \
+            get job/secret-seeder >/dev/null 2>&1; then
+        job_exists=true
+    fi
 
-    if [[ "${job_status}" != "True" ]]; then
+    if [[ "${job_exists}" == "true" ]]; then
         local failed
         failed=$(kubectl --context "${context}" -n "${KB_NAMESPACE}" \
             get job/secret-seeder \
@@ -365,25 +450,52 @@ do_verify_seeds() {
                 "" \
                 "kubectl --context ${context} -n ${KB_NAMESPACE} logs job/secret-seeder"
         fi
-        step_fail "verify-seeds" \
-            "secret-seeder Job not Complete" \
-            "" \
-            "kubectl --context ${context} -n ${KB_NAMESPACE} wait --for=condition=Complete job/secret-seeder --timeout=${KIND_TIMEOUT}"
+
+        local job_status
+        job_status=$(kubectl --context "${context}" -n "${KB_NAMESPACE}" \
+            get job/secret-seeder \
+            -o "jsonpath={.status.conditions[?(@.type=='Complete')].status}" \
+            2>/dev/null || true)
+
+        if [[ "${job_status}" != "True" ]]; then
+            if ! kubectl --context "${context}" -n "${KB_NAMESPACE}" \
+                    wait --for=condition=Complete \
+                    --timeout="${KIND_TIMEOUT}" \
+                    "job/secret-seeder" >/dev/null 2>&1; then
+                failed=$(kubectl --context "${context}" -n "${KB_NAMESPACE}" \
+                    get job/secret-seeder \
+                    -o "jsonpath={.status.conditions[?(@.type=='Failed')].status}" \
+                    2>/dev/null || true)
+                if [[ "${failed}" == "True" ]]; then
+                    step_fail "verify-seeds" \
+                        "secret-seeder Job failed" \
+                        "" \
+                        "kubectl --context ${context} -n ${KB_NAMESPACE} logs job/secret-seeder"
+                fi
+                step_fail "verify-seeds" \
+                    "secret-seeder Job not Complete within ${KIND_TIMEOUT}" \
+                    "" \
+                    "kubectl --context ${context} -n ${KB_NAMESPACE} wait --for=condition=Complete job/secret-seeder --timeout=${KIND_TIMEOUT}"
+            fi
+        fi
     fi
 
-    local missing=()
-    local path
-    for path in "${DEMO_SECRET_PATHS[@]}"; do
-        if ! kubectl --context "${context}" -n "${KB_NAMESPACE}" exec \
-                deploy/secret-broker -- \
-                test -f "/var/lib/agentkeeper/secrets/${path}" 2>/dev/null; then
-            missing+=("${path}")
+    # Authoritative check: demo secrets on the broker PVC. A completed Job may be
+    # GC'd (ttlSecondsAfterFinished) while the seeded files persist — same pattern
+    # as tests/system/kind/us2_seed_job_test.go TestSeedJobCompletesAfterKindUp.
+    local missing
+    missing=$(_demo_secrets_missing_on_broker)
+    if [[ -n "${missing}" ]]; then
+        local missing_flat
+        missing_flat=$(echo "${missing}" | tr '\n' ' ')
+        if [[ "${job_exists}" != "true" ]]; then
+            step_fail "verify-seeds" \
+                "demo secret(s) missing and secret-seeder Job not found: ${missing_flat}" \
+                "" \
+                "kubectl apply -k deploy/kustomize/e2e/mcp-demo && bash kind/scripts/wait.sh"
         fi
-    done
-
-    if [[ ${#missing[@]} -gt 0 ]]; then
         step_fail "verify-seeds" \
-            "demo secret(s) missing on broker PVC: ${missing[*]}" \
+            "demo secret(s) missing on broker PVC: ${missing_flat}" \
             "" \
             "kubectl --context ${context} -n ${KB_NAMESPACE} logs job/secret-seeder"
     fi

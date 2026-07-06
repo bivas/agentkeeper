@@ -14,6 +14,11 @@ This document is the operator-facing companion to the spec
 that file is the authoritative source for any version-controlled
 contract change.
 
+For the full-platform MCP secret access, audit trail & revocation demo
+(`make mcp-demo`), see [`docs/mcp-demo.md`](mcp-demo.md). For the
+dashboard-backed e2e aggregation walkthrough (`make e2e-up`), see
+[`docs/e2e.md`](e2e.md).
+
 ---
 
 ## 1. Prerequisites
@@ -109,19 +114,24 @@ Exit 0 means every Deployment is `Available`, every StatefulSet has
 `readyReplicas == replicas`, every PVC is `Bound`, and every Service
 has at least one Endpoint.
 
-To run the full end-to-end demo after bring-up:
+To run an end-to-end demo after bring-up:
 
 ```bash
 # Start background port-forwards (returns after /healthz 2xx on all four ports).
 make kind-port-forward-bg
 
-# Run the complete register → role → path-rule → credentials → session →
-# secret-read → audit-ping flow in one command (≤30 s).
+# HTTP demo — register → role → path-rule → credentials → session →
+# secret-read → audit-ping in one command (≤30 s). See §4.
 make kind-example
 
 # Clean up background port-forwards when done.
 make kind-port-forward-stop
 ```
+
+For the **MCP secret access, audit trail & revocation** demo on the full
+platform (`e2e/mcp-demo` overlay), use `make mcp-demo` instead — it is
+self-contained (no port-forward setup) and narrates allowed reads, path-scoped
+denial, revocation, and post-revocation blocking. See [`docs/mcp-demo.md`](mcp-demo.md).
 
 ---
 
@@ -415,6 +425,7 @@ The targets a contributor calls daily:
 | `make kind-wait` | Ordered readiness loop with per-step progress lines. | Yes (pure-read) |
 | `make kind-port-forward` | Foreground supervisor for four `kubectl port-forward` children; `Ctrl+C` for clean teardown. | No (long-running) |
 | `make kind-example` | One-command end-to-end demo: register → role → path-rule → credentials → session → read-secret → audit-ping. Requires port-forwards active. Exits 0 in ≤30 s. See §4 and [`kind/scripts/example.sh`](../kind/scripts/example.sh). | No (creates fresh resources) |
+| `make mcp-demo` | One-command MCP demo on the full platform (`e2e/mcp-demo` overlay): allowed reads, path-scoped denial, audit trail, API-key revocation, post-revocation block. Self-contained (no port-forward setup). See [`docs/mcp-demo.md`](mcp-demo.md) and [`kind/scripts/mcp-demo.sh`](../kind/scripts/mcp-demo.sh). | Yes (idempotent re-run) |
 | `make kind-deploy-stack` | Re-applies the dev/kind overlay against an existing cluster. | Yes |
 | `make test-kind` | Runs `tests/system/kind/*_test.go` (`//go:build kind`). Opt-in — NOT wired into `make test` or `make test-system`. | No (long-running) |
 | `make kind-port-forward-bg` | Background port-forward variant; returns control after `/healthz` 2xx on all four ports. PIDs and logs written to `.cache/kind/port-forward/`. See §3. | No (daemon) |
