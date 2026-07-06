@@ -169,7 +169,18 @@ PY
     }
 
     if ! grep -q 'revalidation_interval: "60s"' "${base_config}"; then
-        echo "render-check: mcp-demo failed — base secret-broker-config missing \"60s\"" >&2
+        echo "render-check: mcp-demo failed — base secret-broker-config source missing \"60s\"" >&2
+        exit 1
+    fi
+
+    local dev_kind_overlay="${REPO_ROOT}/deploy/kustomize/dev/kind"
+    local dev_kind_rendered
+    dev_kind_rendered="$("${KUSTOMIZE}" build "${dev_kind_overlay}")" || {
+        echo "render-check: mcp-demo failed — kustomize build ${dev_kind_overlay} exited non-zero" >&2
+        exit 1
+    }
+    if ! grep -q 'revalidation_interval: "60s"' <<<"${dev_kind_rendered}"; then
+        echo "render-check: mcp-demo failed — dev/kind render leaked demo interval (expected \"60s\")" >&2
         exit 1
     fi
 

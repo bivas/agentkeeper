@@ -563,6 +563,76 @@ do_denied_reporting() {
     step_ok "denied-reporting" "authorization_denied — expected"
 }
 
+# ── Step 10: revoke-key ───────────────────────────────────────────────────────
+
+do_revoke_key() {
+    step_start "revoke-key" "clientId=${PAYMENTS_CLIENT_ID} keyId=${PAYMENTS_API_KEY_ID}"
+
+    curl_json "revoke-key" "204" \
+        -X DELETE \
+        -H "X-Agentkeeper-Operator-Name: ${E2E_DEV_OPERATOR_NAME}" \
+        -H "X-Agentkeeper-Operator-Email: ${E2E_DEV_OPERATOR_EMAIL}" \
+        "http://localhost:${E2E_PORT_DASHBOARD}/api/users/${PAYMENTS_CLIENT_ID}/api-keys/${PAYMENTS_API_KEY_ID}" \
+        >/dev/null
+
+    step_ok "revoke-key" "204"
+}
+
+# ── Step 11: await-blocked (expected-negative, narrated as PASS) ──────────────
+
+do_await_blocked() {
+    local secret_path="payments/db-password"
+    local start_s deadline elapsed blocked=false
+
+    step_start "await-blocked" "path=${secret_path} poll≤${MCP_DEMO_REVOKE_WAIT_S}s"
+    start_s=$(date +%s)
+    deadline=$(( start_s + MCP_DEMO_REVOKE_WAIT_S ))
+
+    while [[ $(date +%s) -lt ${deadline} ]]; do
+        if ! mcp_secret_get "${secret_path}"; then
+            step_fail "await-blocked" "mcp_secret_get transport error" "" ""
+        fi
+
+        if [[ "${MCP_LAST_IS_ERROR}" == "true" ]]; then
+            if [[ -n "${MCP_LAST_VALUE_B64}" ]]; then
+                step_fail "await-blocked" \
+                    "revocation boundary violated: non-empty value with isError=true" \
+                    "" ""
+            fi
+            if [[ "${MCP_LAST_ERROR}" == "identity_invalid" ]]; then
+                blocked=true
+                break
+            fi
+        elif [[ -n "${MCP_LAST_VALUE_B64}" ]]; then
+            # Identity still valid until the revalidation loop runs — keep polling.
+            sleep 0.5
+            continue
+        fi
+
+        sleep 0.5
+    done
+
+    if [[ "${blocked}" != "true" ]]; then
+        step_fail "await-blocked" \
+            "identity not blocked within ${MCP_DEMO_REVOKE_WAIT_S}s (expected identity_invalid)" \
+            "" \
+            "confirm deploy/kustomize/e2e/mcp-demo sets identity.revalidation_interval: \"5s\""
+    fi
+
+    elapsed=$(( $(date +%s) - start_s ))
+    step_ok "await-blocked" "identity_invalid — expected, ~${elapsed}s"
+}
+
+# ── Step 12: mcp-close-payments ───────────────────────────────────────────────
+
+do_mcp_close_payments() {
+    step_start "mcp-close-payments"
+    if ! mcp_close; then
+        step_fail "mcp-close-payments" "mcp_close failed" "" ""
+    fi
+    step_ok "mcp-close-payments" "session closed"
+}
+
 # ── Main ──────────────────────────────────────────────────────────────────────
 
 run_scenario() {
@@ -584,9 +654,9 @@ run_scenario() {
     do_read_db_password
     do_read_api_token
     do_denied_reporting
-
-    # Phase 5+ steps (audit, revoke) land in later tasks.
-    mcp_close || true
+    do_revoke_key
+    do_await_blocked
+    do_mcp_close_payments
 }
 
 main() {
