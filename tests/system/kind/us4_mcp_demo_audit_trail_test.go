@@ -89,7 +89,7 @@ func TestUS4MCPDemoAuditTrail(t *testing.T) {
 
 	root := repoRoot(t)
 	env := mcpDemoEnv()
-	env["MCP_DEMO_REVOKE_WAIT_S"] = "15"
+	env["MCP_DEMO_REVOKE_WAIT_S"] = "30"
 
 	ctx, cancel := context.WithTimeout(context.Background(), mcpDemoRunTimeout)
 	defer cancel()

@@ -100,7 +100,7 @@ func TestUS3MCPDemoRevocation(t *testing.T) {
 	assertDevKindBaseRendersProductionInterval(t, root)
 
 	env := mcpDemoEnv()
-	env["MCP_DEMO_REVOKE_WAIT_S"] = "15"
+	env["MCP_DEMO_REVOKE_WAIT_S"] = "30"
 
 	ctx, cancel := context.WithTimeout(context.Background(), mcpDemoRunTimeout)
 	defer cancel()

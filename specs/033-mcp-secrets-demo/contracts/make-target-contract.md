@@ -33,7 +33,7 @@ Added to `.PHONY`. **Not** a dependency of `make all`.
 | `KIND_PORT_SESSION` | `8082` | host port for session-manager (fallback path) |
 | `KIND_PORT_AUDITOR` | `8088` | host port for client-auditor (audit query fallback) |
 | `MCP_DEMO_REVALIDATION_INTERVAL` | `5s` | documents the demo overlay's broker interval (SC-004) |
-| `MCP_DEMO_REVOKE_WAIT_S` | `15` | bounded poll budget for the blocked-state retry after revocation |
+| `MCP_DEMO_REVOKE_WAIT_S` | `30` | bounded poll budget for the blocked-state retry after revocation |
 | `MCP_DEMO_TIMEOUT_S` | `900` | overall wall-clock budget for the whole run (bring-up + scenario) |
 | `MCP_DEMO_SKIP_BRINGUP` | *(unset)* | when set, assume the stack is already up (dev inner-loop / test reuse) |
 

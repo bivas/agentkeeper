@@ -306,9 +306,11 @@ Revokes the payments-agent API key via BFF `DELETE /api/users/{id}/api-keys/{key
 ### Step 11 — await-blocked (US3)
 
 Retries `payments/db-password` on the **same** MCP session. Within
-`MCP_DEMO_REVOKE_WAIT_S` (default 15s) and the demo-only
+`MCP_DEMO_REVOKE_WAIT_S` (default 30s) and the demo-only
 `identity.revalidation_interval: "5s"`, the read must fail with
-`identity_invalid`.
+`identity_invalid`. Each poll iteration uses a short (3s) per-read timeout so
+a single CPU-starved read does not falsely trip the outer budget; a per-read
+timeout is treated as "keep polling", not a failure.
 
 **Expected**: `mcp-demo: ✓ await-blocked (identity_invalid — expected, ~…s)`.
 This is a **passing** step — the revoked key must no longer authorize reads.
@@ -403,7 +405,7 @@ optional `next:` diagnostic command.
 | `verify-seeds` / `demo secret(s) missing` | Stale PVC or seeds file drift | Re-apply overlay: `kubectl apply -k deploy/kustomize/e2e/mcp-demo`; check `deploy/kustomize/dev/kind/seeds.yaml` |
 | `read-*` / `isError=true error=secret_not_found` | Secret not on broker PVC | Same as seed-job failure — inspect seeder logs |
 | `denied-reporting` failed (not `authorization_denied`) | Path rules mis-applied | Confirm `onboard-payments` scoped `payments/*` only |
-| `await-blocked` timeout | Revalidation interval not applied | `kustomize build deploy/kustomize/e2e/mcp-demo \| grep revalidation_interval` → expect `"5s"` |
+| `await-blocked` timeout | Revalidation interval not applied, or a genuinely slow/CPU-starved host | Check the `✗` diagnostic's `elapsed=`/`last_is_error=`/`last_error=` fields; then `kustomize build deploy/kustomize/e2e/mcp-demo \| grep revalidation_interval` → expect `"5s"` |
 | `audit-*-pair` / HTTP 502 | Auditor unreachable through BFF | `kubectl --context kind-agentkeeper -n agentkeeper get pods -l app=client-auditor` |
 | exit `124` | Overall wall-clock budget exceeded | Re-run; increase `MCP_DEMO_TIMEOUT_S` if the host is slow |
 
@@ -453,6 +455,18 @@ Per-story kind system tests (`//go:build kind`) cover US1–US5:
 make test-kind
 # or a subset:
 go test -tags kind ./tests/system/kind/... -run 'TestUS1MCPDemo|TestUS2MCPDemo|TestUS3MCPDemo|TestUS4MCPDemo|TestUS5MCPDemo' -v
+```
+
+**Recommended for CI / gating on this feature specifically:** prefer the
+targeted invocation below over the full `make test-kind`. The full target
+also runs pre-existing, unrelated kind-tagged tests (OpenBao + Calico
+NetworkPolicy suites from other features, e.g. `TestE2EUS3_OpenBaoBringUpAndSmoke`,
+`TestE2EUS4_NetworkPolicyMatrix/openbao`, `TestDashboardUS3_NetworkPolicyEnforcement`)
+that are slow, install Calico, and can consume the package's 40-minute test
+timeout budget before this feature's own tests get a chance to run:
+
+```bash
+go test -tags kind -run MCPDemo ./tests/system/kind/
 ```
 
 Opt-in — not wired into `make test` / `make all`.

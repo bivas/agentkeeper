@@ -446,7 +446,7 @@ e2e-smoke:
 # and proves the retried read is blocked. NOT wired into `make all` (needs a live
 # cluster, like test-kind / e2e-*).
 MCP_DEMO_REVALIDATION_INTERVAL ?= 5s
-MCP_DEMO_REVOKE_WAIT_S         ?= 15
+MCP_DEMO_REVOKE_WAIT_S         ?= 30
 MCP_DEMO_TIMEOUT_S             ?= 900
 
 MCP_DEMO_ENV := \

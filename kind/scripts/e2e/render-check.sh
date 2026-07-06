@@ -89,12 +89,17 @@ PY
     }
 }
 
+# Note (mcp-demo cross-variant coupling): deploy/kustomize/e2e/mcp-demo is
+# included in this RC-9 drift sweep — and check_mcp_demo_overlay below runs
+# unconditionally — even when VARIANT=openbao, since 033-mcp-secrets-demo's
+# gates are file-provider-only invariants that must hold regardless of which
+# variant this script was invoked for.
 for drift_dir in \
     "${REPO_ROOT}/deploy/kustomize/e2e/file" \
     "${REPO_ROOT}/deploy/kustomize/e2e/openbao" \
     "${REPO_ROOT}/deploy/kustomize/e2e/mcp-demo" \
     "${REPO_ROOT}/deploy/kustomize/openbao/base"; do
-    check_resource_list_drift "${drift_dir}" "${drift_dir#${REPO_ROOT}/}"
+    check_resource_list_drift "${drift_dir}" "${drift_dir#"${REPO_ROOT}"/}"
 done
 
 # mcp-demo overlay invariants (033-mcp-secrets-demo / demo-overlay-contract.md §1).

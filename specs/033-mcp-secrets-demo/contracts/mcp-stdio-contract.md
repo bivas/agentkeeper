@@ -85,7 +85,7 @@ The tool result body is JSON text at `result.content[0].text`:
 4. On the SAME session, a repeated `tools/call agentkeeper_secret_get
    {path: payments/db-password}` now returns `isError=true` /
    `identity_invalid` with no value (step 11). The driver polls this call up to
-   `MCP_DEMO_REVOKE_WAIT_S` (default 15s) to absorb the revalidation window (edge case
+   `MCP_DEMO_REVOKE_WAIT_S` (default 30s) to absorb the revalidation window (edge case
    "Revocation not yet propagated").
 
 This is exactly the behaviour proven by `TestUS1_BrokerMCP_DegradedState_ToolReturnsError`

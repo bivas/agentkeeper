@@ -28,7 +28,6 @@ _MCP_COPROC_PID=""
 MCP_LAST_IS_ERROR=""
 MCP_LAST_ERROR=""
 MCP_LAST_VALUE_B64=""
-MCP_LAST_CORRELATION_ID=""
 
 # mcp_open <caller_identity> <credential_secret>
 #
@@ -85,12 +84,26 @@ mcp_open() {
     return 0
 }
 
-# mcp_secret_get <secret_path>
+# mcp_secret_get <secret_path> [timeout_s]
 #
 # Issue tools/call agentkeeper_secret_get {path: <secret_path>} on the open
 # session and parse result.content[0].text into MCP_LAST_* globals.
+#
+# timeout_s (default 30) bounds THIS single round trip only — it is the
+# "per-read" timeout, distinct from any caller-side outer polling deadline
+# (e.g. do_await_blocked's MCP_DEMO_REVOKE_WAIT_S in mcp-demo.sh). Callers
+# that poll in a loop should pass a short timeout_s (2-3s) and treat a
+# per-read timeout as "keep polling", not a hard failure.
+#
+# Return codes distinguish the two transport failure modes:
+#   0  success (isError may still be "true" for an application-level denial —
+#      inspect MCP_LAST_IS_ERROR/MCP_LAST_ERROR, that is NOT a transport error)
+#   1  per-read timeout — no matching response within timeout_s; the coproc
+#      session is still alive and can be retried
+#   2  broker MCP session exited before responding — retrying is pointless
 mcp_secret_get() {
     local secret_path="$1"
+    local timeout_s="${2:-30}"
 
     if [[ -z "${_MCP_FD_W}" ]]; then
         echo "mcp-demo: mcp_secret_get called without an open session" >&2
@@ -106,9 +119,14 @@ mcp_secret_get() {
         --arg path "${secret_path}" \
         '{jsonrpc:"2.0",id:$id,method:"tools/call",params:{name:"agentkeeper_secret_get",arguments:{path:$path}}}')
 
-    local resp
-    if ! resp=$(_mcp_send_and_wait "${req}" "${req_id}" 30); then
-        echo "mcp-demo: mcp_secret_get timed out waiting for response (path=${secret_path})" >&2
+    local resp send_rc=0
+    resp=$(_mcp_send_and_wait "${req}" "${req_id}" "${timeout_s}") || send_rc=$?
+    if [[ ${send_rc} -ne 0 ]]; then
+        if [[ ${send_rc} -eq 2 ]]; then
+            echo "mcp-demo: mcp_secret_get: broker MCP session exited before responding (path=${secret_path})" >&2
+            return 2
+        fi
+        echo "mcp-demo: mcp_secret_get: per-read timeout after ${timeout_s}s waiting for response (path=${secret_path})" >&2
         return 1
     fi
 
@@ -126,11 +144,9 @@ mcp_secret_get() {
     if [[ "${MCP_LAST_IS_ERROR}" == "true" ]]; then
         MCP_LAST_ERROR=$(echo "${text}" | jq -r '.error // empty' 2>/dev/null || true)
         MCP_LAST_VALUE_B64=""
-        MCP_LAST_CORRELATION_ID=$(echo "${text}" | jq -r '.correlationId // empty' 2>/dev/null || true)
     else
         MCP_LAST_ERROR=""
         MCP_LAST_VALUE_B64=$(echo "${text}" | jq -r '.value // empty' 2>/dev/null || true)
-        MCP_LAST_CORRELATION_ID=$(echo "${text}" | jq -r '.correlationId // empty' 2>/dev/null || true)
     fi
 
     return 0
@@ -257,6 +273,12 @@ mcp_demo_audit_count() {
 
 # _mcp_send_and_wait <json_line> <expected_id> <timeout_s>
 # Emits the matching JSON-RPC response line on stdout.
+#
+# Return codes distinguish transport failure modes so callers can tell
+# "keep polling" apart from "session is dead, stop":
+#   0  matching response received
+#   1  timeout — deadline elapsed with no matching response; coproc still alive
+#   2  coproc (broker MCP session) exited before a matching response arrived
 _mcp_send_and_wait() {
     local json_line="$1"
     local expected_id="$2"
@@ -280,9 +302,10 @@ _mcp_send_and_wait() {
                 return 0
             fi
         fi
-        # Coproc exited early.
+        # Coproc exited early — distinct from a plain timeout (return 1 below):
+        # retrying is pointless once the session is gone.
         if [[ -n "${_MCP_COPROC_PID}" ]] && ! kill -0 "${_MCP_COPROC_PID}" 2>/dev/null; then
-            return 1
+            return 2
         fi
     done
     return 1

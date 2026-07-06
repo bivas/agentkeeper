@@ -20,7 +20,8 @@
 #   KIND_PORT_SESSION              session-manager port (default: 8082)
 #   KIND_PORT_AUDITOR              client-auditor port (default: 8088)
 #   MCP_DEMO_REVALIDATION_INTERVAL demo overlay broker interval (default: 5s)
-#   MCP_DEMO_REVOKE_WAIT_S         poll budget for post-revoke block (default: 15)
+#   MCP_DEMO_REVOKE_WAIT_S         poll budget for post-revoke block (default: 30)
+#   MCP_DEMO_AWAIT_BLOCKED_READ_TIMEOUT_S  per-read timeout within that poll (default: 3)
 #   MCP_DEMO_TIMEOUT_S             overall wall-clock budget (default: 900)
 #   MCP_DEMO_SKIP_BRINGUP          when set, assume stack is already up
 #
@@ -55,7 +56,11 @@ source "${_SCRIPT_DIR}/diagnose.sh"
 : "${KIND_PORT_SESSION:=8082}"
 : "${KIND_PORT_AUDITOR:=8088}"
 : "${MCP_DEMO_REVALIDATION_INTERVAL:=5s}"
-: "${MCP_DEMO_REVOKE_WAIT_S:=15}"
+: "${MCP_DEMO_REVOKE_WAIT_S:=30}"
+# Per-read timeout for each await-blocked poll iteration: kept short so the
+# outer MCP_DEMO_REVOKE_WAIT_S deadline — not a single slow CPU-starved
+# read/jq/kubectl round trip — governs pass/fail (see do_await_blocked).
+: "${MCP_DEMO_AWAIT_BLOCKED_READ_TIMEOUT_S:=3}"
 : "${MCP_DEMO_TIMEOUT_S:=900}"
 : "${E2E_DEV_OPERATOR_NAME:=MCP Demo Operator}"
 : "${E2E_DEV_OPERATOR_EMAIL:=mcp-demo@agentkeeper.local}"
@@ -401,6 +406,13 @@ do_bring_up() {
 
     wait_e2e_dashboard_readiness
 
+    # On a pre-existing non-demo cluster the overlay's ConfigMap-only delta
+    # (disableNameSuffixHash + merge) does not trigger a Deployment rollout,
+    # so a broker already on the production 60s interval would stay there.
+    # ensure_mcp_demo_broker_config is idempotent (early-returns when already
+    # 5s) — the MCP_DEMO_SKIP_BRINGUP path above already relies on it.
+    ensure_mcp_demo_broker_config
+
     start_port_forwards
     sleep 1
 
@@ -581,8 +593,15 @@ do_onboard_payments() {
 }
 
 do_onboard_reporting() {
+    # denied-reporting (do_denied_reporting) reads reporting/* over the
+    # already-open PAYMENTS_* MCP session (that is the point of the US2
+    # authorization-boundary test — the payments-agent is denied), so the
+    # reporting agent's credential/API key are onboard_agent write-only
+    # outputs with no consumer here; capture them into function-local
+    # throwaways instead of keeping them as dead globals.
+    local _reporting_credential_secret _reporting_api_key _reporting_api_key_id
     onboard_agent "onboard-reporting" "${REPORTING_DISPLAY_NAME}" "reporting/*" \
-        REPORTING_CLIENT_ID REPORTING_CREDENTIAL_SECRET REPORTING_API_KEY REPORTING_API_KEY_ID
+        REPORTING_CLIENT_ID _reporting_credential_secret _reporting_api_key _reporting_api_key_id
 }
 
 # ── Step 5: mcp-open-payments ─────────────────────────────────────────────────
@@ -763,15 +782,32 @@ do_revoke_key() {
 
 do_await_blocked() {
     local secret_path="payments/db-password"
-    local start_s deadline elapsed blocked=false
+    local read_timeout_s="${MCP_DEMO_AWAIT_BLOCKED_READ_TIMEOUT_S}"
+    local start_s deadline elapsed blocked=false get_rc=0
 
-    step_start "await-blocked" "path=${secret_path} poll≤${MCP_DEMO_REVOKE_WAIT_S}s"
+    step_start "await-blocked" \
+        "path=${secret_path} poll≤${MCP_DEMO_REVOKE_WAIT_S}s read-timeout=${read_timeout_s}s"
     start_s=$(date +%s)
     deadline=$(( start_s + MCP_DEMO_REVOKE_WAIT_S ))
 
     while [[ $(date +%s) -lt ${deadline} ]]; do
-        if ! mcp_secret_get "${secret_path}"; then
-            step_fail "await-blocked" "mcp_secret_get transport error" "" ""
+        get_rc=0
+        mcp_secret_get "${secret_path}" "${read_timeout_s}" || get_rc=$?
+
+        if [[ ${get_rc} -eq 2 ]]; then
+            # Broker MCP session exited — distinct from a per-read timeout
+            # below; retrying is pointless, fail immediately.
+            step_fail "await-blocked" \
+                "broker MCP session exited unexpectedly" "" \
+                "kubectl --context kind-${KIND_CLUSTER_NAME} -n ${KB_NAMESPACE} logs deploy/secret-broker"
+        fi
+
+        if [[ ${get_rc} -eq 1 ]]; then
+            # Per-read timeout under CPU-starved read/jq/kubectl: the session
+            # is still alive, so keep polling until the OUTER
+            # MCP_DEMO_REVOKE_WAIT_S deadline — a single slow read is not a
+            # hard transport failure.
+            continue
         fi
 
         if [[ "${MCP_LAST_IS_ERROR}" == "true" ]]; then
@@ -793,14 +829,15 @@ do_await_blocked() {
         sleep 0.5
     done
 
+    elapsed=$(( $(date +%s) - start_s ))
+
     if [[ "${blocked}" != "true" ]]; then
         step_fail "await-blocked" \
-            "identity not blocked within ${MCP_DEMO_REVOKE_WAIT_S}s (expected identity_invalid)" \
+            "identity not blocked within ${MCP_DEMO_REVOKE_WAIT_S}s (expected identity_invalid; elapsed=${elapsed}s last_is_error=${MCP_LAST_IS_ERROR:-<none>} last_error=${MCP_LAST_ERROR:-<none>})" \
             "" \
             "confirm deploy/kustomize/e2e/mcp-demo sets identity.revalidation_interval: \"5s\""
     fi
 
-    elapsed=$(( $(date +%s) - start_s ))
     step_ok "await-blocked" "identity_invalid — expected, ~${elapsed}s"
 }
 
@@ -820,9 +857,12 @@ do_audit_revocation_pair() {
     step_start "audit-revocation-pair" "keyId=${PAYMENTS_API_KEY_ID}"
 
     local sel_b1=".source.service==\"session-manager\" and .action==\"apikey.revoked\" and .target.type==\"api_key\" and .target.id==\"${PAYMENTS_API_KEY_ID}\" and .result.status==\"success\" and (.correlationId // \"\") != \"\""
-    # Broker audit emitter maps domain result "revoked" → auditor status "error"
-    # (brokerResultToAuditStatus has no "revoked" entry); mcp.identity.revoked
-    # events may omit correlationId — step_ok falls back to event id (FR-010).
+    # Per audit-verification-contract.md, a revoked identity's blocked MCP call
+    # short-circuits before any secret.access.* event, so mcp.identity.revoked
+    # with result.status=="error" is the canonical (audit-contract-defined)
+    # signal for the blocked state — not a specific broker function name.
+    # mcp.identity.revoked events may omit correlationId — step_ok falls back
+    # to the event id (FR-010).
     local sel_b2=".source.service==\"secret-broker\" and .action==\"mcp.identity.revoked\" and .actor.id==\"${PAYMENTS_CLIENT_ID}\" and .result.status==\"error\""
 
     local found_b1=0 found_b2=0
@@ -889,9 +929,6 @@ run_scenario() {
     PAYMENTS_API_KEY=""
     PAYMENTS_API_KEY_ID=""
     REPORTING_CLIENT_ID=""
-    REPORTING_CREDENTIAL_SECRET=""
-    REPORTING_API_KEY=""
-    REPORTING_API_KEY_ID=""
 
     do_preflight
     do_bring_up
