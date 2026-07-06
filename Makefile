@@ -32,7 +32,8 @@ LDFLAGS := -s -w
         kind-deploy-stack kind-up-kustomize kind-wait kind-up kind-down \
         kind-status kind-port-forward kind-example \
         kind-port-forward-bg kind-port-forward-stop \
-        e2e-up e2e-smoke e2e-down
+        e2e-up e2e-smoke e2e-down \
+        mcp-demo
 
 # --- Pinned dev tools (R4 / T126 — workspace-local self-bootstrap) -------
 # Pinned so every reviewer / CI runtime resolves the identical binary.
@@ -436,3 +437,31 @@ e2e-up:
 # Exit 0 success; 1 step/assertion failure; 2 preflight; 124 timeout.
 e2e-smoke:
 	@$(E2E_ENV) bash kind/scripts/e2e/smoke.sh
+
+# --- MCP secrets demo surface (033-mcp-secrets-demo) --------------------------
+# mcp-demo — one-command MCP secret access + audit + revocation demo.
+# Brings up the file-provider full platform under the demo overlay, seeds the
+# 3 demo secrets, onboards the 2 demo agents, runs the allowed/denied MCP reads,
+# asserts the audit trail via the Dashboard BFF, revokes the payments-agent key,
+# and proves the retried read is blocked. NOT wired into `make all` (needs a live
+# cluster, like test-kind / e2e-*).
+MCP_DEMO_REVALIDATION_INTERVAL ?= 5s
+MCP_DEMO_REVOKE_WAIT_S         ?= 15
+MCP_DEMO_TIMEOUT_S             ?= 900
+
+MCP_DEMO_ENV := \
+    KIND_CLUSTER_NAME=$(KIND_CLUSTER_NAME) \
+    KIND_CLUSTER_CONFIG=$(KIND_CLUSTER_CONFIG) \
+    KB_NAMESPACE=$(KB_NAMESPACE) \
+    PROVIDER=$(PROVIDER) \
+    KIND_TIMEOUT=$(KIND_TIMEOUT) \
+    E2E_PORT_DASHBOARD=$(E2E_PORT_DASHBOARD) \
+    KIND_PORT_SESSION=$(KIND_PORT_SESSION) \
+    KIND_PORT_AUDITOR=$(KIND_PORT_AUDITOR) \
+    MCP_DEMO_REVALIDATION_INTERVAL=$(MCP_DEMO_REVALIDATION_INTERVAL) \
+    MCP_DEMO_REVOKE_WAIT_S=$(MCP_DEMO_REVOKE_WAIT_S) \
+    MCP_DEMO_TIMEOUT_S=$(MCP_DEMO_TIMEOUT_S) \
+    MCP_DEMO_SKIP_BRINGUP=$(MCP_DEMO_SKIP_BRINGUP)
+
+mcp-demo:
+	@$(MCP_DEMO_ENV) bash kind/scripts/mcp-demo.sh

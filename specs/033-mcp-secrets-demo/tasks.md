@@ -42,9 +42,9 @@ user story, US1–US5) under `tests/system/kind/`, and one presenter doc under `
 
 **Purpose**: Scaffold the orchestration entrypoints before any behavior is implemented.
 
-- [ ] T001 Create `kind/scripts/mcp-demo/lib.sh` with stub functions `mcp_open`, `mcp_secret_get`, `mcp_close` (signatures only; contracts/mcp-stdio-contract.md)
-- [ ] T002 [P] Create `kind/scripts/mcp-demo.sh` skeleton — source `kind/scripts/lib.sh` + `kind/scripts/e2e/lib.sh` for the `▶`/`✓`/`✗` narration and `curl_json` helpers, declare the env-var defaults from contracts/make-target-contract.md (`KIND_CLUSTER_NAME`, `KB_NAMESPACE`, `KIND_TIMEOUT`, `E2E_PORT_DASHBOARD`, `KIND_PORT_SESSION`, `KIND_PORT_AUDITOR`, `MCP_DEMO_REVALIDATION_INTERVAL`, `MCP_DEMO_REVOKE_WAIT_S`, `MCP_DEMO_TIMEOUT_S`, `MCP_DEMO_SKIP_BRINGUP`)
-- [ ] T003 [P] Add `mcp-demo` target + `.PHONY` entry to `Makefile` invoking `kind/scripts/mcp-demo.sh` (contracts/make-target-contract.md §Target); confirmed **not** a dependency of `make all`
+- [X] T001 Create `kind/scripts/mcp-demo/lib.sh` with stub functions `mcp_open`, `mcp_secret_get`, `mcp_close` (signatures only; contracts/mcp-stdio-contract.md)
+- [X] T002 [P] Create `kind/scripts/mcp-demo.sh` skeleton — source `kind/scripts/lib.sh` + `kind/scripts/e2e/lib.sh` for the `▶`/`✓`/`✗` narration and `curl_json` helpers, declare the env-var defaults from contracts/make-target-contract.md (`KIND_CLUSTER_NAME`, `KB_NAMESPACE`, `KIND_TIMEOUT`, `E2E_PORT_DASHBOARD`, `KIND_PORT_SESSION`, `KIND_PORT_AUDITOR`, `MCP_DEMO_REVALIDATION_INTERVAL`, `MCP_DEMO_REVOKE_WAIT_S`, `MCP_DEMO_TIMEOUT_S`, `MCP_DEMO_SKIP_BRINGUP`)
+- [X] T003 [P] Add `mcp-demo` target + `.PHONY` entry to `Makefile` invoking `kind/scripts/mcp-demo.sh` (contracts/make-target-contract.md §Target); confirmed **not** a dependency of `make all`
 
 ---
 
