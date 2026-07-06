@@ -530,6 +530,39 @@ do_read_api_token() {
     assert_mcp_secret_read "read-api-token" "payments/api-token"
 }
 
+# ── Step 8: denied-reporting (expected-negative, narrated as PASS) ────────────
+
+do_denied_reporting() {
+    local secret_path="reporting/quarterly-report-key"
+
+    step_start "denied-reporting" "path=${secret_path}"
+
+    if ! mcp_secret_get "${secret_path}"; then
+        step_fail "denied-reporting" "mcp_secret_get transport error" "" ""
+    fi
+
+    # Expected-negative: authorization boundary must hold — no secret value.
+    if [[ "${MCP_LAST_IS_ERROR}" != "true" ]]; then
+        step_fail "denied-reporting" \
+            "authorization boundary violated: isError=false (secret may have leaked)" \
+            "" ""
+    fi
+
+    if [[ -n "${MCP_LAST_VALUE_B64}" ]]; then
+        step_fail "denied-reporting" \
+            "authorization boundary violated: non-empty value returned" \
+            "" ""
+    fi
+
+    if [[ "${MCP_LAST_ERROR}" != "authorization_denied" ]]; then
+        step_fail "denied-reporting" \
+            "expected authorization_denied, got error=${MCP_LAST_ERROR}" \
+            "" ""
+    fi
+
+    step_ok "denied-reporting" "authorization_denied — expected"
+}
+
 # ── Main ──────────────────────────────────────────────────────────────────────
 
 run_scenario() {
@@ -550,8 +583,9 @@ run_scenario() {
     do_mcp_open_payments
     do_read_db_password
     do_read_api_token
+    do_denied_reporting
 
-    # Phase 4+ steps (denial, audit, revoke) land in later tasks.
+    # Phase 5+ steps (audit, revoke) land in later tasks.
     mcp_close || true
 }
 

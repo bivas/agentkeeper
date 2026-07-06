@@ -99,12 +99,12 @@ user story, US1–US5) under `tests/system/kind/`, and one presenter doc under `
 
 ### Implementation for User Story 2
 
-- [ ] T020 [US2] Implement the `denied-reporting` step in `kind/scripts/mcp-demo.sh` — on the SAME payments MCP session, `agentkeeper_secret_get {path: reporting/quarterly-report-key}`, assert `isError=true` / `authorization_denied` / no value (contracts/mcp-demo-scenario-contract.md step 8; FR-006; depends on T014)
-- [ ] T021 [US2] Narrate the denial as an expected **passing** step (`✓ denied-reporting (authorization_denied — expected)`), distinct from a demo failure, in `kind/scripts/mcp-demo.sh` (FR-015/SC-005; contracts/mcp-demo-scenario-contract.md §Pass/fail semantics; depends on T020)
+- [X] T020 [US2] Implement the `denied-reporting` step in `kind/scripts/mcp-demo.sh` — on the SAME payments MCP session, `agentkeeper_secret_get {path: reporting/quarterly-report-key}`, assert `isError=true` / `authorization_denied` / no value (contracts/mcp-demo-scenario-contract.md step 8; FR-006; depends on T014)
+- [X] T021 [US2] Narrate the denial as an expected **passing** step (`✓ denied-reporting (authorization_denied — expected)`), distinct from a demo failure, in `kind/scripts/mcp-demo.sh` (FR-015/SC-005; contracts/mcp-demo-scenario-contract.md §Pass/fail semantics; depends on T020)
 
 ### Tests for User Story 2
 
-- [ ] T022 [P] [US2] Write kind system test `tests/system/kind/us2_mcp_demo_denial_test.go` (`//go:build kind`) asserting: with `payments-agent` onboarded and its MCP session open, `agentkeeper_secret_get {path: reporting/quarterly-report-key}` is denied (`isError=true`, `authorization_denied`, no secret value returned) and the demo script reports the denial as a **passing** step rather than a failure — satisfies Constitution Principle I's per-story system-test requirement for US2 (contracts/mcp-demo-scenario-contract.md step 8; FR-006/FR-015/SC-005; depends on T014, T020, T021)
+- [X] T022 [P] [US2] Write kind system test `tests/system/kind/us2_mcp_demo_denial_test.go` (`//go:build kind`) asserting: with `payments-agent` onboarded and its MCP session open, `agentkeeper_secret_get {path: reporting/quarterly-report-key}` is denied (`isError=true`, `authorization_denied`, no secret value returned) and the demo script reports the denial as a **passing** step rather than a failure — satisfies Constitution Principle I's per-story system-test requirement for US2 (contracts/mcp-demo-scenario-contract.md step 8; FR-006/FR-015/SC-005; depends on T014, T020, T021)
 
 **Checkpoint**: US1 + US2 both independently testable — allowed reads still pass, denial is now demonstrated.
 
