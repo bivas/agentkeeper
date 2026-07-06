@@ -92,9 +92,98 @@ PY
 for drift_dir in \
     "${REPO_ROOT}/deploy/kustomize/e2e/file" \
     "${REPO_ROOT}/deploy/kustomize/e2e/openbao" \
+    "${REPO_ROOT}/deploy/kustomize/e2e/mcp-demo" \
     "${REPO_ROOT}/deploy/kustomize/openbao/base"; do
     check_resource_list_drift "${drift_dir}" "${drift_dir#${REPO_ROOT}/}"
 done
+
+# mcp-demo overlay invariants (033-mcp-secrets-demo / demo-overlay-contract.md §1).
+check_mcp_demo_overlay() {
+    local mcp_overlay="${REPO_ROOT}/deploy/kustomize/e2e/mcp-demo"
+    local file_overlay="${REPO_ROOT}/deploy/kustomize/e2e/file"
+    local base_config="${REPO_ROOT}/deploy/kustomize/dev/kind/configs/secret-broker-config.yaml"
+
+    if [[ ! -d "${mcp_overlay}" ]]; then
+        echo "render-check: mcp-demo failed — missing overlay at ${mcp_overlay}" >&2
+        exit 1
+    fi
+
+    local mcp_rendered file_rendered
+    mcp_rendered="$("${KUSTOMIZE}" build "${mcp_overlay}")" || {
+        echo "render-check: mcp-demo failed — kustomize build exited non-zero" >&2
+        exit 1
+    }
+
+    if ! grep -q 'revalidation_interval: "5s"' <<<"${mcp_rendered}"; then
+        echo "render-check: mcp-demo failed — identity.revalidation_interval \"5s\" not in rendered output" >&2
+        exit 1
+    fi
+
+    if grep -q 'cert-manager.io/' <<<"${mcp_rendered}"; then
+        echo "render-check: mcp-demo failed — cert-manager.io resource present" >&2
+        exit 1
+    fi
+    if grep -qE '^  name: openbao$' <<<"${mcp_rendered}"; then
+        echo "render-check: mcp-demo failed — openbao workload present" >&2
+        exit 1
+    fi
+
+    file_rendered="$("${KUSTOMIZE}" build "${file_overlay}")"
+
+    local resource_drift
+    resource_drift="$(python3 - "${mcp_rendered}" "${file_rendered}" <<'PY'
+import sys
+
+def resource_keys(manifests: str) -> set[str]:
+    keys: set[str] = set()
+    for doc in manifests.split("\n---\n"):
+        if not doc.strip():
+            continue
+        kind = None
+        name = None
+        for line in doc.splitlines():
+            if line.startswith("kind: "):
+                kind = line.split(": ", 1)[1].strip()
+            if line.startswith("  name: "):
+                name = line.split(": ", 1)[1].strip()
+        if kind and name:
+            keys.add(f"{kind}/{name}")
+    return keys
+
+mcp_keys = resource_keys(sys.argv[1])
+file_keys = resource_keys(sys.argv[2])
+only_mcp = sorted(mcp_keys - file_keys)
+only_file = sorted(file_keys - mcp_keys)
+if only_mcp or only_file:
+  parts = []
+  if only_mcp:
+    parts.append("only in mcp-demo: " + ", ".join(only_mcp))
+  if only_file:
+    parts.append("only in e2e/file: " + ", ".join(only_file))
+  print("; ".join(parts))
+  sys.exit(1)
+PY
+)" || {
+        echo "render-check: mcp-demo failed — resource set drift vs e2e/file — ${resource_drift}" >&2
+        exit 1
+    }
+
+    if ! grep -q 'revalidation_interval: "60s"' "${base_config}"; then
+        echo "render-check: mcp-demo failed — base secret-broker-config missing \"60s\"" >&2
+        exit 1
+    fi
+
+    local file_rendered_config
+    file_rendered_config="$("${KUSTOMIZE}" build "${file_overlay}")"
+    if ! grep -q 'revalidation_interval: "60s"' <<<"${file_rendered_config}"; then
+        echo "render-check: mcp-demo failed — e2e/file render leaked demo interval (expected \"60s\")" >&2
+        exit 1
+    fi
+
+    echo "render-check: deploy/kustomize/e2e/mcp-demo OK (demo overlay invariants)"
+}
+
+check_mcp_demo_overlay
 
 # RC-1 / RC-5: kustomize build exits 0
 rendered="$("${KUSTOMIZE}" build "${OVERLAY}")"
@@ -253,5 +342,11 @@ if [[ "${VARIANT}" == "openbao" ]]; then
     exit 0
 fi
 
-echo "render-check: unknown variant '${VARIANT}' (accepted: file, openbao)" >&2
+if [[ "${VARIANT}" == "mcp-demo" ]]; then
+    # mcp-demo invariants are exercised by check_mcp_demo_overlay (always run above).
+    echo "render-check: deploy/kustomize/e2e/mcp-demo OK (standalone variant)"
+    exit 0
+fi
+
+echo "render-check: unknown variant '${VARIANT}' (accepted: file, openbao, mcp-demo)" >&2
 exit 64

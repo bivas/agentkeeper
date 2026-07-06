@@ -35,7 +35,8 @@
 # in shell variables only and are NEVER written to stdout, stderr, or any file.
 set -euo pipefail
 
-_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+_SCRIPT_DIR="${REPO_ROOT}/kind/scripts"
 
 # shellcheck source=lib.sh
 source "${_SCRIPT_DIR}/lib.sh"
@@ -43,6 +44,8 @@ source "${_SCRIPT_DIR}/lib.sh"
 source "${_SCRIPT_DIR}/e2e/lib.sh"
 # shellcheck source=mcp-demo/lib.sh
 source "${_SCRIPT_DIR}/mcp-demo/lib.sh"
+# shellcheck source=diagnose.sh
+source "${_SCRIPT_DIR}/diagnose.sh"
 
 # ── Defaults ──────────────────────────────────────────────────────────────────
 : "${KIND_CLUSTER_NAME:=agentkeeper}"
@@ -54,9 +57,21 @@ source "${_SCRIPT_DIR}/mcp-demo/lib.sh"
 : "${MCP_DEMO_REVALIDATION_INTERVAL:=5s}"
 : "${MCP_DEMO_REVOKE_WAIT_S:=15}"
 : "${MCP_DEMO_TIMEOUT_S:=900}"
+: "${E2E_DEV_OPERATOR_NAME:=MCP Demo Operator}"
+: "${E2E_DEV_OPERATOR_EMAIL:=mcp-demo@agentkeeper.local}"
 # MCP_DEMO_SKIP_BRINGUP — intentionally unset by default (see make-target-contract.md)
 
+TS=$(date +%s)
+PAYMENTS_DISPLAY_NAME="payments-agent-${TS}"
+REPORTING_DISPLAY_NAME="reporting-agent-${TS}"
+
 PROG="mcp-demo"
+
+DEMO_SECRET_PATHS=(
+    "payments/db-password"
+    "payments/api-token"
+    "reporting/quarterly-report-key"
+)
 
 # ── Helpers (mirror kind/scripts/example.sh / e2e/smoke.sh) ───────────────────
 
@@ -97,6 +112,16 @@ step_fail() {
     exit 1
 }
 
+preflight_fail() {
+    local reason="$1"
+    local next="${2:-}"
+    echo "${PROG}: ✗ preflight: ${reason}" >&2
+    if [[ -n "${next}" ]]; then
+        echo "              next:    ${next}" >&2
+    fi
+    exit 2
+}
+
 # curl_json <step_name> <expected_http_status> <curl_args…>
 curl_json() {
     local step="$1"
@@ -116,7 +141,8 @@ curl_json() {
         --write-out "%{http_code}" \
         --output "${tmpfile}" \
         "$@") || {
-        step_fail "${step}" "curl network error" "" "make kind-port-forward  (or  make kind-port-forward-bg)"
+        step_fail "${step}" "curl network error" "" \
+            "ensure port-forwards are running (preflight step)"
     }
 
     local body
@@ -132,12 +158,362 @@ curl_json() {
     echo "${body}"
 }
 
+# ── Port-forward lifecycle ────────────────────────────────────────────────────
+
+PF_PIDS=()
+PF_LOGS=()
+
+cleanup_port_forwards() {
+    for pid in "${PF_PIDS[@]:-}"; do
+        if [[ -n "${pid}" ]] && kill -0 "${pid}" 2>/dev/null; then
+            kill "${pid}" 2>/dev/null || true
+            wait "${pid}" 2>/dev/null || true
+        fi
+    done
+    for log in "${PF_LOGS[@]:-}"; do
+        rm -f "${log}" 2>/dev/null || true
+    done
+}
+trap cleanup_port_forwards EXIT
+
+start_port_forward() {
+    local service="$1"
+    local local_port="$2"
+    local remote_port="$3"
+    local log
+    log=$(mktemp -t mcp-demo-pf-XXXXXX.log)
+    PF_LOGS+=("${log}")
+    kubectl --context "kind-${KIND_CLUSTER_NAME}" -n "${KB_NAMESPACE}" \
+        port-forward "svc/${service}" "${local_port}:${remote_port}" \
+        >"${log}" 2>&1 &
+    PF_PIDS+=("$!")
+}
+
+wait_for_http() {
+    local url="$1"
+    local timeout_s="$2"
+    local deadline=$(( $(date +%s) + timeout_s ))
+    while [[ $(date +%s) -lt ${deadline} ]]; do
+        if curl --silent --fail --max-time 2 "${url}" >/dev/null 2>&1; then
+            return 0
+        fi
+        sleep 0.25
+    done
+    return 1
+}
+
+# wait_e2e_dashboard_readiness — mirrors kind/scripts/e2e/up.sh.
+wait_e2e_dashboard_readiness() {
+    local context="kind-${KIND_CLUSTER_NAME}"
+    local app resource
+
+    for app in dashboard-api dashboard-web; do
+        resource="deployment/${app}"
+        if ! kubectl --context "${context}" -n "${KB_NAMESPACE}" \
+                rollout status "${resource}" --timeout="${KIND_TIMEOUT}" \
+                >/dev/null 2>&1; then
+            diagnose_label "${app}"
+            step_fail "bring-up" \
+                "${resource} failed readiness within ${KIND_TIMEOUT}" \
+                "" \
+                "kubectl --context ${context} -n ${KB_NAMESPACE} describe ${resource}"
+        fi
+    done
+}
+
+build_dashboard_web() {
+    docker build -t dashboard-web:latest \
+        -f "${REPO_ROOT}/web/dashboard/Dockerfile" \
+        "${REPO_ROOT}/web/dashboard" >/dev/null
+}
+
+load_dashboard_web() {
+    kind load docker-image dashboard-web:latest --name "${KIND_CLUSTER_NAME}"
+}
+
+start_port_forwards() {
+    start_port_forward "dashboard-web" "${E2E_PORT_DASHBOARD}" 8080
+    start_port_forward "session-manager" "${KIND_PORT_SESSION}" 8082
+    start_port_forward "client-auditor" "${KIND_PORT_AUDITOR}" 8088
+}
+
+# ── Step 0: preflight ─────────────────────────────────────────────────────────
+
+do_preflight() {
+    step_start "preflight"
+
+    for bin in jq curl kubectl kind base64; do
+        if ! command -v "${bin}" >/dev/null 2>&1; then
+            preflight_fail "${bin} not found"
+        fi
+    done
+
+    if ! kind get clusters 2>/dev/null | grep -qx "${KIND_CLUSTER_NAME}"; then
+        echo "${PROG}: creating kind cluster '${KIND_CLUSTER_NAME}'"
+        local make_vars=(
+            "KIND_CLUSTER_NAME=${KIND_CLUSTER_NAME}"
+            "KIND_CLUSTER_CONFIG=${KIND_CLUSTER_CONFIG:-kind/cluster.yaml}"
+            "KB_NAMESPACE=${KB_NAMESPACE}"
+            "PROVIDER=file"
+        )
+        if ! make -C "${REPO_ROOT}" "${make_vars[@]}" kind-create; then
+            preflight_fail "kind-create failed" "make kind-create"
+        fi
+    fi
+
+    if [[ -n "${MCP_DEMO_SKIP_BRINGUP:-}" ]]; then
+        start_port_forward "dashboard-web" "${E2E_PORT_DASHBOARD}" 8080
+        start_port_forward "session-manager" "${KIND_PORT_SESSION}" 8082
+        start_port_forward "client-auditor" "${KIND_PORT_AUDITOR}" 8088
+
+        local probes=(
+            "http://localhost:${E2E_PORT_DASHBOARD}/"
+            "http://localhost:${KIND_PORT_SESSION}/healthz"
+            "http://localhost:${KIND_PORT_AUDITOR}/healthz"
+        )
+        for url in "${probes[@]}"; do
+            if ! wait_for_http "${url}" 30; then
+                preflight_fail "${url} unreachable (MCP_DEMO_SKIP_BRINGUP set)" \
+                    "make mcp-demo  (or  make e2e-up)"
+            fi
+        done
+        step_ok "preflight" "cluster=${KIND_CLUSTER_NAME} 3/3 endpoints reachable"
+    else
+        step_ok "preflight" "cluster=${KIND_CLUSTER_NAME} binaries OK"
+    fi
+}
+
+# ── Step 1: bring-up ──────────────────────────────────────────────────────────
+
+do_bring_up() {
+    if [[ -n "${MCP_DEMO_SKIP_BRINGUP:-}" ]]; then
+        step_start "bring-up" "skipped (MCP_DEMO_SKIP_BRINGUP set)"
+        step_ok "bring-up" "skipped"
+        return 0
+    fi
+
+    step_start "bring-up" "overlay=deploy/kustomize/e2e/mcp-demo"
+
+    local overlay="${REPO_ROOT}/deploy/kustomize/e2e/mcp-demo"
+    if [[ ! -d "${overlay}" ]]; then
+        step_fail "bring-up" "missing overlay at ${overlay}" "" ""
+    fi
+
+    local make_vars=(
+        "KIND_CLUSTER_NAME=${KIND_CLUSTER_NAME}"
+        "KIND_CLUSTER_CONFIG=${KIND_CLUSTER_CONFIG:-kind/cluster.yaml}"
+        "KB_NAMESPACE=${KB_NAMESPACE}"
+        "PROVIDER=file"
+        "KIND_TIMEOUT=${KIND_TIMEOUT}"
+    )
+
+    if ! make -C "${REPO_ROOT}" "${make_vars[@]}" kind-build; then
+        step_fail "bring-up" "kind-build failed" "" "make kind-build"
+    fi
+    build_dashboard_web
+    if ! make -C "${REPO_ROOT}" "${make_vars[@]}" kind-load; then
+        step_fail "bring-up" "kind-load failed" "" "make kind-load"
+    fi
+    load_dashboard_web
+
+    ensure_namespace
+    if ! kubectl --context "kind-${KIND_CLUSTER_NAME}" \
+            apply -k "${overlay}"; then
+        step_fail "bring-up" "kubectl apply -k deploy/kustomize/e2e/mcp-demo failed" "" \
+            "kubectl --context kind-${KIND_CLUSTER_NAME} -n ${KB_NAMESPACE} get events"
+    fi
+
+    if ! bash "${REPO_ROOT}/kind/scripts/wait.sh"; then
+        step_fail "bring-up" "core workloads not Ready within ${KIND_TIMEOUT}" "" \
+            "kubectl --context kind-${KIND_CLUSTER_NAME} -n ${KB_NAMESPACE} get pods"
+    fi
+
+    wait_e2e_dashboard_readiness
+
+    start_port_forwards
+    sleep 1
+
+    if ! wait_for_http "http://localhost:${E2E_PORT_DASHBOARD}/" 60; then
+        step_fail "bring-up" "dashboard entrypoint unreachable after rollout" "" \
+            "kubectl --context kind-${KIND_CLUSTER_NAME} -n ${KB_NAMESPACE} get pods -l app=dashboard-web"
+    fi
+
+    step_ok "bring-up" "all pods Ready, dashboard reachable"
+}
+
+# ── Step 2: verify-seeds ──────────────────────────────────────────────────────
+
+do_verify_seeds() {
+    step_start "verify-seeds"
+
+    local context="kind-${KIND_CLUSTER_NAME}"
+    local job_status
+    job_status=$(kubectl --context "${context}" -n "${KB_NAMESPACE}" \
+        get job/secret-seeder \
+        -o "jsonpath={.status.conditions[?(@.type=='Complete')].status}" \
+        2>/dev/null || true)
+
+    if [[ "${job_status}" != "True" ]]; then
+        local failed
+        failed=$(kubectl --context "${context}" -n "${KB_NAMESPACE}" \
+            get job/secret-seeder \
+            -o "jsonpath={.status.conditions[?(@.type=='Failed')].status}" \
+            2>/dev/null || true)
+        if [[ "${failed}" == "True" ]]; then
+            step_fail "verify-seeds" \
+                "secret-seeder Job failed" \
+                "" \
+                "kubectl --context ${context} -n ${KB_NAMESPACE} logs job/secret-seeder"
+        fi
+        step_fail "verify-seeds" \
+            "secret-seeder Job not Complete" \
+            "" \
+            "kubectl --context ${context} -n ${KB_NAMESPACE} wait --for=condition=Complete job/secret-seeder --timeout=${KIND_TIMEOUT}"
+    fi
+
+    local missing=()
+    local path
+    for path in "${DEMO_SECRET_PATHS[@]}"; do
+        if ! kubectl --context "${context}" -n "${KB_NAMESPACE}" exec \
+                deploy/secret-broker -- \
+                test -f "/var/lib/agentkeeper/secrets/${path}" 2>/dev/null; then
+            missing+=("${path}")
+        fi
+    done
+
+    if [[ ${#missing[@]} -gt 0 ]]; then
+        step_fail "verify-seeds" \
+            "demo secret(s) missing on broker PVC: ${missing[*]}" \
+            "" \
+            "kubectl --context ${context} -n ${KB_NAMESPACE} logs job/secret-seeder"
+    fi
+
+    step_ok "verify-seeds" "${#DEMO_SECRET_PATHS[@]}/${#DEMO_SECRET_PATHS[@]} demo secrets present"
+}
+
+# ── Onboarding helper (steps 3–4) ─────────────────────────────────────────────
+
+# onboard_agent <step_name> <display_name> <path_pattern> <client_id_var> <cred_var> <key_var> <key_id_var>
+onboard_agent() {
+    local step="$1"
+    local display_name="$2"
+    local path_pattern="$3"
+    local -n out_client_id="$4"
+    local -n out_credential="$5"
+    local -n out_api_key="$6"
+    local -n out_api_key_id="$7"
+
+    step_start "${step}" "displayName=\"${display_name}\""
+
+    local resp
+    resp=$(curl_json "${step}" "201" \
+        -X POST \
+        -H "Content-Type: application/json" \
+        -H "X-Agentkeeper-Operator-Name: ${E2E_DEV_OPERATOR_NAME}" \
+        -H "X-Agentkeeper-Operator-Email: ${E2E_DEV_OPERATOR_EMAIL}" \
+        -d "{\"displayName\":\"${display_name}\"}" \
+        "http://localhost:${E2E_PORT_DASHBOARD}/api/users")
+
+    out_client_id=$(echo "${resp}" | jq -r '.id // empty')
+    if [[ -z "${out_client_id}" ]]; then
+        step_fail "${step}" "response missing 'id' field" "${resp}" ""
+    fi
+
+    resp=$(curl_json "${step}" "201" \
+        -X POST \
+        -H "Content-Type: application/json" \
+        -H "X-Agentkeeper-Operator-Name: ${E2E_DEV_OPERATOR_NAME}" \
+        -H "X-Agentkeeper-Operator-Email: ${E2E_DEV_OPERATOR_EMAIL}" \
+        -d "{\"pattern\":\"${path_pattern}\"}" \
+        "http://localhost:${E2E_PORT_DASHBOARD}/api/users/${out_client_id}/path-rules")
+
+    local rule_id
+    rule_id=$(echo "${resp}" | jq -r '.id // empty')
+    if [[ -z "${rule_id}" ]]; then
+        step_fail "${step}" "path-rules response missing 'id' field" "${resp}" ""
+    fi
+
+    resp=$(curl_json "${step}" "201" \
+        -X POST \
+        -H "Content-Type: application/json" \
+        -H "X-Agentkeeper-Operator-Name: ${E2E_DEV_OPERATOR_NAME}" \
+        -H "X-Agentkeeper-Operator-Email: ${E2E_DEV_OPERATOR_EMAIL}" \
+        -d "{}" \
+        "http://localhost:${E2E_PORT_DASHBOARD}/api/users/${out_client_id}/credentials")
+
+    out_credential=$(echo "${resp}" | jq -r '.secret // empty')
+    if [[ -z "${out_credential}" ]]; then
+        step_fail "${step}" "credentials response missing 'secret' field" "${resp}" ""
+    fi
+
+    resp=$(curl_json "${step}" "201" \
+        -X POST \
+        -H "Content-Type: application/json" \
+        -H "X-Agentkeeper-Operator-Name: ${E2E_DEV_OPERATOR_NAME}" \
+        -H "X-Agentkeeper-Operator-Email: ${E2E_DEV_OPERATOR_EMAIL}" \
+        -d "{}" \
+        "http://localhost:${E2E_PORT_DASHBOARD}/api/users/${out_client_id}/api-keys")
+
+    out_api_key_id=$(echo "${resp}" | jq -r '.id // empty')
+    out_api_key=$(echo "${resp}" | jq -r '.key // empty')
+    if [[ -z "${out_api_key_id}" || -z "${out_api_key}" ]]; then
+        step_fail "${step}" "api-keys response missing 'id' or 'key' field" "${resp}" ""
+    fi
+
+    step_ok "${step}" "clientId=${out_client_id} pathRule=${path_pattern}"
+}
+
+do_onboard_payments() {
+    onboard_agent "onboard-payments" "${PAYMENTS_DISPLAY_NAME}" "payments/*" \
+        PAYMENTS_CLIENT_ID PAYMENTS_CREDENTIAL_SECRET PAYMENTS_API_KEY PAYMENTS_API_KEY_ID
+}
+
+do_onboard_reporting() {
+    onboard_agent "onboard-reporting" "${REPORTING_DISPLAY_NAME}" "reporting/*" \
+        REPORTING_CLIENT_ID REPORTING_CREDENTIAL_SECRET REPORTING_API_KEY REPORTING_API_KEY_ID
+}
+
 # ── Main ──────────────────────────────────────────────────────────────────────
 
+run_scenario() {
+    PAYMENTS_CLIENT_ID=""
+    PAYMENTS_CREDENTIAL_SECRET=""
+    PAYMENTS_API_KEY=""
+    PAYMENTS_API_KEY_ID=""
+    REPORTING_CLIENT_ID=""
+    REPORTING_CREDENTIAL_SECRET=""
+    REPORTING_API_KEY=""
+    REPORTING_API_KEY_ID=""
+
+    do_preflight
+    do_bring_up
+    do_verify_seeds
+    do_onboard_payments
+    do_onboard_reporting
+
+    # Phase 3+ steps (MCP reads, audit, revoke) land in later tasks.
+    echo "${PROG}: foundation complete — Phase 3 steps not yet implemented"
+}
+
 main() {
-    # Scenario steps (preflight → bring-up → verify-seeds → onboard → MCP reads
-    # → audit → revoke → blocked) are implemented in Phase 2+.
-    :
+    local start_ms
+    start_ms=$(date +%s%3N 2>/dev/null | grep -E '^[0-9]+$' || echo "$(date +%s)000")
+
+    # Wrap the run in the overall wall-clock budget (Decision 8). `timeout` exits
+    # 124 on expiry, matching the documented exit code.
+    if [[ "${MCP_DEMO_TIMEOUT_S}" -gt 0 ]] && command -v timeout >/dev/null 2>&1; then
+        if [[ -z "${_MCP_DEMO_UNDER_TIMEOUT:-}" ]]; then
+            export _MCP_DEMO_UNDER_TIMEOUT=1
+            exec timeout "${MCP_DEMO_TIMEOUT_S}" bash "${BASH_SOURCE[0]}" "$@"
+        fi
+    fi
+
+    run_scenario
+
+    local end_ms
+    end_ms=$(date +%s%3N 2>/dev/null | grep -E '^[0-9]+$' || echo "$(date +%s)000")
+    local elapsed_ms=$(( end_ms - start_ms ))
+    echo "${PROG}: ✓ foundation steps complete (${elapsed_ms}ms)"
 }
 
 main "$@"

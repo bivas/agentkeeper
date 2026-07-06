@@ -1,0 +1,23 @@
+# MCP secrets demo overlay (033-mcp-secrets-demo).
+# Composes the file-default e2e aggregation and adds exactly one delta:
+# identity.revalidation_interval shortened to 5s for live revocation demo.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: agentkeeper
+
+resources:
+  - ../file
+
+# Demo-only broker config merge: shorten the caller-identity revalidation interval so
+# the revoke-to-blocked transition is presentable live (FR-011/SC-004).
+# disableNameSuffixHash keeps the ConfigMap name stable so the broker Deployment's
+# volume ref still resolves (mirrors dev/kind + e2e/file).
+generatorOptions:
+  disableNameSuffixHash: true
+
+configMapGenerator:
+  - name: secret-broker-config
+    behavior: merge
+    files:
+      - config.yaml=configs/secret-broker-config.yaml
