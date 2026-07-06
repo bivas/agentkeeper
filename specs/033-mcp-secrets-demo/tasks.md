@@ -77,15 +77,15 @@ user story, US1–US5) under `tests/system/kind/`, and one presenter doc under `
 
 ### Implementation for User Story 1
 
-- [ ] T014 [US1] Implement the `mcp-open-payments` step in `kind/scripts/mcp-demo.sh` — call `lib.sh`'s `mcp_open`, pre-bound to the payments-agent's API key + credential secret, complete the `initialize` handshake (contracts/mcp-demo-scenario-contract.md step 5; FR-018; depends on T008, T012)
-- [ ] T015 [US1] Implement the `read-db-password` step in `kind/scripts/mcp-demo.sh` — `agentkeeper_secret_get {path: payments/db-password}`, assert `isError=false` and a non-empty decodable value (contracts/mcp-demo-scenario-contract.md step 6; FR-005; depends on T014)
-- [ ] T016 [US1] Implement the `read-api-token` step in `kind/scripts/mcp-demo.sh` — `agentkeeper_secret_get {path: payments/api-token}`, same assertions (contracts/mcp-demo-scenario-contract.md step 7; FR-005; depends on T014)
-- [ ] T017 [US1] Verify/harden idempotent re-run behavior end-to-end for the MVP path (unique `displayName` suffixes from T012 + idempotent seeder from T011/T006 ⇒ two consecutive `make mcp-demo` runs both exit 0) (FR-016/SC-003; depends on T011, T012, T015, T016)
-- [ ] T018 [US1] Implement the closing `summary` narration (`mcp-demo: ✓ all steps complete (<elapsed>ms)`) for the MVP path in `kind/scripts/mcp-demo.sh` (contracts/mcp-demo-scenario-contract.md step 14; SC-002; depends on T015, T016)
+- [X] T014 [US1] Implement the `mcp-open-payments` step in `kind/scripts/mcp-demo.sh` — call `lib.sh`'s `mcp_open`, pre-bound to the payments-agent's API key + credential secret, complete the `initialize` handshake (contracts/mcp-demo-scenario-contract.md step 5; FR-018; depends on T008, T012)
+- [X] T015 [US1] Implement the `read-db-password` step in `kind/scripts/mcp-demo.sh` — `agentkeeper_secret_get {path: payments/db-password}`, assert `isError=false` and a non-empty decodable value (contracts/mcp-demo-scenario-contract.md step 6; FR-005; depends on T014)
+- [X] T016 [US1] Implement the `read-api-token` step in `kind/scripts/mcp-demo.sh` — `agentkeeper_secret_get {path: payments/api-token}`, same assertions (contracts/mcp-demo-scenario-contract.md step 7; FR-005; depends on T014)
+- [X] T017 [US1] Verify/harden idempotent re-run behavior end-to-end for the MVP path (unique `displayName` suffixes from T012 + idempotent seeder from T011/T006 ⇒ two consecutive `make mcp-demo` runs both exit 0) (FR-016/SC-003; depends on T011, T012, T015, T016)
+- [X] T018 [US1] Implement the closing `summary` narration (`mcp-demo: ✓ all steps complete (<elapsed>ms)`) for the MVP path in `kind/scripts/mcp-demo.sh` (contracts/mcp-demo-scenario-contract.md step 14; SC-002; depends on T015, T016)
 
 ### Tests for User Story 1
 
-- [ ] T019 [P] [US1] Write kind system test `tests/system/kind/us1_mcp_demo_happy_path_test.go` (`//go:build kind`) asserting: `make mcp-demo` (or the equivalent scripted preflight→bring-up→seed→onboard→open→read sequence) exits 0 through the `read-api-token` step; both `payments/db-password` and `payments/api-token` are returned non-empty and decodable via the MCP session; a second consecutive run also exits 0 (idempotency, FR-016/SC-003) — satisfies Constitution Principle I's per-story system-test requirement for US1 (contracts/mcp-demo-scenario-contract.md steps 0–7; depends on T014–T018)
+- [X] T019 [P] [US1] Write kind system test `tests/system/kind/us1_mcp_demo_happy_path_test.go` (`//go:build kind`) asserting: `make mcp-demo` (or the equivalent scripted preflight→bring-up→seed→onboard→open→read sequence) exits 0 through the `read-api-token` step; both `payments/db-password` and `payments/api-token` are returned non-empty and decodable via the MCP session; a second consecutive run also exits 0 (idempotency, FR-016/SC-003) — satisfies Constitution Principle I's per-story system-test requirement for US1 (contracts/mcp-demo-scenario-contract.md steps 0–7; depends on T014–T018)
 
 **Checkpoint**: `make mcp-demo` is independently runnable and testable through the happy-path reads (US1 = MVP demo-able end-to-end).
 

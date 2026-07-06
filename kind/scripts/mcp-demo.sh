@@ -473,6 +473,63 @@ do_onboard_reporting() {
         REPORTING_CLIENT_ID REPORTING_CREDENTIAL_SECRET REPORTING_API_KEY REPORTING_API_KEY_ID
 }
 
+# ── Step 5: mcp-open-payments ─────────────────────────────────────────────────
+
+do_mcp_open_payments() {
+    step_start "mcp-open-payments"
+    if ! mcp_open "${PAYMENTS_API_KEY}" "${PAYMENTS_CREDENTIAL_SECRET}"; then
+        step_fail "mcp-open-payments" "mcp_open failed" "" \
+            "kubectl --context kind-${KIND_CLUSTER_NAME} -n ${KB_NAMESPACE} logs deploy/secret-broker"
+    fi
+    step_ok "mcp-open-payments" "session ready"
+}
+
+# assert_mcp_secret_read <step_name> <secret_path>
+# Asserts isError=false and a non-empty base64-decodable value (never prints it).
+assert_mcp_secret_read() {
+    local step="$1"
+    local secret_path="$2"
+
+    step_start "${step}" "path=${secret_path}"
+
+    if ! mcp_secret_get "${secret_path}"; then
+        step_fail "${step}" "mcp_secret_get transport error" "" ""
+    fi
+
+    if [[ "${MCP_LAST_IS_ERROR}" == "true" ]]; then
+        local hint=""
+        if [[ "${MCP_LAST_ERROR}" == "secret_not_found" ]]; then
+            hint="kubectl --context kind-${KIND_CLUSTER_NAME} -n ${KB_NAMESPACE} logs job/secret-seeder"
+        fi
+        step_fail "${step}" "isError=true error=${MCP_LAST_ERROR}" "" "${hint}"
+    fi
+
+    if [[ -z "${MCP_LAST_VALUE_B64}" ]]; then
+        step_fail "${step}" "empty base64 value" "" ""
+    fi
+
+    local decoded
+    if ! decoded=$(echo "${MCP_LAST_VALUE_B64}" | base64 -d 2>/dev/null); then
+        step_fail "${step}" "base64 decode failed" "" ""
+    fi
+
+    if [[ -z "${decoded}" ]]; then
+        step_fail "${step}" "decoded value is empty" "" ""
+    fi
+
+    step_ok "${step}" "size=${#decoded}"
+}
+
+# ── Steps 6–7: allowed MCP reads ──────────────────────────────────────────────
+
+do_read_db_password() {
+    assert_mcp_secret_read "read-db-password" "payments/db-password"
+}
+
+do_read_api_token() {
+    assert_mcp_secret_read "read-api-token" "payments/api-token"
+}
+
 # ── Main ──────────────────────────────────────────────────────────────────────
 
 run_scenario() {
@@ -490,9 +547,12 @@ run_scenario() {
     do_verify_seeds
     do_onboard_payments
     do_onboard_reporting
+    do_mcp_open_payments
+    do_read_db_password
+    do_read_api_token
 
-    # Phase 3+ steps (MCP reads, audit, revoke) land in later tasks.
-    echo "${PROG}: foundation complete — Phase 3 steps not yet implemented"
+    # Phase 4+ steps (denial, audit, revoke) land in later tasks.
+    mcp_close || true
 }
 
 main() {
@@ -513,7 +573,7 @@ main() {
     local end_ms
     end_ms=$(date +%s%3N 2>/dev/null | grep -E '^[0-9]+$' || echo "$(date +%s)000")
     local elapsed_ms=$(( end_ms - start_ms ))
-    echo "${PROG}: ✓ foundation steps complete (${elapsed_ms}ms)"
+    echo "${PROG}: ✓ all steps complete (${elapsed_ms}ms)"
 }
 
 main "$@"
