@@ -3,7 +3,10 @@ import { z } from 'zod';
 export const AuditActorSchema = z.object({
   id: z.string(),
   type: z.string(),
-  name: z.string(),
+  // Backend `pkg/audit.Actor.Name` is `json:"name,omitempty"` — only
+  // operator-attributed actions carry a friendly name. System/client actors
+  // (e.g. MCP secret-broker events) legitimately omit it.
+  name: z.string().optional(),
   roles: z.array(z.string()).optional(),
 });
 
@@ -35,7 +38,10 @@ export const AuditEventSchema = z.object({
   target: AuditTargetSchema,
   result: AuditResultSchema,
   source: AuditSourceSchema,
-  correlationId: z.string(),
+  // Backend `pkg/audit.Event.CorrelationID` is `json:"correlationId,omitempty"`
+  // — not every event (e.g. system-originated revocations) is part of a
+  // correlated request chain.
+  correlationId: z.string().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
 });
 

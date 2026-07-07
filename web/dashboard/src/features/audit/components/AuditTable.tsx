@@ -28,6 +28,12 @@ function formatTarget(target: AuditEvent['target']): string {
   return '—';
 }
 
+function formatActorName(actor: AuditEvent['actor']): string {
+  // `actor.name` is omitted for system/client actors (e.g. MCP secret-broker
+  // events) — fall back to the id so the table never renders blank/undefined.
+  return actor.name ?? actor.id;
+}
+
 function truncateCorrelationId(correlationId: string): string {
   if (correlationId.length <= 12) {
     return correlationId;
@@ -161,7 +167,7 @@ export function AuditTable({
                 key={event.id}
                 onClick={() => setSelectedEvent(event)}
                 style={{ cursor: 'pointer' }}
-                aria-label={`${event.action} ${event.actor.name}`}
+                aria-label={`${event.action} ${formatActorName(event.actor)}`}
               >
                 <Table.Td>
                   <Tooltip label={relative}>
@@ -171,7 +177,7 @@ export function AuditTable({
                 <Table.Td>
                   <Text size="sm">{event.actor.type}</Text>
                   <Text size="sm" fw={500}>
-                    {event.actor.name}
+                    {formatActorName(event.actor)}
                   </Text>
                 </Table.Td>
                 <Table.Td>
@@ -186,7 +192,13 @@ export function AuditTable({
                   </Badge>
                 </Table.Td>
                 <Table.Td>
-                  <CorrelationIdCell correlationId={event.correlationId} />
+                  {event.correlationId ? (
+                    <CorrelationIdCell correlationId={event.correlationId} />
+                  ) : (
+                    <Text size="sm" c="dimmed">
+                      —
+                    </Text>
+                  )}
                 </Table.Td>
               </Table.Tr>
             );

@@ -24,10 +24,10 @@ function flattenAuditEvent(event: AuditEvent): Array<{ key: string; value: strin
     { key: 'timestamp', value: event.timestamp },
     { key: 'schemaVersion', value: event.schemaVersion },
     { key: 'action', value: event.action },
-    { key: 'correlationId', value: event.correlationId },
+    { key: 'correlationId', value: formatValue(event.correlationId) },
     { key: 'actor.id', value: event.actor.id },
     { key: 'actor.type', value: event.actor.type },
-    { key: 'actor.name', value: event.actor.name },
+    { key: 'actor.name', value: formatValue(event.actor.name) },
     { key: 'actor.roles', value: formatValue(event.actor.roles) },
     { key: 'target.id', value: formatValue(event.target?.id) },
     { key: 'target.type', value: formatValue(event.target?.type) },
@@ -135,15 +135,17 @@ export function AuditEventDrawer({
             <Button variant="light" onClick={() => void handleCopyJson()}>
               Copy JSON
             </Button>
-            <Button
-              variant="light"
-              onClick={() => {
-                onGroupByCorrelation(event.correlationId);
-                onClose();
-              }}
-            >
-              Group by correlation ID
-            </Button>
+            {event.correlationId ? (
+              <Button
+                variant="light"
+                onClick={() => {
+                  onGroupByCorrelation(event.correlationId!);
+                  onClose();
+                }}
+              >
+                Group by correlation ID
+              </Button>
+            ) : null}
           </Group>
           <Stack gap="xs">
             {entries.map(({ key, value }) => (
@@ -154,7 +156,7 @@ export function AuditEventDrawer({
                 <Text size="sm" style={{ wordBreak: 'break-word' }}>
                   {value}
                 </Text>
-                {key === 'correlationId' ? (
+                {key === 'correlationId' && event.correlationId ? (
                   <CorrelationIdCopy correlationId={event.correlationId} />
                 ) : null}
               </Group>

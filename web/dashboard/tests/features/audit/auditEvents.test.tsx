@@ -87,6 +87,59 @@ describe('Audit events table', () => {
     expect(screen.getByText(/2026/)).toBeInTheDocument();
   });
 
+  it('renders a system/client actor that omits name (backend name is omitempty)', async () => {
+    installAuditFetchStub(() =>
+      jsonResponse({
+        items: [
+          makeEvent({
+            id: 'evt-no-name',
+            action: 'mcp.identity.revoked',
+            actor: { id: 'client-123', type: 'system' },
+          }),
+        ],
+        next_cursor: '',
+        elapsed_ms: 4,
+      }),
+    );
+
+    renderAuditPage();
+
+    await waitFor(() => {
+      expect(screen.getByRole('table')).toBeInTheDocument();
+    });
+
+    expect(screen.queryByText(/Failed to load events/i)).not.toBeInTheDocument();
+    const row = screen.getByRole('row', { name: /mcp\.identity\.revoked/i });
+    expect(within(row).getByText('client-123')).toBeInTheDocument();
+    expect(within(row).getByText('system')).toBeInTheDocument();
+  });
+
+  it('renders an event that omits correlationId (backend correlationId is omitempty)', async () => {
+    installAuditFetchStub(() =>
+      jsonResponse({
+        items: [
+          (() => {
+            const event = makeEvent({ id: 'evt-no-corr', action: 'mcp.identity.revoked' });
+            const { correlationId: _correlationId, ...withoutCorrelationId } = event;
+            return withoutCorrelationId as typeof event;
+          })(),
+        ],
+        next_cursor: '',
+        elapsed_ms: 4,
+      }),
+    );
+
+    renderAuditPage();
+
+    await waitFor(() => {
+      expect(screen.getByRole('table')).toBeInTheDocument();
+    });
+
+    expect(screen.queryByText(/Failed to load events/i)).not.toBeInTheDocument();
+    const row = screen.getByRole('row', { name: /mcp\.identity\.revoked/i });
+    expect(within(row).getByText('—')).toBeInTheDocument();
+  });
+
   it('requests only non-empty canonical filter params', async () => {
     installAuditFetchStub(() =>
       jsonResponse({ items: [], next_cursor: '', elapsed_ms: 5 }),
