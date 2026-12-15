@@ -143,7 +143,7 @@ receive the mockup's spec.
 | Secrets listing / metadata / version / rotation | 🔴 Missing | providers only support point `Get(path)`; KV v2 versioning never called |
 | Per-secret role permission matrix (`allow`) | 🔴 Missing | authz is client-scoped, not role-scoped; **no reverse index** |
 | Path rules pattern/type/grantedAt, grant/revoke | ✅ Available | `grantedBy` 🟠 persisted but not serialized |
-| Sessions core fields, revoke | ✅ Available | `source` / `tokenHash` 🔴 missing |
+| Sessions core fields, revoke | ✅ Available | `source` 🔴 missing · `tokenHash` 🟡 persisted (SHA-256), not exposed |
 | API keys core fields, create/revoke | ✅ Available | `createdBy` 🔴 missing; "rotate" = compose revoke+create |
 | Audit event fields | ✅ Available | `actor.role` singular is a mapping nuance (schema has `roles[]`) |
 | Overview counts (active clients, live sessions, denied/error 24h) | 🟡 Derivable | client-side counting today; no aggregate endpoint |
