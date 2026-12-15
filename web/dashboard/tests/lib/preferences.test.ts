@@ -33,7 +33,8 @@ describe('preferences', () => {
   });
 
   it('swallows localStorage write errors without throwing', () => {
-    vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+    // jsdom ignores own-property overrides on Storage instances; spy on the prototype.
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('QuotaExceeded');
     });
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});

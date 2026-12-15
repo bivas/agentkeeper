@@ -102,10 +102,11 @@ describe('useSavedViews', () => {
   });
 
   it('degrades gracefully when localStorage throws — no crash, empty view list', () => {
-    vi.spyOn(localStorage, 'getItem').mockImplementation(() => {
+    // jsdom ignores own-property overrides on Storage instances; spy on the prototype.
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('SecurityError');
     });
-    vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('SecurityError');
     });
 

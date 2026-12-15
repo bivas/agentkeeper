@@ -120,7 +120,8 @@ describe('Audit events table', () => {
         items: [
           (() => {
             const event = makeEvent({ id: 'evt-no-corr', action: 'mcp.identity.revoked' });
-            const { correlationId: _correlationId, ...withoutCorrelationId } = event;
+            const withoutCorrelationId: Partial<typeof event> = { ...event };
+            delete withoutCorrelationId.correlationId;
             return withoutCorrelationId as typeof event;
           })(),
         ],
