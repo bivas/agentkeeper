@@ -176,7 +176,12 @@ endpoints for the Overview KPIs.
 
 ## 6. Build / deploy / runtime config
 
-No changes needed for parity work. Vite 7 + Node 22 → multi-stage Docker → **nginx** serves
+The frontend/nginx build needs no changes for parity work, but the **backend-facing deployment does**: the new provider-health and test-connection relays (#77, #79, #198) require explicit network wiring that the current manifests do not provide:
+- `deploy/kustomize/dashboard/base/networkpolicy.yaml` allows `dashboard-api` egress only to client-admin (8081), session-manager (8082), client-auditor (8088) and DNS. Add egress to `secret-broker` on TCP 8080.
+- `deploy/kustomize/secret-broker/base/networkpolicy.yaml` admits ingress only from pods labelled `role: broker-client`. The `dashboard-api` Deployment lacks that label (client-admin, secret-broker and session-manager carry it), so add `role: broker-client` to the `dashboard-api` pod template.
+- Kind/e2e overlays inherit both base policies; verify with the render gate and an e2e smoke call to the broker from `dashboard-api`.
+
+Vite 7 + Node 22 → multi-stage Docker → **nginx** serves
 the SPA and reverse-proxies `/api/` to `DASHBOARD_API_URL` (templated at container start via
 `envsubst`, not build-time), so one image works across environments. The frontend calls a
 hardcoded same-origin `/api` (`src/config/runtime.ts`). K8s has separate `dashboard-web` /

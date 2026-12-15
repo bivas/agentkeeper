@@ -184,10 +184,10 @@ Because Mantine v8 ships its own theming system that is structurally similar to 
 
 ### 4.4 Kubernetes deployment shape (`deploy/kustomize/dashboard/`)
 
-- Two separate Deployments/Services: **`dashboard-web`** (the static nginx-served SPA container described above, port 8080) and **`dashboard-api`** (the Go BFF, port 8084, configured via `configmap.yaml` — proxies to `client-admin:8081`, `session-manager:8082`, `client-auditor:8088`).
+- Two separate Deployments/Services: **`dashboard-web`** (the static nginx-served SPA container described above, port 8080) and **`dashboard-api`** (the Go BFF, port 8084, configured via `configmap.yaml` — proxies to `client-admin:8081`, `session-manager:8082`, `client-auditor:8088`, and — once the provider relays land — `secret-broker:8080`).
 - `dashboard-web`'s only env var is `DASHBOARD_API_URL` (defaults to the in-cluster `dashboard-api` service DNS name) — this is what the entrypoint script templates into nginx.
 - An `Ingress` (`dashboard` host `dashboard.local.invalid`, path `/` → `dashboard-web:8080`) fronts the whole thing; overlays (e.g. `overlays/example/ingress-patch.yaml`) can patch host/path per environment.
-- `NetworkPolicy` present (`networkpolicy.yaml`) restricting traffic — worth checking it still permits whatever new BFF routes/ports parity work might introduce, though pure frontend/design changes shouldn't need policy changes.
+- `NetworkPolicy` present (`networkpolicy.yaml`) restricting traffic. Pure frontend/design changes need no policy changes, but the new `dashboard-api` → `secret-broker` relays do: the dashboard policy needs egress to `secret-broker:8080`, and the `dashboard-api` pod needs `role: broker-client` to pass the broker's ingress policy (see ROADMAP §6).
 - Non-root, read-only-root-filesystem-**disabled** (`readOnlyRootFilesystem: false` — nginx needs to write its rendered config + pid file), capabilities dropped to `ALL`, resource requests/limits are small (50m/32Mi → 200m/128Mi) — any design-system change that meaningfully grows bundle size (e.g. adding large icon sets, chart libraries, self-hosted font files) should be weighed against these limits, though static assets don't consume runtime memory the way JS execution does, so this is a minor consideration (mostly relevant to image size / cold-start fetch time via the `/` liveness/readiness probes, which just check the SPA shell loads).
 
 ### 4.5 Summary for the roadmap
